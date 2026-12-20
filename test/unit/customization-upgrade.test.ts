@@ -1469,6 +1469,24 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: DOCGEN.inspection,
   },
+  // LABOUR-COST-1: a destination that retired the marked permission names it.
+  declarePermissionByName: (() => {
+    const read = id('permission.custom_repair_order_read');
+    const conflict = structuredClone(repairOrders);
+    declaration(conflict, 'permissions', 'permissionId', read).lifecycle =
+      'retired';
+    return {
+      source: repairOrders,
+      conflict,
+      change: {
+        kind: 'declarePermissionByName',
+        permission: read,
+        mark: 'byName',
+      },
+      code: 'RETIRED_TARGET',
+      subject: read,
+    };
+  })(),
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

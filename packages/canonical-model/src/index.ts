@@ -290,6 +290,7 @@ export * from './document-match.js';
 export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
+export * from './permission-by-name.js';
 export * from './structure.js';
 export * from './item-flow.js';
 export * from './posted-delivery.js';

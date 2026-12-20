@@ -44,11 +44,16 @@ export {
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
+  byNameOnlyPermissions,
   CONTENT_HASH_ALGORITHM,
   canonicalize,
   canonicalizeAndHash,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
+
+type ParsedApplicationOperations = ReturnType<
+  typeof parseNormalizedApplicationPackageJson
+>['operations'];
 import type {
   CompileSuccess,
   ContentAddressedArtifact,
@@ -1189,9 +1194,8 @@ export async function provisionLocalDemoReleaseAuthorization(
   normalizedDefinitionBytes: Uint8Array,
   capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<void> {
-  const { operations, queries } = parseNormalizedApplicationPackageJson(
-    normalizedDefinitionBytes,
-  );
+  const { operations, queries, permissions } =
+    parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
   const withEngineGrants = (
     granted: readonly CurrentPolicyPermissionBinding[],
   ) => [
@@ -1229,23 +1233,10 @@ export async function provisionLocalDemoReleaseAuthorization(
   // published-role rule is `staff_selected_grants` (0192, 0197, 0201).
   const withheldBy = (
     withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
-  ) => {
-    const ids = new Set(
-      capabilityFactories
-        .filter(withheld)
-        .map((factory) => factory.capabilityId),
-    );
-    return new Set<string>(
-      operations.flatMap((op) =>
-        op.effect.kind === 'registeredCapabilityEffect' &&
-        ids.has(op.effect.capability.targetId)
-          ? [op.permission.targetId]
-          : [],
-      ),
-    );
-  };
-  const explicitOnly = withheldBy(
-    (factory) => factory.explicitRoleOnly === true,
+  ) => permissionsOfCapabilities(operations, capabilityFactories, withheld);
+  const explicitOnly = localDemoFullRoleWithheld(
+    { operations, permissions },
+    capabilityFactories,
   );
   const ownerWithheld = withheldBy(
     (factory) =>
@@ -1271,6 +1262,49 @@ export async function provisionLocalDemoReleaseAuthorization(
     ),
     'local-demo-manager',
   );
+}
+
+/** The app permissions of operations whose capability a factory test picks. */
+function permissionsOfCapabilities(
+  operations: ParsedApplicationOperations,
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+): Set<string> {
+  const ids = new Set(
+    capabilityFactories.filter(withheld).map((factory) => factory.capabilityId),
+  );
+  return new Set<string>(
+    operations.flatMap((op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      ids.has(op.effect.capability.targetId)
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
+}
+
+/**
+ * What the local demo's full role (its stand-in for a role with every
+ * permission) is never granted: the app permission of every operation whose
+ * capability is `explicitRoleOnly`, and (LABOUR-COST-1) every permission
+ * declared given by name only (0204 for published roles). The manager, the
+ * owner's stand-in, holds the by-name permissions as the owner seat does.
+ */
+export function localDemoFullRoleWithheld(
+  definition: {
+    readonly operations: ParsedApplicationOperations;
+    readonly permissions: readonly unknown[];
+  },
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+): ReadonlySet<string> {
+  return new Set([
+    ...permissionsOfCapabilities(
+      definition.operations,
+      capabilityFactories,
+      (factory) => factory.explicitRoleOnly === true,
+    ),
+    ...byNameOnlyPermissions({ permissions: definition.permissions }),
+  ]);
 }
 
 /**

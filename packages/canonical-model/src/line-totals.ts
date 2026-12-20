@@ -85,6 +85,7 @@ import {
 } from './schemas.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import type { ValidationPredicate } from './formula-validation.js';
+import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
 
 /**
  * ADR-0094: three optional v6 declarations, each the general form of a block.
@@ -2898,12 +2899,17 @@ export function bindLineTotals(
         }[];
       }
     ).staffRoles;
+    // LABOUR-COST-1: "all" holds every read except one given by name only,
+    // so an "all" role reads the lines only through an unmarked line read
+    // and the header only through an unmarked header read.
+    const byName = byNameOnlyPermissions(v6);
     const holds = roles
-      ? roles.every(({ applicationPermissions: granted }) =>
-          granted === 'all'
-            ? headerReadPermissions.size > 0
-            : !lineReads.some((id) => granted.includes(id)) ||
-              [...headerReadPermissions].some((id) => granted.includes(id)),
+      ? roles.every(
+          ({ applicationPermissions: granted }) =>
+            !lineReads.some((id) => selectionHolds(granted, id, byName)) ||
+            [...headerReadPermissions].some((id) =>
+              selectionHolds(granted, id, byName),
+            ),
         )
       : lineReads.every((id) => headerReadPermissions.has(id));
     if (!holds || !headerReadPermissions.size)

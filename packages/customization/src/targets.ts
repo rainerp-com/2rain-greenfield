@@ -8,6 +8,7 @@ import {
   documentMatchTargets,
 } from './document-match-targets.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
@@ -250,6 +251,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly permissionByNameOffers?: readonly PermissionByNameOffer[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {

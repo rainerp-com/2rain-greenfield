@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "LABOUR-COST-1",
+  "entries": [
+    {
+      "name": "lcb1-sql-all-excludes-by-name",
+      "claim": "Wider grant: a permission declared given by name only is never part of a published role's \"all\" selection in SQL (staff_selected_grants, 0204); without it the shipped Admin receives the permission.",
+      "file": "db/migrations/0204_permission_by_name_only.sql",
+      "original": "    UNION\n    SELECT north_star_internal.permission_by_name_only(definition)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/permission-by-name.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/permission-by-name.test.ts",
+          "name": "staff_selected_grants keeps a by-name permission out of \"all\" and matches its TypeScript mirror",
+          "expected": "an \"all\" role received a by-name permission"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-guide",
+      "claim": "Wider grant in a mirror: the role guide and capability-engine-grants leave a by-name permission out of \"all\" exactly as SQL does.",
+      "file": "packages/canonical-model/src/capability-engine-grants.ts",
+      "original": "  for (const permission of byNameOnlyPermissions(definition))\n",
+      "replacement": "  for (const permission of byNameOnlyPermissions({}))\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "every TypeScript mirror of \"all\" leaves a marked permission out; a naming role keeps it",
+          "expected": "capability-engine-grants mirror"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-demo",
+      "claim": "Wider grant in a mirror: the local demo's full role is never granted a by-name permission.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    ...byNameOnlyPermissions({ permissions: definition.permissions }),\n",
+      "replacement": "    ...byNameOnlyPermissions({}),\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "every TypeScript mirror of \"all\" leaves a marked permission out; a naming role keeps it",
+          "expected": "local demo full role received it"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mirror-line-totals",
+      "claim": "Wider read in a mirror: line-totals no longer assumes \"all\" holds a header read given by name only, so a stored copy that would show it to an \"all\" role is refused.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    const byName = byNameOnlyPermissions(v6);\n",
+      "replacement": "    const byName = byNameOnlyPermissions({});\n",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "LABOUR-COST-1: an \"all\" role does not read a header whose read is given by name only, so the stored copy is refused",
+          "expected": "line-totals assumed"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-mark-kept-in-compile",
+      "claim": "The mark is never dropped in compile: normalization carries byNameOnly into the compiled definition the resolver reads.",
+      "file": "packages/canonical-model/src/normalize.ts",
+      "original": "    permissions: authored.permissions.map((entry) => ({\n      ...entry,\n",
+      "replacement": "    permissions: authored.permissions.map(({ byNameOnly: _dropped, ...entry }) => ({\n      ...entry,\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the mark survives compile and raises the operation reader floor",
+          "expected": "the mark was dropped by normalization"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the compiled release keeps the mark (sandbox compile)",
+          "expected": "the mark was dropped in compile"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-reader-floor",
+      "claim": "A release that should be refused is refused: a release declaring a by-name permission requires reader rung 139, so a runtime that would let \"all\" give it cannot activate it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresPermissionByName(revision))\n    declared.push(PERMISSION_BY_NAME_OPERATION_READER);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the mark survives compile and raises the operation reader floor",
+          "expected": "the reader floor was not raised"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-card-names-losers",
+      "claim": "The review card is never silent about roles that lose access: marking a permission names every role with all permissions.",
+      "file": "packages/customization/src/render.ts",
+      "original": "        : full.length\n          ? `Access change: the roles with all permissions lose it",
+      "replacement": "        : false\n          ? `Access change: the roles with all permissions lose it",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card names the roles that lose it and, unmarked, regain it",
+          "expected": "No published role loses it"
+        }
+      ]
+    },
+    {
+      "name": "lcb1-card-names-regainers",
+      "claim": "The review card is never silent about roles that regain access: removing the mark names every role with all permissions as an access change.",
+      "file": "packages/customization/src/render.ts",
+      "original": "holds it again when this goes live${full.length ? ",
+      "replacement": "holds it again when this goes live${false ? ",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card names the roles that lose it and, unmarked, regain it",
+          "expected": "no published role has all permissions"
+        }
+      ]
+    }
+  ]
+}

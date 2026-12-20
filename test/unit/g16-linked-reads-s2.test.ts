@@ -322,6 +322,20 @@ test('G16-S2 amendment 3: a header inserted by document generation refuses the h
   );
 });
 
+test('LABOUR-COST-1: an "all" role does not read a header whose read is given by name only, so the stored copy is refused', () => {
+  const authored = linkedReadsPatched();
+  const header = (authored.permissions as Json[]).find(
+    (p) => p.permissionId === `${NS}:permission.custom_rental_contract_read`,
+  )!;
+  header.byNameOnly = true;
+  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  assert.equal(
+    applyRefusal(member, authored),
+    'Everyone who can see Required must be able to see Quantity on Rental contract; give every role that reads the lines a read of Rental contract first.',
+    'line-totals assumed "all" holds a read given by name only',
+  );
+});
+
 test('G16-S2: a work log writes separate entries and preserves a stored header read', () => {
   const placed = withRequired(contractWithRequest());
   const logged = customization.applyCustomizationPatches(placed, [

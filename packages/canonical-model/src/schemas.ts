@@ -3005,6 +3005,11 @@ const normalizedPermissionDefinition = z.strictObject({
   permissionId: CanonicalIdSchema,
   resource: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
+  /**
+   * LABOUR-COST-1: given by name only. Never part of a role's "all"; the
+   * owner seat and a role naming it hold it (permission-by-name.ts).
+   */
+  byNameOnly: z.literal(true).optional(),
 });
 const authoredPermissionDefinition = normalizedPermissionDefinition.extend({
   lifecycle: z.enum(['active', 'retired']).optional(),

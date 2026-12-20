@@ -246,6 +246,7 @@ export const reachabilityProducers = [
     'test/unit/publish-speed-memos.test.ts',
     'test/unit/stock-issue-cost-object.test.ts',
     'test/unit/cost-object-sources-followups.test.ts',
+    'test/unit/declare-permission-by-name-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

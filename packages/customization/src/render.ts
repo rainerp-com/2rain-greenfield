@@ -1,3 +1,4 @@
+import { BY_NAME_SENTENCE } from './apply/declare-permission-by-name.js';
 import {
   bookingDetailIds,
   bookingWindowIds,
@@ -3277,6 +3278,63 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
+  lines.push(...byNameLines(from, to));
+  return lines;
+}
+
+/**
+ * LABOUR-COST-1 part 1: a permission marked (or unmarked) "given by name
+ * only" changes who holds it without any role changing, so the card names
+ * every role that loses or regains it. A role that names it keeps it; the
+ * owner seat keeps it.
+ */
+function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
+  const lines: string[] = [];
+  const marks = (definition: DiffDefinition) => {
+    const map = new Map<string, { label: string; byName: boolean }>();
+    for (const entry of definition.permissions ?? [])
+      if ((entry as { lifecycle?: unknown }).lifecycle !== 'retired')
+        map.set(String(entry.permissionId), {
+          label: String(entry.label ?? entry.permissionId),
+          byName: (entry as { byNameOnly?: unknown }).byNameOnly === true,
+        });
+    return map;
+  };
+  const before = marks(from);
+  const after = marks(to);
+  const roles = (to.staffRoles ?? []) as readonly {
+    readonly label: string;
+    readonly applicationPermissions: 'all' | readonly string[];
+  }[];
+  const quoted = (list: readonly { label: string }[]) =>
+    list.map((role) => `“${role.label}”`).join(', ');
+  for (const [id, now] of after) {
+    const was = before.get(id);
+    const wasByName = was?.byName ?? false;
+    if (now.byName === wasByName && was) continue;
+    if (!was && !now.byName) continue;
+    const full = roles.filter((role) => role.applicationPermissions === 'all');
+    const naming = roles.filter(
+      (role) =>
+        role.applicationPermissions !== 'all' &&
+        role.applicationPermissions.includes(id),
+    );
+    if (now.byName) {
+      const lose = !was
+        ? full.length
+          ? `No role with all permissions receives it: ${quoted(full)}.`
+          : 'No role with all permissions receives it.'
+        : full.length
+          ? `Access change: the roles with all permissions lose it when this goes live: ${quoted(full)}.`
+          : 'No published role loses it.';
+      lines.push(
+        `${was ? 'Marks' : 'Adds'} “${now.label}” (${id}) as given by name only. ${BY_NAME_SENTENCE} ${lose} ${naming.length ? `Roles that name it keep it: ${quoted(naming)}.` : 'No role names it yet.'} The owner keeps it and can give it by name.`,
+      );
+    } else
+      lines.push(
+        `Access change: “${now.label}” (${id}) is no longer given by name only. Every role with all permissions holds it again when this goes live${full.length ? `: ${quoted(full)}` : ' (no published role has all permissions)'}.`,
+      );
+  }
   return lines;
 }
 

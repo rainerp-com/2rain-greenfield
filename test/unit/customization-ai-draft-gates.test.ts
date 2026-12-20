@@ -138,6 +138,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_WORK_LOG_INVALID: false,
   // CROSS-RECORD-RULES S1: the drafter emits guardMove from listed choices.
   CUSTOMIZE_GUARD_MOVE_INVALID: true,
+  // LABOUR-COST-1: not repairable; the drafter chooses a listed permission
+  // and a mark, and a refusal means the choice itself is wrong.
+  CUSTOMIZE_PERMISSION_BY_NAME_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {
