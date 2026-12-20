@@ -76,9 +76,13 @@ each once; a step whose record changed since is refused in plain words. Finish n
 person, signed in (a new sign-in of the same person is fine; a signed-out or idle session is not),
 in the browser that confirmed it (an HttpOnly `__Host-` cookie, 7 days). No new Task of that kind
 starts on that record until it is finished or dismissed. **Dismiss** (the starter, or anyone who
-may edit the record) shows what was done and what never will be, undoes nothing, writes an audit
-line and erases the typed values. A Task refused before any step committed, and a one-step Task,
-leave nothing behind. Tasks need no setting.
+may edit the record: every edit of its record type) shows what was done and what never will be,
+undoes nothing, writes an audit line and erases the typed values. A Task touched in the last two
+minutes may still be running: the box says **is still running**, offers no Dismiss, and the
+database refuses one. A Task refused before any step committed, and a one-step Task, leave nothing
+behind. A Task whose plan and reviewed values exceed 256 KB is refused at Confirm before any step
+("Confirm fewer lines at a time"); a counter sale measured about 3 KB a line, so about 80 lines fit
+although the form admits 100. Tasks need no setting.
 
 **Retention.** The staff worker (`staff worker`, part of `staff services`) sweeps both, on the
 `north_star_workflow_worker` login: stored pages a day after they expire, Task journals that never
@@ -87,7 +91,10 @@ journal with a step that committed, or whose outcome is unknown, is never swept:
 Dismiss ends it. Give the login its own credential with `STAFF_WORKFLOW_WORKER_DATABASE_URL`;
 without it the worker derives it from the publishing URL with no password (trust authentication
 only). The ERP processes never receive it. Sweep counts and failures are written to standard
-error as `STAFF_SWEEP` and `STAFF_SWEEP_FAILED`; a failing sweep never stops an activation pass.
+error as `STAFF_SWEEP` and `STAFF_SWEEP_FAILED`; a failing sweep never stops an activation pass. A
+login that cannot be opened at start is written once as `STAFF_SWEEPS_UNAVAILABLE` and the worker
+runs on without the sweeps until its next start. With no staff worker in the composition the sweeps
+do not run (`STAFF_SERVICES_NO_WORKER` says so).
 
 **Backups.** Reviewed values of stored pages and the typed values of confirmed, unfinished Tasks
 are written to the database. WAL archives, base backups and replicas keep them until their own
