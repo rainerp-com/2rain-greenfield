@@ -498,4 +498,15 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
 - **Terms.** The appointment counts in every company and environment of the account; it unlocks
   releases, upgrades, designs, workflow approval steps and workflow retry or cancel, each only
   for another person's work; naming or removing any approver voids approvals stored but not yet
-  live; a person with only company-scoped roles cannot decide.
+  live. Corrected in review: releases, upgrades and designs need a staff role for all companies;
+  with a role for one company only, a full approver still retries or cancels that company's
+  workflows and decides its workflow approval steps (owner ruling: keep the behaviour, state it).
+  A removal takes effect when the staff worker next applies decisions (every 30 seconds by
+  default), not at the moment of confirming; until then the person can still approve.
+- **Review fixes.** The people list shows each person's Staff ID (names are not unique), lists
+  people after every pending decision, says when more than 50 match, pages and searches by name.
+  An upgrade the worker cannot stage is remembered for that upgrade and live pointer, fence and
+  release (no storage prepared again each pass) and shown on the owner's Customize page; the
+  storage login is fully checked before staging; a worker whose release was recorded before the
+  live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
+  (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).

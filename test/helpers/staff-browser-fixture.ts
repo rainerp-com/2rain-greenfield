@@ -417,12 +417,10 @@ export async function withStaffBrowser<T>(
         // The installer owns the service. Each ERP listener receives only
         // the draft method and still authenticates with the runtime role.
         let draftStaffPreview:
-          | PostgresCustomizationService['draftStaffPreview']
-          | undefined;
+          PostgresCustomizationService['draftStaffPreview'] | undefined;
         let review: BrowserStaffFixture['review'];
         let staffRoleHolderLosses:
-          | PostgresCustomizationService['staffRoleHolderLosses']
-          | undefined;
+          PostgresCustomizationService['staffRoleHolderLosses'] | undefined;
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored =
