@@ -898,6 +898,14 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
     'refused',
     'a replacement dropped the reverse step of posted records',
   );
+  // BATCH-249C: review R3's step check would refuse this too; the L6
+  // refusal answers first and says why.
+  assert.ok(stranded.status === 'refused');
+  assert.match(
+    stranded.message,
+    /a replacement keeps one, so every record it posted can still be reversed/u,
+    'a replacement dropped the reverse step of posted records',
+  );
   assert.equal(next.ruleId, ruleOf(authored, DEPOSIT).ruleId);
   const ended = customization.applyCustomizationPatches(authored, [
     customization.CustomizationPatchSchema.parse({
@@ -1553,7 +1561,11 @@ test('after its end, a rule is added again with the same steps and no replace (B
     `a rule could not be added after its end: ${JSON.stringify(again)}`,
   );
   const rule = ruleOf(again.authored as Authored, DEPOSIT);
-  assert.equal(rule.version, 3);
+  assert.equal(
+    rule.version,
+    3,
+    'the ended rule was not kept in the definition',
+  );
   assert.equal(rule.retired, undefined, 'the new rule was added as ended');
   assert.equal(rule.postStepId, step('deposit_forfeit'));
   // The new rule is in force: it is ended again, and replacing it needs replace.
@@ -1725,5 +1737,9 @@ test('no member renames or removes the step or state a rule names, or removes th
     );
   assert.deepEqual(writers, ['apply/posting-rule.ts']);
   const source = readFileSync(resolve(root, 'apply/posting-rule.ts'), 'utf8');
-  assert.doesNotMatch(source, /postingRules\.filter|\.filter\(/u);
+  assert.doesNotMatch(
+    source,
+    /postingRules\.filter|\.filter\(/u,
+    'a posting-rule member removes a rule',
+  );
 });
