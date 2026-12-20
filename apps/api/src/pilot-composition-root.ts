@@ -114,6 +114,7 @@ export async function createPilotApplication(options: {
       documents,
       recordTemplates,
       recordApprovals,
+      viewer,
     } = composeServingGateways(
       pool,
       evidence,
@@ -219,6 +220,8 @@ export async function createPilotApplication(options: {
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
         // signed-in person too; the journal runs on the ERP's own login.
         taskJournal: createTaskJournal(pool),
+        // The starter's name on an unfinished Task (and the viewer value).
+        viewer: viewer as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

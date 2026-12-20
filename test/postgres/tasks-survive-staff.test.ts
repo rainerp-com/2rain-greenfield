@@ -537,7 +537,7 @@ test(
             );
             // Idle: the session's last activity 31 minutes ago.
             await pool.query(
-              `UPDATE platform.staff_sessions SET last_activity = now() - interval '31 minutes'
+              `UPDATE platform.staff_sessions SET authenticated_at = now() - interval '40 minutes', absolute_deadline = now() + interval '11 hours', last_activity = now() - interval '31 minutes'
                 WHERE tenant_id=$1 AND environment_id=$2 AND application_digest=$3`,
               [tenantId, environmentId, digest(ownerHandle)],
             );
@@ -865,7 +865,7 @@ test(
             const idler = await sessionFor(f, ownerId);
             const idle = await reviewArchive(0, idler, later);
             await pool.query(
-              `UPDATE platform.staff_sessions SET last_activity = now() - interval '31 minutes'
+              `UPDATE platform.staff_sessions SET authenticated_at = now() - interval '40 minutes', absolute_deadline = now() + interval '11 hours', last_activity = now() - interval '31 minutes'
                 WHERE tenant_id=$1 AND environment_id=$2 AND application_digest=$3`,
               [tenantId, environmentId, digest(idler)],
             );
