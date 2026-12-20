@@ -92,7 +92,10 @@ import {
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
-import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
+import {
+  RecordTypeReuseListSchema,
+  ReuseReportListSchema,
+} from './record-type-reuse-schema.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -749,16 +752,39 @@ export type SingleCustomizationPatch =
   ParsedPatch | (Extract<ParsedPatch, { kind: 'addField' }> & { legacy: true });
 
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 16;
-const changeSet = z.strictObject({
-  kind: z.literal('changeSet'),
-  patches: z
-    .array(ChangeMemberSchema)
-    .min(2)
-    .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
-  // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
-  // resolved into ordinary members before drafting (record-type-reuse.ts).
-  reuse: RecordTypeReuseListSchema.optional(),
-});
+const changeSet = z
+  .strictObject({
+    kind: z.literal('changeSet'),
+    patches: z
+      .array(ChangeMemberSchema)
+      .min(1)
+      .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+    // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
+    // resolved into ordinary members before drafting (record-type-reuse.ts).
+    reuse: RecordTypeReuseListSchema.optional(),
+    // SHARED-RECORD-TYPE-1: the resolution's report, recorded with the
+    // resolved change so every approver sees it; never applied.
+    reuseReport: ReuseReportListSchema.optional(),
+  })
+  .superRefine((set, context) => {
+    // Two or more members; a sharing choice (resolved before drafting) or
+    // a resolved sharing change carrying its report may have one.
+    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+      context.addIssue({
+        code: 'too_small',
+        origin: 'array',
+        minimum: 2,
+        inclusive: true,
+        path: ['patches'],
+        message: 'Too small: expected array to have >=2 items',
+      });
+    if (set.reuse && set.reuseReport)
+      context.addIssue({
+        code: 'custom',
+        path: ['reuseReport'],
+        message: 'a sharing choice and its report never travel together',
+      });
+  });
 export const CustomizationPatchSchema: z.ZodDiscriminatedUnion<
   [typeof SinglePatchSchema, typeof changeSet],
   'kind'

@@ -47,6 +47,7 @@ import {
   parseCustomizationPatch,
   proposeRecordTypeReuse,
   resolveRecordTypeReuse,
+  reuseReportText,
   type ReuseProposal,
   type ReuseReport,
   matchesCustomerCreditRefund,
@@ -759,7 +760,11 @@ export interface CustomizationStatus {
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
   readonly activeChain: readonly PatchRecord[];
-  readonly patches: readonly (PatchRecord & { readonly state: PatchState })[];
+  readonly patches: readonly (PatchRecord & {
+    readonly state: PatchState;
+    /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
+    readonly reuse?: readonly ReuseReport[];
+  })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
   })[];
@@ -1720,8 +1725,27 @@ export class PostgresCustomizationService {
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
-        (await this.#patches(context)).map((record) =>
-          Object.freeze({ ...record, state: state(record) }),
+        await Promise.all(
+          (await this.#patches(context)).map(async (record) => {
+            const recordState = state(record);
+            // SHARED-RECORD-TYPE-1: a drafted sharing change carries its
+            // stored report wherever Approve is offered.
+            const reuse =
+              recordState === 'drafted' && record.kind === 'changeSet'
+                ? await this.#readPatches(context, [record]).then(
+                    ([patch]) =>
+                      patch?.kind === 'changeSet'
+                        ? patch.reuseReport
+                        : undefined,
+                    () => undefined,
+                  )
+                : undefined;
+            return Object.freeze({
+              ...record,
+              state: recordState,
+              ...(reuse && { reuse }),
+            });
+          }),
         ),
       ),
     });
@@ -2421,8 +2445,17 @@ export class PostgresCustomizationService {
       };
     // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
     // choice is resolved against the active chain into ordinary members
-    // before anything else sees the change; the draft records only those.
+    // before anything else sees the change; the draft records only those,
+    // with the resolution's report (owner ruling 3). A report is made here
+    // and nowhere else: one sent with a change is refused.
     let reuse: readonly ReuseReport[] | undefined;
+    if (parsed.patch.kind === 'changeSet' && parsed.patch.reuseReport)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED',
+        message:
+          'A sharing report is made by the sharing check, never sent with a change: send the reuse choice instead.',
+      });
     if (parsed.patch.kind === 'changeSet' && parsed.patch.reuse) {
       const resolved = resolveRecordTypeReuse({
         namespace: parseNormalizedApplicationPackageJson(
@@ -2805,7 +2838,10 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
-    const rendered = withWorkflowReview(step.rendered.text, workflowReview);
+    const rendered = withReuseReport(
+      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+      reuse,
+    );
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
       patchId: recorded.patchId,
@@ -2913,6 +2949,40 @@ export class PostgresCustomizationService {
       labels,
       new Set(Object.keys(unattended)),
     );
+  }
+
+  /**
+   * SHARED-RECORD-TYPE-1 (owner rulings 1 and 3): a drafted change that
+   * shares a record type, shown again from its stored report (after a
+   * reload, from the status list, to a second approver): the same reviewed
+   * text the approval is bound to.
+   */
+  async reviewChange(patchId: string, actor?: TrustedRequestContext) {
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const record = await this.#patch(context, patchId);
+    if (record.parentRevisionId !== active.revisionId)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_DRAFT_STALE',
+        'This draft is out of date.',
+      );
+    const [patch] = await this.#readPatches(context, [record]);
+    const { parent, candidate } = await this.#reproduce(
+      context,
+      active,
+      record,
+    );
+    const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
+    const binding = withReuseReport(
+      releaseDiffBinding(parent, candidate).renderedText,
+      reuse,
+    );
+    return {
+      status: 'drafted' as const,
+      patchId,
+      renderedDiff: binding.renderedText,
+      ...(reuse && { reuse }),
+    };
   }
 
   async reviewWorkflow(patchId: string, actor?: TrustedRequestContext) {
@@ -3405,6 +3475,16 @@ export class PostgresCustomizationService {
           `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
         );
       let binding = releaseDiffBinding(parent, candidate);
+      // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
+      // part of the reviewed text this approval is bound to.
+      if ('kind' in record && record.kind === 'changeSet') {
+        const [patch] = await this.#readPatches(context, [record]);
+        if (patch?.kind === 'changeSet' && patch.reuseReport)
+          binding = {
+            ...binding,
+            ...withReuseReport(binding.renderedText, patch.reuseReport),
+          };
+      }
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
         if (patch?.kind !== 'saveWorkflow')
@@ -4880,7 +4960,9 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addMetricCard':
       return patch.label;
     case 'changeSet':
-      return `${patch.patches.length} changes together`;
+      return patch.reuseReport
+        ? `Shares ${patch.reuseReport.map((r) => `${r.incoming} as ${r.label}`).join(', ')}: ${String(patch.patches.length)} changes`
+        : `${patch.patches.length} changes together`;
     case 'narrowPermission':
     case 'unNarrowPermission':
       return patch.roleKey;
@@ -5046,6 +5128,13 @@ export function classifyDraftOutcome(
   return repairable
     ? { status: 'repair', diagnostics, value: outcome }
     : { status: 'final', value: outcome };
+}
+
+function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
+  const renderedText = report?.length
+    ? [diff, reuseReportText(report)].join('\n\n')
+    : diff;
+  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
 }
 
 function withWorkflowReview(

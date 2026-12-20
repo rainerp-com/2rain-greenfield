@@ -202,9 +202,10 @@ test('use existing: only the missing field and link are added, references follow
   assert.equal(report.length, 1);
   assert.equal(report[0]!.entity, ent('invoice'));
   // Nothing of the existing type is changed: no lifecycle, no field rewrite.
+  // (The members, not the recorded report, which names every part.)
+  const emitted = JSON.stringify((change as { patches: unknown[] }).patches);
   assert.ok(
-    !JSON.stringify(change).includes('declareLifecycle') &&
-      !JSON.stringify(change).includes('addLineTable'),
+    !emitted.includes('declareLifecycle') && !emitted.includes('addLineTable'),
   );
   const applied = applyCustomizationPatches(base, [...chain, change]);
   assert.equal(
