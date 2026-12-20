@@ -3226,15 +3226,6 @@ test(
                 200,
               );
               const changed = await confirm(reviewed);
-              // Review fix L3: the page says the review changed and to review
-              // again (back to the entry step), not a generic failure.
-              assert.ok(
-                decoded(changed.html).includes(
-                  'This changed since you reviewed it. Review again before you confirm.',
-                ),
-                'the page did not say the review changed and to review again',
-              );
-              assert.doesNotMatch(changed.html, /Retry same request/u);
               const july = await pool.query<{ state: string }>(
                 `SELECT r.state FROM platform.bank_reconciliations r
                   WHERE r.company_id = $1 AND r.period_start = '2026-07-01' ORDER BY r.state`,
@@ -3245,6 +3236,15 @@ test(
                 ['discarded', 'open'],
                 'a restarted month completed on the review of the discarded one',
               );
+              // Review fix L3: the page says the review changed and to review
+              // again (back to the entry step), not a generic failure.
+              assert.ok(
+                decoded(changed.html).includes(
+                  'This changed since you reviewed it. Review again before you confirm.',
+                ),
+                'the page did not say the review changed and to review again',
+              );
+              assert.doesNotMatch(changed.html, /Retry same request/u);
             },
           );
         } finally {
