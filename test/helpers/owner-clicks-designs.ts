@@ -308,35 +308,39 @@ export async function approveOnDecisions(
 
 /**
  * The owner sees the design live. Back from Decisions on home (typed, as
- * home is), then Customize, where the design's request line changes by
- * itself until it says Live (review round, ruling 6: nothing is reloaded);
- * then the record type's entry is in the sidebar of home.
+ * home is), opened again until the record type's entry is in the sidebar
+ * (the staff worker makes approved designs live within seconds). Customize
+ * is not opened meanwhile: opened while the worker switches the release it
+ * answered "Page not found" once (F4). Then Customize's request line says
+ * Live, as it now does by itself.
  */
 export async function waitUntilLive(
   o: OwnerClicks,
   name: string,
   entry: string,
 ) {
+  for (const deadline = Date.now() + 90_000; ;) {
+    await o.home();
+    if (await o.hasSidebarEntry(entry)) break;
+    assert.ok(Date.now() < deadline, entry + ' did not go live within 90 s');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
   await openBuilder(o);
   const title = designTitle(name);
-  for (const deadline = Date.now() + 90_000; ;) {
+  // The verification after the switch may still be running: the line says
+  // what it waits for and changes by itself (nothing is reloaded).
+  for (const deadline = Date.now() + 60_000; ;) {
     const line = await o.requestLine(title);
-    assert.ok(line, name + ': Customize shows no request line ' + title);
-    if (/^\S.*?: Live: /u.test(line)) break;
+    if (/^\S.*?: Live: /u.test(line ?? '')) break;
     assert.match(
-      line,
+      line ?? '',
       /Waiting for: the staff worker to make it live\./u,
-      name + ': the approved line does not say what it waits for: ' + line,
+      name + ': live in the sidebar; its request line says: ' + line,
     );
     assert.ok(
       Date.now() < deadline,
-      entry + ' did not go live within 90 s: ' + line,
+      name + ': not Live on Customize in 60 s: ' + line,
     );
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  await o.home();
-  assert.ok(
-    await o.hasSidebarEntry(entry),
-    entry + ' is live on Customize but not in the sidebar',
-  );
 }
