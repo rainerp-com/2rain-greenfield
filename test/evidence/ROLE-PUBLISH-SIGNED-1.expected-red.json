@@ -25,7 +25,7 @@
       "claim": "The owner who composed a role cannot review or approve it, even holding approver eligibility; a different person must approve.",
       "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "      IF platform.staff_has_role(t,e,p,'staff-owner')\n        AND north_star_internal.staff_design_approvers(t,e,p,target) > 0 THEN\n        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
-      "replacement": "      END IF; END IF;",
+      "replacement": "      NULL; END IF; END IF;",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
