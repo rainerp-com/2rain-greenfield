@@ -115,7 +115,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "a keyed priced record type builds its line table on the key",
-          "expected": "the priced record type follows the key"
+          "expected": "Choose a tenant record type for this line table"
         }
       ]
     },
