@@ -25,6 +25,11 @@ private CA, set the ERP’s `STAFF_IDENTITY_CA_FILE` to the trusted CA certifica
 process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
 Use a stable key shared by replicas of the same service.
+**Run more than one ERP replica only behind sticky routing** (OWNER-JOURNEYS-4): route every
+request carrying a given `__Host-erp-session` cookie to the same replica. A Task's steps and a
+confirmation page are held by the replica that issued them; on another replica the confirm is
+refused. The owner click-through journeys run two replicas behind such a balancer
+(`sticky` in `test/helpers/staff-browser-fixture.ts`).
 Use separate service accounts and restrict access to each process’s files and database login.
 
 Run `corepack pnpm --filter @north-star/api staff identity` and

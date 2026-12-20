@@ -91,9 +91,9 @@ export type ShownPreview = {
 export const ISSUE_PREVIEW_COLUMNS = Object.freeze([
   'Account',
   'Role',
-  'Dimension',
-  'Debit',
-  'Credit',
+  'Component',
+  'Debit CAD',
+  'Credit CAD',
 ]);
 
 /**

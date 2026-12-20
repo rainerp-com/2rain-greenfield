@@ -8211,8 +8211,11 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       { 'x-rain-fragment': '1', 'sec-fetch-site': 'same-origin' },
       unknown,
     );
-    assert.equal(expired.status, 409);
+    // OWNER-JOURNEYS-4: answered without an error status (no console
+    // error); the header alone tells the script to repeat as the page.
+    assert.equal(expired.status, 200);
     assert.equal(expired.headers.get('x-rain-fragment-fallback'), 'page');
+    assert.equal(await expired.text(), '');
     assert.equal(f.executor.calls.length, 0);
   } finally {
     await close(server);
