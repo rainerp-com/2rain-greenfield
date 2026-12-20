@@ -332,10 +332,13 @@ async function main() {
       check(Number.isInteger(interval) && interval >= 1000);
       // TASKS-SURVIVE-3 (M4): the retention sweeps of confirmation grants
       // and Task journals run here, on the workflow worker login.
-      const { openStaffSweeps } = await import('./staff-sweeps.js');
-      const sweeps = await openStaffSweeps(
+      // BATCH-249B: a sweep login that cannot connect stops the sweeps with
+      // one plain line, never the activation worker.
+      const { openStaffSweepsOrNone } = await import('./staff-sweeps.js');
+      const sweeps = await openStaffSweepsOrNone(
         setting('STAFF_PUBLISHING_DATABASE_URL'),
         process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+        (line) => process.stderr.write(line),
       );
       closeSweeps = sweeps.close;
       let stopping = false;

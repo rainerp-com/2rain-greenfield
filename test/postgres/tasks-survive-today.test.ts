@@ -745,7 +745,7 @@ test(
             const shipment = target.entities.find(
               (value) => value.entityId === `${ns}:entity.shipment`,
             )!;
-            const { cookie } = await killDuring(
+            const { cookie, token } = await killDuring(
               order,
               fulfillmentTable(shipment),
               'INSERT',
@@ -796,10 +796,13 @@ test(
             t.diagnostic(
               `another person opens the order: "${said(theirs.html)}"`,
             );
+            // BATCH-249B (P1): the cookie's name carries the person (M2), so
+            // the manager's request would never find it; the token is posted
+            // explicitly, so that the database's person check is what answers.
             const stolen = await post(
               B.baseUrl,
               orderPath(order),
-              { compositionAction: action, taskStage: 'finish' },
+              { compositionAction: action, taskStage: 'finish', taskToken: token },
               `${manager}; ${cookie}`,
             );
             assert.doesNotMatch(

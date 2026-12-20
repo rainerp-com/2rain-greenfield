@@ -56,3 +56,32 @@ export async function openStaffSweeps(
     close: () => pool.end(),
   };
 }
+
+/**
+ * BATCH-249B: the sweeps, or none. A workflow worker login that cannot connect
+ * (or is not exactly that role) is reported once as `STAFF_SWEEPS_UNAVAILABLE`
+ * with the reason; the worker's activation pass runs on without the sweeps,
+ * and the next worker start tries the login again.
+ */
+export async function openStaffSweepsOrNone(
+  publishingUrl: string,
+  workflowWorkerUrl: string | undefined,
+  report: (line: string) => void,
+  open: typeof openStaffSweeps = openStaffSweeps,
+): Promise<Pick<Awaited<ReturnType<typeof openStaffSweeps>>, 'poll' | 'close'>> {
+  try {
+    return await open(publishingUrl, workflowWorkerUrl);
+  } catch (error) {
+    report(
+      'STAFF_SWEEPS_UNAVAILABLE ' +
+        JSON.stringify({
+          reason:
+            'the retention sweeps of confirmation grants and Task journals do not run: the workflow worker login could not be opened (' +
+            (error instanceof Error ? error.message : String(error)) +
+            '); the activation worker runs on',
+        }) +
+        '\n',
+    );
+    return { poll: async () => undefined, close: async () => undefined };
+  }
+}

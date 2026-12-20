@@ -242,7 +242,11 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_close(text, bytea) TO north_star
 -- otherwise. Nothing is undone. An audit line is written (who, when, labels
 -- by outcome), and the journal with its typed values is erased, which frees
 -- the starter's count. Returns the audit line's labels; NULL when there is no
--- such journal or the caller may not dismiss it.
+-- such journal or the caller may not dismiss it. BATCH-249B (P2): refused
+-- ('taskJournal.running') while the journal was touched in the last two
+-- minutes: its process may be alive with a step's write in flight, which
+-- would commit after a "never" was written. The function is the guard, not
+-- the page.
 CREATE FUNCTION platform.task_journal_dismiss(journal uuid, handle bytea, may_edit boolean, dismisser text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -254,6 +258,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO j FROM platform.task_journals WHERE journal_id = journal AND tenant_id = t AND environment_id = e FOR UPDATE;
   IF NOT FOUND OR j.next_run >= j.run_count THEN RETURN NULL; END IF;
   IF j.principal_id <> p AND may_edit IS NOT TRUE THEN RETURN NULL; END IF;
+  IF j.touched_at > clock_timestamp() - interval '2 minutes' THEN
+    RAISE EXCEPTION 'taskJournal.running' USING ERRCODE = '55006'; END IF;
   done_to := j.next_run;
   SELECT * INTO pending FROM platform.task_journal_steps s
    WHERE s.token_digest = j.token_digest AND s.run = j.next_run AND s.committed_at IS NULL;
@@ -287,14 +293,15 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, te
 CREATE FUNCTION platform.task_journal_on_record(record text)
 RETURNS TABLE (journal_id uuid, action_id text, task_label text, starter_name text, started_by_me boolean,
   started_at timestamptz, release_id text, fence bigint, run_labels jsonb, next_run integer, run_count integer,
-  uncertain boolean, started boolean)
+  uncertain boolean, started boolean, running boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,
          j.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid,
          j.started_at, j.release_id, j.fence, j.run_labels, j.next_run, j.run_count,
          EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest
                   AND s.run = j.next_run AND s.committed_at IS NULL),
-         EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest)
+         EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest),
+         j.touched_at > clock_timestamp() - interval '2 minutes'
     FROM platform.task_journals j
    WHERE j.tenant_id = north_star_internal.trusted_tenant_id()
      AND j.environment_id = north_star_internal.trusted_environment_id()

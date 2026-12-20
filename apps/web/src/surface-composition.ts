@@ -257,6 +257,8 @@ interface TaskJournalNotice {
   readonly remaining: readonly string[];
   readonly uncertain: boolean;
   readonly started: boolean;
+  /** BATCH-249B (P2): touched in the last two minutes; no Dismiss. */
+  readonly running: boolean;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -1019,6 +1021,7 @@ export async function loadSurfaceComposition(
             remaining: journal.runLabels.slice(journal.nextRun),
             uncertain: journal.uncertain,
             started: journal.started,
+            running: journal.running,
           })),
       )
       .catch(() => 'failed' as const);
@@ -3240,30 +3243,34 @@ function taskScope(
 
 /**
  * TASKS-SURVIVE-3 (M3): whether this person may edit the record under policy
- * now: an active update of its record type is eligible for them in this
- * company. Any failure answers no.
+ * now. BATCH-249B: the general edit of its record type, which is every active
+ * update of that type eligible for them in this company -- never the first
+ * one in catalog order, which may be a narrow update (a notes-only edit).
+ * No update, or any failure, answers no.
  */
-async function mayEditRecord(
+export async function mayEditRecord(
   view: RequestRuntimeView,
-  gateways: CompositionGateways,
+  gateways: Pick<CompositionGateways, 'operationGateway'>,
   entityId: string,
   scope: string | null,
 ): Promise<boolean> {
-  const update = parsePinnedOperationCatalog(
+  const updates = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find(
-    (operation) =>
-      operation.lifecycle === 'active' &&
-      operation.effect.kind === 'updateRecordEffect' &&
-      'entity' in operation.effect &&
-      operation.effect.entity.targetId === entityId,
-  );
-  if (!update) return false;
+  )
+    .filter(
+      (operation) =>
+        operation.lifecycle === 'active' &&
+        operation.effect.kind === 'updateRecordEffect' &&
+        'entity' in operation.effect &&
+        operation.effect.entity.targetId === entityId,
+    )
+    .map((operation) => operation.operationId);
+  if (updates.length === 0) return false;
   try {
     return (
       (await gateways.operationGateway.previewTaskEligibility(
         view,
-        [update.operationId],
+        updates,
         scope,
       )) === 'eligible'
     );
@@ -3662,6 +3669,12 @@ async function submitTaskStage(
         candidate.actionId === submission.compositionAction,
     );
     if (!journal) return say('This task is no longer unfinished.');
+    // BATCH-249B (P2): a Task touched in the last two minutes may still be
+    // running; the database refuses its Dismiss too.
+    const running = () =>
+      say(
+        `${journal.label} is still running. Nothing was dismissed; if it does not finish, try again in a few minutes.`,
+      );
     const mayEdit = journal.startedByMe
       ? false
       : await mayEditRecord(view, gateways, record.entityId, scope);
@@ -3672,6 +3685,7 @@ async function submitTaskStage(
     const list = (labels: readonly string[]) =>
       labels.length ? labels.map((label) => h(label)).join(', ') : 'none';
     const back = `<p><a href="${h(url.pathname + url.search)}">Back to the record</a></p>`;
+    if (journal.running) return running();
     if (submission.taskStage === 'dismiss') {
       const done = journal.runLabels.slice(0, journal.nextRun);
       const remaining = journal.runLabels.slice(journal.nextRun);
@@ -3691,7 +3705,14 @@ async function submitTaskStage(
         (await gateways.viewer?.displayName(view as never).catch(() => null)) ??
           null,
       )
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        error instanceof Error &&
+        'reason' in error &&
+        error.reason === 'running'
+          ? ('running' as const)
+          : undefined,
+      );
+    if (dismissed === 'running') return running();
     if (dismissed === undefined)
       return say(
         'The task could not be dismissed. Nothing changed; try again.',
@@ -5318,6 +5339,7 @@ export interface TaskJournalGateway {
       readonly runCount: number;
       readonly uncertain: boolean;
       readonly started: boolean;
+      readonly running: boolean;
     }[]
   >;
 }
@@ -5394,11 +5416,12 @@ function renderTaskJournals(
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><button name="taskStage" value="finish">${h(`Finish ${journal.label}`)}</button></form>`
           : `<p>Only ${h(who)} can finish it.</p>`;
       // TASKS-SURVIVE-3 (M3): the starter, or anyone who may edit the record.
+      // BATCH-249B (P2): never while the Task may still be running.
       const dismiss =
-        journal.startedByMe || mayEdit
+        !journal.running && (journal.startedByMe || mayEdit)
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><input type="hidden" name="taskJournal" value="${h(journal.journalId)}"><button class="secondary-action" name="taskStage" value="dismiss">${h(`Dismiss ${journal.label}`)}</button></form>`
           : '';
-      return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and did not finish.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
+      return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
     })
     .join('');
 }

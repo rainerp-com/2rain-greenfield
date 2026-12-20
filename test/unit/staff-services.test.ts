@@ -375,4 +375,32 @@ test('a composition without the worker says that nothing goes live until one run
   );
   assert.equal(noWorkerNotice(['worker']), undefined);
   assert.equal(noWorkerNotice(['identity', 'erp', 'worker']), undefined);
+  // BATCH-249B: the retention sweeps run in the worker, so they stop too.
+  assert.match(
+    noWorkerNotice(['identity', 'erp']) ?? '',
+    /retention sweeps of confirmation grants and Task journals do not run/u,
+  );
+});
+
+// BATCH-249B: a workflow worker login that cannot connect stops the sweeps
+// with one plain line; the activation worker is not stopped.
+test('a sweep login that cannot connect is reported once and the worker runs on without the sweeps', async () => {
+  const { openStaffSweepsOrNone } = await import(
+    '../../apps/api/src/staff-sweeps.js'
+  );
+  const lines: string[] = [];
+  const sweeps = await openStaffSweepsOrNone(
+    'postgres://publisher@db/erp',
+    undefined,
+    (line) => lines.push(line),
+    () => Promise.reject(new Error('password authentication failed')),
+  );
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0]!,
+    /^STAFF_SWEEPS_UNAVAILABLE .*retention sweeps .* do not run.*password authentication failed.*activation worker runs on/u,
+  );
+  await sweeps.poll(() => assert.fail('a sweep ran without its login'));
+  await sweeps.close();
+  assert.equal(lines.length, 1);
 });

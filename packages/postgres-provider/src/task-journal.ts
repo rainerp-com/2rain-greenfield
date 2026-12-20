@@ -63,6 +63,11 @@ export interface TaskJournalStatus {
   readonly uncertain: boolean;
   /** A step's input was written: a new Task on this record and action waits. */
   readonly started: boolean;
+  /**
+   * BATCH-249B (P2): touched in the last two minutes, so its process may
+   * still be running a step: no Dismiss (the database refuses it too).
+   */
+  readonly running: boolean;
 }
 
 /** What a Dismiss wrote to the audit line, by step label. */
@@ -78,7 +83,12 @@ export class TaskJournalRefusal extends Error {
   override readonly name = 'TaskJournalRefusal';
   constructor(
     readonly reason:
-      'tooLarge' | 'limit' | 'started' | 'refused' | 'unavailable',
+      | 'tooLarge'
+      | 'limit'
+      | 'started'
+      | 'running'
+      | 'refused'
+      | 'unavailable',
   ) {
     super(`task journal ${reason}`);
   }
@@ -93,7 +103,9 @@ function refusal(error: unknown): TaskJournalRefusal {
         ? 'limit'
         : message === 'taskJournal.started'
           ? 'started'
-          : message === 'taskJournal.refused'
+          : message === 'taskJournal.running'
+            ? 'running'
+            : message === 'taskJournal.refused'
             ? 'refused'
             : 'unavailable',
   );
@@ -242,7 +254,8 @@ export function createTaskJournal(pool: Pool) {
     /**
      * TASKS-SURVIVE-3 (M3): the starter, or a person the caller found may
      * edit the record, dismisses an unfinished Task. Null when there is no
-     * such unfinished journal or the person may not dismiss it.
+     * such unfinished journal or the person may not dismiss it. Throws a
+     * `TaskJournalRefusal('running')` while the Task may still be running.
      */
     async dismiss(
       view: RequestRuntimeView,
@@ -287,6 +300,7 @@ export function createTaskJournal(pool: Pool) {
               run_count: number;
               uncertain: boolean;
               started: boolean;
+              running: boolean;
             }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
           ).rows,
       );
@@ -304,6 +318,7 @@ export function createTaskJournal(pool: Pool) {
         runCount: row.run_count,
         uncertain: row.uncertain,
         started: row.started,
+        running: row.running,
       }));
     },
   });

@@ -69,14 +69,15 @@ export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;
 
 /**
  * HARDEN-1 r2 M1: with no worker in this composition nothing approved goes
- * live; the supervisor says so at start (the default starts none).
+ * live; the supervisor says so at start (the default starts none). BATCH-249B:
+ * nor do the retention sweeps, which run in the worker.
  */
 export function noWorkerNotice(
   services: readonly StaffService[],
 ): string | undefined {
   return services.includes('worker')
     ? undefined
-    : 'STAFF_SERVICES_NO_WORKER no staff worker in this composition: approved designs and requested reviews wait, and nothing goes live, until STAFF_SERVICES=worker runs under its own account';
+    : 'STAFF_SERVICES_NO_WORKER no staff worker in this composition: approved designs and requested reviews wait, and nothing goes live, until STAFF_SERVICES=worker runs under its own account; the retention sweeps of confirmation grants and Task journals do not run either';
 }
 
 /** HARDEN-1: the supervisor's refusal; its message names settings, never values. */
