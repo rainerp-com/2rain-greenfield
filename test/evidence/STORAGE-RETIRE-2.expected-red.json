@@ -72,7 +72,7 @@
     },
     {
       "name": "application-refuses-undeclared-option",
-      "claim": "Claim 7 (M3): the database check may admit an option a refused change added, so the application is the guard: the interpreter, which every form, API, import, workflow and AI write runs through, refuses an option the live release does not declare. The mutant accepts any text.",
+      "claim": "Claim 7 (M3): the database check may admit an option a refused change added, so the application is the guard: the interpreter, which every form, API, import, workflow and AI write runs through, refuses an option the live release does not declare. The mutant accepts any text; the undeclared option then reaches the database and only its CHECK (sqlstate 23514) stops it, the guard a refused change can widen.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      valid = typeof value === 'string' && field.enumOptionIds.includes(value);\n",
       "replacement": "      valid = typeof value === 'string';\n",
@@ -84,7 +84,7 @@
         {
           "file": "test/postgres/module-runtime.test.ts",
           "name": "metamorphic random namespace executes the compiled declared-semantics contract without module code",
-          "expected": "Missing expected rejection"
+          "expected": "sqlstate=23514"
         }
       ]
     }
