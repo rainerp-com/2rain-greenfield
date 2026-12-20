@@ -113,8 +113,10 @@ test('2025c-shaped data is refused with one plain operator sentence', async () =
         : p.offsetMinutes,
   }));
   const stale = { query: async () => ({ rows }) } as never;
+  const problem = await postgresZoneDataProblem(stale);
+  assert.ok(problem, 'PostgreSQL data with the 2026b Edmonton rule passed');
   assert.match(
-    (await postgresZoneDataProblem(stale))!,
+    problem,
     /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z/u,
   );
   await assert.rejects(assertZoneDataCurrent(stale), {
@@ -295,4 +297,31 @@ test('readiness reports out-of-date zone data by name, with the operator sentenc
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('every Node that CI or the product starts reads the vendored zone data', () => {
+  for (const workflow of [
+    '.github/workflows/ci.yml',
+    '.github/workflows/evidence.yml',
+    '.github/workflows/main-evidence.yml',
+  ])
+    assert.match(
+      readFileSync(workflow, 'utf8'),
+      /^env:\n(?: {2}.*\n)*? {2}ICU_TIMEZONE_FILES_DIR: \$\{\{ github\.workspace \}\}\/zone-data\/icu\n/mu,
+      `${workflow} does not point the pinned Node at zone-data/icu`,
+    );
+  const scripts = (path: string) =>
+    (
+      JSON.parse(readFileSync(path, 'utf8')) as {
+        scripts: Record<string, string>;
+      }
+    ).scripts;
+  assert.match(
+    scripts('package.json').start!,
+    /^ICU_TIMEZONE_FILES_DIR=zone-data\/icu /u,
+  );
+  assert.match(
+    scripts('apps/api/package.json').dev!,
+    /^ICU_TIMEZONE_FILES_DIR=\.\.\/\.\.\/zone-data\/icu /u,
+  );
 });

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "TIME-ZONE-DATA-1",
+  "entries": [
+    {
+      "name": "zone-guard-postgres-offsets",
+      "claim": "PostgreSQL zone data older than current IANA data cannot pass the start or readiness check.",
+      "file": "packages/postgres-provider/src/zone-data-guard.ts",
+      "original": "    if (minutes === probe.offsetMinutes) continue;",
+      "replacement": "    continue;",
+      "test": {
+        "files": [
+          "test/unit/zone-data-guard.test.ts"
+        ],
+        "namePattern": "2025c-shaped data is refused with one plain operator sentence|readiness reports out-of-date zone data by name, with the operator sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "2025c-shaped data is refused with one plain operator sentence",
+          "expected": "PostgreSQL data with the 2026b Edmonton rule passed"
+        },
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "readiness reports out-of-date zone data by name, with the operator sentence",
+          "expected": "200 !== 503"
+        }
+      ]
+    },
+    {
+      "name": "zone-guard-node-offsets",
+      "claim": "Node zone data giving an old offset is refused by naming the zone and both offsets.",
+      "file": "packages/postgres-provider/src/zone-data-guard.ts",
+      "original": "      if (seconds === probe.offsetMinutes * 60) continue;",
+      "replacement": "      continue;",
+      "test": {
+        "files": [
+          "test/unit/zone-data-guard.test.ts"
+        ],
+        "namePattern": "2025c-shaped data is refused with one plain operator sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "2025c-shaped data is refused with one plain operator sentence",
+          "expected": "zone data 2025c\\) is older than IANA 2026c"
+        }
+      ]
+    },
+    {
+      "name": "zone-data-ci-route",
+      "claim": "CI runs the pinned Node on the vendored current zone data, so bookings typed in Edmonton are converted at UTC-6.",
+      "file": ".github/workflows/ci.yml",
+      "original": "  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/zone-data-guard.test.ts"
+        ],
+        "namePattern": "every Node that CI or the product starts reads the vendored zone data"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "every Node that CI or the product starts reads the vendored zone data",
+          "expected": "ci.yml does not point the pinned Node at zone-data/icu"
+        }
+      ]
+    },
+    {
+      "name": "zone-conversion-edmonton-offset",
+      "claim": "A booking typed as 10:00 in Edmonton in January 2027 is stored at 16:00Z (UTC-6), not an hour off.",
+      "file": "packages/canonical-model/src/date-time-field.ts",
+      "original": "      instantMs: local - offsetSeconds * 1000,",
+      "replacement": "      instantMs: local - (offsetSeconds - 3600) * 1000,",
+      "test": {
+        "files": [
+          "test/unit/zone-data-guard.test.ts"
+        ],
+        "namePattern": "a booking typed in January 2027 resolves to the current offsets and reads back unchanged"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "a booking typed in January 2027 resolves to the current offsets and reads back unchanged",
+          "expected": "instant: '2027-01-15T17:00:00.000Z'"
+        }
+      ]
+    }
+  ]
+}
