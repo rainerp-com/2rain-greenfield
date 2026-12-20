@@ -5,6 +5,7 @@
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
+import { redeclareLineStock } from './line-stock-edit.js';
 import {
   MOVE_KIND_SENTENCES,
   rederiveHoldsForMeanings,
@@ -48,6 +49,26 @@ export function extendLifecycle(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
 ): Outcome | null {
+  // HOLD-EDIT-1: a record type that takes stock has every fact its binding
+  // derives from the lifecycle derived again after the lifecycle changes,
+  // with the owner's answer (`stock`) on what each move does to held stock.
+  const takesStock = list(authored, 'operations').some(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
+        patch.entity,
+  );
+  if (!takesStock && !patch.stock) return extendLifecycleShape(authored, patch);
+  const before = structuredClone(authored);
+  const shaped = extendLifecycleShape(authored, patch);
+  if (shaped) return shaped;
+  return redeclareLineStock(authored, before, patch.entity, patch.stock);
+}
+
+function extendLifecycleShape(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'extendLifecycle' }>,
+): Outcome | null {
   const entity = list(authored, 'entities').find(
     (candidate) => candidate.entityId === patch.entity,
   );
@@ -83,6 +104,9 @@ export function extendLifecycle(
       );
     const said = declareMeanings(authored, machine, patch.meanings);
     if (said) return said;
+    // HOLD-EDIT-1: with the owner's stock answer in the same change, the
+    // hold is derived once, from that answer.
+    if (patch.stock) return null;
     const held = rederiveHoldsForMeanings(authored, patch.entity);
     return held ? refusal('CUSTOMIZE_LINE_STOCK_INVALID', held) : null;
   }
@@ -254,7 +278,10 @@ export function extendLifecycle(
   // Review M1: a new action ticked as cancelling joins every hold's release
   // moves, derived again as the meanings path does, so apply and compile
   // agree.
-  if (patch.transitions.some((transition) => transition.cancels)) {
+  if (
+    !patch.stock &&
+    patch.transitions.some((transition) => transition.cancels)
+  ) {
     const held = rederiveHoldsForMeanings(authored, patch.entity);
     if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
   }

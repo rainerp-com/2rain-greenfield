@@ -286,6 +286,11 @@ function holdWalk(
   operations: readonly Record<string, unknown>[],
   placeMoves: readonly string[],
   releaseMoves: readonly string[],
+  /**
+   * HOLD-EDIT-1: the pairs to start from; by default the starting state
+   * holding nothing (a new record).
+   */
+  starts?: readonly HoldStep[],
 ): Map<string, { step: HoldStep; by: string | null; from: string | null }> {
   const seen = new Map<
     string,
@@ -295,9 +300,12 @@ function holdWalk(
   const initial = target(machine.initialState);
   if (initial === undefined) return seen;
   const moves = lifecycleMoves(machine, operations);
-  const first: HoldStep = { state: initial, held: false };
-  seen.set(stepKey(first), { step: first, by: null, from: null });
-  const queue = [first];
+  const queue: HoldStep[] = [];
+  for (const first of starts ?? [{ state: initial, held: false }]) {
+    if (seen.has(stepKey(first))) continue;
+    seen.set(stepKey(first), { step: first, by: null, from: null });
+    queue.push(first);
+  }
   while (queue.length) {
     const at = queue.shift()!;
     for (const m of moves) {
@@ -349,16 +357,47 @@ export function lineStockUnheldTakePath(
   placeMoves: readonly string[],
   releaseMoves: readonly string[],
   takeStates: readonly string[],
-): { readonly state: string; readonly moves: readonly string[] } | null {
-  const walk = holdWalk(machine, operations, placeMoves, releaseMoves);
+  /**
+   * HOLD-EDIT-1: where records may stand now (`lineStockReachableSteps`
+   * under the rule in force); by default a new record. The answer then
+   * also names the step the way starts from.
+   */
+  starts?: readonly LineStockStep[],
+): {
+  readonly state: string;
+  readonly moves: readonly string[];
+  readonly start: LineStockStep;
+} | null {
+  const walk = holdWalk(machine, operations, placeMoves, releaseMoves, starts);
   for (const [key, entry] of walk) {
     if (entry.step.held || !takeStates.includes(entry.step.state)) continue;
     const moves: string[] = [];
-    for (let at = walk.get(key); at?.by != null; at = walk.get(at.from!))
-      moves.unshift(at.by);
-    return { state: entry.step.state, moves };
+    let at = walk.get(key);
+    for (; at?.by != null; at = walk.get(at.from!)) moves.unshift(at.by);
+    return { state: entry.step.state, moves, start: at!.step };
   }
   return null;
+}
+
+/** HOLD-EDIT-1: a step a record can stand at, and whether it holds there. */
+export type LineStockStep = HoldStep;
+
+/**
+ * HOLD-EDIT-1: every (state, holding) pair a record can stand at under the
+ * declared hold, from its starting state (the pairs rule B walks). A change
+ * to the hold checks rule B(i) again from each of these: a record standing
+ * at one when the change goes live keeps what it holds, and its next move
+ * follows the new rule.
+ */
+export function lineStockReachableSteps(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  placeMoves: readonly string[],
+  releaseMoves: readonly string[],
+): LineStockStep[] {
+  return [
+    ...holdWalk(machine, operations, placeMoves, releaseMoves).values(),
+  ].map(({ step }) => step);
 }
 
 /**

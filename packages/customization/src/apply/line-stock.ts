@@ -461,15 +461,36 @@ function approvalGateProblem(
   patch: DeclareLineStock,
   recordLabel: string,
 ): string | null {
-  const operations = list(authored, 'operations');
-  const inStates = patch.take.when === 'button' ? patch.take.inStates : [];
-  const gate = lineStockApprovalGate(
-    operations,
+  return stockGateProblem(
+    authored,
     machine,
-    inStates,
+    patch.take.when === 'button' ? patch.take.inStates : [],
     patch.hold?.on ?? [],
+    patch.beforeApproval,
+    recordLabel,
   );
-  const named = patch.beforeApproval;
+}
+
+/**
+ * The approval check on the take steps, hold moves and the names the owner
+ * allowed before the approval (HOLD-EDIT-1: shared by a fresh declaration
+ * and an edit of an existing one). The sentence, or null.
+ */
+export function stockGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  inStates: readonly string[] | undefined,
+  holdOn: readonly string[],
+  named:
+    | {
+        readonly take?: readonly string[] | undefined;
+        readonly hold?: readonly string[] | undefined;
+      }
+    | undefined,
+  recordLabel: string,
+): string | null {
+  const operations = list(authored, 'operations');
+  const gate = lineStockApprovalGate(operations, machine, inStates, holdOn);
   if (!gate.approval)
     return named?.take?.length || named?.hold?.length
       ? LINE_STOCK_SENTENCES.noApproval(recordLabel)
@@ -1119,7 +1140,7 @@ function mint(
 }
 
 /** The record's live moves, each with the state it enters. */
-function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
+export function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
   const into = new Map(
     ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
       String(t.transitionId),
@@ -1141,7 +1162,7 @@ function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
 }
 
 /** An operation's label, for a plain sentence. */
-function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
+export function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
   return String(
     list(authored, 'operations').find((o) => o.operationId === operationId)
       ?.label ?? operationId,
@@ -1224,7 +1245,7 @@ function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
 }
 
 /** Every active move into the record's initial state (the reopen moves). */
-function reopenMoves(work: Json, entityId: string): string[] {
+export function reopenMoves(work: Json, entityId: string): string[] {
   const machine = list(work, 'stateMachines').find(
     (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
   );
