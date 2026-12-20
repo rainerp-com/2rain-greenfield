@@ -55,18 +55,18 @@
     },
     {
       "name": "upgrade-staged-once",
-      "claim": "Staging a drafted upgrade twice at the same live pointer and fence returns the one existing preparation, never a second decision (repeated release decision).",
+      "claim": "Staging a drafted upgrade twice at the same live pointer and fence returns the one existing preparation, never a second decision (repeated release decision). Observed on the no-storage branch; on the storage branch a second storage preparation is already refused downstream.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "        if (existing.rows[0])\n          return {",
       "replacement": "        if (existing.rows[0] && false)\n          return {",
       "test": {
-        "files": ["test/postgres/staff-approver-raise.test.ts"]
+        "files": ["test/postgres/staff-second-approver.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/staff-approver-raise.test.ts",
-          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
-          "expected": "staging twice gave 2 decisions"
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "the worker did not stage the upgrade once"
         }
       ]
     },
