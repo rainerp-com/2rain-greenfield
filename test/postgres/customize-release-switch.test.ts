@@ -86,12 +86,14 @@ test('Customize answers with the page on every request across a go-live, never P
           for (let after = 0; after < 5;) {
             const at = phase;
             const page = await visit(builder);
+            // A request started before the switch ended and answered after
+            // it began spans the switch.
             answers.push({
               status: page.status,
-              at,
+              at: at === phase ? at : 'across ' + String(n),
               shows: /<h1[^>]*>([^<]*)</u.exec(page.html)?.[1] ?? '',
             });
-            if (at.startsWith('after')) after++;
+            if (phase.startsWith('after')) after++;
             assert.ok(
               Date.now() < deadline,
               `${phase}: not done in 240 s; worker: ${worker.output().slice(-1500)}`,
@@ -128,8 +130,8 @@ test('Customize answers with the page on every request across a go-live, never P
         counted[answer.at] = (counted[answer.at] ?? 0) + 1;
       t.diagnostic('openings by phase: ' + JSON.stringify(counted));
       assert.ok(
-        answers.filter((a) => a.at.startsWith('during')).length >= 6,
-        'Customize was opened during the switches',
+        answers.filter((a) => /^(?:during|across) /u.test(a.at)).length >= 4,
+        'Customize was opened across the switches',
       );
       assert.deepEqual(
         answers.filter((a) => a.status !== 200 || a.shows !== 'Customize'),

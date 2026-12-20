@@ -118,9 +118,9 @@ test('Decisions holds no release lock after a title read', async () => {
         (row) => row.kind === 'customize',
       );
       assert.equal(rows.length, count, 'every pending design is listed');
-      assert.match(
+      assert.equal(
         rows[0]!.label,
-        /^Bill 1: new record types? and \d+ more changes?$/u,
+        'Bill 1, Payment 1 and Allocation 1: new record types and 12 more changes',
       );
       assert.deepEqual(
         between,
