@@ -91,11 +91,23 @@ test('staff_selected_grants keeps a by-name permission out of "all" and matches 
       await resolveGrants(marked, [READ]),
       await resolveGrants(plain, [READ]),
     );
-    // "all" loses exactly the marked permission, nothing else.
+    // "all" loses exactly the marked record type's permissions (owner
+    // ruling 4: the mark covers the record type), nothing else.
     const markedAll = await resolveGrants(marked, 'all');
     const plainAll = await resolveGrants(plain, 'all');
+    const family = new Set(
+      (marked.permissions as Json[])
+        .filter((p) => p.byNameOnly === true)
+        .map((p) => String(p.permissionId)),
+    );
+    assert.ok(family.has(READ) && family.size >= 5, [...family].join(', '));
+    for (const id of family)
+      assert.ok(
+        id.startsWith('northstar.app:permission.custom_example_'),
+        `the mark reached ${id}`,
+      );
     assert.deepEqual(
-      plainAll.filter(([p]) => p !== READ),
+      plainAll.filter(([p]) => !family.has(p)),
       markedAll,
     );
 
