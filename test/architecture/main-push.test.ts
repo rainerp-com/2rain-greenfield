@@ -89,7 +89,7 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
   );
   assert.match(
     ci,
-    /tier: \$\{\{ steps\.reuse\.outputs\.tier \|\| steps\.select\.outputs\.tier \}\}/u,
+    /tier: \$\{\{ steps\.reuse\.outputs\.tier \|\| steps\.records_reuse\.outputs\.tier \|\| steps\.select\.outputs\.tier \}\}/u,
   );
   assert.match(ci, /node \.github\/scripts\/main-push-reuse\.mjs/u);
   // Security, quality and architecture do not depend on the tier being full.

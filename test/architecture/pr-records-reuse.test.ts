@@ -1,0 +1,639 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test, { type TestContext } from 'node:test';
+import ts from 'typescript';
+
+import { reachabilityProducers } from '../helpers/reachability-producers.ts';
+
+// CI-SPEED-3: a pull request whose newest commits change only packet records
+// reuses the green full run of an earlier head. Every case uses a scratch git
+// repository and recorded GitHub answers; nothing touches the network.
+
+type Git = (...args: string[]) => string;
+type Decision = {
+  reuse: boolean;
+  reason?: string;
+  runId?: number;
+  previousHead?: string;
+  mergeSha?: string;
+};
+type Module = {
+  decide: (input: object) => Promise<Decision>;
+  runGit: (cwd: string) => Git;
+  executedFull: (run: object, sha: string, jobs: object[]) => boolean;
+};
+const load = async () =>
+  (await import(
+    pathToFileURL(resolve('.github/scripts/pr-records-reuse.mjs')).href
+  )) as Module;
+const loadShared = async () =>
+  (await import(
+    pathToFileURL(resolve('.github/scripts/main-push-reuse.mjs')).href
+  )) as { reuseOutputs: (id: number) => string };
+
+const REPO = 'owner/repo';
+const record = 'docs/execution/packets/LANE-1.md';
+
+function world(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-speed-3-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const raw = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const write = (path: string, body: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), body);
+  };
+  const commit = (message: string, edit: () => void) => {
+    edit();
+    raw('add', '-A');
+    raw('commit', '-q', '--allow-empty', '-m', message);
+    return raw('rev-parse', 'HEAD');
+  };
+  const merge = (base: string, head: string) => {
+    raw('checkout', '-q', '--detach', base);
+    raw('merge', '-q', '--no-ff', '--no-edit', head);
+    return raw('rev-parse', 'HEAD');
+  };
+  raw('init', '-qb', 'main');
+  raw('config', 'user.name', 'Fixture');
+  raw('config', 'user.email', 'fixture@example.invalid');
+  raw('config', 'core.fileMode', 'true');
+  const base = commit('base', () => {
+    write('.github/workflows/ci.yml', 'name: CI\n');
+    write('src/a.ts', 'export const a = 1;\n');
+    write(record, '# LANE-1\nCI tier: pending full\n');
+  });
+  raw('checkout', '-q', '-b', 'packet/LANE-1');
+  const previous = commit('code', () =>
+    write('src/a.ts', 'export const a = 2;\n'),
+  );
+  return { dir, raw, write, commit, merge, base, previous };
+}
+
+const jobsFor = (merge: string, overrides: object[] = []) => [
+  { name: 'Select CI tier and covered tests', conclusion: 'success' },
+  { name: 'Clean install, quality, and build', conclusion: 'success' },
+  { name: 'PostgreSQL (shard 1)', conclusion: 'success' },
+  { name: 'Browser', conclusion: 'success' },
+  { name: 'Run full CI on the selected commit', conclusion: 'skipped' },
+  {
+    name: 'Cancel the run after a quality, unit, unit-walkthroughs, node-suites, language-coverage or architecture failure',
+    conclusion: 'skipped',
+  },
+  { name: `Executed-file reachability (full ${merge})`, conclusion: 'success' },
+  { name: 'CI gate', conclusion: 'success' },
+  ...overrides,
+];
+
+const fullRun = (merge: string, headSha: string, changes: object = {}) => ({
+  id: 41,
+  run_attempt: 1,
+  event: 'workflow_dispatch',
+  status: 'completed',
+  conclusion: 'success',
+  head_sha: headSha,
+  display_title: `CI full · ${merge}`,
+  html_url: 'https://github.com/owner/repo/actions/runs/41',
+  ...changes,
+});
+
+// Recorded answers: run listings by head SHA, merge commits by SHA and the
+// jobs of attempt 1. Anything else is an error, as an HTTP failure would be.
+function recorded({
+  runs = {},
+  commits = {},
+  jobs = {},
+}: {
+  runs?: Record<string, object[]>;
+  commits?: Record<string, string[] | 'gone'>;
+  jobs?: Record<number, object[]>;
+}) {
+  return async (path: string) => {
+    let match =
+      /^actions\/workflows\/ci\.yml\/runs\?head_sha=([0-9a-f]{40})&event=workflow_dispatch&status=completed&per_page=100$/u.exec(
+        path,
+      );
+    if (match) return { workflow_runs: runs[match[1]!] ?? [] };
+    match = /^git\/commits\/([0-9a-f]{40})$/u.exec(path);
+    if (match) {
+      const parents = commits[match[1]!];
+      if (!parents || parents === 'gone') throw new Error('HTTP 404');
+      return { sha: match[1], parents: parents.map((sha) => ({ sha })) };
+    }
+    match =
+      /^actions\/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100&page=1$/u.exec(
+        path,
+      );
+    if (match && jobs[Number(match[1])])
+      return { jobs: jobs[Number(match[1])] };
+    throw new Error(`HTTP 404 ${path}`);
+  };
+}
+
+async function decideAt(
+  w: ReturnType<typeof world>,
+  {
+    head,
+    base = w.base,
+    get,
+    eventName = 'pull_request',
+    ref = 'refs/pull/7/merge',
+    fork = false,
+    plan = { tier: 'full', promote: 'true' },
+    inputs,
+  }: {
+    head: string;
+    base?: string;
+    get: (path: string) => Promise<unknown>;
+    eventName?: string;
+    ref?: string;
+    fork?: boolean;
+    plan?: { tier: string; promote: string };
+    inputs?: object;
+  },
+) {
+  const { decide, runGit } = await load();
+  w.merge(base, head);
+  return decide({
+    env: {
+      GITHUB_EVENT_NAME: eventName,
+      GITHUB_REF: ref,
+      GITHUB_REPOSITORY: REPO,
+    },
+    event: {
+      ...(inputs ? { inputs } : {}),
+      pull_request: {
+        head: { sha: head, repo: { full_name: fork ? 'fork/repo' : REPO } },
+        base: { sha: base },
+      },
+    },
+    plan,
+    git: runGit(w.dir),
+    get,
+  });
+}
+
+// The standard source: P's full dispatch, its merge commit and its jobs.
+function sourceFor(w: ReturnType<typeof world>, runChanges: object = {}) {
+  const mergePrev = w.merge(w.base, w.previous);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const run = fullRun(mergePrev, w.previous, runChanges);
+  return {
+    mergePrev,
+    run,
+    answers: {
+      runs: { [w.previous]: [run] },
+      commits: { [mergePrev]: [w.base, w.previous] },
+      jobs: { 41: jobsFor(mergePrev) },
+    },
+  };
+}
+
+const recordEdit = (w: ReturnType<typeof world>, text = 'CI tier: full x\n') =>
+  w.commit('record', () => w.write(record, `# LANE-1\n${text}`));
+
+test('a records-only head reuses the full run of the previous head, and a chain walks back to it', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev } = sourceFor(w);
+  const head = recordEdit(w);
+  const first = await decideAt(w, { head, get: recorded(answers) });
+  assert.equal(first.reuse, true, first.reason);
+  assert.equal(first.runId, 41);
+  assert.equal(first.previousHead, w.previous);
+  assert.equal(first.mergeSha, mergePrev);
+  // The run at `head` reused, so it is no source; the next head walks past it.
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const next = recordEdit(w, 'CI tier: full y\n');
+  const chained = await decideAt(w, { head: next, get: recorded(answers) });
+  assert.equal(chained.reuse, true, chained.reason);
+  assert.equal(chained.previousHead, w.previous);
+});
+
+test('a source dispatched from the base binds through the merge commit parents', async (t) => {
+  const w = world(t);
+  const { mergePrev, answers } = sourceFor(w);
+  const head = recordEdit(w);
+  const run = fullRun(mergePrev, w.base);
+  const decision = await decideAt(w, {
+    head,
+    get: recorded({ ...answers, runs: { [w.base]: [run] } }),
+  });
+  assert.equal(decision.reuse, true, decision.reason);
+});
+
+test('a fork, the queue, main and an explicit full request never reuse', async (t) => {
+  const w = world(t);
+  const { answers } = sourceFor(w);
+  const head = recordEdit(w);
+  const get = recorded(answers);
+  const cases: [string, object][] = [
+    ['fork', { fork: true }],
+    [
+      'queue',
+      {
+        eventName: 'merge_group',
+        ref: 'refs/heads/gh-readonly-queue/main/pr-7',
+      },
+    ],
+    ['queue branch', { ref: 'refs/heads/gh-readonly-queue/main/pr-7' }],
+    ['main push', { eventName: 'push', ref: 'refs/heads/main' }],
+    ['main ref', { ref: 'refs/heads/main' }],
+    [
+      'dispatch',
+      { eventName: 'workflow_dispatch', ref: 'refs/heads/packet/LANE-1' },
+    ],
+    ['explicit full', { inputs: { tier: 'full' } }],
+    ['quick plan', { plan: { tier: 'quick', promote: 'false' } }],
+  ];
+  for (const [label, options] of cases) {
+    const decision = await decideAt(w, { head, get, ...options });
+    assert.equal(decision.reuse, false, `${label} reused`);
+  }
+});
+
+test('a rename, deletion, symlink, executable mode or other path never reuses', async (t) => {
+  const w = world(t);
+  const { answers } = sourceFor(w);
+  const get = recorded(answers);
+  const variants: [string, () => void][] = [
+    [
+      'symlink',
+      () =>
+        symlinkSync('LANE-1.md', join(w.dir, 'docs/execution/packets/LINK.md')),
+    ],
+    ['executable mode', () => chmodSync(join(w.dir, record), 0o755)],
+    ['rename', () => w.raw('mv', record, 'docs/execution/packets/LANE-2.md')],
+    ['deletion', () => unlinkSync(join(w.dir, record))],
+    ['nested record', () => w.write('docs/execution/packets/sub/X.md', 'x\n')],
+    ['other document', () => w.write('docs/execution/ledger.md', 'x\n')],
+    ['code', () => w.write('src/a.ts', 'export const a = 3;\n')],
+    [
+      'non-Markdown record',
+      () => w.write('docs/execution/packets/X.json', '{}\n'),
+    ],
+  ];
+  for (const [label, edit] of variants) {
+    w.raw('checkout', '-q', '-f', 'packet/LANE-1');
+    w.raw('reset', '-q', '--hard', w.previous);
+    const head = w.commit(label, edit);
+    const decision = await decideAt(w, { head, get });
+    assert.equal(decision.reuse, false, `${label} reused`);
+  }
+  // A records-only commit on top of a bad one does not reach back past it.
+  w.raw('checkout', '-q', '-f', 'packet/LANE-1');
+  w.raw('reset', '-q', '--hard', w.previous);
+  w.commit('mode', () => chmodSync(join(w.dir, record), 0o755));
+  const head = w.commit('record', () =>
+    w.write('docs/execution/packets/B.md', 'b\n'),
+  );
+  const decision = await decideAt(w, { head, get });
+  assert.equal(decision.reuse, false, 'reached past an executable record');
+});
+
+test('a moved base, a force-push or a merge commit in between never reuses', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev } = sourceFor(w);
+  const head = recordEdit(w);
+  // Moved base: main gained a commit; the old merge commit joined the old base.
+  w.raw('checkout', '-q', 'main');
+  const moved = w.commit('main moved', () => w.write('src/b.ts', 'b\n'));
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const movedDecision = await decideAt(w, {
+    head,
+    base: moved,
+    get: recorded(answers),
+  });
+  assert.equal(movedDecision.reuse, false, 'moved base reused');
+  // Force-push: a new history whose records-only tip sits on another code
+  // commit. A base-dispatched run of the old head binds to the old head only.
+  w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.base);
+  const rewritten = w.commit('code again', () =>
+    w.write('src/a.ts', 'export const a = 4;\n'),
+  );
+  const forced = recordEdit(w);
+  const forcedDecision = await decideAt(w, {
+    head: forced,
+    get: recorded({
+      ...answers,
+      runs: { [w.previous]: [], [w.base]: [fullRun(mergePrev, w.base)] },
+    }),
+  });
+  assert.equal(forcedDecision.reuse, false, 'force-pushed head reused');
+  assert.notEqual(rewritten, w.previous);
+  // A merge commit between P and H (records only) ends the walk.
+  w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.previous);
+  w.raw('checkout', '-q', '-b', 'side', w.previous);
+  w.commit('side record', () => w.write('docs/execution/packets/S.md', 's\n'));
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  w.raw('merge', '-q', '--no-ff', '--no-edit', 'side');
+  const afterMerge = recordEdit(w);
+  const mergeDecision = await decideAt(w, {
+    head: afterMerge,
+    get: recorded(answers),
+  });
+  assert.equal(mergeDecision.reuse, false, 'merge commit in between reused');
+});
+
+test('a spoofed title from another branch or another ci.yml never reuses', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev, run } = sourceFor(w);
+  const head = recordEdit(w);
+  // A run listed under P whose head is some other branch commit.
+  w.raw('checkout', '-q', '-b', 'spoof', w.base);
+  const spoof = w.commit('spoof ci', () =>
+    w.write('.github/workflows/ci.yml', 'name: CI\njobs: {}\n'),
+  );
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const listed = await decideAt(w, {
+    head,
+    get: recorded({
+      ...answers,
+      runs: { [w.previous]: [{ ...run, head_sha: spoof }] },
+      jobs: {},
+    }),
+  });
+  assert.equal(listed.reuse, false, 'spoofed head reused');
+  // The packet changed ci.yml, so a dispatch from the base ran another
+  // workflow, even though its title and merge parents match.
+  w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.previous);
+  const p2 = w.commit('workflow', () =>
+    w.write('.github/workflows/ci.yml', 'name: CI\n# packet edit\n'),
+  );
+  const m2 = w.merge(w.base, p2);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const h2 = recordEdit(w);
+  const fromBase = await decideAt(w, {
+    head: h2,
+    get: recorded({
+      runs: { [w.base]: [fullRun(m2, w.base)] },
+      commits: { [m2]: [w.base, p2] },
+      jobs: { 41: jobsFor(m2) },
+    }),
+  });
+  assert.equal(fromBase.reuse, false, 'run with another ci.yml reused');
+  assert.match(fromBase.reason ?? '', /another ci\.yml/u);
+  assert.ok(mergePrev);
+});
+
+test('a cancelled, failed, quick, reused or partly skipped source never reuses', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev, run } = sourceFor(w);
+  const head = recordEdit(w);
+  const cases: [string, object, object[]][] = [
+    ['cancelled', { conclusion: 'cancelled' }, jobsFor(mergePrev)],
+    ['failed', { conclusion: 'failure' }, jobsFor(mergePrev)],
+    [
+      'quick title',
+      { display_title: `CI quick · ${mergePrev}` },
+      jobsFor(mergePrev),
+    ],
+    ['pull_request event', { event: 'pull_request' }, jobsFor(mergePrev)],
+    [
+      'partly skipped',
+      {},
+      jobsFor(mergePrev, [
+        { name: 'PostgreSQL (shard 2)', conclusion: 'skipped' },
+      ]),
+    ],
+    [
+      'without full reachability',
+      {},
+      jobsFor(mergePrev).filter((job) => !job.name.startsWith('Executed-file')),
+    ],
+    [
+      'quick reachability',
+      {},
+      jobsFor(mergePrev).map((job) =>
+        job.name.startsWith('Executed-file')
+          ? { ...job, name: `Executed-file reachability (quick ${mergePrev})` }
+          : job,
+      ),
+    ],
+    ['no jobs', {}, []],
+  ];
+  for (const [label, changes, jobs] of cases) {
+    const decision = await decideAt(w, {
+      head,
+      get: recorded({
+        ...answers,
+        runs: { [w.previous]: [{ ...run, ...changes }] },
+        jobs: { 41: jobs },
+      }),
+    });
+    assert.equal(decision.reuse, false, `${label} source reused`);
+  }
+  // A failed bound run is not outvoted by a green one of the same head.
+  const outvoted = await decideAt(w, {
+    head,
+    get: recorded({
+      ...answers,
+      runs: { [w.previous]: [run, { ...run, id: 42, conclusion: 'failure' }] },
+    }),
+  });
+  assert.equal(outvoted.reuse, false, 'red run outvoted');
+  // A run that reused skipped every full-only job, so it can never qualify.
+  const { executedFull } = await load();
+  const reusedJobs = jobsFor(mergePrev).map((job) =>
+    /PostgreSQL|Browser/u.test(job.name)
+      ? { ...job, conclusion: 'skipped' }
+      : job,
+  );
+  assert.equal(
+    executedFull(run, mergePrev, reusedJobs),
+    false,
+    'reused run qualified',
+  );
+});
+
+test('an unreadable merge commit or any lookup error runs normally', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev } = sourceFor(w);
+  const head = recordEdit(w);
+  const gone = await decideAt(w, {
+    head,
+    get: recorded({ ...answers, commits: { [mergePrev]: 'gone' } }),
+  });
+  assert.equal(gone.reuse, false, 'lookup error reused');
+  assert.match(gone.reason ?? '', /lookup failed/u);
+  const jobsDown = await decideAt(w, {
+    head,
+    get: recorded({ ...answers, jobs: {} }),
+  });
+  assert.equal(jobsDown.reuse, false, 'lookup error reused');
+  const listingDown = await decideAt(w, {
+    head,
+    get: async () => {
+      throw new Error('HTTP 502');
+    },
+  });
+  assert.equal(listingDown.reuse, false, 'lookup error reused');
+  assert.match(listingDown.reason ?? '', /HTTP 502/u);
+});
+
+test('reuse only downgrades to quick with no files, and the record readers still run', async () => {
+  const { reuseOutputs } = await loadShared();
+  assert.equal(
+    reuseOutputs(41),
+    'tier=quick\nfiles=[]\nbrowser=false\npromote=false\nreused_run=41\n',
+  );
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(
+    ci,
+    /- id: records_reuse\n {8}if: github\.event_name == 'pull_request'\n/u,
+  );
+  assert.match(
+    ci,
+    /promote: \$\{\{ steps\.records_reuse\.outputs\.promote \|\| steps\.select\.outputs\.promote \}\}/u,
+  );
+  for (const job of [
+    'quality',
+    'unit',
+    'unit-walkthroughs',
+    'node-suites',
+    'architecture',
+    'security',
+  ]) {
+    const block = ci.match(
+      new RegExp(`\\n  ${job}:\\n[\\s\\S]*?\\n    if: ([^\\n]+)`, 'u'),
+    );
+    assert.equal(
+      block?.[1],
+      "needs.select.outputs.promote == 'false'",
+      `${job} does not run on a reused head`,
+    );
+  }
+  // The quality job is where the record tier line is checked on the new head.
+  const quality = ci.slice(ci.indexOf('\n  quality:'), ci.indexOf('\n  unit:'));
+  assert.match(quality, /node scripts\/check-record-ci-tier\.mjs/u);
+  const selectJob = ci.slice(
+    ci.indexOf('\n  select:'),
+    ci.indexOf('\n  promote:'),
+  );
+  assert.doesNotMatch(selectJob, /: write\b/u, 'the lookup token is read-only');
+});
+
+// Condition 6: no test outside the quick jobs reads packet records, so a
+// records-only change cannot alter what a skipped full-only job would see.
+const QUICK_JOBS = new Set([
+  'quality',
+  'unit',
+  'unit-walkthroughs',
+  'node-suites',
+  'architecture',
+  'security',
+]);
+const QUICK_DIRECTORIES = [
+  'test/unit/',
+  'test/architecture/',
+  'test/compiler/',
+  'test/integration/',
+  'test/agent/',
+];
+// Record readers; each runs only in quick jobs and no full-only file imports it.
+// Developer entry points that call them; no CI workflow runs these.
+const RECORD_CALLERS = [
+  'scripts/check-records.sh',
+  'scripts/remerge-packet.sh',
+];
+const RECORD_READERS = [
+  'scripts/check-record-ci-tier.mjs',
+  'scripts/packet-citation.mjs',
+  'scripts/preflight.mjs',
+];
+const READS_RECORDS =
+  /execution['"`]?\s*[,/\\+]\s*['"`]?packets|['"`]packets['"`]/u;
+
+function codeOf(path: string) {
+  const text = readFileSync(path, 'utf8');
+  if (path.endsWith('.sh'))
+    return text
+      .split('\n')
+      .filter((line) => !/^\s*#/u.test(line))
+      .join('\n');
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    text,
+  );
+  let code = '';
+  for (
+    let kind = scanner.scan();
+    kind !== ts.SyntaxKind.EndOfFileToken;
+    kind = scanner.scan()
+  )
+    if (
+      kind !== ts.SyntaxKind.SingleLineCommentTrivia &&
+      kind !== ts.SyntaxKind.MultiLineCommentTrivia
+    )
+      code += scanner.getTokenText() + ' ';
+  return code;
+}
+
+test('no full-only test reads packet records', () => {
+  const fullOnlyArgv = new Set(
+    reachabilityProducers
+      .filter((producer) => !QUICK_JOBS.has(producer.ciJob))
+      .flatMap((producer) => [...producer.argv]),
+  );
+  const files = execFileSync(
+    'git',
+    [
+      'ls-files',
+      '-z',
+      '--',
+      'test',
+      'apps',
+      'packages',
+      'db',
+      'scripts',
+      '.github',
+    ],
+    { encoding: 'utf8' },
+  )
+    .split('\0')
+    .filter((path) => /\.(?:[cm]?[jt]sx?|sh)$/u.test(path))
+    .filter(
+      (path) =>
+        !QUICK_DIRECTORIES.some((directory) => path.startsWith(directory)) ||
+        fullOnlyArgv.has(path),
+    );
+  assert.ok(files.length > 500, `scope too small: ${files.length}`);
+  const offenders: string[] = [];
+  for (const path of files) {
+    const code = codeOf(path);
+    if (RECORD_READERS.includes(path) || RECORD_CALLERS.includes(path))
+      continue;
+    if (READS_RECORDS.test(code))
+      offenders.push(`${path} reads docs/execution/packets`);
+    for (const reader of RECORD_READERS)
+      if (code.includes(reader.split('/').pop()!))
+        offenders.push(`${path} imports ${reader}`);
+  }
+  assert.deepEqual(offenders, []);
+  for (const workflow of ['ci.yml', 'evidence.yml', 'main-evidence.yml'])
+    for (const caller of RECORD_CALLERS)
+      assert.ok(
+        !readFileSync(`.github/workflows/${workflow}`, 'utf8').includes(caller),
+        `${workflow} runs ${caller}`,
+      );
+  for (const reader of RECORD_READERS)
+    assert.match(
+      codeOf(reader),
+      READS_RECORDS,
+      `${reader} no longer reads records; drop it`,
+    );
+});

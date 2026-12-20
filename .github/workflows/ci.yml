@@ -57,11 +57,11 @@ jobs:
     outputs:
       dispatch_ref: ${{ steps.select.outputs.ref }}
       dispatch_head: ${{ steps.select.outputs.head }}
-      tier: ${{ steps.reuse.outputs.tier || steps.select.outputs.tier }}
-      promote: ${{ steps.select.outputs.promote }}
-      files: ${{ steps.reuse.outputs.files || steps.select.outputs.files }}
-      browser: ${{ steps.reuse.outputs.browser || steps.select.outputs.browser }}
-      reused_run: ${{ steps.reuse.outputs.reused_run }}
+      tier: ${{ steps.reuse.outputs.tier || steps.records_reuse.outputs.tier || steps.select.outputs.tier }}
+      promote: ${{ steps.records_reuse.outputs.promote || steps.select.outputs.promote }}
+      files: ${{ steps.reuse.outputs.files || steps.records_reuse.outputs.files || steps.select.outputs.files }}
+      browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
+      reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -80,6 +80,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
         run: node .github/scripts/main-push-reuse.mjs
+      # CI-SPEED-3: a same-repository PR whose newest commits change only
+      # regular packet records reuses the successful full dispatch of an
+      # earlier head on the same base and workflow, downgrading to quick with
+      # no files (record readers still run). Any doubt or lookup failure runs
+      # normally. Queue and main runs never take this step.
+      - id: records_reuse
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PLAN_TIER: ${{ steps.select.outputs.tier }}
+          PLAN_PROMOTE: ${{ steps.select.outputs.promote }}
+        run: node .github/scripts/pr-records-reuse.mjs
 
   promote:
     name: Run full CI on the selected commit
