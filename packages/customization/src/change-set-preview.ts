@@ -10,6 +10,7 @@ import {
 import {
   CHANGE_SET_EFFECTS,
   changeKindEffects,
+  changeMemberKindEffects,
   changeMemberTitle,
   type ChangeSetEffect,
 } from './change-member.js';
@@ -249,7 +250,7 @@ function unshown(
     title,
     effects: Object.freeze(
       CHANGE_SET_EFFECTS.filter((e) =>
-        (changeKindEffects(member.kind) ?? []).includes(e),
+        changeMemberKindEffects(member).includes(e),
       ),
     ),
     unclassified: changeKindEffects(member.kind) === null,
@@ -353,7 +354,7 @@ function memberSection(
     if (parts.length) found.set(effect, parts.join('; '));
   }
   const byKind = changeKindEffects(member.kind);
-  for (const effect of byKind ?? [])
+  for (const effect of changeMemberKindEffects(member))
     if (!found.has(effect))
       found.set(
         effect,

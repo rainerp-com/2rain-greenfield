@@ -129,6 +129,8 @@ export * from './learn-guide.js';
 export * from './linked-step.js';
 export * from './line-stock-draft.js';
 export * from './move-kind.js';
+export * from './line-stock-edit-draft.js';
+export { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
 export {
   MOVE_KIND_SENTENCES,
   looksLikeCancellation,

@@ -268,6 +268,7 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
+    'test/unit/hold-edit.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

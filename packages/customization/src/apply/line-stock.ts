@@ -15,6 +15,8 @@
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
@@ -439,6 +441,27 @@ export function declareLineStock(
     hostLineLabel: String(lineEntity.label),
   });
   if (outcome) return outcome;
+  // HOLD-WRITERS-1 (review, lower): a customer decision link already makes
+  // a move this binding now holds, releases or leaves a take step on. Said
+  // here, when the hold is saved, with the sentence compile would give.
+  for (const link of work.customerLinks ? list(work, 'customerLinks') : []) {
+    const purpose = (link.purpose ?? {}) as Json;
+    if (purpose.kind !== 'decide' || link.entityId !== patch.recordType)
+      continue;
+    if (
+      [purpose.approveOperationId, purpose.declineOperationId].some(
+        (operationId) =>
+          customerDecisionStaffOnly(
+            work,
+            patch.recordType,
+            String(operationId),
+          ) === 'stock',
+      )
+    )
+      return invalid(
+        `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
+      );
+  }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
@@ -488,15 +511,36 @@ function approvalGateProblem(
   patch: DeclareLineStock,
   recordLabel: string,
 ): string | null {
-  const operations = list(authored, 'operations');
-  const inStates = patch.take.when === 'button' ? patch.take.inStates : [];
-  const gate = lineStockApprovalGate(
-    operations,
+  return stockGateProblem(
+    authored,
     machine,
-    inStates,
+    patch.take.when === 'button' ? patch.take.inStates : [],
     patch.hold?.on ?? [],
+    patch.beforeApproval,
+    recordLabel,
   );
-  const named = patch.beforeApproval;
+}
+
+/**
+ * The approval check on the take steps, hold moves and the names the owner
+ * allowed before the approval (HOLD-EDIT-1: shared by a fresh declaration
+ * and an edit of an existing one). The sentence, or null.
+ */
+export function stockGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  inStates: readonly string[] | undefined,
+  holdOn: readonly string[],
+  named:
+    | {
+        readonly take?: readonly string[] | undefined;
+        readonly hold?: readonly string[] | undefined;
+      }
+    | undefined,
+  recordLabel: string,
+): string | null {
+  const operations = list(authored, 'operations');
+  const gate = lineStockApprovalGate(operations, machine, inStates, holdOn);
   if (!gate.approval)
     return named?.take?.length || named?.hold?.length
       ? LINE_STOCK_SENTENCES.noApproval(recordLabel)
@@ -1147,7 +1191,10 @@ function mint(
 }
 
 /** The record's live moves, each with the state it enters. */
-function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
+export function recordMoves(
+  work: Readonly<Json>,
+  machine: Json,
+): Map<string, string> {
   const into = new Map(
     ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
       String(t.transitionId),
@@ -1169,7 +1216,10 @@ function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
 }
 
 /** An operation's label, for a plain sentence. */
-function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
+export function moveLabelOf(
+  authored: Readonly<Json>,
+  operationId: string,
+): string {
   return String(
     list(authored, 'operations').find((o) => o.operationId === operationId)
       ?.label ?? operationId,
@@ -1252,7 +1302,7 @@ function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
 }
 
 /** Every active move into the record's initial state (the reopen moves). */
-function reopenMoves(work: Json, entityId: string): string[] {
+export function reopenMoves(work: Json, entityId: string): string[] {
   const machine = list(work, 'stateMachines').find(
     (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
   );
