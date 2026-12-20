@@ -1890,7 +1890,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        history: [ancestry, remainder]
+        history: [ancestry, remainder-1, remainder-2, remainder-3, remainder-4]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
