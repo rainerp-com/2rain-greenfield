@@ -66,10 +66,30 @@ async function handleRequest(
         dependencies.metrics.recordReadiness('ready');
         statusCode = 200;
         writeJson(response, statusCode, {
-          checks: { postgres: 'up' },
+          checks: { postgres: 'up', zoneData: 'current' },
           status: 'ready',
         });
       } catch (error) {
+        // TIME-ZONE-DATA-1: PostgreSQL answered, but its or Node's zone data
+        // is older than current IANA data; the reason is the operator sentence.
+        if (error instanceof Error && error.name === 'ZoneDataOutOfDate') {
+          dependencies.metrics.recordReadiness('not_ready');
+          dependencies.metrics.recordError('readiness.zone_data_out_of_date');
+          dependencies.logger.error(
+            'readiness.check.failed',
+            context,
+            'readiness.zone_data_out_of_date',
+            error,
+            { dependency: 'zoneData' },
+          );
+          statusCode = 503;
+          writeJson(response, statusCode, {
+            checks: { postgres: 'up', zoneData: 'out_of_date' },
+            reason: error.message,
+            status: 'not_ready',
+          });
+          return;
+        }
         dependencies.metrics.recordReadiness('not_ready');
         dependencies.metrics.recordError('readiness.postgres_unavailable');
         dependencies.logger.error(

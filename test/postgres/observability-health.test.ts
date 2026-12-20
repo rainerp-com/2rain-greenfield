@@ -52,7 +52,7 @@ test('health stays live while readiness turns red when PostgreSQL stops', async 
         const readyBefore = await fetch(`${baseUrl}/readyz`, { headers });
         assert.equal(readyBefore.status, 200);
         assert.deepEqual(await readyBefore.json(), {
-          checks: { postgres: 'up' },
+          checks: { postgres: 'up', zoneData: 'current' },
           status: 'ready',
         });
         assertPropagation(readyBefore);
