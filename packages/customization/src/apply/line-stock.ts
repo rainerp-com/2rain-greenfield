@@ -15,6 +15,8 @@
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
@@ -439,6 +441,27 @@ export function declareLineStock(
     hostLineLabel: String(lineEntity.label),
   });
   if (outcome) return outcome;
+  // HOLD-WRITERS-1 (review, lower): a customer decision link already makes
+  // a move this binding now holds, releases or leaves a take step on. Said
+  // here, when the hold is saved, with the sentence compile would give.
+  for (const link of work.customerLinks ? list(work, 'customerLinks') : []) {
+    const purpose = (link.purpose ?? {}) as Json;
+    if (purpose.kind !== 'decide' || link.entityId !== patch.recordType)
+      continue;
+    if (
+      [purpose.approveOperationId, purpose.declineOperationId].some(
+        (operationId) =>
+          customerDecisionStaffOnly(
+            work,
+            patch.recordType,
+            String(operationId),
+          ) === 'stock',
+      )
+    )
+      return invalid(
+        `${String(link.label)} lets a customer make one of these moves. ${CUSTOMER_DECISION_STOCK_REFUSAL} Choose other moves, or change that link first.`,
+      );
+  }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
