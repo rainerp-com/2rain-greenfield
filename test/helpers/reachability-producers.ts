@@ -238,6 +238,7 @@ export const reachabilityProducers = [
     'test/unit/rated-sources.test.ts',
     'test/unit/universal-calculations-2.test.ts',
     'test/unit/bank-completion-review.test.ts',
+    'test/unit/intercompany-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

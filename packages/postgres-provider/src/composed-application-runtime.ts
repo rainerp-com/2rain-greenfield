@@ -136,6 +136,7 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
@@ -581,6 +582,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        intercompanyTaskInputReview(runtimePool),
       ),
       documents,
       recordImports:

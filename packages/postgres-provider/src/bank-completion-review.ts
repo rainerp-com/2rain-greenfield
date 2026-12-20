@@ -30,7 +30,7 @@ import type { TaskInputReview } from './stock-setup-review.js';
  * by an entry number the company lacks is refused by name (1c).
  */
 
-interface BoundAction {
+export interface BoundAction {
   readonly steps: readonly {
     readonly operation: { readonly targetId: string };
     readonly bindings: readonly {
@@ -144,7 +144,7 @@ export function refusalWords(code: string, detail: string | undefined) {
  * The page inputs of the single step of `action` when that step runs the bank
  * capability `capability` (argument name to input id), or null.
  */
-function bankStepInputs(
+export function bankStepInputs(
   view: RequestRuntimeView,
   action: BoundAction,
   capability: string,

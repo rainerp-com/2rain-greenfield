@@ -134,6 +134,7 @@ const suiteDefinitions = [
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',
       'test/unit/import-profile.test.ts',
+      'test/unit/intercompany-review.test.ts',
       'test/unit/inventory-costing-property.test.ts',
       'test/unit/inventory-costing.test.ts',
       'test/unit/inventory-definition.test.ts',
