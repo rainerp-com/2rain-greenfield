@@ -3820,6 +3820,8 @@ export async function submitCompositionAction(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(reviewed.message)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      if (reviewed?.kind === 'reviewed' && reviewed.carried)
+        current.inputs = { ...current.inputs, ...reviewed.carried };
       const prepared = Object.freeze({
         id: randomUUID(),
         inputs:
@@ -4130,7 +4132,20 @@ export async function submitCompositionAction(
             returnsToEntry: workLogReturnsToEntry(logCode),
           }
         : null;
+      // ACCOUNTING-WIRING-2 review fix L3: what the person reviewed changed
+      // before the confirmation reached the ledger (a bank month's items or
+      // reference, an intercompany plan). Back to the entry step, which
+      // reviews again from the same inputs.
+      const reviewChanged =
+        current.next === 0 && reviewChangedRefusal(failure)
+          ? {
+              sentence:
+                'This changed since you reviewed it. Review again before you confirm.',
+              returnsToEntry: true,
+            }
+          : null;
       const refusal =
+        reviewChanged ??
         logRefusal ??
         (code && slot
           ? bookingRefusal(
@@ -4465,9 +4480,33 @@ export interface TaskInputReviewGateway {
         readonly kind: 'reviewed';
         readonly inputs: Readonly<Record<string, string>>;
         readonly shown: Readonly<Record<string, string>>;
+        /**
+         * Values the review keeps in the typed inputs, so "Edit inputs"
+         * carries them to the next review (a review reference that the
+         * next page of the same review must match).
+         */
+        readonly carried?: Readonly<Record<string, string>>;
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
+}
+
+/**
+ * ACCOUNTING-WIRING-2 review fix L3: a refusal that says what the person
+ * reviewed changed before the confirmation (a bank month's items or review
+ * reference, an intercompany plan), anywhere in the error's cause chain, with
+ * or without a detail after the code.
+ */
+const REVIEW_CHANGED =
+  /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
+export function reviewChangedRefusal(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
+    const message = (e as { message?: unknown }).message;
+    if (typeof message === 'string' && REVIEW_CHANGED.test(message))
+      return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 interface CompositionGateways {

@@ -126,6 +126,22 @@ export function shownItems(
   return `${String(items.length)} outstanding ${items.length === 1 ? 'item' : 'items'}${where}: ${named.join('; ')}`;
 }
 
+/**
+ * Review fix L2 (ruling C): what Confirm covers, in words: every item, and
+ * how many of them this page does not show.
+ */
+export function coverage(count: number, page: number): string {
+  const pageStart = (page - 1) * SHOWN_ITEMS;
+  const notShown =
+    count - Math.max(0, Math.min(SHOWN_ITEMS, count - pageStart));
+  return (
+    `Confirming completes the month with all ${String(count)} outstanding ${count === 1 ? 'item' : 'items'}` +
+    (notShown > 0
+      ? `, including ${String(notShown)} not shown on this page.`
+      : '.')
+  );
+}
+
 /** A refusal of the review read, in plain words with what it names. */
 export function refusalWords(code: string, detail: string | undefined) {
   const named = detail ? ` (${detail})` : '';
@@ -181,6 +197,8 @@ interface MatchEntry {
   readonly date: string;
   readonly amount: number | string;
   readonly reference: string | null;
+  /** A voided deposit's entry that nets: the entry number of its pair. */
+  readonly returnedWith?: number | string | null;
 }
 
 interface MatchReview {
@@ -195,6 +213,8 @@ interface MatchReview {
     readonly description: string;
     readonly match: { entryNumber: number | string; lineNumber: number } | null;
     readonly candidates: readonly MatchEntry[];
+    /** How many candidates there are (at most 5 are listed). */
+    readonly candidateCount?: number;
   }[];
   readonly typed?: readonly {
     readonly statementLine: number;
@@ -226,17 +246,33 @@ export function shownCandidates(review: MatchReview): string {
           : line.candidates
               .map(
                 (c) =>
-                  `entry ${entryName(c)} · ${c.date} · ${bankDecimal(c.amount, minorUnit)}${c.reference ? ' · ' + c.reference : ''}`,
+                  `entry ${entryName(c)} · ${c.date} · ${bankDecimal(c.amount, minorUnit)}${c.reference ? ' · ' + c.reference : ''}${c.returnedWith != null ? ` · returned with entry ${String(c.returnedWith)} (match both)` : ''}`,
               )
-              .join(' or ')),
+              .join(' or ') + moreCandidates(line)),
     )
     .join('; ');
+}
+
+/** Review fix L7: the candidates past the 5 listed are counted, not hidden. */
+function moreCandidates(line: {
+  readonly candidates: readonly unknown[];
+  readonly candidateCount?: number;
+}): string {
+  const more = Number(line.candidateCount ?? 0) - line.candidates.length;
+  return more > 0
+    ? ` and ${String(more)} more with this amount (type the entry number)`
+    : '';
 }
 
 /** The pairs to type for the lines that have exactly one candidate. */
 export function singleCandidatePairs(review: MatchReview): string {
   return (review.lines ?? [])
-    .filter((line) => !line.match && line.candidates.length === 1)
+    .filter(
+      (line) =>
+        !line.match &&
+        line.candidates.length === 1 &&
+        Number(line.candidateCount ?? 1) === 1,
+    )
     .map((line) => `${String(line.line)}=${entryName(line.candidates[0]!)}`)
     .join(', ');
 }
@@ -315,6 +351,18 @@ export function bankMatchTaskInputReview(pool: Pool) {
       const minorUnit = Number(review.minorUnit ?? 2);
       const lineOf = new Map((review.lines ?? []).map((l) => [l.line, l]));
       const described: string[] = [];
+      // Ruling B (i): a returned deposit is matched only with its return.
+      const typedNumbers = new Set(
+        pairs.map((pair) => String(pair.entry?.entryNumber ?? '')),
+      );
+      for (const pair of pairs)
+        if (
+          pair.entry?.returnedWith != null &&
+          !typedNumbers.has(String(pair.entry.returnedWith))
+        )
+          return refused(
+            `Entry ${entryName(pair.entry)} and entry ${String(pair.entry.returnedWith)} are a deposit and its return. Match both in this step, each to its own statement line, or neither.`,
+          );
       for (const pair of pairs) {
         const line = lineOf.get(pair.statementLine);
         if (!line)
@@ -413,8 +461,30 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         return refused(
           `There ${itemPages(items.length) === 1 ? 'is 1 page' : `are ${String(itemPages(items.length))} pages`} of outstanding items (${String(items.length)} items, ${String(SHOWN_ITEMS)} per page). Type a page from 1 to ${String(itemPages(items.length))}.`,
         );
+      // Review fix L1 (ruling C): every page of one review comes from the
+      // same items. Page 1 starts a review; a later page must carry the
+      // reference of the page before it (kept through Edit inputs).
+      const token = String(review.reviewToken ?? '');
+      const carriedReference = (inputs[reviewInput] ?? '').trim();
+      if (shownPage > 1 && carriedReference === '')
+        return refused(
+          'Open page 1 first: every page of one review must come from the same outstanding items.',
+        );
+      if (shownPage > 1 && carriedReference !== token)
+        return refused(
+          'The outstanding items changed since the page you saw, so this page would mix two different lists. Type page 1 to start the review again.',
+        );
       const count = String(review.outstandingItems ?? items.length);
       const total = bankDecimal(review.outstanding ?? 0, minorUnit);
+      // Review fix L4 (ruling D): no Confirm when the month cannot complete
+      // yet; the items stay reviewable page by page.
+      if (
+        BigInt(review.difference ?? 0) !== 0n ||
+        Number(review.unmatchedLines ?? 0) !== 0
+      )
+        return refused(
+          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage)}.`,
+        );
       const typedCount = (inputs[countInput] ?? '').trim();
       const typedTotal = (inputs[totalInput] ?? '').trim();
       const found = `The month completes with ${count} outstanding ${count === '1' ? 'item' : 'items'} totalling ${total} ${currency}.`;
@@ -428,23 +498,23 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       const bound: Record<string, string> = {
         [countInput]: count,
         [totalInput]: total,
-        [reviewInput]: String(review.reviewToken ?? ''),
+        [reviewInput]: token,
         ...(pageInput && { [pageInput]: String(shownPage) }),
       };
       const shown: Record<string, string> = {
         [countInput]: shownItems(items, minorUnit, currency, shownPage),
-        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation with the ${count} ${count === '1' ? 'item' : 'items'} listed. If anything changes before you confirm, the month is not completed: review again.`,
+        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.`,
         ...(pageInput && {
           [pageInput]: `${String(shownPage)} of ${String(itemPages(items.length))}`,
         }),
-        [totalInput]:
-          `${total} ${currency} (statement ${String(review.periodStart)} to ${String(review.periodEnd)}` +
-          (BigInt(review.difference ?? 0) === 0n &&
-          Number(review.unmatchedLines ?? 0) === 0
-            ? ')'
-            : `; not yet completable: difference ${bankDecimal(review.difference ?? 0, minorUnit)}, ${String(review.unmatchedLines ?? 0)} unmatched statement lines)`),
+        [totalInput]: `${total} ${currency} (statement ${String(review.periodStart)} to ${String(review.periodEnd)})`,
       };
-      return { kind: 'reviewed', inputs: bound, shown };
+      return {
+        kind: 'reviewed',
+        inputs: bound,
+        shown,
+        carried: { [reviewInput]: token },
+      };
     },
   };
 }

@@ -871,6 +871,16 @@ test(
               ...(await confirmedNow(client, id)),
             });
 
+          /** Every posted line of company A, as count:sum (a changed or extra entry moves it). */
+          const postedLines = async (client: PoolClient) =>
+            (
+              await client.query<{ n: string }>(
+                `SELECT count(*)::text || ':' || coalesce(sum(l.amount), 0)::text AS n FROM platform.ledger_lines l
+                  WHERE l.company_id = $1`,
+                [a.id],
+              )
+            ).rows[0]!.n;
+
           await t.test(
             'the review proposes exact-amount lines in the date window; confirmed matches complete at zero',
             async () => {
@@ -932,7 +942,10 @@ test(
                         [depositEntry],
                       )
                     ).rows[0]!.id,
-                    date: '2026-04-02',
+                    // Ruling B (ACCOUNTING-WIRING-2 review fixes): a void dated
+                    // after the completed month is admitted (its own test);
+                    // dated into it, it is refused.
+                    date: '2026-03-31',
                     reason: 'mistake',
                   },
                 );
@@ -1740,6 +1753,26 @@ test(
                   null,
                   'a principal without the reconcile permission read the outstanding items',
                 );
+                // Review fix M3: the Match review read has the same check.
+                await client.query(
+                  "SELECT set_config('north_star.principal_id',$1,true)",
+                  [depositor],
+                );
+                assert.equal(
+                  (
+                    await client.query<{ r: unknown }>(
+                      'SELECT platform.bank_match_review($1,$2,$3,$4) AS r',
+                      [
+                        a.id,
+                        current.release,
+                        current.fence,
+                        JSON.stringify({ bankAccountId: '1000' }),
+                      ],
+                    )
+                  ).rows[0]!.r,
+                  null,
+                  'a principal without the reconcile permission read the statement lines and their candidates',
+                );
                 // A second cheque written after the review: the books and the
                 // outstanding items move together (difference still zero), so
                 // only the confirmation stops the month completing unseen.
@@ -1753,6 +1786,9 @@ test(
                     ...base,
                     expectedOutstandingCount: 1,
                     expectedOutstandingTotal: '-1.00',
+                    // Review fix M1: the current review reference, so only
+                    // the typed count and total can refuse this completion.
+                    expectedReview: await reviewToken(client, id),
                   },
                 );
                 assert.match(
@@ -1769,6 +1805,7 @@ test(
                     ...base,
                     expectedOutstandingCount: '2',
                     expectedOutstandingTotal: '-1.49',
+                    expectedReview: await reviewToken(client, id),
                   },
                 );
                 assert.match(wrongTotal.outcome, /bank\.outstandingChanged/u);
@@ -2068,6 +2105,361 @@ test(
                   await posted(),
                   before,
                   'reconciling changed a posted entry',
+                );
+              });
+            },
+          );
+
+          // Review fix M2 (orchestrator ruling B i): a deposit the bank shows
+          // and returns on the SAME statement. The deposit and its void net as
+          // of the statement end; matched together in one step (in either
+          // order, the return line first or last), the month completes to the
+          // cent; either alone is refused.
+          await t.test(
+            'a deposit and its return on the same statement are matched together and the month completes',
+            async () => {
+              for (const returnFirst of [false, true]) {
+                await flow(async (client) => {
+                  const made = await deposit(client, [r1, r2], 3500);
+                  assert.equal(made.outcome, 'admitted', made.outcome);
+                  const depositEntry = made.result.changes[0].new.entryId;
+                  const voided = await applyIn(client, voider, 'void', a.id, {
+                    depositId: made.result.changes[0].new.depositId,
+                    date: '2026-03-10',
+                    reason: 'Cheque returned unpaid',
+                  });
+                  assert.equal(voided.outcome, 'admitted', voided.outcome);
+                  const voidEntry = voided.result.changes[0].new.entryId;
+                  const before = await postedLines(client);
+                  const deposited = {
+                    date: '2026-03-06',
+                    amount: 3500,
+                    description: 'Deposit',
+                  };
+                  const returned = {
+                    date: '2026-03-11',
+                    amount: -3500,
+                    description: 'Returned deposit',
+                  };
+                  const feeLine = {
+                    date: '2026-03-21',
+                    amount: -25,
+                    description: 'Service fee',
+                  };
+                  const started = await statement(client, {
+                    closingBalance: -25,
+                    lines: returnFirst
+                      ? [returned, deposited, feeLine]
+                      : [deposited, feeLine, returned],
+                  });
+                  assert.equal(started.outcome, 'admitted', started.outcome);
+                  const id = started.result.changes[0].new.reconciliationId;
+                  const [depositLine, feeAt, returnLine] = returnFirst
+                    ? [2, 3, 1]
+                    : [1, 2, 3];
+                  // The match review offers the pair, each naming the other.
+                  const current = await pointer();
+                  await client.query(
+                    "SELECT set_config('north_star.principal_id',$1,true)",
+                    [reconciler],
+                  );
+                  const offered = (
+                    await client.query<{
+                      r: {
+                        lines: {
+                          line: number;
+                          candidates: {
+                            amount: number;
+                            returnedWith: unknown;
+                          }[];
+                        }[];
+                      };
+                    }>('SELECT platform.bank_match_review($1,$2,$3,$4) AS r', [
+                      a.id,
+                      current.release,
+                      current.fence,
+                      JSON.stringify({ bankAccountId: '1000' }),
+                    ])
+                  ).rows[0]!.r;
+                  const numberOf = async (entryId: string) =>
+                    Number(
+                      (
+                        await client.query<{ n: string }>(
+                          'SELECT entry_number::text AS n FROM platform.ledger_entries WHERE entry_id = $1',
+                          [entryId],
+                        )
+                      ).rows[0]!.n,
+                    );
+                  const offeredOn = (line: number) =>
+                    offered.lines
+                      .find((l) => l.line === line)!
+                      .candidates.map((c) => [c.amount, c.returnedWith]);
+                  assert.deepEqual(
+                    [offeredOn(depositLine), offeredOn(returnLine)],
+                    [
+                      [[3500, await numberOf(voidEntry)]],
+                      [[-3500, await numberOf(depositEntry)]],
+                    ],
+                    'the match review does not offer a deposit and its return together',
+                  );
+                  const alone = await match(client, id, 1, [
+                    {
+                      statementLine: depositLine,
+                      entryId: depositEntry,
+                      lineNumber: 1,
+                    },
+                  ]);
+                  assert.match(
+                    alone.outcome,
+                    /bank\.depositVoided/u,
+                    `a voided deposit was matched without its return: ${alone.outcome}`,
+                  );
+                  const pairs = [
+                    {
+                      statementLine: depositLine,
+                      entryId: depositEntry,
+                      lineNumber: 1,
+                    },
+                    { statementLine: feeAt, entryId: fee, lineNumber: 2 },
+                    {
+                      statementLine: returnLine,
+                      entryId: voidEntry,
+                      lineNumber: 1,
+                    },
+                  ];
+                  const matched = await match(
+                    client,
+                    id,
+                    1,
+                    returnFirst ? [...pairs].reverse() : pairs,
+                  );
+                  assert.equal(
+                    matched.outcome,
+                    'admitted',
+                    `a deposit and its return on one statement could not be matched: ${matched.outcome}`,
+                  );
+                  const { figures } = await review(client, id);
+                  assert.deepEqual(
+                    [
+                      figures.opening,
+                      figures.cleared,
+                      figures.outstanding,
+                      figures.outstandingItems,
+                      figures.book,
+                      figures.difference,
+                      figures.unmatchedLines,
+                    ],
+                    [0, -25, 0, 0, -25, 0, 0],
+                    'the month with a deposit and its return is not right to the cent',
+                  );
+                  const done = await complete(client, id, 2);
+                  assert.equal(done.outcome, 'admitted', done.outcome);
+                  assert.equal(
+                    await postedLines(client),
+                    before,
+                    'reconciling changed a posted entry',
+                  );
+                });
+              }
+            },
+          );
+
+          // Review fix M2/L0 (orchestrator ruling B ii): a deposit matched in
+          // a completed March is voided in April (the cheque bounced). March
+          // stays completed and unchanged, nothing is reopened and no posted
+          // entry changes; the void is April's open line, matched to the
+          // bank's return. Both orders (void before or after April is
+          // started), plus void then reopen of March.
+          await t.test(
+            'a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line',
+            async () => {
+              const marchDone = async (client: PoolClient) => {
+                const { id, depositEntry } = await ready(client);
+                const matched = await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                  { statementLine: 2, entryId: fee, lineNumber: 2 },
+                ]);
+                assert.equal(matched.outcome, 'admitted', matched.outcome);
+                const depositId = (
+                  await client.query<{ id: string }>(
+                    'SELECT deposit_id::text AS id FROM platform.bank_deposits WHERE entry_id = $1',
+                    [depositEntry],
+                  )
+                ).rows[0]!.id;
+                return { id, depositId };
+              };
+              const marchState = async (client: PoolClient, id: string) =>
+                JSON.stringify(
+                  (
+                    await client.query(
+                      `SELECT r.state, r.revision, r.completed_at,
+                        (SELECT jsonb_agg(jsonb_build_array(m.statement_line, m.entry_id, m.entry_line, m.live) ORDER BY m.statement_line, m.entry_id)
+                           FROM platform.bank_reconciliation_matches m WHERE m.reconciliation_id = r.reconciliation_id) AS matches,
+                        (SELECT jsonb_agg(jsonb_build_array(o.completion, o.entry_id, o.entry_line, o.amount) ORDER BY o.completion, o.entry_id)
+                           FROM platform.bank_outstanding_items o WHERE o.reconciliation_id = r.reconciliation_id) AS items
+                         FROM platform.bank_reconciliations r WHERE r.reconciliation_id = $1`,
+                      [id],
+                    )
+                  ).rows,
+                );
+              const voidOn = (
+                client: PoolClient,
+                depositId: string,
+                date: string,
+              ) =>
+                applyIn(client, voider, 'void', a.id, {
+                  depositId,
+                  date,
+                  reason: 'Cheque returned unpaid',
+                });
+              const aprilStatement = {
+                periodStart: '2026-04-01',
+                periodEnd: '2026-04-30',
+                openingBalance: 3475,
+                closingBalance: -25,
+                lines: [
+                  {
+                    date: '2026-04-05',
+                    amount: -3500,
+                    description: 'Returned deposit',
+                  },
+                ],
+              };
+              /** April: match the void to the bank's return and complete, to the cent. */
+              const aprilDone = async (
+                client: PoolClient,
+                april: string,
+                revision: number,
+                voidEntry: string,
+              ) => {
+                const returned = await match(client, april, revision, [
+                  { statementLine: 1, entryId: voidEntry, lineNumber: 1 },
+                ]);
+                assert.equal(
+                  returned.outcome,
+                  'admitted',
+                  `the void of a deposit matched in a completed month is not the next month's open line: ${returned.outcome}`,
+                );
+                const { figures } = await review(client, april);
+                assert.deepEqual(
+                  [
+                    figures.opening,
+                    figures.cleared,
+                    figures.outstanding,
+                    figures.book,
+                    figures.difference,
+                  ],
+                  [3475, -3500, 0, -25, 0],
+                  'April with the returned deposit is not right to the cent',
+                );
+                const done = await complete(client, april, revision + 1);
+                assert.equal(done.outcome, 'admitted', done.outcome);
+              };
+              for (const aprilFirst of [false, true]) {
+                await flow(async (client) => {
+                  const { id: march, depositId } = await marchDone(client);
+                  // Matched on an open month: still refused.
+                  const whileOpen = await voidOn(
+                    client,
+                    depositId,
+                    '2026-04-04',
+                  );
+                  assert.match(
+                    whileOpen.outcome,
+                    /bank\.depositReconciled/u,
+                    `a deposit matched on an open reconciliation was voided: ${whileOpen.outcome}`,
+                  );
+                  const done = await complete(client, march, 2);
+                  assert.equal(done.outcome, 'admitted', done.outcome);
+                  const seen = await marchState(client, march);
+                  const before = await postedLines(client);
+                  // Dated into the completed month: refused.
+                  const backdated = await voidOn(
+                    client,
+                    depositId,
+                    '2026-03-31',
+                  );
+                  assert.match(
+                    backdated.outcome,
+                    /bank\.depositReconciled/u,
+                    `a void was dated into a completed month: ${backdated.outcome}`,
+                  );
+                  let april = '';
+                  if (aprilFirst) {
+                    const started = await statement(client, aprilStatement);
+                    assert.equal(started.outcome, 'admitted', started.outcome);
+                    april = started.result.changes[0].new.reconciliationId;
+                  }
+                  const voided = await voidOn(client, depositId, '2026-04-04');
+                  assert.equal(
+                    voided.outcome,
+                    'admitted',
+                    `a deposit matched in a completed month could not be voided in the next: ${voided.outcome}`,
+                  );
+                  const voidEntry = voided.result.changes[0].new.entryId;
+                  assert.equal(
+                    await marchState(client, march),
+                    seen,
+                    'voiding in April changed the completed March',
+                  );
+                  if (!aprilFirst) {
+                    const started = await statement(client, aprilStatement);
+                    assert.equal(started.outcome, 'admitted', started.outcome);
+                    april = started.result.changes[0].new.reconciliationId;
+                  }
+                  await aprilDone(client, april, 1, voidEntry);
+                  assert.equal(
+                    await marchState(client, march),
+                    seen,
+                    'completing April changed the completed March',
+                  );
+                  // Only the void's own lines were written.
+                  const [count, sum] = before.split(':').map(Number);
+                  const voidLines = (await linesOf(client, voidEntry)).length;
+                  assert.equal(
+                    await postedLines(client),
+                    `${String(count! + voidLines)}:${String(sum! + 7000)}`,
+                    'a posted entry changed or an extra entry was written',
+                  );
+                });
+              }
+              // Void, then reopen March: March's figures are unchanged (the
+              // void is dated after it), it completes again on the same
+              // items, and April still completes to the cent.
+              await flow(async (client) => {
+                const { id: march, depositId } = await marchDone(client);
+                const done = await complete(client, march, 2);
+                assert.equal(done.outcome, 'admitted', done.outcome);
+                const figuresBefore = (await review(client, march)).figures;
+                const voided = await voidOn(client, depositId, '2026-04-04');
+                assert.equal(voided.outcome, 'admitted', voided.outcome);
+                const voidEntry = voided.result.changes[0].new.entryId;
+                const reopened = await applyIn(
+                  client,
+                  unreconciler,
+                  'reopen',
+                  a.id,
+                  {
+                    reconciliationId: march,
+                    reconciliationRevision: 3,
+                    reason: 'Check March after the returned cheque',
+                  },
+                );
+                assert.equal(reopened.outcome, 'admitted', reopened.outcome);
+                assert.deepEqual(
+                  (await review(client, march)).figures,
+                  figuresBefore,
+                  'reopening March after the April void changed its figures',
+                );
+                const again = await complete(client, march, 4);
+                assert.equal(again.outcome, 'admitted', again.outcome);
+                const started = await statement(client, aprilStatement);
+                assert.equal(started.outcome, 'admitted', started.outcome);
+                await aprilDone(
+                  client,
+                  started.result.changes[0].new.reconciliationId,
+                  1,
+                  voidEntry,
                 );
               });
             },
@@ -2604,6 +2996,29 @@ test(
                 fields.set('taskStage', 'confirm');
                 return visit(fields);
               };
+              /** Edit inputs on a review page, type `values`, review again. */
+              const editThen = async (
+                review: { html: string },
+                step: string,
+                values: Record<string, string>,
+              ) => {
+                const fields = fieldsOf(
+                  formWith(review.html, 'name="preparedId"'),
+                );
+                fields.set('taskStage', 'edit');
+                const entry = await visit(fields);
+                assert.equal(entry.status, 200, entry.html.slice(0, 400));
+                const typed = fieldsOf(
+                  formWith(entry.html, 'name="taskToken"'),
+                );
+                for (const [name, value] of Object.entries(values))
+                  typed.set(
+                    NS + `input.bookkeeping_bank_${step}_${name}`,
+                    value,
+                  );
+                typed.set('taskStage', 'prepare');
+                return visit(typed);
+              };
               const number = async (entryId: string) =>
                 (
                   await pool.query<{ n: string }>(
@@ -2656,6 +3071,18 @@ test(
                 }),
               );
               assert.equal(statement.status, 200, statement.html.slice(0, 400));
+              // Review fix L4: no Confirm while the month cannot complete.
+              const early = await prepare('complete', { bank: '1000' });
+              assert.match(
+                decoded(early.html),
+                /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\./u,
+                'the Complete review offered Confirm while the month could not complete',
+              );
+              assert.doesNotMatch(
+                early.html,
+                /name="preparedId"/u,
+                'the Complete review offered Confirm while the month could not complete',
+              );
               // Match with nothing typed: the review lists the candidate.
               const blind = decoded(
                 (await prepare('match', { bank: '1000' })).html,
@@ -2680,19 +3107,53 @@ test(
               assert.equal(matched.status, 200, matched.html.slice(0, 400));
               const total = (55 * 56) / 2;
               const totalText = `-${String(Math.floor(total / 100))}.${String(total % 100).padStart(2, '0')}`;
-              const page1 = decoded(
-                (await prepare('complete', { bank: '1000' })).html,
-              );
+              const page1Review = await prepare('complete', { bank: '1000' });
+              const page1 = decoded(page1Review.html);
               assert.ok(
                 page1.includes(
                   '55 outstanding items (page 1 of 2, items 1 to 50; Edit inputs and type page 2 for the next)',
                 ),
                 'the Complete review does not say there is a second page',
               );
+              // Review fix L2 (ruling C): Confirm's coverage, in words.
+              assert.ok(
+                page1.includes(
+                  'Confirming completes the month with all 55 outstanding items, including 5 not shown on this page.',
+                ),
+                'the Complete review does not say Confirm covers items not shown on the page',
+              );
               const last = `entry ${await number(cheques[54]!)}:2`;
               assert.ok(!page1.includes(last), 'page 1 named item 55');
-              const page2 = await prepare('complete', {
-                bank: '1000',
+              // Review fix L1 (ruling C): page 2 opened on its own, or after
+              // the items changed, says so instead of mixing two lists.
+              assert.match(
+                decoded(
+                  (await prepare('complete', { bank: '1000', page: '2' })).html,
+                ),
+                /Open page 1 first: every page of one review must come from the same outstanding items\./u,
+              );
+              // Something changes between the pages: line 1 is unmatched and
+              // matched again in one step (same items, a new revision).
+              const rematched = await confirm(
+                await prepare('match', {
+                  bank: '1000',
+                  pairs: `1=${await number(opening)}`,
+                  unmatch: '1',
+                }),
+              );
+              assert.equal(rematched.status, 200, rematched.html.slice(0, 400));
+              const mixed = await editThen(page1Review, 'complete', {
+                page: '2',
+              });
+              assert.match(
+                decoded(mixed.html),
+                /The outstanding items changed since the page you saw, so this page would mix two different lists\. Type page 1 to start the review again\./u,
+                'a page read after the items changed was shown as part of the same review',
+              );
+              assert.doesNotMatch(mixed.html, /name="preparedId"/u);
+              // Start the review again from page 1: a new reference.
+              const page1Again = await prepare('complete', { bank: '1000' });
+              const page2 = await editThen(page1Again, 'complete', {
                 page: '2',
               });
               const shown2 = decoded(page2.html);
@@ -2764,7 +3225,16 @@ test(
                 (await confirm(await prepare('statement', empty))).status,
                 200,
               );
-              await confirm(reviewed);
+              const changed = await confirm(reviewed);
+              // Review fix L3: the page says the review changed and to review
+              // again (back to the entry step), not a generic failure.
+              assert.ok(
+                decoded(changed.html).includes(
+                  'This changed since you reviewed it. Review again before you confirm.',
+                ),
+                'the page did not say the review changed and to review again',
+              );
+              assert.doesNotMatch(changed.html, /Retry same request/u);
               const july = await pool.query<{ state: string }>(
                 `SELECT r.state FROM platform.bank_reconciliations r
                   WHERE r.company_id = $1 AND r.period_start = '2026-07-01' ORDER BY r.state`,

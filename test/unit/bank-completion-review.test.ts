@@ -4,6 +4,7 @@ import test from 'node:test';
 import { bankArgumentsFromPage } from '../../packages/canonical-model/src/ledger-bank.js';
 import {
   bankDecimal,
+  coverage,
   itemPages,
   refusalWords,
   requestedPage,
@@ -135,4 +136,81 @@ test('the Match review lists candidates with date, amount and reference', () => 
     'Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry 4 · 2026-06-02 · 10.00 · bank.deposit',
   );
   assert.equal(singleCandidatePairs(review), '1=4');
+});
+
+// ACCOUNTING-WIRING-2 review fixes.
+test('Confirm says how many items it covers and how many the page does not show (L2)', () => {
+  assert.equal(
+    coverage(55, 1),
+    'Confirming completes the month with all 55 outstanding items, including 5 not shown on this page.',
+  );
+  assert.equal(
+    coverage(55, 2),
+    'Confirming completes the month with all 55 outstanding items, including 50 not shown on this page.',
+  );
+  assert.equal(
+    coverage(3, 1),
+    'Confirming completes the month with all 3 outstanding items.',
+  );
+  assert.equal(
+    coverage(1, 1),
+    'Confirming completes the month with all 1 outstanding item.',
+  );
+});
+
+test('candidates cut at 5 say how many more there are; a returned deposit names its pair (L7, ruling B)', () => {
+  const cheque = (n: number) => ({
+    entryNumber: n,
+    lineNumber: 2,
+    date: '2026-06-03',
+    amount: -10000,
+    reference: null,
+  });
+  const review = {
+    minorUnit: 2,
+    lines: [
+      {
+        line: 1,
+        date: '2026-06-04',
+        amount: -10000,
+        description: 'Cheque',
+        match: null,
+        candidates: [1, 2, 3, 4, 5].map(cheque),
+        candidateCount: 8,
+      },
+      {
+        line: 2,
+        date: '2026-06-05',
+        amount: 3500,
+        description: 'Deposit',
+        match: null,
+        candidates: [
+          {
+            entryNumber: 9,
+            lineNumber: 1,
+            date: '2026-06-01',
+            amount: 3500,
+            reference: 'bank.deposit',
+            returnedWith: 10,
+          },
+        ],
+        candidateCount: 1,
+      },
+    ],
+  };
+  const shown = shownCandidates(review);
+  assert.ok(
+    shown.includes(
+      'entry 5:2 · 2026-06-03 · -100.00 and 3 more with this amount (type the entry number)',
+    ),
+    `the candidates past 5 are not counted: ${shown}`,
+  );
+  assert.ok(
+    shown.includes(
+      'entry 9 · 2026-06-01 · 35.00 · bank.deposit · returned with entry 10 (match both)',
+    ),
+    shown,
+  );
+  // One listed candidate of eight is not offered as the line's only one.
+  assert.equal(singleCandidatePairs(review), '2=9');
 });

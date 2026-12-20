@@ -169,7 +169,7 @@
       "name": "bank-match-voided-deposit",
       "claim": "Wrong amount (review defect 4): a match locks the deposit row its void locks and refuses a voided deposit's entries; without the check the entry of a voided deposit is matched and could be completed.",
       "file": "db/migrations/0200_bank_completion_review.sql",
-      "original": "    IF deposit_state = 'voided'\n       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end) THEN\n      RAISE EXCEPTION 'bank.depositVoided'; END IF;\n",
+      "original": "    IF deposit_state = 'voided'\n       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end)\n       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n         WHERE y->>'entryId' = pair_entry::text) THEN\n      RAISE EXCEPTION 'bank.depositVoided'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
@@ -201,8 +201,8 @@
     },
     {
       "name": "bank-void-principal",
-      "claim": "Missing audit row (review defect 6): the person who voids a deposit is stored on it; storing the depositor instead loses who voided.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "claim": "Missing audit row (review defect 6): the person who voids a deposit is stored on it; storing the depositor instead loses who voided. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0200, which replaces the void body.)",
+      "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "      void_principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid",
       "replacement": "      void_principal_id = x.principal_id",
       "test": {
@@ -252,10 +252,10 @@
     },
     {
       "name": "bank-void-while-matched",
-      "claim": "Wrong amount: a deposit matched in a reconciliation cannot be voided; without the check a reconciled deposit is reversed under a completed reconciliation.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
-      "original": "  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live) THEN",
-      "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live) THEN",
+      "claim": "Wrong amount: a deposit matched in a reconciliation cannot be voided with a void dated into a completed reconciliation of its account (or while the matching reconciliation is open); without the check a reconciled deposit is reversed inside a completed month. (ACCOUNTING-WIRING-2 review fixes, ruling B: retargeted at 0200, which replaces the void body; a void dated after the latest completed month is admitted, under its own controls.)",
+      "file": "db/migrations/0200_bank_completion_review.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
+      "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },
@@ -388,8 +388,8 @@
     },
     {
       "name": "bank-void-before-deposit",
-      "claim": "Wrong amount (review defect 5): a deposit's void cannot be dated before the deposit; without the check the bank and undeposited funds are wrong between the two dates.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "claim": "Wrong amount (review defect 5): a deposit's void cannot be dated before the deposit; without the check the bank and undeposited funds are wrong between the two dates. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0200, which replaces the void body.)",
+      "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "  IF day < (SELECT x.accounting_date FROM platform.ledger_entries x\n      WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, d.entry_id)) THEN\n    RAISE EXCEPTION 'bank.voidBeforeDeposit'; END IF;\n",
       "replacement": "",
       "test": {

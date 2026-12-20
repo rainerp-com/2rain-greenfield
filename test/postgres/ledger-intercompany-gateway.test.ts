@@ -278,6 +278,138 @@ test(
                 0,
                 "another company's account was bound",
               );
+              // Review L6: the engine guard on its own. Called directly with
+              // the partner company's accounts (right kinds, active), it
+              // refuses and binds nothing in company A.
+              const partner = await pool.query<{ id: string }>(
+                `SELECT account_id::text AS id FROM platform.ledger_accounts
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3) AND account_code = ANY($4::text[])
+                  ORDER BY account_code`,
+                [tenant, environment, b, ['1920', '2520']],
+              );
+              const client = await pool.connect();
+              try {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                  [tenant, environment, manager],
+                );
+                await client.query('BEGIN');
+                const engine = await client
+                  .query(
+                    'SELECT north_star_internal.ledger_intercompany_designate($1,$2,$3,$4,gen_random_uuid())',
+                    [a, b, partner.rows[0]!.id, partner.rows[1]!.id],
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) => String((error as Error).message),
+                  );
+                if (engine === 'admitted') {
+                  const inside = await client.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                      WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                    [tenant, environment, a],
+                  );
+                  assert.equal(
+                    inside.rows[0]!.n,
+                    0,
+                    "the engine bound another company's account",
+                  );
+                }
+                assert.match(engine, /ledger\.intercompanyAccountKind/u);
+              } finally {
+                await client.query('ROLLBACK').catch(() => undefined);
+                client.release();
+              }
+            },
+          );
+
+          // Review L5: a person who may post intercompany in company A only
+          // learns nothing of company B: a real partner code with a made-up
+          // account, with a real account, and a company code nobody has all
+          // read alike (ledger.unavailable), and the partner's code does not
+          // resolve for them at all.
+          await t.test(
+            "a person permitted in one company learns nothing of the other's codes",
+            async () => {
+              const role = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [tenant, environment, role, `ic_one_${role.slice(0, 8)}`],
+              );
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+                 SELECT DISTINCT g.tenant_id, g.environment_id, $3::uuid, g.permission_id, g.resource_id
+                   FROM platform.current_policy_permission_grants g
+                   JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                  WHERE (g.tenant_id, g.environment_id) = ($1,$2) AND r.role_key = 'local-demo-manager'
+                    AND g.revoked_at IS NULL AND r.revoked_at IS NULL`,
+                [tenant, environment, role],
+              );
+              const oneCompany = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                [tenant, environment, oneCompany, role, a],
+              );
+              const client = await runtime.connect();
+              const owned = await pool.connect();
+              try {
+                for (const c of [client, owned])
+                  await c.query(
+                    "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                    [tenant, environment, oneCompany],
+                  );
+                const reviewed = async (args: Record<string, string>) =>
+                  client
+                    .query(
+                      'SELECT platform.ledger_intercompany_review($1,$2,$3,$4,$5) AS r',
+                      [
+                        pin.release,
+                        pin.fence,
+                        await epoch(),
+                        a,
+                        JSON.stringify(args),
+                      ],
+                    )
+                    .then(
+                      () => 'admitted',
+                      (error: unknown) => String((error as Error).message),
+                    );
+                const outcomes = [
+                  await reviewed({ ...step, toAccountCode: 'NOPE' }),
+                  await reviewed(step),
+                  await reviewed({ ...step, counterpartyCode: 'NOSUCH' }),
+                ];
+                assert.deepEqual(
+                  outcomes,
+                  [
+                    'ledger.unavailable',
+                    'ledger.unavailable',
+                    'ledger.unavailable',
+                  ],
+                  `a one-company person learned whether a partner account code exists: ${outcomes.join(', ')}`,
+                );
+                const resolved = async (code: string) =>
+                  (
+                    await owned.query<{ id: string | null }>(
+                      'SELECT north_star_internal.ledger_intercompany_company($1)::text AS id',
+                      [code],
+                    )
+                  ).rows[0]!.id;
+                assert.deepEqual(
+                  [await resolved('ICGB'), await resolved('NOSUCH')],
+                  [null, null],
+                  'a person without access learned whether a company code exists',
+                );
+                assert.equal(await resolved('ICGA'), a);
+              } finally {
+                client.release();
+                owned.release();
+                // Later subtests count who holds the intercompany permission.
+                await pool.query(
+                  'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE (tenant_id, environment_id, role_id) = ($1,$2,$3)',
+                  [tenant, environment, role],
+                );
+              }
             },
           );
 

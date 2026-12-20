@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "bank-complete-unconfirmed-items",
-      "claim": "Wrong amount / silent completion: a month completes only with the outstanding count and total the person confirmed; without the refusal a cheque written after the review is stored as a carried item nobody reviewed (the difference stays zero, so nothing else stops it), on the SQL path and on the company page. (ACCOUNTING-WIRING-2: on the company page the review reference now also refuses this case, under its own control bank-complete-review-bound, so the page kill is declared there.)",
+      "claim": "Wrong amount / silent completion: a month completes only with the outstanding count and total the person confirmed. With the review reference in place this check protects the count or total a person typed: a completion that carries the current review reference but a count and total other than the items it stores is refused; without the refusal a month completes storing a cheque written after the review under a confirmed count of 1 (review M1 of ACCOUNTING-WIRING-2: the SQL test now carries the current reference, so the kill is the harm, not a later refusal). On the company page the review reference refuses this case first, under control bank-complete-review-bound.",
       "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "RAISE EXCEPTION 'bank.outstandingChanged: %'",
       "replacement": "RAISE NOTICE 'bank.outstandingChanged: %'",
