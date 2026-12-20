@@ -108,8 +108,8 @@
       "name": "fa-wiring-replay-spent",
       "claim": "A replayed confirmation after a reversal is quiet: a run line whose generation was posted (and since reversed) is spent and is not listed to post. This control certifies the first of two guards: mutated, the line is listed and fa-wiring-replay-generation's refusal still stops the posting, so it reds on the replay's outcome.",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, l.generation)) $$;",
-      "replacement": "          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, d.generation) AND d.reversed_at IS NULL) $$;",
+      "original": "d.generation)\n          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, l.generation))",
+      "replacement": "d.generation)\n          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, d.generation) AND d.reversed_at IS NULL)",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
@@ -198,8 +198,8 @@
       "name": "fa-wiring-withdrawn-depreciation",
       "claim": "A withdrawn asset is never depreciated, even through the engine directly (owner ruling C).",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "    RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER fixed_asset_depreciations_withdrawn",
-      "replacement": "    RAISE NOTICE 'fixedAsset.withdrawn'; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER fixed_asset_depreciations_withdrawn",
+      "original": "      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.asset_id) AND a.withdrawn_at IS NOT NULL) THEN\n    RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;",
+      "replacement": "      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.asset_id) AND a.withdrawn_at IS NOT NULL) THEN\n    RAISE NOTICE 'fixedAsset.withdrawn'; END IF;",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
@@ -215,8 +215,8 @@
       "name": "fa-wiring-withdraw-live",
       "claim": "An asset with depreciation posted is never withdrawn (its accumulated depreciation would stay on the books with no asset): refused fixedAsset.depreciationLive (owner ruling C).",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "    RAISE EXCEPTION 'fixedAsset.depreciationLive'; END IF; END $$;",
-      "replacement": "    RAISE NOTICE 'fixedAsset.depreciationLive'; END IF; END $$;",
+      "original": "    RAISE EXCEPTION 'fixedAsset.depreciationLive';",
+      "replacement": "    RAISE NOTICE 'fixedAsset.depreciationLive';",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
@@ -232,8 +232,8 @@
       "name": "fa-wiring-in-service-open",
       "claim": "No asset is put in service in a month that is closed or before the books (it could never be depreciated or disposed of): refused fixedAsset.inServiceClosed naming the first open month (owner ruling E).",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "    RAISE EXCEPTION 'fixedAsset.inServiceClosed: %', to_char(first_open, 'YYYY-MM'); END IF; END $$;",
-      "replacement": "    RAISE NOTICE 'fixedAsset.inServiceClosed: %', to_char(first_open, 'YYYY-MM'); END IF; END $$;",
+      "original": "    RAISE EXCEPTION 'fixedAsset.inServiceClosed: %'",
+      "replacement": "    RAISE NOTICE 'fixedAsset.inServiceClosed: %'",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
