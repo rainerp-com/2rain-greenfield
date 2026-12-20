@@ -695,11 +695,6 @@ test('review N1-a: a retired stock link keeps its slip types in the family', () 
       ).header as Json
     ).entity,
   );
-  const offer = byNameOffers(retired).find((o) => o.permissionId === RO_READ)!;
-  assert.ok(
-    offer.covers.some((label) => label.startsWith('Take ')),
-    'the card no longer lists the slip permissions of a retired stock link',
-  );
   const slipRead = (retired.permissions as Json[]).find(
     (p) =>
       p.action === 'read' &&
@@ -720,5 +715,10 @@ test('review N1-a: a retired stock link keeps its slip types in the family', () 
     unmarkSlip.status,
     'refused',
     'the slip view of a retired stock link was unmarked on its own while its record stays marked',
+  );
+  const offer = byNameOffers(retired).find((o) => o.permissionId === RO_READ)!;
+  assert.ok(
+    offer.covers.some((label) => label.startsWith('Take ')),
+    'the card no longer lists the slip permissions of a retired stock link',
   );
 });

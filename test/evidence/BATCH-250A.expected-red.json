@@ -20,7 +20,7 @@
         {
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "review N1-a: a retired stock link keeps its slip types in the family",
-          "expected": "the card no longer lists the slip permissions of a retired stock link"
+          "expected": "the slip view of a retired stock link was unmarked on its own while its record stays marked"
         }
       ]
     },
