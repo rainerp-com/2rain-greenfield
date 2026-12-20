@@ -356,6 +356,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
             )
             .map((row) => row.status),
           ['recorded', 'refused'],
+          'a decision whose reviewed terms changed was applied',
         );
         await ownerPage.getByRole('button', { name: 'Find receipt' }).click();
         const shown = ownerPage

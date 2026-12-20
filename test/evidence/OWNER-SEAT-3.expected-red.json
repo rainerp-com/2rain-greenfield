@@ -21,7 +21,24 @@
     },
     {
       "name": "refused-decision-shown-not-applied",
-      "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting (missing audit row).",
+      "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting processing (missing audit row).",
+      "file": "db/migrations/0201_staff_approver_raise.sql",
+      "original": "  IF not_applied IS NOT NULL THEN\n    not_applied := left(not_applied,200);",
+      "replacement": "  IF not_applied IS NOT NULL AND false THEN\n    not_applied := left(not_applied,200);",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a refused decision is not shown as not applied"
+        }
+      ]
+    },
+    {
+      "name": "owner-seat-changed-terms-not-applied",
+      "claim": "An owner-seat decision whose reviewed terms changed before the verifier ran is never applied (wider grant: a person raised on terms the owner did not review).",
       "file": "db/migrations/0201_staff_approver_raise.sql",
       "original": "    not_applied := 'reviewed decision changed'; END IF;",
       "replacement": "    NULL; END IF;",
@@ -32,7 +49,7 @@
         {
           "file": "test/postgres/staff-approver-raise.test.ts",
           "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
-          "expected": "a refused decision is not shown as not applied"
+          "expected": "a decision whose reviewed terms changed was applied"
         }
       ]
     },
