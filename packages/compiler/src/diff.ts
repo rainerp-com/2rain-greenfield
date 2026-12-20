@@ -1,4 +1,10 @@
+import type {
+  NormalizedApplicationPackage,
+  VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+
 import { hashCanonical } from './hash.js';
+import { semanticModelConstructs } from './projections.js';
 import {
   HASH_DOMAINS,
   PROJECTION_FAMILY_IDS,
@@ -145,6 +151,59 @@ export function diffCompiledReleases(
     ...core,
     canonicalDiffDigest: hashCanonical(HASH_DOMAINS.diff, core).digest,
   };
+}
+
+/**
+ * PUBLISH-SET-1: the construct changes between two normalized packages, in
+ * the shape and order `diffCompiledReleases` gives them, without compiling
+ * either. It is a review aid for one member of a change set; the approval
+ * still binds the compiled diff of the whole candidate.
+ */
+export function diffSemanticModels(
+  from: VersionedNormalizedApplicationPackage,
+  to: VersionedNormalizedApplicationPackage,
+): readonly ReleaseChange[] {
+  const before = constructsOf(from);
+  const after = constructsOf(to);
+  const changes: ReleaseChange[] = [];
+  for (const subjectId of [
+    ...new Set([...before.keys(), ...after.keys()]),
+  ].sort(compare)) {
+    const old = before.get(subjectId);
+    const next = after.get(subjectId);
+    if (old?.semanticFingerprint === next?.semanticFingerprint) continue;
+    changes.push({
+      affectedProjections: [],
+      afterSemanticFingerprint: next?.semanticFingerprint ?? null,
+      beforeSemanticFingerprint: old?.semanticFingerprint ?? null,
+      changeKind: !old ? 'added' : !next ? 'removed' : 'changed',
+      constructKind: next?.constructKind ?? old!.constructKind,
+      impactCodes: ['semantic-contract-changed'],
+      subjectId,
+    });
+  }
+  return changes;
+}
+
+// A member walk compares each state twice (as `to`, then as `from`).
+const constructCache = new WeakMap<
+  object,
+  ReadonlyMap<string, SemanticConstruct>
+>();
+
+function constructsOf(
+  definition: VersionedNormalizedApplicationPackage,
+): ReadonlyMap<string, SemanticConstruct> {
+  let found = constructCache.get(definition);
+  if (!found) {
+    found = new Map(
+      semanticModelConstructs(definition as NormalizedApplicationPackage).map(
+        (entry) => [entry.subjectId, entry],
+      ),
+    );
+    constructCache.set(definition, found);
+  }
+  return found;
 }
 
 function transitionDigestForPair(

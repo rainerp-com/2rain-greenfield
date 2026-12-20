@@ -557,7 +557,7 @@ export function hasLineStockHold(value: unknown): boolean {
  * releases or re-holds the hold, leaves the take steps or reopens the
  * record), nor one on a record type with a calculation that reads its step.
  * Lenient: a malformed binding is refused by its own checks. Compile, apply,
- * the Customize link form and the door's SQL re-read (migration 0203) agree.
+ * the Customize link form and the door's SQL re-read (migration 0205) agree.
  */
 export const CUSTOMER_DECISION_STOCK_REFUSAL =
   'A move that holds or releases stock, or that waits for a parts slip, is pressed by staff; a customer decision cannot make it.';

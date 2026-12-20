@@ -86,9 +86,19 @@ export async function withIdempotentTransaction<T>(
         ? error.providerMetadata.sqlstate
         : 'code' in error && error.code;
     if (state !== '40P01') throw error;
+    deadlockRetryNotice.getStore()?.(error);
   }
   return withTrustedRequestTransaction(pool, context, run);
 }
+
+/**
+ * PUBLISH-SPEED-3-CLEANUP (review M1): told of each deadlock retry above, so
+ * a caller that runs writes concurrently (release verification cleanup) can
+ * log and count it. It observes only; the retry is unchanged.
+ */
+export const deadlockRetryNotice = new AsyncLocalStorage<
+  (error: Error) => void
+>();
 
 /** Only the separately provisioned verifier process has this login. */
 export async function withActivationVerifierTransaction<T>(

@@ -30,7 +30,9 @@ import {
   CustomizationPatchSchema,
   MAX_CUSTOMIZATION_CHANGE_PATCHES,
   parseCustomizationPatch,
+  resolveRecordTypeReuse,
   serializeRelease,
+  type ReuseReport,
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -84,6 +86,8 @@ export interface Composed {
   readonly kept: readonly string[];
   /** Steps kept alone that the combined application refused: key -> text. */
   readonly refused: Readonly<Record<string, string>>;
+  /** SHARED-RECORD-TYPE-1: steps resolved by the reuse block -> its report. */
+  readonly reused: Readonly<Record<string, readonly ReuseReport[]>>;
 }
 
 const key = (business: Business, id: string) =>
@@ -96,16 +100,30 @@ const NS = 'northstar.app';
  * the same parser and apply path. Asserted by the composing test.
  */
 export const ADAPTED: Readonly<Record<string, unknown>> = {
-  // The rental business already built an Invoice (S19); the repair business
-  // reuses it and adds the link its "Raise invoice" button needs (H37b).
+  // SHARED-RECORD-TYPE-1 (G01 closed): the rental business already built an
+  // Invoice (S19) that is a receivable posting to revenue (S20, S21). The
+  // repair business's own Invoice set (H35) and its receivable rules (H36)
+  // arrive as one incoming set with the owner's "use the existing Invoice"
+  // choice; the block maps every same part and adds only the Job link its
+  // "Raise invoice" button needs (H37b). Nothing is added by hand.
   'repair:H35': {
-    kind: 'addLink',
-    entity: `${NS}:entity.custom_invoice`,
-    label: 'Job',
-    target: `${NS}:entity.custom_job`,
-    required: false,
+    kind: 'changeSet',
+    patches: ['H35 ', 'H36 '].flatMap(
+      (id) =>
+        (
+          REPAIR.find((s) => s.id.startsWith(id))!.build!(base, []) as {
+            patches: unknown[];
+          }
+        ).patches,
+    ),
+    reuse: [
+      {
+        incoming: 'Invoice',
+        use: { kind: 'existing', entity: `${NS}:entity.custom_invoice` },
+      },
+    ],
   },
-  // That Invoice is already a receivable that posts to revenue (S20, S21).
+  // Its receivable rules arrive in the H35 set above (listed there as same).
   'repair:H36': null,
 };
 
@@ -135,6 +153,7 @@ export function composeBusinesses(applier?: ChainApplier): Composed {
   const chain: CustomizationPatch[] = [];
   const kept: string[] = [];
   const refused: Record<string, string> = {};
+  const reused: Record<string, readonly ReuseReport[]> = {};
   for (const [business, steps] of BUSINESSES)
     for (const step of steps) {
       if (!keptAlone(step)) continue;
@@ -158,9 +177,30 @@ export function composeBusinesses(applier?: ChainApplier): Composed {
             : parsed.message;
         continue;
       }
+      // SHARED-RECORD-TYPE-1: an incoming set carrying the owner's reuse
+      // choice is resolved before drafting, as the Customize service does.
+      let patch = parsed.patch;
+      if (patch.kind === 'changeSet' && patch.reuse) {
+        const resolved = resolveRecordTypeReuse({
+          namespace: NS,
+          chain,
+          change: patch,
+        });
+        if (resolved.status !== 'resolved') {
+          refused[k] = `${resolved.code}: ${resolved.message}`;
+          continue;
+        }
+        const again = parseCustomizationPatch(resolved.change);
+        if (again.status !== 'parsed') {
+          refused[k] = `resolved: ${JSON.stringify(again)}`;
+          continue;
+        }
+        reused[k] = resolved.report;
+        patch = again.patch;
+      }
       const applied = applyCustomizationPatches(
         base,
-        [...chain, parsed.patch],
+        [...chain, patch],
         undefined,
         true,
         undefined,
@@ -174,10 +214,10 @@ export function composeBusinesses(applier?: ChainApplier): Composed {
         continue;
       }
       authored = applied.authored as Authored;
-      chain.push(parsed.patch);
+      chain.push(patch);
       kept.push(k);
     }
-  return { authored, chain, kept, refused };
+  return { authored, chain, kept, refused, reused };
 }
 
 const IN_PROCESS = {
@@ -197,20 +237,27 @@ export function compileChain(chain: readonly CustomizationPatch[]) {
   });
 }
 
-/** Members of the chain packed, in order, into changes of at most 16 members. */
+/**
+ * The member cap the fifteen-step publishing chain was packed under (before
+ * PUBLISH-SET-1). Kept so those shards publish the same fifteen changes until
+ * the orchestrator retires them.
+ */
+export const FIFTEEN_STEP_SET_CAP = 16;
+
+/**
+ * Members of the chain packed, in order, into changes of at most `cap`
+ * members (a change's own members stay together).
+ */
 export function publishBatches(
   chain: readonly CustomizationPatch[],
+  cap = FIFTEEN_STEP_SET_CAP,
 ): readonly CustomizationPatch[] {
   const packs: unknown[][] = [];
   for (const change of chain) {
     const members =
       change.kind === 'changeSet' ? [...change.patches] : [change];
     const last = packs.at(-1);
-    if (
-      last &&
-      last.length + members.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
-    )
-      last.push(...members);
+    if (last && last.length + members.length <= cap) last.push(...members);
     else packs.push(members);
   }
   return packs.map((members) =>
@@ -220,6 +267,13 @@ export function publishBatches(
         : { kind: 'changeSet', patches: members },
     ),
   );
+}
+
+/** PUBLISH-SET-1: the chain in as few sets as the shared member cap allows. */
+export function publishSets(
+  chain: readonly CustomizationPatch[],
+): readonly CustomizationPatch[] {
+  return publishBatches(chain, MAX_CUSTOMIZATION_CHANGE_PATCHES);
 }
 
 /**

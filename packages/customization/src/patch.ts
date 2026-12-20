@@ -92,6 +92,11 @@ import {
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
+import { changeMemberTitle } from './change-member.js';
+import {
+  RecordTypeReuseListSchema,
+  ReuseReportListSchema,
+} from './record-type-reuse-schema.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -774,14 +779,46 @@ type ParsedPatch = z.infer<typeof SinglePatchSchema>;
 export type SingleCustomizationPatch =
   ParsedPatch | (Extract<ParsedPatch, { kind: 'addField' }> & { legacy: true });
 
-export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 16;
-const changeSet = z.strictObject({
-  kind: z.literal('changeSet'),
-  patches: z
-    .array(ChangeMemberSchema)
-    .min(2)
-    .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
-});
+/**
+ * PUBLISH-SET-1 (owner ruling): one reviewed set holds at most 100 members.
+ * The one constant the schema, the visual builder, imports and the AI
+ * drafter's schema all read. A set is still recorded as one patch, so its
+ * payload stays under the 64 KiB record limit (refused plainly before it).
+ */
+export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+const changeSet = z
+  .strictObject({
+    kind: z.literal('changeSet'),
+    patches: z
+      .array(ChangeMemberSchema)
+      .min(1)
+      .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+    // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
+    // resolved into ordinary members before drafting (record-type-reuse.ts).
+    reuse: RecordTypeReuseListSchema.optional(),
+    // SHARED-RECORD-TYPE-1: the resolution's report, recorded with the
+    // resolved change so every approver sees it; never applied.
+    reuseReport: ReuseReportListSchema.optional(),
+  })
+  .superRefine((set, context) => {
+    // Two or more members; a sharing choice (resolved before drafting) or
+    // a resolved sharing change carrying its report may have one.
+    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+      context.addIssue({
+        code: 'too_small',
+        origin: 'array',
+        minimum: 2,
+        inclusive: true,
+        path: ['patches'],
+        message: 'Too small: expected array to have >=2 items',
+      });
+    if (set.reuse && set.reuseReport)
+      context.addIssue({
+        code: 'custom',
+        path: ['reuseReport'],
+        message: 'a sharing choice and its report never travel together',
+      });
+  });
 export const CustomizationPatchSchema: z.ZodDiscriminatedUnion<
   [typeof SinglePatchSchema, typeof changeSet],
   'kind'
@@ -862,12 +899,21 @@ export interface UnsupportedCustomization {
   /** The capability the request needs and v1 does not have. */
   readonly missingCapability: string;
   readonly message: string;
+  /** PUBLISH-SET-1: inside a change set, the member refused and its title. */
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
 }
 
 export type ParsedCustomizationPatch =
   | { readonly patch: CustomizationPatch; readonly status: 'parsed' }
   | UnsupportedCustomization
-  | { readonly issues: readonly string[]; readonly status: 'invalid' };
+  | {
+      readonly issues: readonly string[];
+      /** PUBLISH-SET-1: the first member of a change set an issue names. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
+      readonly status: 'invalid';
+    };
 
 /**
  * Reads one patch. A `kind` this version does not know is `unsupported` with
@@ -890,42 +936,41 @@ export function parseCustomizationPatch(
       Array.isArray(patches) &&
       patches.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
     ) {
-      for (const patch of patches) {
-        const memberKind = patchKind(patch);
-        if (memberKind === 'addCalculatedDisplayField')
-          return unsupported(
-            'calculated displays in a grouped draft',
-            'A calculated display needs its own draft.',
-          );
-        if (memberKind === 'addValidation')
-          return unsupported(
-            'validation in a grouped draft',
-            'Validation needs its own draft.',
-          );
-        if (memberKind === 'guardMove')
-          return unsupported(
-            'move rules in a grouped draft',
-            'A rule on an action needs its own draft.',
-          );
-        if (
-          memberKind === 'narrowPermission' ||
-          memberKind === 'unNarrowPermission'
-        )
-          return unsupported(
-            'action permission changes in a grouped draft',
-            'Action permission changes need their own draft.',
-          );
-        if (
-          typeof memberKind === 'string' &&
-          !(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(memberKind)
-        )
-          return unsupportedKind(memberKind);
+      for (const [memberIndex, patch] of patches.entries()) {
+        const refused = unsupportedMember(patchKind(patch));
+        if (refused)
+          return Object.freeze({
+            ...refused,
+            memberIndex,
+            memberTitle: changeMemberTitle(patch as { kind: string }),
+          });
       }
     }
   }
   const parsed = CustomizationPatchSchema.safeParse(input);
   if (!parsed.success) {
+    const member = parsed.error.issues
+      .map((issue) =>
+        kind === 'changeSet' &&
+        issue.path[0] === 'patches' &&
+        typeof issue.path[1] === 'number'
+          ? issue.path[1]
+          : undefined,
+      )
+      .find((index) => index !== undefined);
+    const memberInput =
+      member === undefined
+        ? undefined
+        : (input as { patches: unknown[] }).patches[member];
     return Object.freeze({
+      ...(member !== undefined && {
+        memberIndex: member,
+        memberTitle: changeMemberTitle(
+          typeof memberInput === 'object' && memberInput !== null
+            ? (memberInput as { kind: string })
+            : { kind: String(memberInput) },
+        ),
+      }),
       issues: Object.freeze(
         parsed.error.issues.map(
           (issue) =>
@@ -936,6 +981,38 @@ export function parseCustomizationPatch(
     });
   }
   return Object.freeze({ patch: parsed.data, status: 'parsed' as const });
+}
+
+/** The kinds a change set cannot hold in this version, and unknown kinds. */
+function unsupportedMember(
+  memberKind: unknown,
+): UnsupportedCustomization | null {
+  if (memberKind === 'addCalculatedDisplayField')
+    return unsupported(
+      'calculated displays in a grouped draft',
+      'A calculated display needs its own draft.',
+    );
+  if (memberKind === 'addValidation')
+    return unsupported(
+      'validation in a grouped draft',
+      'Validation needs its own draft.',
+    );
+  if (memberKind === 'guardMove')
+    return unsupported(
+      'move rules in a grouped draft',
+      'A rule on an action needs its own draft.',
+    );
+  if (memberKind === 'narrowPermission' || memberKind === 'unNarrowPermission')
+    return unsupported(
+      'action permission changes in a grouped draft',
+      'Action permission changes need their own draft.',
+    );
+  if (
+    typeof memberKind === 'string' &&
+    !(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(memberKind)
+  )
+    return unsupportedKind(memberKind);
+  return null;
 }
 
 function patchKind(input: unknown): unknown {

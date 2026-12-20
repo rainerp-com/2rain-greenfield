@@ -1303,6 +1303,30 @@ function plan(
   };
 }
 
+/**
+ * PUBLISH-SET-1: the semantic constructs a compiled release's semantic model
+ * holds, computed from the normalized package alone, so a change set's
+ * per-member review sections compare two states that are never compiled
+ * against each other.
+ */
+export function semanticModelConstructs(
+  packageRevision: NormalizedApplicationPackage,
+): readonly {
+  readonly constructKind: string;
+  readonly semanticFingerprint: string;
+  readonly subjectId: string;
+}[] {
+  return (
+    semanticModelPayload(packageRevision) as {
+      constructs: {
+        constructKind: string;
+        semanticFingerprint: string;
+        subjectId: string;
+      }[];
+    }
+  ).constructs;
+}
+
 function semanticModelPayload(
   packageRevision: NormalizedApplicationPackage,
 ): unknown {
@@ -1520,6 +1544,11 @@ function resolvedEffect(
     (candidate) => candidate.transitionId === effect.transition.targetId,
   )!;
   return {
+    // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
+    // compiled effect, so the writer refuses a cancellation that would leave
+    // the record's bookings open. Absent stays absent: every unmarked move
+    // keeps its bytes.
+    ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,

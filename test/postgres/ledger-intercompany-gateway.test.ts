@@ -232,6 +232,260 @@ test(
               )
             )[0]!.r;
 
+          // ACCOUNTING-WIRING-2 (slice 2 control): the intercompany binding
+          // names accounts by code in the designating company only; an
+          // account that exists only in the partner company is refused by
+          // name and nothing is bound.
+          await t.test(
+            "another company's account cannot be bound in a designation",
+            async () => {
+              for (const [code2, kind] of [
+                ['1920', 'other_current_asset'],
+                ['2520', 'other_current_liability'],
+              ] as const)
+                assert.equal(
+                  await task('bookkeeping_account_put', b, {
+                    code: code2,
+                    kind,
+                    label: `Partner only ${code2}`,
+                    active: 'yes',
+                    expectedLabel: '',
+                    expectedActive: '',
+                  }),
+                  'succeeded',
+                );
+              const crossed = await task(
+                'bookkeeping_intercompany_designate',
+                a,
+                {
+                  counterpartyCode: 'ICGB',
+                  dueFromCode: '1920',
+                  dueToCode: '2520',
+                },
+              );
+              assert.match(
+                crossed,
+                /ledger\.intercompanyAccountUnknown/u,
+                `another company's account was bound or resolved: ${crossed}`,
+              );
+              const bound = await pool.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant, environment, a],
+              );
+              assert.equal(
+                bound.rows[0]!.n,
+                0,
+                "another company's account was bound",
+              );
+              // Review L6: the engine guard on its own. Called directly with
+              // the partner company's accounts (right kinds, active), it
+              // refuses and binds nothing in company A.
+              const partner = await pool.query<{ id: string }>(
+                `SELECT account_id::text AS id FROM platform.ledger_accounts
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3) AND account_code = ANY($4::text[])
+                  ORDER BY account_code`,
+                [tenant, environment, b, ['1920', '2520']],
+              );
+              const client = await pool.connect();
+              try {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                  [tenant, environment, manager],
+                );
+                await client.query('BEGIN');
+                const engine = await client
+                  .query(
+                    'SELECT north_star_internal.ledger_intercompany_designate($1,$2,$3,$4,gen_random_uuid())',
+                    [a, b, partner.rows[0]!.id, partner.rows[1]!.id],
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) => String((error as Error).message),
+                  );
+                if (engine === 'admitted') {
+                  const inside = await client.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                      WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                    [tenant, environment, a],
+                  );
+                  assert.equal(
+                    inside.rows[0]!.n,
+                    0,
+                    "the engine bound another company's account",
+                  );
+                }
+                assert.match(engine, /ledger\.intercompanyAccountKind/u);
+                await client.query('ROLLBACK');
+                // The last guard, the table's own keys: a row naming company
+                // B's accounts for company A, written straight to storage
+                // (resolver and engine bypassed), is refused.
+                await client.query('BEGIN');
+                const stored = await client
+                  .query(
+                    `INSERT INTO platform.ledger_intercompany_accounts (tenant_id, environment_id, company_id,
+                       counterparty_company_id, due_from_account_id, due_to_account_id, designated_by, invocation_id)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,gen_random_uuid())`,
+                    [
+                      tenant,
+                      environment,
+                      a,
+                      b,
+                      partner.rows[0]!.id,
+                      partner.rows[1]!.id,
+                      manager,
+                    ],
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) => String((error as Error).message),
+                  );
+                const inside = await client
+                  .query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                      WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                    [tenant, environment, a],
+                  )
+                  .then(
+                    (r) => r.rows[0]!.n,
+                    () => 0,
+                  );
+                assert.equal(
+                  inside,
+                  0,
+                  "the storage bound another company's account",
+                );
+                assert.match(stored, /foreign key constraint/u);
+              } finally {
+                await client.query('ROLLBACK').catch(() => undefined);
+                client.release();
+              }
+            },
+          );
+
+          // Review L5: a person who may post intercompany in company A only
+          // learns nothing of company B: a real partner code with a made-up
+          // account, with a real account, and a company code nobody has all
+          // read alike (ledger.unavailable), and the partner's code does not
+          // resolve for them at all.
+          await t.test(
+            "a person permitted in one company learns nothing of the other's codes",
+            async () => {
+              const role = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [tenant, environment, role, `ic_one_${role.slice(0, 8)}`],
+              );
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+                 SELECT DISTINCT g.tenant_id, g.environment_id, $3::uuid, g.permission_id, g.resource_id
+                   FROM platform.current_policy_permission_grants g
+                   JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                  WHERE (g.tenant_id, g.environment_id) = ($1,$2) AND r.role_key = 'local-demo-manager'
+                    AND g.revoked_at IS NULL AND r.revoked_at IS NULL`,
+                [tenant, environment, role],
+              );
+              const oneCompany = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                [tenant, environment, oneCompany, role, a],
+              );
+              // A second person: the same rights in company A, and journal
+              // read (no intercompany_post) in company B, so B's code
+              // resolves for them and only the step's own check stands.
+              const reader = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [tenant, environment, reader, `ic_read_${reader.slice(0, 8)}`],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+                [
+                  tenant,
+                  environment,
+                  reader,
+                  'northstar.ledger:permission.journal_read',
+                  'northstar.ledger:capability.journal',
+                ],
+              );
+              const readsPartner = randomUUID();
+              for (const [member, scope] of [
+                [role, a],
+                [reader, b],
+              ] as const)
+                await pool.query(
+                  'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                  [tenant, environment, readsPartner, member, scope],
+                );
+              const client = await runtime.connect();
+              const owned = await pool.connect();
+              const as = async (principal: string) => {
+                for (const c of [client, owned])
+                  await c.query(
+                    "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                    [tenant, environment, principal],
+                  );
+              };
+              try {
+                const reviewed = async (args: Record<string, string>) =>
+                  client
+                    .query(
+                      'SELECT platform.ledger_intercompany_review($1,$2,$3,$4,$5) AS r',
+                      [
+                        pin.release,
+                        pin.fence,
+                        await epoch(),
+                        a,
+                        JSON.stringify(args),
+                      ],
+                    )
+                    .then(
+                      () => 'admitted',
+                      (error: unknown) => String((error as Error).message),
+                    );
+                for (const principal of [oneCompany, readsPartner]) {
+                  await as(principal);
+                  const outcomes = [
+                    await reviewed({ ...step, toAccountCode: 'NOPE' }),
+                    await reviewed(step),
+                    await reviewed({ ...step, counterpartyCode: 'NOSUCH' }),
+                  ];
+                  assert.deepEqual(
+                    outcomes,
+                    [
+                      'ledger.unavailable',
+                      'ledger.unavailable',
+                      'ledger.unavailable',
+                    ],
+                    `a one-company person learned whether a partner account code exists: ${outcomes.join(', ')}`,
+                  );
+                }
+                await as(oneCompany);
+                const resolved = async (code: string) =>
+                  (
+                    await owned.query<{ id: string | null }>(
+                      'SELECT north_star_internal.ledger_intercompany_company($1)::text AS id',
+                      [code],
+                    )
+                  ).rows[0]!.id;
+                assert.deepEqual(
+                  [await resolved('ICGB'), await resolved('NOSUCH')],
+                  [null, null],
+                  'a person without access learned whether a company code exists',
+                );
+                assert.equal(await resolved('ICGA'), a);
+              } finally {
+                client.release();
+                owned.release();
+                // Later subtests count who holds the intercompany permission.
+                await pool.query(
+                  'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE (tenant_id, environment_id) = ($1,$2) AND role_id = ANY($3::uuid[])',
+                  [tenant, environment, [role, reader]],
+                );
+              }
+            },
+          );
+
           await t.test(
             'designation through the confirmed Task, one audit row each',
             async () => {
@@ -477,6 +731,122 @@ test(
                 ),
                 /current policy denied operation/u,
                 'the local demo full role reversed an intercompany step',
+              );
+            },
+          );
+          // ACCOUNTING-WIRING-2: the owner's page path. The post Task's
+          // review step shows both companies' lines and fills the preview
+          // code from the preview read; a code typed that is not the plan's
+          // is refused before confirmation.
+          await t.test(
+            'the post Task on the company page shows the preview and fills its code',
+            async () => {
+              const cookie = 'northstar-demo-actor=manager';
+              const page = `${app.baseUrl}/?${new URLSearchParams({
+                surface: `${NS}surface.legal_entity_detail`,
+                record: a,
+              }).toString()}`;
+              const visit = async (form?: URLSearchParams) => {
+                const response = await fetch(page, {
+                  redirect: 'manual',
+                  headers: {
+                    cookie,
+                    ...(form && {
+                      'content-type': 'application/x-www-form-urlencoded',
+                    }),
+                  },
+                  ...(form && { method: 'POST', body: form.toString() }),
+                });
+                return { status: response.status, html: await response.text() };
+              };
+              const formWith = (html: string, marker: string) => {
+                const forms = [
+                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
+                ].filter((m) => m[0].includes(marker));
+                assert.equal(
+                  forms.length,
+                  1,
+                  'expected one form with ' + marker,
+                );
+                return forms[0]![0];
+              };
+              const decoded = (v: string) =>
+                v
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&#39;', "'")
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&');
+              const fieldsOf = (form: string) => {
+                const fields = new URLSearchParams();
+                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
+                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
+                  if (name === undefined) continue;
+                  fields.set(
+                    decoded(name),
+                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
+                  );
+                }
+                return fields;
+              };
+              const action = `${NS}action.bookkeeping_intercompany_post`;
+              const input = (name: string) =>
+                `${NS}input.bookkeeping_intercompany_post_${name}`;
+              const typedStep = {
+                counterparty_code: 'ICGB',
+                currency: 'CAD',
+                amount: '7.00',
+                date: '2026-02-12',
+                from_account_code: '1000',
+                to_account_code: '6000',
+              };
+              const prepare = async (code: string) => {
+                const opened = await visit();
+                assert.equal(
+                  opened.status,
+                  200,
+                  'the company page did not load',
+                );
+                const task = await visit(
+                  fieldsOf(
+                    formWith(
+                      opened.html,
+                      `name="compositionAction" value="${action}"`,
+                    ),
+                  ),
+                );
+                assert.equal(task.status, 200, 'the post Task did not open');
+                const typed = fieldsOf(formWith(task.html, 'name="taskToken"'));
+                for (const [name, value] of Object.entries(typedStep))
+                  typed.set(input(name), value);
+                typed.set(input('preview_digest'), code);
+                typed.set('taskStage', 'prepare');
+                return visit(typed);
+              };
+              const wrong = await prepare('0'.repeat(64));
+              assert.match(
+                decoded(wrong.html),
+                /The preview code you typed is not the code of this plan/u,
+              );
+              assert.doesNotMatch(wrong.html, /name="preparedId"/u);
+              const before = [await entries(a), await entries(b)];
+              const reviewed = await prepare('');
+              assert.ok(
+                decoded(reviewed.html).includes(
+                  'this company account 1910 debit 700, account 1000 credit 700; partner company account 6000 debit 700, account 2510 credit 700',
+                ),
+                'the post review does not show both companies\u2019 lines',
+              );
+              const confirm = fieldsOf(
+                formWith(reviewed.html, 'name="preparedId"'),
+              );
+              confirm.set('taskStage', 'confirm');
+              const done = await visit(confirm);
+              assert.equal(done.status, 200, done.html.slice(0, 400));
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                [before[0]! + 1, before[1]! + 1],
+                'the reviewed step did not post once in both companies',
               );
             },
           );

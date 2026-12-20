@@ -1,3 +1,7 @@
+import {
+  BOOKING_OWNER_CANCELLED,
+  CANCEL_EFFECT_SENTENCES,
+} from '../../canonical-model/src/cancel-effects.js';
 /**
  * Person-facing sentences for capability refusal codes (BOOKING-START-GUARD-1
  * fix round 1). A capability executor refuses with an Error whose message is a
@@ -167,6 +171,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.possessionAlreadyRecorded': {
       sentence: (w) =>
         `This ${w.owner} already had its ${w.role} out and returned. Start a new ${w.owner} for the next rental.`,
+      returnsToEntry: false,
+    },
+    // CANCEL-EFFECTS-1 (ruling 6): no booking on a record only a cancelling
+    // move reaches, whether or not its role has a state limit.
+    [BOOKING_OWNER_CANCELLED]: {
+      sentence: (w) => CANCEL_EFFECT_SENTENCES.ownerCancelled(w.owner),
       returnsToEntry: false,
     },
     'booking.approvalRequired': {

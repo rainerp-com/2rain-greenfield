@@ -226,7 +226,7 @@ const TASKS: readonly {
   {
     step: 'match',
     description:
-      'Match statement lines to journal lines on the bank account (same amount, dated by the statement end), or undo matches. Undoing a line whose fee or interest was posted reverses that entry (one such line per step).',
+      'Match statement lines to journal lines on the bank account (same amount, dated by the statement end; Review lists candidates), or undo matches. Undoing a line whose fee or interest was posted reverses that entry (one such line per step).',
     fields: [
       {
         name: 'bank',
@@ -279,7 +279,7 @@ const TASKS: readonly {
   {
     step: 'complete',
     description:
-      'Complete when every statement line is matched and the closing balance plus outstanding items (uncleared cheques, deposits in transit; listed for you, older ones named below) equals the books. Items carry forward; matches lock.',
+      'Complete when every statement line is matched and the closing balance plus outstanding items (listed for you, older ones named below) equals the books, with the item count and total the review showed. Items carry forward.',
     fields: [
       {
         name: 'bank',
@@ -293,6 +293,40 @@ const TASKS: readonly {
         argument: 'outstanding',
         label:
           'Older outstanding items: journal entry numbers (entry:line when not line 1), comma-separated',
+        required: false,
+      },
+      // ACCOUNTING-WIRING-1 (F2): the review step lists the outstanding items
+      // and fills these with their count and total when left empty; the
+      // ledger completes only with exactly the confirmed count and total.
+      {
+        name: 'count',
+        argument: 'expectedOutstandingCount',
+        label:
+          'Outstanding items you confirm (number; left empty, the review shows and fills it)',
+        required: false,
+      },
+      {
+        name: 'total',
+        argument: 'expectedOutstandingTotal',
+        label:
+          'Outstanding total you confirm (left empty, the review shows and fills it)',
+        required: false,
+      },
+      // ACCOUNTING-WIRING-2 (1a, 1b): the review fills the reference of what
+      // it showed (the reconciliation, its revision and the listed items); the
+      // ledger completes only with exactly that. The page input chooses which
+      // 50 outstanding items the review names; the count covers all of them.
+      {
+        name: 'reviewed',
+        argument: 'expectedReview',
+        label: 'Review reference (leave empty; the review fills it)',
+        required: false,
+      },
+      {
+        name: 'page',
+        argument: 'reviewPage',
+        label:
+          'Outstanding items page to show (50 per page; empty for the first)',
         required: false,
       },
     ],

@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "packet": "SHARED-RECORD-TYPE-1",
+  "entries": [
+    {
+      "name": "incompatible-field-mapped",
+      "claim": "An incoming field is never mapped onto an existing field that differs in kind, unit, currency, scale, choices, required or unique (wrong amount or quantity read through the wrong field). Without the check the owner's map choice is taken as is.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    // Never silently: a mapped field must be compatible in every setting.\n    const reasons = compare(t);\n",
+      "replacement": "    // Never silently: a mapped field must be compatible in every setting.\n    const reasons: string[] = [];\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a conflicting unit is refused by name; an incompatible field is never mapped silently",
+          "expected": "an incompatible field was mapped silently"
+        }
+      ]
+    },
+    {
+      "name": "rule-dropped-unlisted",
+      "claim": "An incoming rule of a reused record type is never dropped without being listed: a rule already there is reported as same. Without the report line it is dropped silently, and the every-part check refuses the resolution.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (identical) {\n      p.parts.push({\n        part: 'rule',\n        name,\n        outcome: 'same',\n        toLabel: `${target.label}'s ${identical.name}`,\n      });\n",
+      "replacement": "    if (identical) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "without a choice the colliding Invoice is refused by name, and the proposal shows the mapping",
+          "expected": "rule:declareLifecycle:same"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "use existing: only the missing field and link are added, references follow, and the change applies",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a conflicting unit is refused by name; an incompatible field is never mapped silently",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "every incoming part is listed, including the rules that are already there",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a differently named type maps onto the existing one and every reference follows",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H3: two approvals on one type are two rules; one that takes an approval off is never applied unlisted",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H3: a rule the existing type lacks is an explicit question naming the change; taking an approval off is never defaulted",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M1: a member the comparison does not understand is refused by name, cannot be applied, and can be left out",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "F1 (BATCH-247A): a rule later taken off the existing type is not reported as already there",
+          "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "F2 (BATCH-247A): the report says who chose a rule it applies",
+          "expected": "does not list every incoming part"
+        }
+      ]
+    },
+    {
+      "name": "left-out-reference",
+      "claim": "A later incoming member that refers to a part the owner left out is refused by name; without the check it silently points at the existing part with the same identity (a reference left pointing at the unmapped part).",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "        ctx.forbidden.get(s) ??\n",
+      "replacement": "        undefined ??\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a reference to a part the owner left out is refused, not pointed at the existing part",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a reference from another record type to a left-out part is refused, not bound to the existing part",
+          "expected": "bound to the existing Invoice's Weight"
+        }
+      ]
+    },
+    {
+      "name": "unmapped-type-reference",
+      "claim": "No incoming reference is left pointing at the incoming type after it was renamed beside (or mapped onto) an existing one: identities the plan does not name exactly follow the type's local. Without that rewrite the last guard refuses each stale reference by name instead of drafting it.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "  const to = from === undefined ? undefined : ctx.locals.get(from);\n",
+      "replacement": "  const to = from === undefined ? undefined : undefined;\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M6: keep both maps every own identity exactly, even beside a longer-named type",
+          "expected": "still refers to"
+        }
+      ]
+    },
+    {
+      "name": "h1-line-table-position",
+      "claim": "Review H1: a record type's first line table is always <type>_lines whatever its label, so an incoming table is matched, added and referenced by its real identity. With the slug guess the existing first table's identity is wrong and a reference to the incoming first table silently lands on the existing type's first lines (stock or posting from another business's lines).",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "        entity: `${entity}_${parts.tables.length ? slug(m.label) : 'lines'}`,\n",
+      "replacement": "        entity: `${entity}_${slug(m.label)}`,\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H1: a first line table is <type>_lines whatever its label; an added table and every reference land on the right lines",
+          "expected": "a reference landed on the existing first table's lines"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H1: leaving out a first line table refuses a reference to it by name",
+          "expected": "a reference to left-out lines was bound to the existing lines"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H1: the same lines at another position map to the existing table, not to the existing first one",
+          "expected": "custom_invoice_items"
+        }
+      ]
+    },
+    {
+      "name": "h2-compare-after-type-choices",
+      "claim": "Review H2: a link is compared with the target it will really have after every type choice is applied. Comparing the raw target judges a link to the kept-both Job the same as the existing link to the other business's Job and silently drops it.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "      target: rewriteExact(ctx, link.target),\n",
+      "replacement": "      target: link.target,\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H2: share the Invoice and keep both Jobs: the link to Job is compared with the Job it will really point at",
+          "expected": "a link to the kept Job was judged the same"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H2: two types both shared: a link renamed through the other choice is the same link",
+          "expected": "target differs"
+        }
+      ]
+    },
+    {
+      "name": "h3-rule-change-asked",
+      "claim": "Review H3 and owner ruling 2: a rule the existing type lacks (an approval taken off, a linked step, a lifecycle change) is an explicit question naming the change; nothing is applied by default. Without the question it is applied onto the first business's type as an 'added' part.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (chosen?.kind !== 'add') {\n",
+      "replacement": "    if (false as boolean) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H3: a rule the existing type lacks is an explicit question naming the change; taking an approval off is never defaulted",
+          "expected": "a rule changing the existing Invoice was applied by default"
+        }
+      ]
+    },
+    {
+      "name": "h4-report-names-targets",
+      "claim": "Review H4 and owner ruling 1: the report the approver sees names what each part became (the existing part's label and identity). Without it the approver reads only 'mapped' and cannot see that Net weight became Gross weight.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "      const onto =\n        p.outcome === 'leftOut'\n          ? ''\n",
+      "replacement": "      const onto =\n        p.outcome !== 'never'\n          ? ''\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "H4: the report names what each part became, is recorded with the change, and is shown with targets",
+          "expected": "the report does not say what Net weight became"
+        }
+      ]
+    },
+    {
+      "name": "m1-uncompared-member-refused",
+      "claim": "Review M1 and owner ruling 4: a member the comparison does not understand (a list view, layout, stock or fill binding, choice list...) is refused by name and can only be left out. Without the refusal the owner's 'add' applies it onto the existing type uncompared.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (!UNDERSTOOD_RULES.has(member.kind)) {\n",
+      "replacement": "    if (false as boolean) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M1: a member the comparison does not understand is refused by name, cannot be applied, and can be left out",
+          "expected": "a member that was not compared was applied onto the existing type"
+        }
+      ]
+    },
+    {
+      "name": "m2-currency-label-followed",
+      "claim": "Review M2: a stored currency named by label follows the mapping; reading a left-out field is refused. Without it an added money field silently reads the existing type's currency field of that label (wrong currency).",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "  if (to === null)\n    return `reads its currency from",
+      "replacement": "  if (to === null) return field;\n  if (to === null)\n    return `reads its currency from",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M2: a currency read by label follows the mapping; reading a left-out field is refused",
+          "expected": "Total silently read the existing type's currency"
+        }
+      ]
+    },
+    {
+      "name": "m4-required-field-asked",
+      "claim": "Review M4: a missing required field is an explicit question; added, it is optional. Without the question it is added as required onto the first business's type.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "        if (field.required && f.index !== 0) {\n",
+      "replacement": "        if (false as boolean) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M4: a missing required field is a question; added, it is optional and says so",
+          "expected": "a required field was added to the existing type without a question"
+        }
+      ]
+    },
+    {
+      "name": "m5-unknown-part-choice-refused",
+      "claim": "Review M5: a part choice that names no incoming part (a misspelled leave-out) is refused. Without the check it is ignored and the part is silently mapped or added.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (!names[c.part].some((n) => slug(n) === slug(c.name)))\n",
+      "replacement": "    if (false as boolean)\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M5: a choice naming no part, a part chosen twice, a type chosen twice and two fields onto one are refused",
+          "expected": "a misspelled leave-out was ignored"
+        }
+      ]
+    },
+    {
+      "name": "m5-two-fields-onto-one",
+      "claim": "Review M5: two incoming fields never map onto one existing field. Without the check both become the same field and one business's values overwrite the other's meaning.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "      const prior = onto.get(t.id);\n      if (prior !== undefined) {\n        ask(name, [\n          `${prior} already maps onto ${t.label}: two incoming fields cannot become one; add one as new or leave it out`,\n",
+      "replacement": "      const prior = onto.get(t.id);\n      if (false as boolean) {\n        ask(name, [\n          `${prior} already maps onto ${t.label}: two incoming fields cannot become one; add one as new or leave it out`,\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M5: a choice naming no part, a part chosen twice, a type chosen twice and two fields onto one are refused",
+          "expected": "two incoming fields became one existing field"
+        }
+      ]
+    },
+    {
+      "name": "m6-keep-both-exact-identities",
+      "claim": "Review M6: keep both maps every own field identity exactly. Without it a kept-both field whose identity starts with a longer existing type's local (Invoice 'Batch no' beside 'Invoice batch') silently stays on the existing type's field.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (f.field) ctx.ids.set(f.id, `${ns}:field.${to}_${slug(f.label)}`);\n",
+      "replacement": "    if (false as boolean) ctx.ids.set(f.id, `${ns}:field.${to}_${slug(f.label)}`);\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "M6: keep both maps every own identity exactly, even beside a longer-named type",
+          "expected": "a kept-both field reference was left on the existing Invoice batch's field"
+        }
+      ]
+    }
+  ]
+}

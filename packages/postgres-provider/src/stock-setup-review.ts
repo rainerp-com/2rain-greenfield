@@ -407,6 +407,8 @@ export type TaskInputReview =
       readonly inputs: Readonly<Record<string, string>>;
       /** What the review shows for each input, by input id. */
       readonly shown: Readonly<Record<string, string>>;
+      /** Values kept in the typed inputs for the next review (Edit inputs). */
+      readonly carried?: Readonly<Record<string, string>>;
     }
   | StockSetupRefusal;
 

@@ -7,6 +7,10 @@ import {
   type BankStep,
 } from '../../canonical-model/src/ledger-bank.js';
 import { parseBankStatementCsvText } from '../../canonical-model/src/bank-statement.js';
+import {
+  FIXED_ASSET_ARGUMENTS,
+  FIXED_ASSET_CAPABILITY_IDS,
+} from '../../canonical-model/src/fixed-asset-capabilities.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -179,6 +183,30 @@ export const LEDGER_BANK_UNRECONCILE_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.bank',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * The fixed-asset register (FIXED-ASSETS-1, FIXED-ASSETS-WIRING-1), checked by
+ * the ledger on `northstar.ledger:capability.fixed_assets`: assets_configure
+ * (the company's accounts; put an asset in service), assets_depreciate (a
+ * month's run; reverse one asset's month) and assets_dispose.
+ */
+export const LEDGER_ASSETS_CONFIGURE_GRANT = Object.freeze({
+  action: 'configure',
+  permissionId: 'northstar.ledger:permission.assets_configure',
+  resourceId: 'northstar.ledger:capability.fixed_assets',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_ASSETS_DEPRECIATE_GRANT = Object.freeze({
+  action: 'depreciate',
+  permissionId: 'northstar.ledger:permission.assets_depreciate',
+  resourceId: 'northstar.ledger:capability.fixed_assets',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_ASSETS_DISPOSE_GRANT = Object.freeze({
+  action: 'dispose',
+  permissionId: 'northstar.ledger:permission.assets_dispose',
+  resourceId: 'northstar.ledger:capability.fixed_assets',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -195,7 +223,10 @@ interface LedgerAction {
   readonly target: 'company' | 'document';
   /** A role must name this operation's permission itself. */
   readonly explicitRoleOnly?: boolean;
-  /** The local demo's manager (the owner's stand-in) is not given it either. */
+  /**
+   * The local demo's manager (the owner's stand-in) is not given it either;
+   * only the owner seat is (FIXED-ASSETS-WIRING-1, owner ruling F, for one).
+   */
   readonly localDemoOwnerWithheld?: boolean;
   /** Checked inside the write transaction, before the apply. */
   readonly review?: (
@@ -205,6 +236,12 @@ interface LedgerAction {
   ) => Promise<void>;
   /** The page's text arguments made into the apply's (bank steps only). */
   readonly bankStep?: BankStep;
+  /**
+   * A confirmed depreciation run: after the confirmation commits, each of its
+   * lines is posted in a transaction of its own (the writer's one entry per
+   * transaction), by the person who confirmed it, at the confirmed amount.
+   */
+  readonly fixedAssetRun?: boolean;
 }
 
 const bankAction = (
@@ -290,6 +327,13 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
       'bankAccountId',
       'currency',
       'outstanding',
+      // ACCOUNTING-WIRING-1 (F2): the count and total the person confirmed.
+      'expectedOutstandingCount',
+      'expectedOutstandingTotal',
+      // ACCOUNTING-WIRING-2: the review reference (bound by the ledger) and the
+      // review's page (read by the review only; dropped before the ledger).
+      'expectedReview',
+      'reviewPage',
     ],
     LEDGER_BANK_RECONCILE_GRANT,
   ),
@@ -318,6 +362,90 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
     LEDGER_BANK_RECONCILE_GRANT,
   ),
 ]);
+
+/**
+ * FIXED-ASSETS-WIRING-1: the four fixed-asset acts (the run also reverses
+ * one asset's month). A role must name each
+ * permission itself (explicit-only, migration 0206): no "all" holds them.
+ */
+const fixedAssetAction = (
+  step: keyof typeof FIXED_ASSET_CAPABILITY_IDS,
+  grant: CurrentPolicyPermissionBinding,
+): LedgerAction =>
+  Object.freeze({
+    capabilityId: FIXED_ASSET_CAPABILITY_IDS[step],
+    apply: `platform.ledger_apply_fixed_asset_${step}`,
+    argumentKeys: Object.freeze([...FIXED_ASSET_ARGUMENTS[step]]),
+    engineGrants: Object.freeze([grant]),
+    explicitRoleOnly: true,
+    localDemoOwnerWithheld: true,
+    target: 'company',
+    ...(step === 'run' ? { fixedAssetRun: true } : {}),
+  });
+
+const FIXED_ASSET_ACTIONS: readonly LedgerAction[] = Object.freeze([
+  fixedAssetAction('accounts', LEDGER_ASSETS_CONFIGURE_GRANT),
+  fixedAssetAction('register', LEDGER_ASSETS_CONFIGURE_GRANT),
+  fixedAssetAction('run', LEDGER_ASSETS_DEPRECIATE_GRANT),
+  fixedAssetAction('dispose', LEDGER_ASSETS_DISPOSE_GRANT),
+]);
+
+/**
+ * Post every line of a confirmed run not yet posted, each in its own
+ * transaction as the person who confirmed it (`fixed_asset_run_post`: only
+ * the run's own principal, only its lines, at the confirmed amount and as the
+ * generation the line names; a line already posted is returned, never posted
+ * twice, and a line whose month was reversed since is spent). Every line is
+ * attempted: a refusal or an unexpected error on one line is recorded and the
+ * loop goes on to the next (owner ruling D). Afterwards a refused line is
+ * named (`fixedAsset.runIncomplete`); an unexpected error is rethrown with
+ * every line's outcome attached. A line left unposted stays visible on the
+ * run review and stops Close of the month until a replay or a new run posts it.
+ */
+async function postFixedAssetRun(
+  service: PostgresCapabilityOperationExecutorContext,
+  context: Execution['context'],
+  company: string,
+  run: string,
+): Promise<void> {
+  const pending = await withTrustedRequestTransaction(
+    service.pool,
+    context,
+    async (client) =>
+      (
+        await client.query<{ r: string[] }>(
+          'SELECT platform.fixed_asset_run_pending($1,$2) AS r',
+          [company, run],
+        )
+      ).rows[0]!.r,
+    'read committed',
+  );
+  const refusedLines: string[] = [];
+  let unexpected: unknown = null;
+  for (const asset of pending) {
+    try {
+      await withTrustedRequestTransaction(
+        service.pool,
+        context,
+        (client) =>
+          client.query('SELECT platform.fixed_asset_run_post($1,$2,$3)', [
+            company,
+            run,
+            asset,
+          ]),
+        'read committed',
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!/^(fixedAsset|ledger)\./u.test(reason)) unexpected ??= error;
+      refusedLines.push(reason);
+    }
+  }
+  if (refusedLines.length === 0) return;
+  const message = `fixedAsset.runIncomplete: ${String(refusedLines.length)} of ${String(pending.length)} not posted (${refusedLines.join('; ')}); review again`;
+  if (unexpected !== null) throw new Error(message, { cause: unexpected });
+  refused(message);
+}
 
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
@@ -989,6 +1117,18 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         };
       },
     );
+    // A confirmed run (not a reversal) posts its lines now, one per
+    // transaction; on a replay only what is still unposted.
+    const change = trust.mutationResult.applied.changes[0];
+    if (this.action.fixedAssetRun && change?.fact === 'fixedAssetRun') {
+      if (!change.new || !UUID.test(change.new)) return refused();
+      await postFixedAssetRun(
+        this.service,
+        request.context,
+        company,
+        change.new,
+      );
+    }
     let readBack: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const result = await this.service.queryGateway.invoke(request.view, {
@@ -1090,4 +1230,5 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_DESIGNATE),
     ledgerFactory(INTERCOMPANY_POST),
     ledgerFactory(INTERCOMPANY_REVERSE),
+    ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
   ]);

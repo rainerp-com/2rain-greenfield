@@ -55,8 +55,8 @@
     },
     {
       "name": "hold-writers-decide-stock-sql",
-      "claim": "The customer decision door's own re-read of the released edge (platform.contact_decision_edge, 0203) refuses a move that a \"Lines take stock\" binding of the record type names, so a release that slipped past compile still cannot hold or release stock through a customer's decision. The mutant drops the clause group; the door would make the hold move and the release move.",
-      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "claim": "The customer decision door's own re-read of the released edge (platform.contact_decision_edge, re-declared by 0205) refuses a move that a \"Lines take stock\" binding of the record type names, so a release that slipped past compile still cannot hold or release stock through a customer's decision. The mutant drops the clause group; the door would make the hold move and the release move.",
+      "file": "db/migrations/0205_booking_move_open.sql",
       "original": "o WHERE o->>'lifecycle'='active' AND o #>> '{lineStock,host,entity}'=entity\n",
       "replacement": "o WHERE false AND o #>> '{lineStock,host,entity}'=entity\n",
       "test": {
@@ -145,8 +145,8 @@
     },
     {
       "name": "hold-writers-decide-leave-take-step-sql",
-      "claim": "Review B1, SQL: the door's own re-read (contact_decision_edge, 0203) still refuses a move that leaves a take step, after the rule was narrowed to moves starting in one. The mutant drops the leave clause; a customer decision could move the record out of a take step without the slip check a staff press makes.",
-      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "claim": "Review B1, SQL: the door's own re-read (contact_decision_edge, re-declared by 0205) still refuses a move that leaves a take step, after the rule was narrowed to moves starting in one. The mutant drops the leave clause; a customer decision could move the record out of a take step without the slip check a staff press makes.",
+      "file": "db/migrations/0205_booking_move_open.sql",
       "original": "          AND coalesce(o #> '{lineStock,host,takeIn,states}','[]') ? (move #>> '{fromState,targetId}'))))\n",
       "replacement": "          AND false)))\n",
       "test": {
@@ -180,7 +180,7 @@
     {
       "name": "hold-writers-decide-calculation-sql",
       "claim": "H1, SQL (review, lower): the door's own re-read refuses a decision on a record type with a calculation reading its step, so a calculation never silently skips a customer's move. The mutant drops the clause group.",
-      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "file": "db/migrations/0205_booking_move_open.sql",
       "original": "      WHERE u->>'entityId'=entity AND i->>'fieldId'=machine #>> '{stateField,fieldId}')\n  THEN RETURN; END IF;\n",
       "replacement": "      WHERE false AND u->>'entityId'=entity AND i->>'fieldId'=machine #>> '{stateField,fieldId}')\n  THEN RETURN; END IF;\n",
       "test": {
