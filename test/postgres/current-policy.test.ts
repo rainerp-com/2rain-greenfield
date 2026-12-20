@@ -441,6 +441,9 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
           const decide = (input: ImmutableJsonValue = Object.freeze({})) =>
             authorizeCurrentPolicy(policy, view, permissionId, input);
 
+          // A decision outside any invocation: today's per-decision read.
+          const single = await decide();
+          assert.equal(single.decision, 'ALLOW');
           // Before the door: one read for every decision, taken at the first.
           let afterDoor: Awaited<ReturnType<typeof decide>> | undefined;
           let before: Awaited<ReturnType<typeof decide>>[] = [];
@@ -457,10 +460,10 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
             before.map((decision) => decision.decision),
             ['ALLOW', 'ALLOW', 'ALLOW', 'ALLOW'],
           );
-          assert.equal(
-            new Set(before.map((decision) => decision.policyVersion)).size,
-            1,
-            'the decisions of one read carry one policy version',
+          assert.deepEqual(
+            [...new Set(before.map((decision) => decision.policyVersion))],
+            [single.policyVersion],
+            'the decisions of one read carry the one policy version a single decision reports at that epoch',
           );
           assert.equal(
             afterDoor?.decision,

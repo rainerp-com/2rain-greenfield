@@ -282,7 +282,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         policyVersion: lockedClient
           ? await livePolicyVersion(lockedClient, context)
           : sharedGrants
-            ? (await sharedGrants()).policyVersion
+            ? policyVersion((await sharedGrants()).epoch)
             : await this.#readVersion(context),
       });
     }
@@ -483,7 +483,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     if (sharedGrants) {
       const live = await sharedGrants();
       return evaluate(
-        { rows: snapshotGrantRows(live.grants, binding, live.policyVersion) },
+        { rows: snapshotGrantRows(live.grants, binding, live.epoch) },
         null,
       );
     }
@@ -699,7 +699,8 @@ interface LiveGrantRead {
   readonly tenantId: string;
   readonly environmentId: string;
   readonly principalId: string;
-  readonly policyVersion: string;
+  /** The raw epoch, as a single decision's statement returns it. */
+  readonly epoch: string;
   readonly grants: readonly PrincipalGrant[];
 }
 
@@ -760,7 +761,7 @@ async function readLiveGrantsAtEpoch(
     tenantId: context.tenantId,
     environmentId: context.environmentId,
     principalId: context.principalId,
-    policyVersion: policyVersion(result.rows[0]?.policy_version),
+    epoch: result.rows[0]?.policy_version ?? '0',
     grants: Object.freeze(
       result.rows
         .filter((row) => row.grant_role_id !== null)

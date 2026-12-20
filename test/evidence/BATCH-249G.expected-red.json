@@ -71,6 +71,23 @@
       ]
     },
     {
+      "name": "b249g-shared-read-reports-todays-version",
+      "claim": "Every decision of a shared read records the same policy version a single decision reports at that epoch, so a door that compares it with the request's entry epoch (a reviewed stock document) is never wrongly refused or passed.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "    epoch: result.rows[0]?.policy_version ?? '0',",
+      "replacement": "    epoch: policyVersion(result.rows[0]?.policy_version),",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "the decisions of one read carry the one policy version a single decision reports at that epoch"
+        }
+      ]
+    },
+    {
       "name": "b249g-ai-employee-decisions-stay-live",
       "claim": "An AI employee's decisions are never grouped: each reads its off switch and the person's grants live, one by one (grouped, the shared-read guard refuses the AI's writes and the off-switch proofs fail).",
       "file": "packages/postgres-provider/src/current-policy.ts",
