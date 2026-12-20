@@ -226,6 +226,16 @@
           "file": "test/unit/move-kind.test.ts",
           "name": "Customize: the box on a new move, the form for existing moves, and the suggestion",
           "expected": "html.includes\\(MOVE_KIND_SENTENCES.suggest\\('Withdraw'\\)\\)"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "the decline rule excludes a cancelling move even when it is not passed as a release",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "an existing move gains the kind through an ordinary change, and the hold is derived again",
+          "expected": "did not match the regular expression /Withdraw now cancels"
         }
       ]
     }
