@@ -147,7 +147,7 @@
         {
           "file": "test/unit/move-kind.test.ts",
           "name": "review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out",
-          "expected": "+ 'applied'"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -164,7 +164,7 @@
         {
           "file": "test/unit/move-kind.test.ts",
           "name": "review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out",
-          "expected": "+ 'applied'"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
