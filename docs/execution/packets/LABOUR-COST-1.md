@@ -28,17 +28,16 @@ With these answered, part 1 is in place: the rate permissions take `byNameOnly`,
 ## Controls (`test/evidence/LABOUR-COST-1.expected-red.json`, all run red in lane)
 `lc0-link-edit-refuses-hold` (claim 2) 1 killed; `lcb1-sql-all-excludes-by-name` (5) 1; `lcb1-mirror-guide` (5) 1; `lcb1-mirror-demo` (5) 1; `lcb1-mirror-line-totals` (5) 1; `lcb1-mark-kept-in-compile` (6) 3; `lcb1-reader-floor` (6) 1; `lcb1-card-names-losers` (7) 1; `lcb1-card-names-regainers` (7) 1.
 Re-pointed to 0204 (the same mutation of `staff_selected_grants`), each red: `stock-setup-explicit-only` 1, `x42-s2-field-approval` 1, `allocation-overbook-explicit-only` 1.
-C4 on the merged tree (`38111e298`, each green before its mutation): `cos2-put-back-not-counted` 1, `cos2-edit-only-link` 1, `cos1-panel-once` 2, `cos1-panel-not-included` 2, `cos1-issue-keeps-record` 6, `cos1-return-same-record` 1, `jp1-report-ties` 2, `jp1-company` 1, `jp2-record-complete` 1, `jp2-record-ties` 1, `jp2-own-record` 1. Results for `staff-books-direction`, `document-books-return-review`, `document-books-release` and `books-entitlement-amount`: see the final line of Gates.
+C4 on the merged tree (`38111e298`, each green before its mutation): `cos2-put-back-not-counted` 1, `cos2-edit-only-link` 1, `cos1-panel-once` 2, `cos1-panel-not-included` 2, `cos1-issue-keeps-record` 6, `cos1-return-same-record` 1, `jp1-report-ties` 2, `jp1-company` 1, `jp2-record-complete` 1, `jp2-record-ties` 1, `jp2-own-record` 1. `staff-books-direction` 1 (its suite `staff-stock-planning` green first), `document-books-return-review` 1, `document-books-release` 1, `books-entitlement-amount` 5. All 15 red.
 
 ## Gates (lane, Node 22.23.5: the repo pin 22.22.2 is not installed here; sandbox PostgreSQL 16, fake docker)
 Typecheck 0 errors (`NODE_OPTIONS=--max-old-space-size=5120`). eslint and prettier are clean on every touched file. `regen-shared --check` is current. `check:language-coverage` passes with decision `LABOUR-COST-1.json`. `check:app-release` passes.
 Unit and architecture: 639/642 across 28 files (Customize, drafter gates, upgrade, parity, role guide, line-totals G16, rungs, cost-object follow-ups 8/8, surface-runtime-contract, live-target, hygiene, reachability). The 3 failures are `test-lock-observability`'s lease tests. They fail on the batch base too: the sandbox runs as root, and the matrix wait runs under fake docker.
 PostgreSQL: `stock-issue-cost-object` 10/10 (191 s), `ledger-record-profitability` 7/7, `builder-line-billing` 4/4, `staff-stock-planning` 2/2, `permission-by-name` 1/1 (new, shard 3), `engine-grants-explicit` 6/6.
 Schema: `db/schema.snapshot.json` takes only the new function, its privilege and `staff_selected_grants`' body from a local regeneration. The local collation reorders two unrelated overloads, so they stay in committed order. The fresh-tenant replay snapshot was regenerated and came out unchanged.
-C4 remainder: RESULTS_PENDING
 
 ## Not verified
-Full CI. `check:schema` (local collation). A signed-in browser run of the "Who sees it" form, the review card and the M1 page sentence (M1 is covered by the mapping unit test only). Activation refused below rung 139 on a real older runtime (shown at the floor computation). `check-records.sh`.
+Full CI. `check:schema` (local collation). `check-records.sh` stops on a commit the shallow clone does not have. A signed-in browser run of the "Who sees it" form, the review card and the M1 page sentence (M1 is covered by the mapping unit test only). Activation refused below rung 139 on a real older runtime (shown at the floor computation).
 
 ## Test it yourself
 ```
