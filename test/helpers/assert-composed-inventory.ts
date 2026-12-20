@@ -607,8 +607,63 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
+      // FIXED-ASSETS-WIRING-1: the four fixed-asset Tasks.
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_accounts'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.accumulatedAccountCode', 'input'],
+            ['arguments.expenseAccountCode', 'input'],
+            ['arguments.disposalAccountCode', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_register'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.description', 'input'],
+            ['arguments.entryNumber', 'input'],
+            ['arguments.lineNumber', 'input'],
+            ['arguments.inService', 'input'],
+            ['arguments.lifeMonths', 'input'],
+            ['arguments.residual', 'input'],
+            ['arguments.withdrawAssetNumber', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_run'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.month', 'input'],
+            ['arguments.digest', 'input'],
+            ['arguments.reverseAssetNumber', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_fixed_asset_dispose'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.assetNumber', 'input'],
+            ['arguments.date', 'input'],
+            ['arguments.proceeds', 'input'],
+            ['arguments.proceedsAccountCode', 'input'],
+            ['arguments.expectedGain', 'input'],
+          ],
+        ],
+      ],
     ],
-    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks, the two recognition Tasks and the eight bank deposit and reconciliation Tasks",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen, the three intercompany Tasks, the two recognition Tasks, the eight bank deposit and reconciliation Tasks and the four fixed-asset Tasks",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

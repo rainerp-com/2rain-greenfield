@@ -253,6 +253,7 @@ export const reachabilityProducers = [
     'test/unit/record-type-reuse.test.ts',
     'test/unit/cancel-effects.test.ts',
     'test/unit/verification-cleanup-order.test.ts',
+    'test/unit/fixed-asset-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
