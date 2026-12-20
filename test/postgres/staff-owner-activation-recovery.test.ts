@@ -464,8 +464,9 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
           await client.query('BEGIN');
           await client.query(
             `SELECT set_config('north_star.tenant_id',$1,true),
-                    set_config('north_star.environment_id',$2,true)`,
-            [tenant, environmentId],
+                    set_config('north_star.environment_id',$2,true),
+                    set_config('north_star.principal_id',$3,true)`,
+            [tenant, environmentId, author],
           );
           return await client.query(sql, params);
         } finally {
