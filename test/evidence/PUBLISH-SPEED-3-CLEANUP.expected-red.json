@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/verification-cleanup-order.test.ts",
           "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
-          "expected": "MODULE_ARCHIVE_RESTRICTED"
+          "expected": "record has active dependent records"
         }
       ]
     },
