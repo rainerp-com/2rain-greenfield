@@ -1664,6 +1664,73 @@ test(
         );
 
         await t.test(
+          'l. BATCH-249D: a confirmed Task writes its journal in one statement per boundary (its runs plus one), and calls no other journal write',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            const opened = await open(B.baseUrl, order);
+            assert.ok(opened.token);
+            const review = await prepare(B.baseUrl, order, opened.token);
+            await fixture.pool.query(`ALTER SYSTEM SET log_statement = 'all'`);
+            await fixture.pool.query('SELECT pg_reload_conf()');
+            // Every backend takes the reloaded setting before its next command.
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            const marker = `BATCH-249D-${String(Date.now())}`;
+            await fixture.pool.query(`SELECT '${marker}-from'`);
+            let done: { status: number; html: string };
+            try {
+              done = await post(B.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+            } finally {
+              await fixture.pool.query(`SELECT '${marker}-to'`);
+              await fixture.pool.query('ALTER SYSTEM RESET log_statement');
+              await fixture.pool.query('SELECT pg_reload_conf()');
+            }
+            assert.match(done.html, /: done/u, said(done.html));
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            const logs = await execFileAsync(
+              'docker',
+              ['logs', fixture.containerName],
+              { maxBuffer: 1 << 28 },
+            );
+            const log = `${logs.stdout}${logs.stderr}`;
+            const window = log.slice(
+              log.indexOf(`${marker}-from`),
+              log.indexOf(`${marker}-to`),
+            );
+            assert.ok(window.length > 0, 'the window was not logged');
+            const count = (pattern: RegExp) =>
+              (window.match(pattern) ?? []).length;
+            // One door write per run, each under its own request key.
+            const runs = count(
+              /INSERT INTO platform\.semantic_operation_receipts/gu,
+            );
+            const boundaries = count(/SELECT platform\.task_journal_write\(/gu);
+            t.diagnostic(
+              `a counter sale of ${String(runs)} runs wrote its journal in ${String(boundaries)} statements`,
+            );
+            assert.ok(runs > 1, 'the Task ran fewer than two receipted runs');
+            assert.equal(
+              boundaries,
+              runs + 1,
+              'journal statements are not one per boundary',
+            );
+            assert.equal(
+              count(
+                /SELECT platform\.task_journal_(?:open|step|done|close)\(/gu,
+              ),
+              0,
+              'a separate journal write was sent',
+            );
+          },
+        );
+
+        await t.test(
           'k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once',
           async () => {
             const order = await draft('1');
