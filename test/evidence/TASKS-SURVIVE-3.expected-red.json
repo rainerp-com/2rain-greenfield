@@ -15,12 +15,17 @@
         {
           "file": "test/postgres/tasks-survive-staff.test.ts",
           "name": "B2/B3: started on A, A is killed after the first write committed and before the journal recorded it; finished on B by the same person; every write once",
-          "expected": "aliases"
+          "expected": "aliases|Finish did not finish|newer values were used"
         },
         {
           "file": "test/postgres/tasks-survive-staff.test.ts",
           "name": "sign-out and the 30-minute idle rule: the old session finishes nothing; the journal waits; the same person signed in again finishes it",
-          "expected": "aliases"
+          "expected": "aliases|Finish did not finish|newer values were used"
+        },
+        {
+          "file": "test/postgres/tasks-survive-staff.test.ts",
+          "name": "M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line",
+          "expected": "aliases|Finish did not finish|newer values were used"
         }
       ]
     },
