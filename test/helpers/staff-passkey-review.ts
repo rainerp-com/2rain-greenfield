@@ -227,27 +227,13 @@ async function enrolInvited(
   return { page, principal: accounts.rows[0]!.principal_id };
 }
 
-/** A JSON call from a signed-in identity page's own session. */
-function identityCall(page: Page) {
-  return (path: string, body: Record<string, unknown>) =>
-    page.evaluate(
-      async ({ path, body }) => {
-        const res = await fetch(path, {
-          method: 'POST',
-          credentials: 'same-origin',
-          redirect: 'error',
-          headers: {
-            'content-type': 'application/json',
-            'x-erp-csrf': document
-              .querySelector('meta[name=csrf]')!
-              .getAttribute('content')!,
-          },
-          body: JSON.stringify(body),
-        });
-        return res.status;
-      },
-      { path, body },
-    );
+/** The signed-in identity session of a browser page, for read-only checks. */
+async function identityHandle(page: Page, origin: string) {
+  const cookie = (await page.context().cookies(origin)).find(
+    (c) => c.name === '__Host-identity-session',
+  );
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
+  return cookie.value;
 }
 
 /**
@@ -284,9 +270,13 @@ export async function inviteNamedReviewer(
         [tenantId, principal],
       )
     ).rows[0]!.eligible;
+  // Checks below read the identity service directly: every browser here
+  // shares one loopback address, and so one allowance of decision requests
+  // (30 in 15 minutes); the journey's own requests stay under it.
+  const reviewerHandle = await identityHandle(page, origin);
   assert.equal(await eligible(approver), null, 'invited as a reviewer');
   assert.deepEqual(
-    await pending(page, origin),
+    await f.identity.choices(reviewerHandle),
     [],
     'an invitation alone offered a decision',
   );
@@ -308,21 +298,19 @@ export async function inviteNamedReviewer(
     async () => (await eligible(approver)) === true,
     'the staff worker did not apply the owner naming the reviewer',
   );
-  const call = identityCall(owner);
+  const ownerHandle = await identityHandle(owner, origin);
   let probed = false;
   return async (target, author) => {
     assert.notEqual(approver, author, 'the reviewer is the author');
     if (!probed) {
       // The author, eligible since install, still cannot review their own
       // design.
-      await owner.goto(origin + '/decisions');
-      assert.equal(
-        await call('/review', {
-          kind: 'customize',
-          company: null,
-          targets: [target],
-        }),
-        403,
+      await assert.rejects(
+        f.identity.review(
+          { kind: 'customize', company: null, targets: [target] },
+          ownerHandle,
+        ),
+        /decision requires a separate approver/u,
         'the author reviewed their own design',
       );
       probed = true;
@@ -345,7 +333,9 @@ export async function inviteNamedReviewer(
       'the staff worker did not make the approved design live',
     );
     assert.ok(
-      !(await pending(page, origin)).some((row) => row.target === target),
+      !(await f.identity.choices(reviewerHandle)).some(
+        (row) => row.target === target,
+      ),
       'approved change remained pending',
     );
     return { approver, attempt: (await live())!, proof, live: true };
