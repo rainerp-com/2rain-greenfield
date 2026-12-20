@@ -26,15 +26,17 @@ import {
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
-import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { staffPages } from '../helpers/staff-record-pages.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 
 // FROM-BLANK-JOURNEYS-1, the purchase scoreboard. One owner enrolls and signs
 // in on a blank company, designs the supply plan, the priced receipt, the
 // supplier bill and the supplier payment, each approved by an invited second
 // person, then receives 5 units at CAD 4, bills, pays and applies the payment.
-// Every step that is not a signed-in request is a named debt; the exact set
-// is asserted at the end.
+// OWNER-JOURNEYS-3: every business step is done on a page of the deployed
+// ERP (staff-record-pages.ts), each preview read from its page. Every step
+// that is not a signed-in request is a named debt; the exact set is asserted
+// at the end.
 test('from a blank company, a signed-in owner sets up and runs a purchase', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';
@@ -47,6 +49,8 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       const session = await ownerOnlySession(f);
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, active } = session;
+      const pages = await staffPages(f, visit);
+      t.after(() => pages.close());
 
       clock.mark('sign-in and invitation');
       // Supply plan and priced receipt, each approved and activated.
@@ -69,9 +73,10 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'custom_arrivals_action_receive_stock',
       ])
         await authorize(ns + 'permission.' + id);
-      const supplier = await (
-        await staffStockCommands(f, handle)
-      ).create('party', { number: 'S-01', name: 'Supplier A' });
+      const supplier = await pages.createRecord('Customers and suppliers', {
+        party_number: 'S-01',
+        party_name: 'Supplier A',
+      });
 
       clock.mark('supply designs');
       // Books start and the Canadian starter chart through the company
@@ -82,6 +87,13 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         supplier,
         actor.principalId,
         'canada-v2',
+        {
+          pages,
+          preview(shown) {
+            console.log(JSON.stringify({ receiptPreview: shown }));
+            assert.equal(shown.rows.length, 1, 'one received line');
+          },
+        },
       );
       assert.ok(received.accounts);
       assert.deepEqual(
@@ -151,23 +163,40 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
 
       clock.mark('payment design');
       // Bill the 5 received units at CAD 4 and issue it.
-      const { create } = await staffStockCommands(f, handle);
-      const invoice = await create(
+      const invoice = await pages.enterDocument(
+        'Supplier bill',
         bill,
-        { name: 'First batch', currency: 'CAD', document_date: today() },
-        { supplier },
-      );
-      await create(
-        bill + '_lines',
-        { line_number: '1', billed: '5', unit: 'EA', price: '4', amount: '20' },
         {
-          parent: invoice,
-          request: received.orderLine,
-          delivery: received.deliveryLine,
-          product: received.item,
+          values: {
+            name: 'First batch',
+            currency: 'CAD',
+            document_date: today(),
+          },
+          links: { supplier: { search: 'Supplier A', id: supplier } },
+        },
+        [
+          {
+            values: { billed: '5', unit: 'EA', price: '4', amount: '20' },
+            links: {
+              request: { search: 'First request line', id: received.orderLine },
+              delivery: { search: 'First batch', id: received.deliveryLine },
+              product: { search: 'Seal kit', id: received.item },
+            },
+          },
+        ],
+      );
+      const issuedBill = await issueThroughForm(
+        f,
+        session,
+        pages,
+        'Supplier bill',
+        bill,
+        invoice,
+        (shown) => {
+          console.log(JSON.stringify({ billPreview: shown }));
+          assert.match(shown.summary, /CAD 20/u);
         },
       );
-      const issuedBill = await issueThroughForm(f, session, bill, invoice);
       assert.equal(issuedBill.balance, '20');
       assert.deepEqual(
         await netByRole(f),
@@ -198,8 +227,14 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
       const issuedPayment = await issueThroughForm(
         f,
         session,
+        pages,
+        'Outgoing funds',
         payment,
         outgoing,
+        (shown) => {
+          console.log(JSON.stringify({ paymentPreview: shown }));
+          assert.match(shown.summary, /CAD 20/u);
+        },
       );
       const books = await netByRole(f);
       assert.deepEqual(
@@ -248,7 +283,6 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',
     'operatorInvitesFirstOwner',
-    'serviceSendsOwnerCommand',
     'fixtureHostsStaffDraftWriter',
   ]);
 });

@@ -44,7 +44,12 @@ export function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
     form?: URLSearchParams,
     headers: Record<string, string> = {},
   ) =>
-    new Promise<{ status: number; html: string; instance: string }>(
+    new Promise<{
+      status: number;
+      html: string;
+      instance: string;
+      location?: string;
+    }>(
       (resolve, reject) => {
         const call = request(
           {
@@ -75,6 +80,9 @@ export function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
                 status: res.statusCode!,
                 html,
                 instance: String(res.headers['x-test-instance']),
+                ...(res.headers.location
+                  ? { location: res.headers.location }
+                  : {}),
               }),
             );
           },

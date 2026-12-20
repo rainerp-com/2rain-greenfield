@@ -10,6 +10,32 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { staffDocumentGateway } from './staff-document-stock.js';
+import { issueThroughForm } from './from-blank-journey.js';
+import type { planningSession } from './staff-planning-session.js';
+import type { StaffPages } from './staff-record-pages.js';
+
+/** Reads only: the company's stored records and journal (no command). */
+export function billingReads(f: BrowserStaffFixture) {
+  const ns = 'northstar.app:';
+  const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
+  const table = (local: string) =>
+    'north_star_module.' + physicalNameFor('table', ns + 'entity.' + local);
+  const link = (name: string) =>
+    physicalNameFor('column', ns + 'relation.' + name + '/target-record-id');
+  const live =
+    'tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL';
+  const ledger = async () =>
+    (
+      await f.pool.query(
+        `SELECT x.entry_id, x.record_id, x.reason_code, x.entry_kind, x.currency_code, l.role_id, l.side, l.amount::text
+       FROM platform.ledger_entries x LEFT JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+      WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
+      ORDER BY x.entry_id,l.role_id,l.line_number`,
+        scope,
+      )
+    ).rows;
+  return { scope, table, link, live, ledger };
+}
 
 export async function staffBillingCommands(
   f: BrowserStaffFixture,
@@ -56,23 +82,7 @@ export async function staffBillingCommands(
     assert.ok(result.trust?.invocationId);
     return result;
   };
-  const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
-  const table = (local: string) =>
-    'north_star_module.' + physicalNameFor('table', ns + 'entity.' + local);
-  const link = (name: string) =>
-    physicalNameFor('column', ns + 'relation.' + name + '/target-record-id');
-  const live =
-    'tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL';
-  const ledger = async () =>
-    (
-      await f.pool.query(
-        `SELECT x.entry_id, x.record_id, x.reason_code, x.entry_kind, x.currency_code, l.role_id, l.side, l.amount::text
-       FROM platform.ledger_entries x LEFT JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-      WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
-      ORDER BY x.entry_id,l.role_id,l.line_number`,
-        scope,
-      )
-    ).rows;
+  const { scope, table, link, live, ledger } = billingReads(f);
   return {
     entry,
     operationGateway,
@@ -274,3 +284,171 @@ export async function staffIssuedInvoice(
   ]);
   return invoice;
 }
+
+/**
+ * OWNER-JOURNEYS-3. The same invoice made on the signed-in pages: the order's
+ * "Bill lines" Task drafts it, a second press finds nothing new to bill, the
+ * owner sets its date with Edit and issues it from its record page; the
+ * preview is read from the page. The stored invoice, its line, the journal
+ * and the supplied-line ledger are checked as in `staffIssuedInvoice`.
+ */
+export async function issueInvoiceOnPages(
+  f: BrowserStaffFixture,
+  session: Awaited<ReturnType<typeof planningSession>>,
+  pages: StaffPages,
+  recordId: string,
+  customer: string,
+): Promise<string> {
+  const ns = 'northstar.app:';
+  const order = 'custom_dispatch_orders';
+  const bill = 'custom_customer_bill';
+  const { scope, table, link, live, ledger } = billingReads(f);
+  const field = (name: string) => ns + 'field.' + bill + '_' + name;
+  const column = (name: string) => physicalNameFor('column', field(name));
+  const source = await f.pool.query<{ id: string; revision: number }>(
+    `SELECT record_id AS id, revision::int FROM ${table(order + '_lines')}
+      WHERE ${live} AND ${link(order + '_lines_parent')}=$4`,
+    [...scope, recordId],
+  );
+  assert.equal(source.rowCount, 1);
+  const headers = async () =>
+    (
+      await f.pool.query(
+        `SELECT record_id AS id, revision::int, ${link(bill + '_customer')} AS customer,
+       ${column('currency')} AS currency, ${column('number')} AS number,
+       trim_scale(${column('subtotal')})::text AS subtotal, trim_scale(${column('total')})::text AS total,
+       trim_scale(${column('applied')})::text AS applied, trim_scale(${column('balance')})::text AS balance
+       FROM ${table(bill)} WHERE ${live}`,
+        scope,
+      )
+    ).rows;
+  const lines = async () =>
+    (
+      await f.pool.query(
+        `SELECT record_id AS id, revision::int, ${link(bill + '_lines_parent')} AS parent,
+      trim_scale(${column('lines_amount')})::text AS amount
+       FROM ${table(bill + '_lines')} WHERE ${live}`,
+        scope,
+      )
+    ).rows;
+  const initial = await ledger();
+  const generate = ns + 'action.' + order + '_customer_bill_generate';
+  await pages.record('Dispatch orders', recordId);
+  await pages.task(generate);
+  const before = await headers();
+  assert.equal(before.length, 1, 'Bill lines did not draft one invoice');
+  const invoice = before[0].id as string;
+  assert.equal(before[0].customer, customer);
+  assert.equal(before[0].currency, 'CAD');
+  const generated = await lines();
+  assert.equal(generated.length, 1);
+  assert.equal(generated[0].parent, invoice);
+  assert.equal(
+    generated[0].amount,
+    '33.06',
+    'the generated invoice did not use the selected money field',
+  );
+  // Pressed again, the Task finds nothing new to bill and drafts nothing.
+  await pages.record('Dispatch orders', recordId);
+  const again = (await pages.task(generate)).join('');
+  assert.match(again, /Nothing new to bill/u, 'a second Bill lines billed');
+  assert.deepEqual(await headers(), before);
+  assert.deepEqual(await lines(), generated);
+  const today = await f.pool.query<{ day: string }>(
+    'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+    [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+  );
+  await pages.record('Customer bill', invoice);
+  await pages.edit({ [bill + '_document_date']: today.rows[0]!.day });
+  const dated = await headers();
+  assert.deepEqual(
+    ledgerFree(dated),
+    ledgerFree(before),
+    'Edit changed more than the date',
+  );
+  assert.deepEqual(
+    await ledger(),
+    initial,
+    'draft or review changed the books',
+  );
+  const issued = await issueThroughForm(
+    f,
+    session,
+    pages,
+    'Customer bill',
+    bill,
+    invoice,
+    (shown) => {
+      assert.match(shown.summary, /^Total CAD 33\.06\./u);
+      assert.deepEqual(shown.rows.map((row) => row.slice(1)).sort(), [
+        ['receivable', '', '33.06', ''],
+        ['revenue', '', '', '33.06'],
+      ]);
+    },
+  );
+  assert.match(issued.number, /^CB-0*1$/u);
+  const stored = await headers();
+  assert.deepEqual(stored, [
+    {
+      ...dated[0],
+      number: stored[0].number,
+      revision: stored[0].revision,
+      subtotal: '33.06',
+      total: '33.06',
+      applied: '0',
+      balance: '33.06',
+    },
+  ]);
+  const books = await ledger();
+  assert.deepEqual(
+    books.filter((row) => row.record_id !== invoice),
+    initial,
+  );
+  const journal = books.filter((row) => row.record_id === invoice);
+  const expected = {
+    entry_id: journal[0]?.entry_id,
+    record_id: invoice,
+    reason_code: 'openItem.issue',
+    entry_kind: 'posting',
+    currency_code: 'CAD',
+    amount: '3306',
+  };
+  assert.deepEqual(journal, [
+    { ...expected, role_id: 'northstar.ledger:role.receivable', side: 'D' },
+    { ...expected, role_id: 'northstar.ledger:role.revenue', side: 'C' },
+  ]);
+  await pages.record('Dispatch orders', recordId);
+  assert.match(
+    (await pages.task(generate)).join(''),
+    /Nothing new to bill/u,
+    'an issued invoice was billed again',
+  );
+  assert.deepEqual(await ledger(), books);
+  assert.deepEqual(await headers(), stored);
+  assert.deepEqual(await lines(), generated);
+  const supplied = await f.pool.query(
+    `SELECT item_id, line_id, sources, issued_at IS NOT NULL AS issued
+       FROM platform.open_item_supplied_lines
+      WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND released_at IS NULL`,
+    scope,
+  );
+  assert.deepEqual(supplied.rows, [
+    {
+      item_id: invoice,
+      line_id: generated[0].id,
+      issued: true,
+      sources: [
+        {
+          entityId: ns + 'entity.' + order + '_lines',
+          recordId: source.rows[0]!.id,
+          revision: source.rows[0]!.revision,
+        },
+      ],
+    },
+  ]);
+  return invoice;
+}
+
+/** A header without the fields an Edit of the date may move. */
+const ledgerFree = (rows: Record<string, unknown>[]) =>
+  rows.map(({ revision: _revision, ...rest }) => rest);

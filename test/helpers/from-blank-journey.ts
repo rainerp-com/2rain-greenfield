@@ -8,13 +8,13 @@ import {
   staffBooksForm,
 } from './staff-books-form.js';
 import { assertSeatedBookkeeper } from './staff-books-start.js';
-import { staffBillingCommands } from './staff-issued-invoice.js';
 import { checkStaffPostingReview } from './staff-payment-form.js';
 import type { planningSession } from './staff-planning-session.js';
+import type { StaffPages } from './staff-record-pages.js';
 
 // FROM-BLANK-JOURNEYS-1. Reads used only to observe what the signed-in
 // steps stored. Nothing here writes; every write goes through a signed-in
-// request or a debt in from-blank-debts.ts.
+// page (staff-record-pages.ts) or a debt in from-blank-debts.ts.
 const ns = 'northstar.app:';
 
 /** The company's ledger net (debit minus credit, minor units) by role. */
@@ -62,44 +62,53 @@ export function today() {
   }).format(new Date());
 }
 
+/** What an issue preview page showed, as `checkStaffPostingReview` read it. */
+export type ShownPreview = {
+  readonly summary: string;
+  readonly rows: readonly (readonly string[])[];
+};
+
 /**
- * Issue a saved draft through its signed-in detail page: the owner submits
- * the issue control, reads the preview and confirms the unchanged form. The
- * expected preview is read from the gateway (debt serviceSendsOwnerCommand).
+ * Issue a saved draft through its signed-in record page: the owner reaches
+ * it from its list, presses Issue, reads the preview on that page and
+ * confirms the unchanged form. OWNER-JOURNEYS-3: the preview is read from
+ * the page only; `expected` checks it against the journey's own amounts.
  */
 export async function issueThroughForm(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
+  pages: StaffPages,
+  listLabel: string,
   type: string,
   id: string,
+  expected: (shown: ShownPreview) => void,
 ) {
-  const { entry, operationGateway } = await staffBillingCommands(
-    f,
-    session.handle,
-  );
-  const { review } = await entry.run({}, (view) =>
-    operationGateway.prepareIssueConfirmation(
-      view,
-      ns + 'operation.' + type + '_action_issue',
-      id,
-      f.company,
-    ),
-  );
   const draft = await documentOf(f, type, id);
   assert.equal(draft.state, 'draft');
+  await pages.record(listLabel, id);
+  let shown: ShownPreview | undefined;
   const confirm = await checkStaffPostingReview(
     f,
     session.visit,
     type,
     id,
     draft.revision,
-    review,
+    (preview) => {
+      shown = preview;
+      expected(preview);
+    },
+  );
+  assert.ok(shown, 'the issue preview was not read');
+  assert.equal(
+    (await documentOf(f, type, id)).state,
+    'draft',
+    'the preview issued ' + type,
   );
   await confirm();
   const issued = await documentOf(f, type, id);
   assert.equal(issued.state, 'open', type + ' was not issued');
   assert.ok(issued.number, type + ' has no number');
-  return { ...issued, number: issued.number };
+  return { ...issued, number: issued.number, preview: shown };
 }
 
 /**
@@ -150,4 +159,32 @@ export function phaseClock() {
     },
     seconds,
   };
+}
+
+/** The live lines of one header (a read, for the ids later links name). */
+export async function linesOf(
+  f: BrowserStaffFixture,
+  type: string,
+  parent: string,
+) {
+  const link = physicalNameFor(
+    'column',
+    ns + 'relation.' + type + '_lines_parent/target-record-id',
+  );
+  const { rows } = await f.pool.query<{ id: string }>(
+    `SELECT record_id AS id
+       FROM north_star_module.${physicalNameFor('table', ns + 'entity.' + type + '_lines')}
+      WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+        AND archived_at IS NULL AND ${link}=$4
+      ORDER BY record_id`,
+    [f.realm.tenantId, f.realm.environmentId, f.company, parent],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** The prior UTC day at noon: inside the Edmonton posting window. */
+export function yesterdayNoon() {
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10) + 'T12:00';
 }

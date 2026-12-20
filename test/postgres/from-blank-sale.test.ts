@@ -1,10 +1,8 @@
 // postgres-suite: postgres-114 (estimate 460 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
@@ -12,10 +10,7 @@ import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
 import { grantStock, stockList } from '../helpers/staff-fulfilled-sale.js';
-import {
-  staffBillingCommands,
-  staffIssuedInvoice,
-} from '../helpers/staff-issued-invoice.js';
+import { issueInvoiceOnPages } from '../helpers/staff-issued-invoice.js';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {
   assertEnrolledAuthor,
@@ -23,7 +18,7 @@ import {
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
-import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { staffPages } from '../helpers/staff-record-pages.js';
 import {
   checkStockChoices,
   prepareStockAccounts,
@@ -36,8 +31,10 @@ import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 // the customer receipt, then the supply plan and priced receipt that bring
 // the stock in, each approved by an invited second person. The owner receives
 // 10 units at CAD 2.50, ships 6, invoices CAD 33.06, receives the payment and
-// applies it. Every step that is not a signed-in request is a named debt; the
-// exact set is asserted at the end.
+// applies it. OWNER-JOURNEYS-3: every business step is done on a page of the
+// deployed ERP (staff-record-pages.ts), each preview read from its page.
+// Every step that is not a signed-in request is a named debt; the exact set
+// is asserted at the end.
 test('from a blank company, a signed-in owner sets up and runs a sale', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';
@@ -50,6 +47,8 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, pool, tenantId, environmentId } =
         session;
+      const pages = await staffPages(f, visit);
+      t.after(() => pages.close());
 
       clock.mark('sign-in and invitation');
       // Order with stock issue and invoice, approved and activated.
@@ -172,48 +171,49 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       // Receive 10 units at CAD 2.50.
       const item = await createMaterial(f, handle);
       const check = stockList(f, visit, item);
-      await books.check('receipt', await incoming(books, item, check));
+      await books.check('receipt', await incoming(books, item, check, pages));
 
       clock.mark('receive');
       // Order 6 for CAD 33.06 and ship them.
-      const { create, invoke } = await staffStockCommands(f, handle);
-      const customer = await create('party', {
-        number: 'C-01',
-        name: 'Customer A',
+      const customer = await pages.createRecord('Customers and suppliers', {
+        party_number: 'C-01',
+        party_name: 'Customer A',
       });
-      const order = await create(
+      const order = await pages.enterDocument(
+        'Dispatch orders',
         local,
-        { name: 'Order 1', currency: 'CAD' },
-        { location: f.locationId, customer },
-      );
-      await create(
-        local + '_lines',
         {
-          description: 'Six pieces',
-          line_number: '1',
-          requested: '6',
-          quote: '1.23',
-          charge: '33.06',
-          batch_size: '8',
+          values: { name: 'Order 1', currency: 'CAD' },
+          links: {
+            location: { search: 'North depot', id: f.locationId },
+            customer: { search: 'Customer A', id: customer },
+          },
         },
-        { parent: order, product: item },
+        [
+          {
+            values: {
+              description: 'Six pieces',
+              requested: '6',
+              quote: '1.23',
+              charge: '33.06',
+              batch_size: '8',
+            },
+            links: { product: { search: 'Seal kit', id: item } },
+          },
+        ],
       );
-      await invoke(local + '_action_open', {
-        recordId: order,
-        expectedRevision: 1,
-      });
+      await pages.record('Dispatch orders', order);
+      await pages.command(ns + 'operation.' + local + '_action_open');
       await check(0, 6, 10);
-      const gateway = await staffBillingCommands(f, handle);
-      const slip = (
-        await gateway.invoke({
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: stock.takeOperationId,
-          input: { recordId: order },
-          confirmationGrant: null,
-          idempotencyKey: randomUUID(),
-        })
-      ).readBack?.recordId;
+      // "Take entries from stock" prepares the slip; nothing moves yet.
+      await pages.task(ns + 'action.' + local + '_lines_stock_draft_take');
+      await pages.record('Dispatch orders', order);
+      await pages.follow('Open entries slip', 'main');
+      const slip = new URL(pages.here(), 'https://erp.invalid').searchParams.get(
+        'record',
+      );
       assert.ok(slip, 'the owner could not prepare the shipment');
+      await check(0, 6, 10);
       await books.enable(stock.issueOperationId);
       // The owner named cost of sales when enabling the sale action; every
       // sale slot is now fixed.
@@ -225,22 +225,16 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         accounts,
         'assigned',
       );
-      const { review, grant: shipment } = await gateway.entry.run({}, (view) =>
-        gateway.operationGateway.prepareIssueConfirmation(
-          view,
-          stock.issueOperationId,
-          slip,
-          f.company,
-        ),
+      await pages.open(pages.here(), 'the slip');
+      const shipment = await pages.command(stock.issueOperationId);
+      assert.ok(shipment.preview, 'Take from stock showed no preview');
+      console.log(JSON.stringify({ shipmentPreview: shipment.preview }));
+      assert.match(
+        shipment.preview.summary,
+        /Debit cost of sales and credit inventory/u,
       );
-      assert.match(review.summary, /Debit cost of sales and credit inventory/u);
-      await gateway.invoke({
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: stock.issueOperationId,
-        input: review.input,
-        confirmationGrant: shipment,
-        idempotencyKey: randomUUID(),
-      });
+      await check(0, 6, 10);
+      await shipment.confirm();
       const shipped = await pool.query<{ movement_id: string }>(
         `SELECT movement_id FROM platform.inventory_movement_facts
          WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
@@ -253,14 +247,20 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
 
       clock.mark('order and ship');
       // Invoice CAD 33.06, then receive and apply the customer's payment.
-      const invoice = await staffIssuedInvoice(f, handle, order, customer);
+      const invoice = await issueInvoiceOnPages(
+        f,
+        session,
+        pages,
+        order,
+        customer,
+      );
       await staffAppliedReceipt(
         f,
         session,
         invoice,
         customer,
         accounts,
-        'form',
+        'page',
       );
       assert.deepEqual(
         await netByRole(f),
@@ -286,7 +286,6 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',
     'operatorInvitesFirstOwner',
-    'serviceSendsOwnerCommand',
     'fixtureHostsStaffDraftWriter',
   ]);
 });

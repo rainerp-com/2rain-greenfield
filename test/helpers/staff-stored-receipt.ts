@@ -12,6 +12,8 @@ import {
   receivingAccounts,
 } from './staff-stock-choices.js';
 import { staffStockSetup } from './staff-stock-setup.js';
+import { documentOf, linesOf, yesterdayNoon } from './from-blank-journey.js';
+import type { PagePreview, StaffPages } from './staff-record-pages.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -32,6 +34,9 @@ export async function storePostedReceipt(
   owner?: string,
   // FROM-BLANK-JOURNEYS-1: the owner chooses the Canadian starter chart.
   chart: 'individual' | 'canada-v2' = 'individual',
+  // OWNER-JOURNEYS-3: every entry, step and the stock posting on the
+  // signed-in pages; the receipt preview is read from its page.
+  pages?: { pages: StaffPages; preview(shown: PagePreview): void },
 ) {
   const item = await createMaterial(f, handle);
   const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
@@ -60,6 +65,54 @@ export async function storePostedReceipt(
   // The owner, not a database operator, chooses the accounts and enables
   // the receipt (STOCK-ACCOUNT-SETUP-1).
   const setup = owner ? await staffStockSetup(f, handle, owner) : undefined;
+  const ownerSetup = async (
+    run: NonNullable<typeof setup>,
+    chosen: Record<string, string>,
+    picked: { asset: string; clearing: string },
+  ) => {
+    // The owner's second inventory account and the clearing account, by the
+    // codes the owner gave them (or the starter chart's).
+    const codeOf = async (account: string) =>
+      (
+        await f.pool.query<{ code: string }>(
+          `SELECT account_code AS code FROM platform.ledger_accounts
+            WHERE (tenant_id,environment_id,company_id,account_id)=($1,$2,$3,$4)`,
+          [f.realm.tenantId, f.realm.environmentId, f.company, account],
+        )
+      ).rows[0]!.code;
+    await run({
+      operation: operationId,
+      inventory: await codeOf(picked.asset),
+      clearing: await codeOf(picked.clearing),
+    });
+    // After the owner's setup, the same slots are fixed on them.
+    await checkStockChoices(
+      f.pool,
+      f.realm,
+      f.company,
+      [operationId],
+      chart === 'canada-v2' ? receivingAccounts(chosen) : chosen,
+      'assigned',
+    );
+  };
+  if (pages)
+    return {
+      ...(await receiveOnPages(f, pages, item, supplier, operationId, {
+        async ready() {
+          if (setup && owned && selected) await ownerSetup(setup, owned, selected);
+          else await books.enable(operationId);
+        },
+      }).then(async (stored) => {
+        await books.check(
+          { id: stored.delivery, line: stored.deliveryLine },
+          item,
+          ns + 'entity.' + receipt,
+        );
+        return stored;
+      })),
+      item,
+      accounts: owned,
+    };
   const { create, invoke } = await staffStockCommands(f, handle);
   const order = await create(
     source,
@@ -124,32 +177,8 @@ export async function storePostedReceipt(
     expectedRevision: 1,
   });
 
-  if (setup && owned && selected) {
-    // The owner's second inventory account and the clearing account, by the
-    // codes the owner gave them (or the starter chart's).
-    const codeOf = async (account: string) =>
-      (
-        await f.pool.query<{ code: string }>(
-          `SELECT account_code AS code FROM platform.ledger_accounts
-            WHERE (tenant_id,environment_id,company_id,account_id)=($1,$2,$3,$4)`,
-          [f.realm.tenantId, f.realm.environmentId, f.company, account],
-        )
-      ).rows[0]!.code;
-    await setup({
-      operation: operationId,
-      inventory: await codeOf(selected.asset),
-      clearing: await codeOf(selected.clearing),
-    });
-    // After the owner's setup, the same slots are fixed on them.
-    await checkStockChoices(
-      f.pool,
-      f.realm,
-      f.company,
-      [operationId],
-      chart === 'canada-v2' ? receivingAccounts(owned) : owned,
-      'assigned',
-    );
-  } else await books.enable(operationId);
+  if (setup && owned && selected) await ownerSetup(setup, owned, selected);
+  else await books.enable(operationId);
   const {
     entry,
     operationGateway,
@@ -176,4 +205,89 @@ export async function storePostedReceipt(
     ns + 'entity.' + receipt,
   );
   return { order, orderLine, delivery, deliveryLine, item, accounts: owned };
+}
+
+/**
+ * OWNER-JOURNEYS-3. The same request and delivery entered on the signed-in
+ * pages: the document editor for each header with its line, Open and Mark
+ * ready on each record page, then Receive stock, whose preview is read from
+ * its page and confirmed; the confirmed form sent again posts nothing more.
+ */
+async function receiveOnPages(
+  f: BrowserStaffFixture,
+  { pages, preview }: { pages: StaffPages; preview(shown: PagePreview): void },
+  item: string,
+  supplier: string | undefined,
+  operationId: string,
+  before: { ready(): Promise<void> },
+) {
+  const here = { search: 'North depot', id: f.locationId };
+  const product = { search: 'Seal kit', id: item };
+  const order = await pages.enterDocument(
+    'Source requests',
+    source,
+    {
+      values: { name: 'Request 1', currency: 'CAD' },
+      links: {
+        location: here,
+        ...(supplier && { supplier: { search: 'Supplier A', id: supplier } }),
+      },
+    },
+    [
+      {
+        values: {
+          description: 'First request line',
+          requested: '5',
+          unit: 'EA',
+          unit_rate: '7',
+          amount: '35',
+        },
+        links: { product },
+      },
+    ],
+  );
+  const [orderLine, ...extra] = await linesOf(f, source, order);
+  assert.ok(orderLine && !extra.length, 'expected one request line');
+  await pages.record('Source requests', order);
+  await pages.command(ns + 'operation.' + source + '_action_open');
+  assert.equal((await documentOf(f, source, order)).state, 'open');
+  const delivery = await pages.enterDocument(
+    'Arrivals',
+    receipt,
+    {
+      values: {
+        name: 'First delivery',
+        currency: 'CAD',
+        received_at: yesterdayNoon(),
+      },
+      links: { location: here, source: { search: 'Request 1', id: order } },
+    },
+    [
+      {
+        values: {
+          description: 'First batch',
+          arrived: '5',
+          unit: 'EA',
+          unit_cost: '4',
+        },
+        links: {
+          product,
+          stock_location: here,
+          origin: { search: 'First request line', id: orderLine },
+        },
+      },
+    ],
+  );
+  const [deliveryLine, ...more] = await linesOf(f, receipt, delivery);
+  assert.ok(deliveryLine && !more.length, 'expected one delivery line');
+  await pages.record('Arrivals', delivery);
+  await pages.command(ns + 'operation.' + receipt + '_action_mark_ready');
+  await before.ready();
+  await pages.record('Arrivals', delivery);
+  const receive = await pages.command(operationId);
+  assert.ok(receive.preview, 'Receive stock showed no preview');
+  preview(receive.preview);
+  await receive.confirm();
+  await receive.retry();
+  return { order, orderLine, delivery, deliveryLine };
 }
