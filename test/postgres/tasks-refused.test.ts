@@ -6,7 +6,10 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
-import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+} from '../../packages/postgres-provider/src/fulfillment.js';
 import { startErpProcess, type ErpProcess } from '../helpers/erp-process.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
@@ -815,6 +818,277 @@ test(
             const again = await get(B.baseUrl, orderPath(order), task);
             assert.match(again.html, /was refused/u);
             assert.match(again.html, dismissButton);
+          },
+        );
+
+        // BATCH-249F (R1, R3): a refusal is certain only when no earlier
+        // attempt of the step may still commit, and only for a door's "no",
+        // never for "busy", "timed out" or "lost".
+        const onHand = async () => {
+          const target = await governedStorageTarget();
+          const entity = target.entities.find(
+            (value) => value.entityId === `${ns}:entity.posted_stock_balance`,
+          )!;
+          const column = (name: string) =>
+            fulfillmentColumn(entity, `posted_stock_balance_${name}`);
+          const rows = await fixture.pool.query<{ quantity: string }>(
+            `SELECT "${column('posted_quantity')}"::text AS quantity FROM ${fulfillmentTable(entity)}
+              WHERE tenant_id = $1 AND environment_id = $2 AND "${column('item_id')}"::text = $3
+                AND "${column('location_id')}"::text = $4 AND archived_at IS NULL`,
+            [
+              fixture.app.runtime.identity.tenantId,
+              fixture.app.runtime.identity.environmentId,
+              fixture.item,
+              fixture.location,
+            ],
+          );
+          return rows.rows.reduce(
+            (total, row) => total + Number(row.quantity),
+            0,
+          );
+        };
+        const shipReceipts = async () =>
+          (
+            await fixture.pool.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM platform.semantic_operation_receipts WHERE action_id = 'northstar.sales:capability.fulfillment'`,
+            )
+          ).rows[0]!.n;
+        const advisoryWaiters = async () =>
+          (
+            await fixture.pool.query<{ pid: number }>(
+              `SELECT pid FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`,
+            )
+          ).rows.map((row) => row.pid);
+        const waitForWaiters = async (count: number, what: string) => {
+          let pids: number[] = [];
+          for (let i = 0; i < 600 && pids.length !== count; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            pids = await advisoryWaiters();
+          }
+          assert.equal(pids.length, count, `never reached ${what}`);
+          return pids;
+        };
+        /** Hold every stock posting of a shipment as it writes its receipt (after its stock locks). */
+        const holdShipmentPost = async (key: number) => {
+          await fixture.pool.query(`
+            CREATE OR REPLACE FUNCTION public.tasks_refused_hold_at() RETURNS trigger
+            LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog SET lock_timeout = 0 AS $$
+            BEGIN PERFORM pg_advisory_xact_lock_shared(TG_ARGV[0]::bigint); RETURN NEW; END $$;
+            GRANT EXECUTE ON FUNCTION public.tasks_refused_hold_at() TO PUBLIC;
+            CREATE TRIGGER tasks_refused_hold_post BEFORE INSERT ON platform.semantic_operation_receipts
+              FOR EACH ROW WHEN (NEW.action_id = 'northstar.sales:capability.fulfillment')
+              EXECUTE FUNCTION public.tasks_refused_hold_at('${String(key)}');`);
+        };
+        const dropHolds = async () => {
+          await fixture.pool.query(`
+            DROP TRIGGER IF EXISTS tasks_refused_hold_post ON platform.semantic_operation_receipts;
+            DROP TRIGGER IF EXISTS tasks_refused_hold_done ON platform.task_journal_steps;
+            DROP FUNCTION IF EXISTS public.tasks_refused_hold_at();`);
+        };
+        const unknownAndBlocking = async (order: string, why: string) => {
+          const [row] = await journal(order);
+          assert.ok(row, `${why}: no journal`);
+          assert.equal(row.refused_run, null, `${why}: recorded refused`);
+          await fixture.pool.query(
+            `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+            [order],
+          );
+          const page = await get(B.baseUrl, orderPath(order));
+          assert.match(page.html, /may already be done/u, why);
+          assert.doesNotMatch(page.html, /was refused/u, why);
+          const again = await open(B.baseUrl, order);
+          assert.equal(again.token, undefined, `${why}: not blocked`);
+          return row;
+        };
+
+        await t.test(
+          'R1 (BATCH-249F): attempt A holds its stock posting open; Finish on a second server times out on the stock lock; A commits and dies before recording it: never refused, a new Task stays blocked, stock moves once',
+          async () => {
+            let A = await startErpProcess(
+              databaseUrl(fixture.pool),
+              'order-entry',
+            );
+            processes.push(A);
+            const order = await draft('1');
+            const stockBefore = await onHand();
+            const shippedBefore = await shipReceipts();
+            const holder = await fixture.pool.connect();
+            try {
+              await holder.query(
+                'SELECT pg_advisory_lock(774493), pg_advisory_lock(774494)',
+              );
+              await holdShipmentPost(774493);
+              // A: open, review, confirm; it stops inside the stock posting.
+              const opened = await open(A.baseUrl, order);
+              assert.ok(opened.token, said(opened.started.html));
+              const review = await post(A.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'prepare',
+                ...entries,
+              });
+              const task = taskCookie(review);
+              const confirming = post(A.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              }).catch(() => null);
+              await waitForWaiters(1, "A's stock posting");
+              const [held] = await journal(order);
+              assert.ok(held);
+              const shipRun = held.next_run;
+              t.diagnostic(
+                `A holds "${held.run_labels[shipRun]!}" (run ${String(shipRun)}) open`,
+              );
+              await fixture.pool.query(`
+                CREATE TRIGGER tasks_refused_hold_done BEFORE UPDATE ON platform.task_journal_steps
+                  FOR EACH ROW WHEN (NEW.run = ${String(shipRun)} AND OLD.committed_at IS NULL)
+                  EXECUTE FUNCTION public.tasks_refused_hold_at('774494');`);
+              // Finish on server B: the same step, the same key.
+              const page = await get(B.baseUrl, orderPath(order), task);
+              const finish = form(page.html, `Finish ${label}`);
+              const started = Date.now();
+              const answer = await post(
+                B.baseUrl,
+                finish.action,
+                { ...finish.fields, taskStage: 'finish' },
+                task,
+              );
+              t.diagnostic(
+                `Finish on B after ${String(Date.now() - started)} ms: "${said(answer.html)}"`,
+              );
+              assert.ok(
+                Date.now() - started >= 14_000,
+                'B did not wait out the stock lock',
+              );
+              assert.doesNotMatch(answer.html, /: done/u);
+              const [afterFinish] = await journal(order);
+              assert.equal(
+                afterFinish!.refused_run,
+                null,
+                'a lock timeout behind a live attempt was recorded refused',
+              );
+              assert.equal(afterFinish!.step_attempt, null);
+              const blocked = await open(B.baseUrl, order);
+              assert.equal(
+                blocked.token,
+                undefined,
+                'a new Task was not blocked',
+              );
+              // A commits its posting, then dies before it records "done".
+              await holder.query('SELECT pg_advisory_unlock(774493)');
+              await waitForWaiters(1, "A's done write");
+              assert.equal(await shipReceipts(), shippedBefore + 1);
+              await A.kill();
+              assert.equal(
+                await confirming,
+                null,
+                'the killed process answered',
+              );
+            } finally {
+              await holder.query('SELECT pg_advisory_unlock_all()');
+              holder.release();
+              await dropHolds();
+              A = await startErpProcess(
+                databaseUrl(fixture.pool),
+                'order-entry',
+              );
+              processes.push(A);
+            }
+            await unknownAndBlocking(order, 'A committed after the timeout');
+            assert.equal(await shipReceipts(), shippedBefore + 1);
+            assert.equal(
+              await onHand(),
+              stockBefore - 1,
+              'stock did not move exactly once',
+            );
+          },
+        );
+
+        await t.test(
+          "R3 (BATCH-249F): the step's statement is cancelled while its stock posting is held; the server lives; the journal stays unknown and blocks",
+          async () => {
+            const order = await draft('1');
+            const stockBefore = await onHand();
+            const holder = await fixture.pool.connect();
+            let answer: Awaited<ReturnType<typeof confirm>> | null = null;
+            try {
+              await holder.query('SELECT pg_advisory_lock(774495)');
+              await holdShipmentPost(774495);
+              const confirming = confirm(order);
+              const [pid] = await waitForWaiters(1, 'the stock posting');
+              await fixture.pool.query('SELECT pg_cancel_backend($1)', [pid]);
+              answer = await confirming;
+            } finally {
+              await holder.query('SELECT pg_advisory_unlock_all()');
+              holder.release();
+              await dropHolds();
+            }
+            t.diagnostic(`the answer: "${said(answer.done.html)}"`);
+            assert.doesNotMatch(answer.done.html, /: done/u);
+            await unknownAndBlocking(order, 'cancelled during the step');
+            assert.equal(await onHand(), stockBefore);
+          },
+        );
+
+        await t.test(
+          'R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only',
+          async () => {
+            const { order, token, row } = await refusedSale();
+            // After a recorded refusal, a new attempt is recorded (ruling 5).
+            const retry = randomUUID();
+            await asPerson(
+              row.principal,
+              'SELECT platform.task_journal_step($1, NULL, $2, $3::jsonb, $4::uuid) AS v',
+              [token, row.next_run, '{}', retry],
+            );
+            assert.equal((await journal(order))[0]!.step_attempt, retry);
+            // A further attempt while that one's outcome is unknown: none.
+            const second = randomUUID();
+            await asPerson(
+              row.principal,
+              'SELECT platform.task_journal_step($1, NULL, $2, $3::jsonb, $4::uuid) AS v',
+              [token, row.next_run, '{}', second],
+            );
+            assert.equal(
+              (await journal(order))[0]!.step_attempt,
+              null,
+              'a second attempt over an unknown one was recorded',
+            );
+            for (const attempt of [second, retry])
+              assert.equal(
+                (
+                  await asPerson(
+                    row.principal,
+                    'SELECT platform.task_journal_refused($1, NULL, $2, $3::uuid, $4) AS v',
+                    [token, row.next_run, attempt, 'Refused.'],
+                  )
+                )[0]!.v,
+                false,
+                'recorded refused while an earlier attempt may commit',
+              );
+            assert.equal((await journal(order))[0]!.refused_run, null);
+            // Refused only: an unknown journal (past the running window) is
+            // not dismissed by the starter's restart.
+            await fixture.pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+              [order],
+            );
+            const dismissed = (
+              await asPerson(
+                row.principal,
+                'SELECT platform.task_journal_dismiss($1::uuid, NULL, false, $2, true) AS v',
+                [row.journal_id, 'Starter'],
+              )
+            )[0]!.v;
+            assert.equal(
+              dismissed,
+              null,
+              'a restart dismissed an unknown journal',
+            );
+            assert.equal((await journal(order)).length, 1);
           },
         );
       } finally {

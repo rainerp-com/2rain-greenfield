@@ -28,8 +28,8 @@
       "name": "b249e-restart-dismisses-own-refused",
       "claim": "Ruling 3: the starter starts the same Task again at once; their refused journal is dismissed by the start with the Dismiss audit line.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "          journal.refusedReason !== null &&\n          journal.startedByMe,\n      );",
-      "replacement": "          journal.refusedReason !== null &&\n          journal.startedByMe &&\n          false,\n      );",
+      "original": "          journal.refusedReason != null &&\n          journal.startedByMe,\n      );",
+      "replacement": "          journal.refusedReason != null &&\n          journal.startedByMe &&\n          false,\n      );",
       "test": {
         "files": ["test/postgres/tasks-refused.test.ts"]
       },
