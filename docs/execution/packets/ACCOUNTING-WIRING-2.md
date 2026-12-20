@@ -1,7 +1,7 @@
 # ACCOUNTING-WIRING-2 — Bank month-end finished; intercompany preview shown on the page
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Branch `packet/ACCOUNTING-WIRING-2`, base `c04526bd8` (WIRING-1 `0e626b52c` + RELEASE-SIZE-1 `ec72b2872`). Migration **0200 amended in place** (unmerged; integration renumbers it). No permission or grant added or widened; GRANT lines below.
 
 ## What exists, what this packet built (first round, unchanged)
