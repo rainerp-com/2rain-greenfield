@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
@@ -28,6 +28,8 @@ const first = page(true, [
 ]);
 
 let firstPage = first;
+// Every server started, closed whatever the test's outcome.
+const servers: Server[] = [];
 async function serve(answers: (() => { status: number; html: string })[]) {
   let served = 0;
   const server = createServer((request, response) => {
@@ -46,6 +48,7 @@ async function serve(answers: (() => { status: number; html: string })[]) {
     });
     response.end(answer.html);
   });
+  servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/?surface=x`;
   return { server, url, served: () => served };
@@ -212,5 +215,9 @@ test('the request list retries a failed answer, keeps focus, announces once, and
     }
   } finally {
     await browser.close();
+    for (const server of servers) {
+      server.closeAllConnections();
+      server.close();
+    }
   }
 });
