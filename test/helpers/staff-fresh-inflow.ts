@@ -792,7 +792,7 @@ export async function staffFreshInflow(
   }
   await assert.rejects(
     edit(2, '6'),
-    { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+    { code: 'MODULE_POSTED_VALUE_FROZEN' },
     'a received line remained editable',
   );
   if (priced) {
@@ -802,7 +802,7 @@ export async function staffFreshInflow(
         expectedRevision: 2,
         patch: { [ns + 'field.' + line + '_unit_cost']: '7' },
       }),
-      { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+      { code: 'MODULE_POSTED_VALUE_FROZEN' },
       'a received line could be repriced',
     );
     await checkCost(true);
