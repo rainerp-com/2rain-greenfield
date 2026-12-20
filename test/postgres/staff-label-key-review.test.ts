@@ -117,6 +117,9 @@ test('review fixes: same shape keeps its identity, a numbered column is shared, 
         );
         // The next pass releases its storage (the generation is EXPIRED).
         assert.deepEqual(await pass(), []);
+        // The author clears the lapsed request from the three they may have
+        // waiting (its storage is already released).
+        await review.drafting.withdrawStaffReview(patch, owner);
       };
       const columnType = async (entity: string, fieldId: string) =>
         (
@@ -341,19 +344,18 @@ test('review fixes: same shape keeps its identity, a numbered column is shared, 
         (JSON.parse(await storedText(alone.patchId)) as { key?: string }).key,
         'vehicle_2',
       );
-      // A document set from the Builder form: the same sentence is shown.
-      const documentSet = await visit(
-        builder,
-        await form({
-          previewLabel: 'Vehicle',
-          previewLines: 'Entries',
-          previewValue: 'Requested',
-          previewType: 'exactDecimal',
-        }),
-      );
+      // A document set from the Builder form (the ordinary purchase set
+      // named Vehicle): saving it shows the same sentence (the preview
+      // itself drafts nothing).
+      const setForm = await form({ ...purchase, previewLabel: 'Vehicle' });
+      const setPreview = await visit(builder, setForm);
+      assert.equal(setPreview.status, 200);
+      setForm.set('previewSave', formField(setPreview.html, 'previewSave'));
+      const setSave = await visit(builder, setForm);
+      const shown = visibleText(setSave.html).replace(/\s+/gu, ' ');
       assert.ok(
-        visibleText(documentSet.html).includes(sentence),
-        'a document set: ' + visibleText(documentSet.html).slice(0, 2000),
+        shown.includes(sentence),
+        'a document set: ' + shown.slice(-3000),
       );
     },
     { drafts: true },
