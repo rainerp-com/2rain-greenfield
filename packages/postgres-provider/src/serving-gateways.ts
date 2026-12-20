@@ -477,6 +477,10 @@ export function composeServingGateways(
         (request) => request.approvalId === approvalId,
       );
       if (!item) return 'notDecidable';
+      // BATCH-250A (review M2, ruling): approving what you may not read
+      // defeats the approval. Closed code, for changes and moves alike,
+      // before anything is applied as the approver.
+      if (decision === 'APPROVED' && item.valuesHidden) return 'readRequired';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(

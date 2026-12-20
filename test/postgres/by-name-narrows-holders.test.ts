@@ -12,6 +12,7 @@ import { ReportChoicesSchema } from '../../packages/canonical-model/src/schemas.
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import { APPROVAL_READ_REQUIRED_SENTENCE } from '../../packages/runtime/src/record-approvals.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -429,6 +430,25 @@ test(
             permission: READ,
             mark: 'byName',
           });
+          // BATCH-250A (review M3): the local demo's full role, its stand-in
+          // for a role with all permissions, loses the marked read at
+          // go-live too; the demo manager (the owner's stand-in) keeps it.
+          const demoHolds = async (roleKey: string) =>
+            (
+              await pool.query<{ held: boolean }>(
+                `SELECT EXISTS (SELECT FROM platform.current_policy_permission_grants g
+                   JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+                  WHERE (g.tenant_id,g.environment_id,g.permission_id,r.role_key)=($1,$2,$3,$4)
+                    AND g.revoked_at IS NULL) AS held`,
+                [tenantId, environmentId, READ, roleKey],
+              )
+            ).rows[0]!.held;
+          assert.equal(
+            await demoHolds('local-demo-full-release'),
+            false,
+            'the local demo full role still holds a permission given by name only',
+          );
+          assert.equal(await demoHolds('local-demo-manager'), true);
           await isolate();
 
           // In the activation's own transaction: a narrower version, one
@@ -528,6 +548,41 @@ test(
           );
           assert.doesNotMatch(decidingPage, /Staged 777/u);
           assert.match(await approvalsPage('manager'), /Staged 777/u);
+          // BATCH-250A (review M2, ruling): whoever may not read the record
+          // cannot approve it. The page offers Decline only and says who
+          // approves; the server refuses Approve with a closed code, never a
+          // policy error, and the request still waits for someone who may
+          // read it (the owner).
+          assert.ok(
+            decidingPage.includes(APPROVAL_READ_REQUIRED_SENTENCE),
+            'the page does not say who may approve',
+          );
+          assert.doesNotMatch(decidingPage, /value="APPROVED"/u);
+          assert.match(decidingPage, /value="DECLINED"/u);
+          assert.equal(
+            await as('buyer', (view) =>
+              app.runtime.recordApprovals!.decide(
+                view,
+                deciding[0]!.approvalId,
+                'APPROVED',
+                'Looks fine',
+              ),
+            ),
+            'readRequired',
+            'an approver who may not read the record approved it',
+          );
+          assert.equal(
+            (await approvals('manager')).find(
+              (request) => request.approvalId === deciding[0]!.approvalId,
+            )?.status,
+            'PENDING',
+            'the refused approval changed the request',
+          );
+          assert.match(
+            await approvalsPage('manager'),
+            /value="APPROVED"/u,
+            'the owner may no longer approve',
+          );
           const revision = (await world.read('custom_pay_note', noteId))
             .revision;
           const write = await as('buyer', async (view) => {
@@ -661,6 +716,40 @@ test(
             await get('buyer'),
             'SEMANTIC_QUERY_POLICY_DENIED',
             'the unmark gave an existing Admin holder the read at go-live',
+          );
+
+          // BATCH-250A (review M1): rolling back a mark is an unmark. A person
+          // who does not hold the permissions may not roll it back; the owner
+          // may, and an existing Admin holder still gains nothing.
+          await activate({
+            kind: 'declarePermissionByName',
+            permission: READ,
+            mark: 'byName',
+          });
+          await assert.rejects(
+            service.rollback(undefined, undefined, await contextFor(author)),
+            (error: { code?: string; message?: string }) =>
+              error.code === 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD' &&
+              /^Rolling back this change lets every full role have “[^”]+” \(northstar\.app:permission\.custom_pay_note_[a-z_]+\) again\./u.test(
+                String(error.message),
+              ),
+            'a person without the permission rolled back the mark',
+          );
+          assert.equal(
+            (
+              await service.rollback(
+                undefined,
+                undefined,
+                await contextFor(managerId),
+              )
+            ).status,
+            'rolledBack',
+          );
+          await isolate();
+          assert.equal(
+            await get('buyer'),
+            'SEMANTIC_QUERY_POLICY_DENIED',
+            'the rollback gave an existing Admin holder the read',
           );
         } finally {
           await opened.close();

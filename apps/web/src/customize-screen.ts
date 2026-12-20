@@ -28,6 +28,7 @@ import {
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
+import { ROLLBACK_ACCESS_SENTENCE } from '../../../packages/customization/src/apply/declare-permission-by-name.js';
 import {
   draftLineStock,
   lineStockHoldSentence,
@@ -507,6 +508,7 @@ export interface CustomizeScreenService {
   rollback(
     expectedReleaseId: string,
     expectedFence: string,
+    actor?: TrustedRequestContext,
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
@@ -1666,10 +1668,10 @@ export async function renderCustomizeScreen(
           return failure(
             'Open Customize again to review the live release before rolling back.',
           );
-        await service.rollback(submission.releaseId, submission.fence);
+        await service.rollback(submission.releaseId, submission.fence, actor);
         return page(
           'Rolled back',
-          `${pageHeading('The change is rolled back', 'Rolled back')}<p>It is hidden again. Every record entered under it is kept and comes back if it is activated again.</p>${backLink()}`,
+          `${pageHeading('The change is rolled back', 'Rolled back')}<p>It is hidden again. Every record entered under it is kept and comes back if it is activated again.</p><p data-rollback-access>${escapeHtml(ROLLBACK_ACCESS_SENTENCE)}</p>${backLink()}`,
           'data-customize-result="rolledBack"',
         );
       default:

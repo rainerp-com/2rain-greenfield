@@ -133,6 +133,7 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+import { APPROVAL_READ_REQUIRED_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
@@ -7459,6 +7460,7 @@ export function renderRecordApprovals(
     selfRefused: 'Another authorized person must decide this request.',
     alreadyDecided: 'This request already has a decision.',
     notDecidable: 'This request is no longer available to you.',
+    readRequired: APPROVAL_READ_REQUIRED_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
   const cards = requests
@@ -7523,7 +7525,12 @@ export function renderRecordApprovals(
           ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
           : '';
       const replacement = request.status === 'APPROVED';
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}</form></article>`;
+      // BATCH-250A (review M2): no Approve for a record the person may not
+      // read; Decline stays, and the sentence says who approves.
+      const buttons = request.valuesHidden
+        ? `<p data-approval-read-required>${escapeHtml(APPROVAL_READ_REQUIRED_SENTENCE)}</p>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`
+        : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form></article>`;
     })
     .join('');
   const message =

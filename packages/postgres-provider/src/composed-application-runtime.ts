@@ -1272,6 +1272,11 @@ export async function provisionLocalDemoReleaseAuthorization(
         (binding) => !explicitOnly.has(binding.permissionId),
       ),
     ),
+    'local-demo-full-release',
+    // BATCH-250A (LABOUR-COST-1 review M3): the demo's full role is the
+    // stand-in for a role with all permissions, so, as at a published role's
+    // go-live (0217), it loses what a release gives by name only.
+    [...byNameOnlyPermissions({ permissions })],
   );
   await provisionLocalDemoAuthorization(
     adminPool,
@@ -1614,6 +1619,8 @@ export async function provisionLocalDemoAuthorization(
   identity: AuthenticatedIdentity,
   applicationBindings: readonly CurrentPolicyPermissionBinding[],
   roleKey = 'local-demo-full-release',
+  /** Permissions this role no longer holds, revoked if held (review M3). */
+  revoke: readonly string[] = [],
 ): Promise<void> {
   const roleId = stableUuid(
     `${identity.tenantId}:${identity.environmentId}:${roleKey === 'local-demo-full-release' ? 'local-demo-role' : roleKey}`,
@@ -1654,6 +1661,14 @@ export async function provisionLocalDemoAuthorization(
         ],
       );
     }
+    if (revoke.length)
+      await client.query(
+        `UPDATE platform.current_policy_permission_grants
+            SET revoked_at = clock_timestamp()
+          WHERE (tenant_id, environment_id, role_id) = ($1, $2, $3)
+            AND permission_id = ANY($4::text[]) AND revoked_at IS NULL`,
+        [identity.tenantId, identity.environmentId, roleId, [...revoke]],
+      );
     await client.query(
       `INSERT INTO platform.current_policy_memberships (
          tenant_id, environment_id, membership_id, principal_id, role_id,

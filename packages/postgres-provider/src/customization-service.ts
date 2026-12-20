@@ -891,6 +891,13 @@ function unmarkNotHeld(permission: { permissionId: string; label: string }) {
   );
 }
 
+function rollbackNotHeld(permission: { permissionId: string; label: string }) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+    `Rolling back this change lets every full role have “${permission.label}” (${permission.permissionId}) again. Only a person who holds it may do that, and you do not; ask someone who holds it, such as the owner, to roll it back.`,
+  );
+}
+
 function roleNotDelegable(permissionId: string) {
   return new CustomizationServiceRefusal(
     'CUSTOMIZE_ROLE_NOT_DELEGABLE',
@@ -5684,8 +5691,11 @@ export class PostgresCustomizationService {
   async rollback(
     expectedReleaseId?: string,
     expectedFence?: string,
+    actor?: TrustedRequestContext,
   ): Promise<ActivationOutcome> {
     const context = await this.#context();
+    // BATCH-250A (review M1): the person rolling back, for the holder check.
+    const operator = await this.#context(actor);
     return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
@@ -5713,6 +5723,33 @@ export class PostgresCustomizationService {
         const candidate = await this.#loadRelease(context, pointer.releaseId);
         assertOpenItemRolesKept(candidate, parent);
         assertSignatureLineageKept(candidate, parent, 'rollback');
+        // BATCH-250A (review M1): a rollback that stops giving permissions by
+        // name only is an unmark, so the operator must hold them, as the
+        // author of an unmark must (owner ruling 3).
+        const opened = openedByName(
+          parseNormalizedApplicationPackageJson(
+            candidate.normalizedDefinitionBytes,
+          ),
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
+        );
+        if (opened.length) {
+          const missing = await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            operator,
+            (client) =>
+              undelegablePermission(
+                client,
+                operator,
+                opened.map(({ permissionId }) => permissionId),
+              ),
+          );
+          if (missing !== null)
+            throw rollbackNotHeld(
+              opened.find(({ permissionId }) => permissionId === missing)!,
+            );
+        }
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(

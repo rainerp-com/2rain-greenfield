@@ -68,6 +68,19 @@ export interface RecordApprovalGateway {
     decision: 'APPROVED' | 'DECLINED',
     reason: string,
   ): Promise<
-    'decided' | 'notDecidable' | 'selfRefused' | 'alreadyDecided' | 'stale'
+    | 'decided'
+    | 'notDecidable'
+    | 'selfRefused'
+    | 'alreadyDecided'
+    | 'stale'
+    | 'readRequired'
   >;
 }
+
+/**
+ * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record
+ * cannot approve a change to it, staged change or move alike. They may still
+ * decline it. Someone who may read it approves; the owner always can.
+ */
+export const APPROVAL_READ_REQUIRED_SENTENCE =
+  'You may not read this record, so you cannot approve this request. You can decline it; someone who may read the record approves it, and the owner always can.';

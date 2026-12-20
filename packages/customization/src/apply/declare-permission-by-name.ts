@@ -12,6 +12,17 @@ import {
 export const BY_NAME_SENTENCE =
   'People with full roles will not see it, add it, change it or archive it until it is given to them by name.';
 
+/**
+ * BATCH-250A (LABOUR-COST-1 review M1): what a rollback does to access, said
+ * truly on the result page. A rollback ends in a verified activation, so
+ * people given a full role while the change was live are narrowed to the
+ * older release and nothing gives it back when it is activated again; a
+ * rollback that stops giving something by name only gives it to nobody who
+ * already holds a full role, only to people given one from then on.
+ */
+export const ROLLBACK_ACCESS_SENTENCE =
+  'People given a role with all permissions while it was live lose what it added and do not get it back when it is activated again; give them their role again then. If rolling back lets roles with all permissions have something given by name only again, nobody who already holds such a role receives it; people given such a role from now on do.';
+
 const target = (value: unknown) =>
   String((value as { targetId?: unknown } | undefined)?.targetId ?? '');
 

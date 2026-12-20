@@ -43,6 +43,50 @@ export function undeclaredStaffRolePermission(
   return null;
 }
 
+const targetOf = (value: unknown) =>
+  String((value as { targetId?: unknown } | undefined)?.targetId ?? '');
+const ownerBuilt = (id: string) =>
+  (id.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') === true;
+
+/**
+ * BATCH-250A (LABOUR-COST-1 review M4): an operation on an owner-built
+ * record type returns the record, so whoever runs it needs its read too (the
+ * operation gateway's read-back check). A role naming such an operation's
+ * permission and not that read would be refused every use, so the composer
+ * asks for the read when the role is made. The first missing pair, or null.
+ */
+export function missingReadBack(
+  authored: Readonly<Json>,
+  selected: readonly string[],
+): { readonly write: Json; readonly read: Json } | null {
+  const chosen = new Set(selected);
+  const permissions = list(authored as Json, 'permissions');
+  const queries = list(authored as Json, 'queries');
+  for (const operation of list(authored as Json, 'operations')) {
+    if (operation.lifecycle === 'retired') continue;
+    const write = targetOf(operation.permission);
+    const effect = operation.effect as Json | undefined;
+    if (
+      !chosen.has(write) ||
+      effect?.kind === 'registeredCapabilityEffect' ||
+      !ownerBuilt(targetOf(effect?.entity))
+    )
+      continue;
+    const query = queries.find(
+      (candidate) => candidate.queryId === targetOf(operation.readBack),
+    );
+    const read = targetOf(query?.permission);
+    if (!read || read === write || chosen.has(read)) continue;
+    const label = (id: string) =>
+      permissions.find((candidate) => candidate.permissionId === id) ?? {
+        permissionId: id,
+        label: id,
+      };
+    return { write: label(write), read: label(read) };
+  }
+  return null;
+}
+
 export function saveStaffRole(
   authored: Json,
   patch: SaveStaffRole,
@@ -62,6 +106,12 @@ export function saveStaffRole(
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
+    );
+  const unread = missingReadBack(authored, role.applicationPermissions);
+  if (unread !== null)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `A role that may “${String(unread.write.label)}” must also view the record it changes: add “${String(unread.read.label)}” (${String(unread.read.permissionId)}).`,
     );
   const existing = roles.find((entry) => entry.roleKey === role.roleKey);
   if (

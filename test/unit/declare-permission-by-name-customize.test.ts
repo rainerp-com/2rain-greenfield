@@ -502,3 +502,34 @@ test('review N1: the mark takes in the stock slip and return types of the marked
   );
   assert.match(JSON.stringify(refused), /is given by name only with/u);
 });
+
+// BATCH-250A (LABOUR-COST-1 review M4): every write to an owner-built record
+// returns it, so the operation gateway asks for its read. A composed role
+// that may add but not view would be refused every add; the composer asks for
+// the view, by name, when the role is made, and takes the role with it.
+test('review M4: a composed role that may add an owner-built record but not view it is asked for the view', () => {
+  const CREATE = 'northstar.app:permission.custom_example_create';
+  const role = (applicationPermissions: string[]) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'example-clerk',
+      label: 'Example clerk',
+      applicationPermissions,
+    },
+  });
+  const refused = apply([recordType, role([CREATE])]);
+  assert.equal(
+    refused.status,
+    'refused',
+    JSON.stringify(refused).slice(0, 300),
+  );
+  assert.match(
+    JSON.stringify(refused),
+    /A role that may “[^”]+” must also view the record it changes: add “[^”]+” \(northstar\.app:permission\.custom_example_read\)\./u,
+    'a role that may add but not view was made without asking for the view',
+  );
+  const made = applied([recordType, role([CREATE, READ])]);
+  assert.ok(
+    (made.staffRoles as Json[]).some((r) => r.roleKey === 'example-clerk'),
+  );
+});
