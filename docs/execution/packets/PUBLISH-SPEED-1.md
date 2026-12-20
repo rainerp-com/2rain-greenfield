@@ -49,7 +49,8 @@ Every other column (transactions, authorization, repeats, parses) is identical i
 - PostgreSQL: `publish-speed-envelope` 1/1; `page-budget` 1/1 at base, review head and this head.
 - Unit: `request-work-meter` 4/4, `publish-speed-memos` 1/1. Full `test:unit`: compile-perf 5/5; core 2426/2427, the one red (`record-import-task`, expected-red "tree not frozen") was this record being uncommitted during the run, and passes on the committed tree. Architecture suite 372/378: the 6 failures are sandbox limits (fake docker has no `docker ps`; the "unwritable lease" tests run as root, which can write it), all in matrix/test-lock tests this packet does not touch.
 - Expected-red: 8/8 entries red and restored (`publish-speed-archive-restrict-one-statement` via `catalog-extras`, the rest via the envelope, meter and memo tests). Earlier round: `module-runtime` 27/27, `catalog-extras` 1/1, `combined-business-publish-13` and `-1`, `line-stock` 14/14 and others, unchanged code since.
-- Not run here: full CI, `release-activation` clock-step subtests (`docker pause`), preflight's records step (shallow clone).
+- `test:unit:walkthroughs` 477/477. `release-activation` 13/15: the red is the clock-step subtest and its parent, `fake-docker: unsupported: pause` (confirmed in this round's log).
+- Not run here: full CI, preflight's records step (shallow clone).
 
 ## Test it yourself
 
