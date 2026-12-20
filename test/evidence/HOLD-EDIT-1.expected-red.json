@@ -105,7 +105,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "BATCH-249A review I9: the set review titles a stock-only change by what it does and lists its stock effect",
-          "expected": "PLACEHOLDER-249A"
+          "expected": "A move can release held stock only when another move holds it\\. Choose "
         }
       ]
     },
@@ -323,7 +323,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "BATCH-249A review L1: making the from-step of a decided leave move a take step is refused at apply, naming the link and the move",
-          "expected": "PLACEHOLDER-249A"
+          "expected": "\\+ 'applied'\\n- 'The customer link Approve estimate lets a customer press Decline"
         }
       ]
     },
@@ -362,7 +362,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "BATCH-249A review L1: making the from-step of a decided leave move a take step is refused at apply, naming the link and the move",
-          "expected": "PLACEHOLDER-249A"
+          "expected": "\\+ 'applied'\\n- 'The customer link Approve estimate lets a customer press Decline"
         }
       ]
     },
