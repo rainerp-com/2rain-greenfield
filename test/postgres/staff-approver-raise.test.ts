@@ -14,6 +14,8 @@ import { createComposedApplicationRuntime } from '../../packages/postgres-provid
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { CustomizationServiceRefusal } from '../../packages/postgres-provider/src/customization-service.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -34,10 +36,20 @@ import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 // verifier refuses reads "Not applied, because ..." instead of "Confirmed";
 // a drafted platform upgrade is staged by the staff worker of the new release
 // (once, however many passes), decided by the raised approver and made live by
-// the worker; removing the approver stops their stored approval at once.
+// the worker; removing the approver stops their stored approval when the
+// worker applies it. Review fixes (OWNER-SEAT-3 round 2): exact terms for a
+// one-company person and for removal; the people list pages, searches and
+// tells same-named people apart, after every pending decision; an upgrade the
+// worker cannot stage is shown on Customize and not prepared again each pass;
+// the storage login is checked before staging; an older release's worker
+// never stages a downgrade.
 // No service call stages, approves or activates anything in this test.
 
 const ns = 'northstar.app:';
+const ONE_COMPANY =
+  "With a staff role for one company only, they can still retry or cancel that company's workflows and decide its workflow approval steps (when they also hold that step's permission).";
+const REMOVAL =
+  'Removal takes effect when the staff worker next applies decisions (every 30 seconds by default), not at the moment you confirm; until then they can still approve. From then on they approve nothing that needs this standing, and approvals they stored that are not yet live can no longer go live. If the removal cannot be applied, Find receipt says why.';
 const refused = {
   status: 403,
   body: { message: 'Staff access could not be verified.' },
@@ -105,6 +117,23 @@ test('the owner raises a design reviewer to full approver from a list; a refused
             [tenantId, principal],
           )
         ).rows[0]!.only;
+      /** A fixture staff account (active, never signed in). */
+      const person = async (name: string, invited = false) => {
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+           VALUES($1,$2,$3,decode(md5(random()::text)||md5(random()::text),'hex'),$4,'attended','active')`,
+          [tenantId, environmentId, id, name],
+        );
+        // A fresh invitation (as a person invited today has).
+        if (invited)
+          await pool.query(
+            `INSERT INTO platform.staff_invitations(tenant_id,environment_id,principal_id,token_digest,kind,expires_at)
+             VALUES($1,$2,$3,decode(md5(random()::text)||md5(random()::text),'hex'),'invite',now()+interval '24 hours')`,
+            [tenantId, environmentId, id],
+          );
+        return id;
+      };
       // Every browser here shares one address; age the identity server's
       // per-address request window between steps (as OWNER-SEAT-2 does).
       const nextWindow = () =>
@@ -270,11 +299,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           [
             [
               raised,
-              'Raised person · sign-in name Raised person · now design reviewer',
+              'Raised person · Staff ID ' + raised + ' · now design reviewer',
             ],
             [
               later,
-              'Later person · sign-in name Later person · now no approval role',
+              'Later person · Staff ID ' + later + ' · now no approval role',
             ],
           ].sort(),
           'the appointable people are not listed by name and standing',
@@ -297,6 +326,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'a workflow approval step',
           'voids every approval that is stored but not yet live',
           'only while they hold a staff role for all companies',
+          ONE_COMPANY,
         ])
           assert.ok(raise.terms.includes(fact), 'the terms omit: ' + fact);
         await verify(raise.proof, 'raise');
@@ -337,6 +367,40 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         assert.ok(
           !(await listed()).some((row) => row.target === raised),
           'a full approver is offered for appointment again',
+        );
+        // Review fix M1: the exact terms for a person whose only staff role
+        // is for one company (a fixture account and membership).
+        const oneCompany = await person('Zed one company');
+        await pool.query(
+          'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+          [tenantId, environmentId, oneCompany, 'one-company-' + oneCompany],
+        );
+        await pool.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,$3,$4,$5,$6)',
+          [
+            tenantId,
+            environmentId,
+            randomUUID(),
+            oneCompany,
+            oneCompany,
+            f.company,
+          ],
+        );
+        const oneCompanyTerms = (await ownerCall('/review', {
+          kind: 'approver',
+          outcome: 'appoint',
+          company: null,
+          targets: [oneCompany],
+        })) as {
+          status: number;
+          body: { terms: { targets: { needs: string }[] } };
+        };
+        assert.equal(oneCompanyTerms.status, 200);
+        assert.equal(
+          oneCompanyTerms.body.terms.targets[0]!.needs,
+          'They approve releases, upgrades and designs only while they hold a staff role for all companies; they hold none now, so they cannot approve those until you give them one. ' +
+            ONE_COMPANY,
+          'the terms for a one-company person are not the exact truth',
         );
         await nextWindow();
 
@@ -488,7 +552,108 @@ test('the owner raises a design reviewer to full approver from a list; a refused
               [tenantId, environmentId, candidate],
             )
           ).rows;
-        // The old release's worker stages nothing; the new one stages once.
+        const generations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::integer AS n FROM north_star_internal.module_storage_generations
+                WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3`,
+              [tenantId, environmentId, candidate],
+            )
+          ).rows[0]!.n;
+        const customizeShows = async () => (await visit('/?customize=')).html;
+        type Staging = { status: string; code?: string; held?: boolean };
+
+        // Review fix 7: the storage login is fully checked before staging. A
+        // worker opened while it could not log in, with a login that then
+        // logs in holding CREATEDB, stages nothing (and says why).
+        const storageLogin = {
+          materializer: review.databaseUrl('north_star_module_materializer'),
+        };
+        const loginStaged: Staging[] = [];
+        await pool.query(
+          'ALTER ROLE north_star_module_materializer NOLOGIN CREATEDB',
+        );
+        try {
+          await review.activations({
+            release,
+            logins: storageLogin,
+            staging: new Map(),
+            staged: loginStaged,
+          });
+          await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
+          await review.activations({
+            release,
+            logins: storageLogin,
+            staging: new Map(),
+            staged: loginStaged,
+          });
+        } finally {
+          await pool.query(
+            'ALTER ROLE north_star_module_materializer LOGIN NOCREATEDB',
+          );
+        }
+        assert.deepEqual(
+          loginStaged.map((row) => row.code),
+          [
+            'CUSTOMIZE_UPGRADE_STORAGE_LOGIN',
+            'CUSTOMIZE_UPGRADE_STORAGE_LOGIN',
+          ],
+          'a storage login that fails its check was used to stage: ' +
+            JSON.stringify(loginStaged),
+        );
+        assert.equal(await generations(), 0);
+        assert.match(
+          await customizeShows(),
+          /could not be put up for a decision, because the staff worker&#39;s storage login could not log in or did not pass its check/u,
+          'a staging refused for its storage login is not shown on Customize',
+        );
+
+        // Review fixes 2 and 3: a staging refused after its storage was
+        // prepared (a test seam refuses admission) is remembered by that
+        // worker: later passes at the same live pointer prepare nothing
+        // again. The owner reads why on Customize, in a plain sentence.
+        let storagePrepared = 0;
+        const refusing = {
+          afterStagedStorage: async () => {
+            storagePrepared += 1;
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_TARGET_NOT_FOUND',
+              'admission refused this candidate in the test',
+            );
+          },
+        };
+        const memory = new Map();
+        const refusedStaged: Staging[] = [];
+        for (let pass = 0; pass < 3; pass += 1)
+          await review.activations({
+            release,
+            seams: refusing,
+            staging: memory,
+            staged: refusedStaged,
+          });
+        assert.equal(
+          storagePrepared,
+          1,
+          'a refused upgrade prepared storage again on a later pass',
+        );
+        assert.equal(await generations(), 1);
+        assert.deepEqual(
+          refusedStaged.map((row) => [row.status, row.code, row.held ?? false]),
+          [
+            ['refused', 'CUSTOMIZE_TARGET_NOT_FOUND', false],
+            ['refused', 'CUSTOMIZE_TARGET_NOT_FOUND', true],
+            ['refused', 'CUSTOMIZE_TARGET_NOT_FOUND', true],
+          ],
+        );
+        assert.match(
+          await customizeShows(),
+          /Platform upgrade refused<\/h2><p>Your current release is still live\.<\/p><p>CUSTOMIZE_TARGET_NOT_FOUND · This platform upgrade could not be put up for a decision, because admission refused this candidate in the test\. Your current release stays live\. The staff worker tries again only after the live application changes or the worker restarts\.<\/p>/u,
+          'a refused staging is not shown to the owner on Customize',
+        );
+        assert.deepEqual(await staged(), []);
+
+        // The old release's worker stages nothing; the new one (restarted:
+        // an empty memory) stages once.
         assert.deepEqual(await review.activations(), []);
         assert.deepEqual(await staged(), []);
         assert.deepEqual(await review.activations({ release }), []);
@@ -502,6 +667,12 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const upgradePrep = preparations[0]!.preparation_id;
         // A prepared storage generation: the storage-changing branch.
         assert.equal(preparations[0]!.storage, true, 'no storage was prepared');
+        // Staged: the refusal is no longer shown.
+        assert.doesNotMatch(
+          await customizeShows(),
+          /could not be put up for a decision/u,
+          'a staging refusal is still shown after the upgrade was staged',
+        );
         // It appears by itself on the raised approver's screen, once; never
         // on the owner's (the owner authored the replayed patch).
         assert.deepEqual(
@@ -518,6 +689,65 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         await nextWindow();
 
+        // Review fixes 4 and 5: sixty more people, all invited today, two of
+        // them with the same name. The staged upgrade keeps its place in the
+        // raised approver's list; the owner's list says more people match,
+        // pages through all of them and searches them by name; the two
+        // same-named people are told apart by their Staff ID.
+        const twins = [
+          await person('Sam Lee', true),
+          await person('Sam Lee', true),
+        ];
+        for (let n = 1; n <= 58; n += 1)
+          await person('Zed bulk ' + String(n).padStart(2, '0'), true);
+        assert.deepEqual(
+          (await pending(raisedPage, origin))
+            .filter((row) => row.kind === 'customize')
+            .map((row) => row.target),
+          [upgradePrep],
+          'people pushed the staged upgrade out of the pending list',
+        );
+        type Choice = { kind: string; target: string; label: string };
+        const firstPage = (await pending(ownerPage, origin)) as Choice[];
+        await ownerPage
+          .getByText(/^More than 50 people match\. Type part of a name/u)
+          .waitFor();
+        const more = firstPage.find((row) => row.kind === 'more');
+        assert.ok(
+          more,
+          'more than 50 people match, and the list does not say so',
+        );
+        const secondPage = (await ownerCall('/choices', { after: more.target }))
+          .body as Choice[];
+        const everyone = [...firstPage, ...secondPage]
+          .filter((row) => row.kind === 'approver')
+          .map((row) => row.target);
+        assert.equal(
+          firstPage.filter((row) => row.kind === 'approver').length,
+          50,
+        );
+        assert.ok(!secondPage.some((row) => row.kind === 'more'));
+        // Later person, Zed one company, the two Sam Lees and 58 more.
+        assert.equal(
+          new Set(everyone).size,
+          62,
+          'paging lost or repeated people',
+        );
+        assert.ok(
+          everyone.includes(later) && twins.every((t) => everyone.includes(t)),
+        );
+        const sams = (
+          (await ownerCall('/choices', { search: 'sam LEE' })).body as Choice[]
+        ).filter((row) => row.kind === 'approver');
+        assert.deepEqual(
+          sams.map((row) => row.label).sort(),
+          twins
+            .map((t) => 'Sam Lee · Staff ID ' + t + ' · now no approval role')
+            .sort(),
+          'two people with the same name cannot be told apart',
+        );
+        await nextWindow();
+
         // 7. The raised approver approves it; before the worker runs, the
         // owner removes them. The worker's next pass applies the removal
         // first, then refuses their stored approval: it never goes live.
@@ -528,7 +758,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         await verify(storedApproval);
         const removal = await typed('Name second approver', 'remove', raised);
-        assert.match(removal.terms, /removal takes effect at once/u);
+        // Review fix M2: the exact removal terms.
+        assert.ok(
+          removal.terms.includes(REMOVAL),
+          'the removal terms are not the exact truth: ' + removal.terms,
+        );
         const afterRemoval = await review.activations({ release });
         assert.equal(
           (await session.active()).release,
@@ -564,6 +798,55 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'the approved upgrade did not go live',
         );
         assert.equal((await session.active()).release, candidate);
+
+        // Review fix 6: the older release starts again after the upgrade
+        // went live (a rollback of the deployment, or a straggler): it drafts
+        // the replay back onto its own base, and its staff worker never
+        // stages that downgrade.
+        const older = await createComposedApplicationRuntime({
+          authenticateRequest: async () => null,
+          compiledApplication: compiled,
+          customization: {
+            acknowledgement: readUnboundPermissionAcknowledgementFor(
+              'apps/web/release/app.authored.json',
+              (authored as { package: { packageId: string } }).package
+                .packageId,
+            ),
+            firstPartyAuthored: authored,
+          },
+          databaseUrl: review.databaseUrl('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        });
+        const downgrade = older.customizationUpgrade;
+        await older.close();
+        assert.equal(
+          downgrade?.status,
+          'drafted',
+          'the older release did not draft the downgrade: ' +
+            JSON.stringify(downgrade),
+        );
+        const allPreparations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              'SELECT count(*)::integer AS n FROM platform.release_activation_preparations WHERE tenant_id=$1 AND environment_id=$2',
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.n;
+        const before = await allPreparations();
+        const olderStaged: Staging[] = [];
+        assert.deepEqual(await review.activations({ staged: olderStaged }), []);
+        assert.deepEqual(
+          olderStaged.map((row) => row.code),
+          ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
+          'an older release worker staged a downgrade: ' +
+            JSON.stringify(olderStaged),
+        );
+        assert.equal(await allPreparations(), before);
       } finally {
         await verifier.end();
         await browser.close();

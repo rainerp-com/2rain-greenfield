@@ -8,6 +8,7 @@ import {
 import {
   assertActivationLineageKept,
   CustomizationServiceRefusal,
+  type UpgradeStagingMemory,
 } from '@north-star/postgres-provider/customization-service';
 import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
@@ -274,7 +275,9 @@ export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
   reconcileServing(): Promise<void>;
   /** OWNER-SEAT-3: stage drafted platform upgrades for a staff decision. */
-  stageDraftedUpgrades?(): Promise<readonly unknown[]>;
+  stageDraftedUpgrades?(
+    memory?: UpgradeStagingMemory,
+  ): Promise<readonly unknown[]>;
 }
 
 /**
@@ -296,6 +299,8 @@ export interface ActivationWorker {
   /** OWNER-ACTIVATION-3: passes in a row each attempt has been waiting. */
   readonly waits?: Map<string, number>;
   readonly noticeAfter?: number;
+  /** OWNER-SEAT-3: upgrades it could not stage, kept for its lifetime. */
+  readonly staging?: UpgradeStagingMemory;
 }
 
 export type ActivationResult =
@@ -668,7 +673,7 @@ export async function runStaffWorkerPass(
     await worker.publisher.reconcileServing();
   const staged = worker.publisher.stageDraftedUpgrades
     ? await worker.publisher
-        .stageDraftedUpgrades()
+        .stageDraftedUpgrades(worker.staging)
         .catch((error: unknown) => [
           { status: 'FAILED', reason: describeRefusal(error).reason },
         ])

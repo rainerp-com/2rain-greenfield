@@ -397,6 +397,11 @@ export interface CustomizationServiceOptions {
   readonly activationKernel?: (
     runtimePool: pg.Pool,
   ) => PostgresReleaseActivationService;
+  /**
+   * Test seam (OWNER-SEAT-3): runs when staging an upgrade after its storage
+   * generation is prepared and before admission, under the release-scope lock.
+   */
+  readonly afterStagedStorage?: () => Promise<void>;
 }
 
 export interface CustomizationConnection {
@@ -596,7 +601,52 @@ export interface UpgradeRecord {
 /** OWNER-SEAT-3: one drafted upgrade the staff worker staged or could not. */
 export type UpgradeStaging =
   | { upgradeId: MintedUuid; status: 'prepared'; preparationId: MintedUuid }
-  | { upgradeId: MintedUuid; status: 'refused'; code: string; message: string };
+  | {
+      upgradeId: MintedUuid;
+      status: 'refused' | 'failed';
+      code: string;
+      message: string;
+      /** Not tried again on this pass: refused before at the same live state. */
+      held?: true;
+      /** The worker log's detail of an unexpected failure (not for the owner). */
+      reason?: string;
+    };
+
+/**
+ * OWNER-SEAT-3 review fix 2: the staff worker's memory of upgrades it could
+ * not stage, by upgrade, with the live pointer, fence and release it was
+ * refused at. A remembered upgrade is not staged again (no second storage
+ * generation, no second reproduction under the release-scope lock) until the
+ * live state changes or the worker restarts with an empty memory.
+ */
+export type UpgradeStagingMemory = Map<
+  string,
+  { readonly at: string; readonly result: UpgradeStaging }
+>;
+
+const TRANSIENT_STAGING_CODES = new Set([
+  '40001',
+  '40P01',
+  '55P03',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+/** A condition that clears by itself: not remembered as a refusal. */
+function transientStagingError(error: unknown): boolean {
+  const code =
+    error instanceof Error && 'code' in error ? String(error.code) : '';
+  return (
+    TRANSIENT_STAGING_CODES.has(code) ||
+    /^(08|28|53|57)[0-9A-Z]{3}$/u.test(code) ||
+    /Connection terminated|connection timeout/iu.test(String(error))
+  );
+}
 
 export interface UpgradeReport extends ReplayDiagnostics {
   version: 'northstar.upgrade-report/v1';
@@ -1578,8 +1628,12 @@ export class PostgresCustomizationService {
           context,
           (client) =>
             client.query<{ diagnostic: UpgradeRefusal }>(
+              // OWNER-SEAT-3 review fix 3: an upgrade the staff worker could
+              // not stage is shown whichever release this server runs.
               `SELECT diagnostic FROM platform.customization_upgrade_refusals
-        WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3 AND base_root=$4 AND NOT resolved`,
+        WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
+          AND (base_root=$4 OR diagnostic->>'staging' = 'true') AND NOT resolved
+        ORDER BY recorded_at DESC LIMIT 1`,
               [
                 context.tenantId,
                 context.environmentId,
@@ -3302,9 +3356,22 @@ export class PostgresCustomizationService {
    * (the release the worker was deployed with) is staged for an independent
    * staff decision through `prepareUpgradeReview`, so it appears on the
    * decisions screen with no service call. A worker of another release
-   * stages nothing; a refused upgrade is reported with its reason.
+   * stages nothing, and a worker whose release was recorded before the live
+   * base (an older release starting after an upgrade) never stages the
+   * downgrade (review fix 6). Review fix 7: `checkStorageLogin` (the staff
+   * publisher's full materializer-login check) runs before anything is staged.
+   * Review fixes 2 and 3: an upgrade that is refused or fails is remembered in
+   * `memory` with the live pointer, fence and release, and not staged again
+   * until they change; it is recorded for the owner, in a plain sentence, on
+   * Customize where the platform upgrade is shown. A condition that clears by
+   * itself (a lost connection, a deadlock) is neither remembered nor shown.
    */
-  async stageDraftedUpgrades(): Promise<readonly UpgradeStaging[]> {
+  async stageDraftedUpgrades(
+    options: {
+      memory?: UpgradeStagingMemory;
+      checkStorageLogin?: () => Promise<void>;
+    } = {},
+  ): Promise<readonly UpgradeStaging[]> {
     const context = await this.#context();
     const live = await readPointer(this.connection.runtimePool, context);
     const base = await this.#releaseIdForRoot(
@@ -3312,28 +3379,157 @@ export class PostgresCustomizationService {
       this.#tip.compiled.releaseRoot,
     );
     if (!live.releaseId || !base) return [];
+    const upgrades = (await this.#upgrades(context)).filter(
+      (upgrade) =>
+        upgrade.sourceReleaseId === live.releaseId &&
+        upgrade.baseReleaseId === base &&
+        upgrade.candidateReleaseId !== live.releaseId,
+    );
+    if (!upgrades.length) return [];
+    const at = `${live.pointerId}:${String(live.fence)}:${live.releaseId}`;
+    const older = await this.#olderThanLiveBase(context, live.releaseId, base);
     const results: UpgradeStaging[] = [];
-    for (const upgrade of await this.#upgrades(context)) {
-      if (
-        upgrade.sourceReleaseId !== live.releaseId ||
-        upgrade.baseReleaseId !== base ||
-        upgrade.candidateReleaseId === live.releaseId
-      )
-        continue;
-      try {
-        const staged = await this.prepareUpgradeReview(upgrade.upgradeId);
-        results.push({ upgradeId: upgrade.upgradeId, ...staged });
-      } catch (error) {
-        if (!(error instanceof CustomizationServiceRefusal)) throw error;
+    for (const upgrade of upgrades) {
+      if (older) {
         results.push({
           upgradeId: upgrade.upgradeId,
           status: 'refused',
-          code: error.code,
-          message: error.message,
+          code: 'CUSTOMIZE_UPGRADE_DOWNGRADE',
+          message:
+            'this staff worker runs an older platform release than the live one; it never stages a downgrade',
         });
+        continue;
       }
+      const held = options.memory?.get(upgrade.upgradeId);
+      if (held?.at === at) {
+        // Still shown to the owner (a no-op unless something cleared it).
+        await this.#recordStagingRefusal(context, live.releaseId, held.result);
+        results.push({ ...held.result, held: true } as UpgradeStaging);
+        continue;
+      }
+      let result: UpgradeStaging;
+      try {
+        await options.checkStorageLogin?.();
+      } catch {
+        // Nothing was prepared: shown, and checked again on the next pass.
+        result = {
+          upgradeId: upgrade.upgradeId,
+          status: 'refused',
+          code: 'CUSTOMIZE_UPGRADE_STORAGE_LOGIN',
+          message:
+            "the staff worker's storage login could not log in or did not pass its check, so nothing was prepared; an operator must correct the worker's storage login (STAFF_MATERIALIZER_DATABASE_URL)",
+        };
+        await this.#recordStagingRefusal(
+          context,
+          live.releaseId,
+          result,
+          false,
+        );
+        results.push(result);
+        continue;
+      }
+      try {
+        const staged = await this.prepareUpgradeReview(upgrade.upgradeId);
+        options.memory?.delete(upgrade.upgradeId);
+        await this.#resolveStagingRefusal(context, live.releaseId);
+        results.push({ upgradeId: upgrade.upgradeId, ...staged });
+        continue;
+      } catch (error) {
+        if (transientStagingError(error)) throw error;
+        result =
+          error instanceof CustomizationServiceRefusal ||
+          error instanceof ModuleStorageMaterializationError
+            ? {
+                upgradeId: upgrade.upgradeId,
+                status: 'refused',
+                code: String(error.code),
+                message: error.message,
+              }
+            : {
+                upgradeId: upgrade.upgradeId,
+                status: 'failed',
+                code: 'CUSTOMIZE_UPGRADE_STAGING_FAILED',
+                message:
+                  'an internal check stopped it; the details are in the staff worker log',
+                reason: error instanceof Error ? error.message : String(error),
+              };
+      }
+      options.memory?.set(upgrade.upgradeId, { at, result });
+      await this.#recordStagingRefusal(context, live.releaseId, result);
+      results.push(result);
     }
     return results;
+  }
+
+  /** Review fix 3: the owner reads why, on Customize, in a plain sentence. */
+  async #recordStagingRefusal(
+    context: TrustedRequestContext,
+    sourceReleaseId: MintedUuid,
+    result: UpgradeStaging,
+    remembered = true,
+  ) {
+    if (result.status === 'prepared') return;
+    await recordUpgradeRefusal(this.connection.runtimePool, context, {
+      status: 'refused',
+      code: result.code,
+      message:
+        'This platform upgrade could not be put up for a decision, because ' +
+        result.message.replace(/\.$/u, '') +
+        '. Your current release stays live. The staff worker tries again ' +
+        (remembered
+          ? 'only after the live application changes or the worker restarts.'
+          : 'on its next pass.'),
+      sourceReleaseId,
+      baseReleaseRoot: this.#tip.compiled.releaseRoot,
+      staging: true,
+    } as UpgradeRefusal);
+  }
+
+  /** Review fix 6: this service's base was recorded before the live base. */
+  async #olderThanLiveBase(
+    context: TrustedRequestContext,
+    liveReleaseId: MintedUuid,
+    base: MintedUuid,
+  ): Promise<boolean> {
+    const liveBase = (await this.#state(context, liveReleaseId)).baseReleaseId;
+    if (!liveBase || liveBase === base) return false;
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ older: boolean }>(
+            `SELECT mine.created_at < live.created_at AS older
+               FROM platform.tenant_releases mine, platform.tenant_releases live
+              WHERE mine.tenant_id=$1 AND mine.environment_id=$2 AND mine.release_id=$3
+                AND live.tenant_id=$1 AND live.environment_id=$2 AND live.release_id=$4`,
+            [context.tenantId, context.environmentId, base, liveBase],
+          )
+        ).rows[0]?.older !== false,
+    );
+  }
+
+  /** A staging refusal shown to the owner clears once the upgrade is staged. */
+  async #resolveStagingRefusal(
+    context: TrustedRequestContext,
+    sourceReleaseId: MintedUuid,
+  ) {
+    await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query(
+          `UPDATE platform.customization_upgrade_refusals SET resolved = true
+            WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
+              AND base_root=$4 AND NOT resolved AND diagnostic->>'staging' = 'true'`,
+          [
+            context.tenantId,
+            context.environmentId,
+            sourceReleaseId,
+            this.#tip.compiled.releaseRoot,
+          ],
+        ),
+    );
   }
 
   async #approveOrStage(
@@ -3494,6 +3690,7 @@ export class PostgresCustomizationService {
           context,
           identity,
         );
+        await this.options.afterStagedStorage?.();
         await admit();
         await withTrustedRequestTransaction(
           this.connection.runtimePool,

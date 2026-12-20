@@ -7,6 +7,7 @@ import {
 import {
   PostgresCustomizationService,
   type CustomizationServiceOptions,
+  type UpgradeStagingMemory,
 } from '@north-star/postgres-provider/customization-service';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
@@ -53,7 +54,7 @@ export async function openStaffPublisher(
     /** Test seams of the publishing service, never set by `staff worker`. */
     seams?: Pick<
       CustomizationServiceOptions,
-      'activationKernel' | 'afterSwapBeforeScope'
+      'activationKernel' | 'afterSwapBeforeScope' | 'afterStagedStorage'
     >;
   } = {},
 ) {
@@ -143,8 +144,13 @@ export async function openStaffPublisher(
           return service.activateApprovedAttempt(attempt);
         },
         reconcileServing: () => service.reconcileServing(),
-        // OWNER-SEAT-3: drafted upgrades onto this release, staged for a decision.
-        stageDraftedUpgrades: () => service.stageDraftedUpgrades(),
+        // OWNER-SEAT-3: drafted upgrades onto this release, staged for a
+        // decision; the storage login is fully checked first (review fix 7).
+        stageDraftedUpgrades: (memory?: UpgradeStagingMemory) =>
+          service.stageDraftedUpgrades({
+            ...(memory && { memory }),
+            checkStorageLogin: checkMaterializer,
+          }),
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),
     };

@@ -179,6 +179,10 @@ export interface BrowserStaffFixture {
        * platform release); its pass also stages drafted upgrades onto it.
        */
       release?: Parameters<typeof openStaffPublisher>[3];
+      /** OWNER-SEAT-3: the worker's staging memory (default: the fixture's). */
+      staging?: ActivationWorker['staging'];
+      /** OWNER-SEAT-3: receives the pass's staging outcomes. */
+      staged?: unknown[];
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -413,10 +417,12 @@ export async function withStaffBrowser<T>(
         // The installer owns the service. Each ERP listener receives only
         // the draft method and still authenticates with the runtime role.
         let draftStaffPreview:
-          PostgresCustomizationService['draftStaffPreview'] | undefined;
+          | PostgresCustomizationService['draftStaffPreview']
+          | undefined;
         let review: BrowserStaffFixture['review'];
         let staffRoleHolderLosses:
-          PostgresCustomizationService['staffRoleHolderLosses'] | undefined;
+          | PostgresCustomizationService['staffRoleHolderLosses']
+          | undefined;
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored =
@@ -486,6 +492,7 @@ export async function withStaffBrowser<T>(
           );
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
+          const staging: NonNullable<ActivationWorker['staging']> = new Map();
           // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
           // as the fixture, so consecutive passes share one publisher.
           const kept = new Map<
@@ -525,6 +532,7 @@ export async function withStaffBrowser<T>(
                   verifier,
                   publisher: (reused || cut || published).publisher,
                   failures: options?.failures ?? failures,
+                  staging: options?.staging ?? staging,
                   ...(options?.retryLimit
                     ? { retryLimit: options.retryLimit }
                     : {}),
@@ -534,9 +542,11 @@ export async function withStaffBrowser<T>(
                   }),
                   ...(options?.upgrades === false && { upgrades: false }),
                 };
-                return options?.realm
-                  ? await runApprovedActivations(worker, options.realm)
-                  : (await runStaffWorkerPass(worker, r)).activations;
+                if (options?.realm)
+                  return await runApprovedActivations(worker, options.realm);
+                const pass = await runStaffWorkerPass(worker, r);
+                options?.staged?.push(...pass.staged);
+                return pass.activations;
               } finally {
                 if (cut && key && !options?.seams) {
                   kept.set(key, cut);
