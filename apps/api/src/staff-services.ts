@@ -3,11 +3,18 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * OWNER-ACTIVATION-2: the staff deployment's composition. `staff services`
- * starts each listed service (`STAFF_SERVICES`, default identity, erp and
- * worker) as its own child process running `staff <service>`, restarts one
- * that exits with back-off, and stops them all on SIGINT or SIGTERM. Each
- * child receives only its own database credentials: the identity and ERP
- * processes never see the worker's publishing, verifier or storage logins.
+ * starts each listed service (`STAFF_SERVICES`, default identity and erp) as
+ * its own child process running `staff <service>`, restarts one that exits
+ * with back-off, and stops them all on SIGINT or SIGTERM. Each child's
+ * environment holds only its own database credentials.
+ *
+ * HARDEN-1 (M1): that filter is not isolation. Every child runs under the
+ * supervisor's operating-system account and can read the supervisor's and
+ * its siblings' environment (`/proc/<pid>/environ`). So the supervisor
+ * refuses to start the worker (which holds the schema-owner publishing
+ * login) beside an internet-facing service, or to start an internet-facing
+ * service while its own environment holds a worker login, unless
+ * `STAFF_SERVICES_SHARED_ACCOUNT=accept-worker-beside-internet-facing`.
  */
 export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   identity: ['STAFF_IDENTITY_DATABASE_URL'],
@@ -28,11 +35,52 @@ export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
 const isService = (name: string): name is StaffService =>
   Object.hasOwn(SERVICE_DATABASE_SETTINGS, name);
 
+/** Services that answer requests from the internet. */
+export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
+  'identity',
+  'erp',
+  'contact',
+]);
+
+/** The one value that accepts the worker beside an internet-facing service. */
+export const SHARED_ACCOUNT_ACCEPTANCE = 'accept-worker-beside-internet-facing';
+
+/**
+ * HARDEN-1 (M1): refuse, before anything starts, a composition that puts the
+ * worker's logins within reach of an internet-facing process on one account.
+ */
+export function assertSeparateWorkerAccount(
+  services: readonly StaffService[],
+  environment: NodeJS.ProcessEnv,
+) {
+  const facing = services.filter((service) =>
+    INTERNET_FACING_SERVICES.includes(service),
+  );
+  if (!facing.length) return;
+  const held = SERVICE_DATABASE_SETTINGS.worker.filter(
+    (key) => environment[key] !== undefined,
+  );
+  if (!services.includes('worker') && !held.length) return;
+  const accepted = environment.STAFF_SERVICES_SHARED_ACCOUNT;
+  if (accepted === SHARED_ACCOUNT_ACCEPTANCE) return;
+  throw new Error(
+    (services.includes('worker')
+      ? `staff services will not start the worker beside ${facing.join(', ')} under one operating-system account: `
+      : `staff services will not start ${facing.join(', ')} while its environment holds the worker's ${held.join(', ')}: `) +
+      'the worker holds the schema-owner publishing login, and an internet-facing process on the same account can read it. ' +
+      'Run the worker as its own service under its own account (STAFF_SERVICES=worker there, STAFF_SERVICES=identity,erp here, ' +
+      "without the worker's logins), or set STAFF_SERVICES_SHARED_ACCOUNT=" +
+      SHARED_ACCOUNT_ACCEPTANCE +
+      ' to accept the risk.' +
+      (accepted === undefined
+        ? ''
+        : ' STAFF_SERVICES_SHARED_ACCOUNT is set to another value and accepts nothing.'),
+  );
+}
+
 /** Parse `STAFF_SERVICES`; an unknown or repeated name refuses. */
 export function staffServices(value: string | undefined): StaffService[] {
-  const names = (value ?? 'identity,erp,worker')
-    .split(',')
-    .map((name) => name.trim());
+  const names = (value ?? 'identity,erp').split(',').map((name) => name.trim());
   if (
     names.length === 0 ||
     new Set(names).size !== names.length ||
@@ -68,6 +116,7 @@ export async function superviseStaffServices(
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   const services = staffServices(environment.STAFF_SERVICES);
+  assertSeparateWorkerAccount(services, environment);
   const entry = fileURLToPath(new URL('./staff-main.ts', import.meta.url));
   let stopping = false;
   const running = new Map<StaffService, ChildProcess>();

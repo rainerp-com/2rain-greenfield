@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SERVICE_DATABASE_SETTINGS,
+  SHARED_ACCOUNT_ACCEPTANCE,
+  assertSeparateWorkerAccount,
   serviceEnvironment,
   staffServices,
 } from '../../apps/api/src/staff-services.js';
@@ -36,9 +38,76 @@ test('each staff service process receives only its own database credentials', ()
   assert.equal(erp.STAFF_ACTIVATION_DATABASE_URL, undefined);
 });
 
-test('the deployed composition starts identity, ERP and the worker by default', () => {
-  assert.deepEqual(staffServices(undefined), ['identity', 'erp', 'worker']);
+test('the deployed composition starts identity and ERP by default, never the worker', () => {
+  assert.deepEqual(staffServices(undefined), ['identity', 'erp']);
   assert.deepEqual(staffServices(' worker '), ['worker']);
   assert.throws(() => staffServices('worker,worker'));
   assert.throws(() => staffServices('installer'));
+});
+
+// HARDEN-1 (M1): the environment filter is not isolation, so the supervisor
+// refuses to put the worker's schema-owner login within reach of an
+// internet-facing process on one account, unless the one named setting says so.
+test('staff services refuses the worker beside an internet-facing service unless explicitly accepted', () => {
+  const refused =
+    /will not start .* under one operating-system account|while its environment holds the worker's/u;
+  for (const listed of [
+    'identity,erp,worker',
+    'worker,erp',
+    'identity,worker',
+    'contact,worker',
+  ])
+    assert.throws(
+      () => assertSeparateWorkerAccount(staffServices(listed), {}),
+      refused,
+      listed + ' started the worker beside an internet-facing service',
+    );
+  // The worker's logins in the supervisor's own environment are just as
+  // readable by its children as the worker's.
+  assert.throws(
+    () =>
+      assertSeparateWorkerAccount(staffServices(undefined), {
+        STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer@db/postgres',
+      }),
+    /holds the worker's STAFF_PUBLISHING_DATABASE_URL/u,
+  );
+  // Any other value accepts nothing, and says so.
+  assert.throws(
+    () =>
+      assertSeparateWorkerAccount(staffServices('identity,erp,worker'), {
+        STAFF_SERVICES_SHARED_ACCOUNT: 'yes',
+      }),
+    /set to another value and accepts nothing/u,
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('identity,erp,worker'), {
+      STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+    }),
+  );
+  // The recommended shape: the worker alone on its account, and the
+  // internet-facing services without the worker's logins on theirs.
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('worker'), {
+      STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer@db/postgres',
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/postgres',
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices(undefined), {
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/postgres',
+      STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/postgres',
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('scanner,worker'), {}),
+  );
+});
+
+test('the supervisor refuses the unsafe combination before it starts any process', async () => {
+  const { superviseStaffServices } =
+    await import('../../apps/api/src/staff-services.js');
+  await assert.rejects(
+    superviseStaffServices({ STAFF_SERVICES: 'identity,erp,worker' }),
+    /will not start the worker beside identity, erp/u,
+  );
 });
