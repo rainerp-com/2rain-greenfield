@@ -14,13 +14,13 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  callTrustedDefiner,
   staffSessionHandleParameter,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
 export interface TaskJournalOpening {
-  readonly starterName: string | null;
   readonly surfaceId: string;
   readonly actionId: string;
   readonly recordId: string;
@@ -68,6 +68,22 @@ export interface TaskJournalStatus {
    * still be running a step: no Dismiss (the database refuses it too).
    */
   readonly running: boolean;
+}
+
+/**
+ * BATCH-249D: what the journal learns at one boundary of a confirmed Task,
+ * written in one statement: the opening (at Confirm), the run that just
+ * committed with what it produced, then the next run's exact input or the
+ * end. The opening always comes with the first run's input.
+ */
+export interface TaskJournalBoundary {
+  readonly opening?: TaskJournalOpening;
+  readonly done?: {
+    readonly run: number;
+    readonly produced: ImmutableJsonValue;
+  };
+  readonly next?: { readonly run: number; readonly input: ImmutableJsonValue };
+  readonly finish?: true;
 }
 
 /** What a Dismiss wrote to the audit line, by step label. */
@@ -130,28 +146,54 @@ export function createTaskJournal(pool: Pool) {
   const handle = (view: RequestRuntimeView) =>
     staffSessionHandleParameter(trustedContextForRequestRuntimeView(view));
   return Object.freeze({
-    async open(
+    /**
+     * BATCH-249D: one boundary, one statement (`task_journal_write`), outside
+     * any transaction of its own: the function checks the login and the
+     * person itself. Returns the next run's input as stored (null at the end).
+     */
+    async write(
       view: RequestRuntimeView,
       token: string,
-      opening: TaskJournalOpening,
-    ): Promise<void> {
-      await write(
-        view,
-        'SELECT platform.task_journal_open($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          opening.starterName,
-          view.release.releaseId,
-          view.pointer.fence,
-          opening.surfaceId,
-          opening.actionId,
-          opening.recordId,
-          opening.label,
-          JSON.stringify(opening.runLabels),
-          JSON.stringify(opening.frame),
-        ],
-      );
+      boundary: TaskJournalBoundary,
+    ): Promise<ImmutableJsonValue> {
+      const { opening, done, next, finish } = boundary;
+      if (opening && next?.run !== 0) throw new TaskJournalRefusal('refused');
+      let row: { value: ImmutableJsonValue } | undefined;
+      try {
+        row = await callTrustedDefiner<{ value: ImmutableJsonValue }>(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          'SELECT platform.task_journal_write($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11::jsonb,$12) AS value',
+          [
+            token,
+            opening
+              ? JSON.stringify({
+                  releaseId: view.release.releaseId,
+                  fence: view.pointer.fence,
+                  surfaceId: opening.surfaceId,
+                  actionId: opening.actionId,
+                  recordId: opening.recordId,
+                  label: opening.label,
+                  runLabels: opening.runLabels,
+                  frame: opening.frame,
+                })
+              : null,
+            done?.run ?? null,
+            done && done.produced !== null
+              ? JSON.stringify(done.produced)
+              : null,
+            finish ? null : (next?.run ?? null),
+            finish || !next ? null : JSON.stringify(next.input),
+            finish === true,
+          ],
+        );
+      } catch (error) {
+        throw refusal(error);
+      }
+      const stored = row?.value ?? null;
+      if (!finish && next && stored === null)
+        throw new TaskJournalRefusal('refused');
+      return stored;
     },
     async claim(
       view: RequestRuntimeView,
@@ -178,25 +220,6 @@ export function createTaskJournal(pool: Pool) {
         throw refusal(error);
       }
     },
-    async step(
-      view: RequestRuntimeView,
-      token: string,
-      run: number,
-      input: ImmutableJsonValue,
-    ): Promise<ImmutableJsonValue> {
-      const stored = await write<ImmutableJsonValue>(
-        view,
-        'SELECT platform.task_journal_step($1,$2,$3,$4::jsonb) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          run,
-          JSON.stringify(input),
-        ],
-      );
-      if (stored === undefined) throw new TaskJournalRefusal('refused');
-      return stored;
-    },
     async committed(
       view: RequestRuntimeView,
       token: string,
@@ -221,23 +244,6 @@ export function createTaskJournal(pool: Pool) {
       } catch (error) {
         throw refusal(error);
       }
-    },
-    async done(
-      view: RequestRuntimeView,
-      token: string,
-      run: number,
-      produced: ImmutableJsonValue,
-    ): Promise<void> {
-      await write(
-        view,
-        'SELECT platform.task_journal_done($1,$2,$3,$4::jsonb) AS value',
-        (context) => [
-          token,
-          staffSessionHandleParameter(context),
-          run,
-          produced === null ? null : JSON.stringify(produced),
-        ],
-      );
     },
     async close(view: RequestRuntimeView, token: string): Promise<void> {
       await write(

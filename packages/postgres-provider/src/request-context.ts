@@ -905,6 +905,41 @@ export function staffSessionHandleParameter(
   assertTrustedRequestContext(context);
   return staffSessions.get(context)?.digest ?? null;
 }
+/**
+ * BATCH-249D: one statement on `pool`, outside this request's read snapshot
+ * and outside any transaction of its own, calling a SECURITY DEFINER function
+ * that takes the trusted identity as its first five parameters (tenant,
+ * environment, person, the staff session handle or null, foreground) and
+ * verifies and sets it itself, as the envelope would (the login role, the
+ * staff session). An AI employee's context is refused: its envelope names
+ * its issuance, which such a call cannot carry.
+ */
+export async function callTrustedDefiner<R extends QueryResultRow>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  sql: string,
+  parameters: readonly unknown[],
+): Promise<R | undefined> {
+  assertTrustedRequestContext(context);
+  if (agentDelegationOf(context))
+    throw new UnsafeDatabaseRoleError(
+      'a trusted definer call carries no AI employee issuance',
+    );
+  const session = staffSessions.get(context);
+  return withoutReadSnapshot(
+    async () =>
+      (
+        await pool.query<R>(sql, [
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          session?.digest ?? null,
+          session?.foreground ?? false,
+          ...parameters,
+        ])
+      ).rows[0],
+  );
+}
 /** Keep the original verified staff credential private when the host assigns
  * a separate audit request to a row of the same signed-in person's job. */
 export function bindWriterChildSession(
