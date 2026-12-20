@@ -29,8 +29,8 @@
       "name": "worker-never-records-waiting",
       "claim": "A go-live that keeps waiting on a refused login is shown to the owner on Customize in plain words, not only written to the worker's error stream.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "      if (waited >= noticeAfter || (swapped && count >= limit))\n",
-      "replacement": "      if (false)\n",
+      "original": "      if (waited >= noticeAfter || (swapped && count >= limit)) {\n",
+      "replacement": "      if (false) {\n",
       "test": {
         "files": ["test/postgres/staff-owner-activation.test.ts"],
         "namePattern": "independently approved owner design"
