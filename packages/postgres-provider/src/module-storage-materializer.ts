@@ -413,8 +413,35 @@ export class PostgresModuleStorageMaterializer {
       for (const element of transition.elements) {
         await registerElement(client, command, element);
       }
+      // A pending key rebuild leaves the column as the live set built it: the
+      // union over every live root before this target joins (design 3.6).
+      // Both reads come before any DDL: what a refused change left behind
+      // decides how this one is applied (STORAGE-RETIRE-2).
+      const liveBeforeTarget = mergeExpectedTables(
+        await loadAccountedLiveTargets(client, command.context, [
+          source.target,
+        ]),
+      );
+      const retired = await loadRetiredStorage(
+        client,
+        command.context,
+        new Set([pointer.release_id, command.targetReleaseId]),
+      );
+      const inertPreparation = await planInertPreparation(
+        client,
+        target.target,
+        prepared,
+        liveBeforeTarget,
+        retired.targets,
+      );
       for (const element of prepared) {
-        await applyDdlElement(client, target.target, element);
+        await applyDdlElement(
+          client,
+          target.target,
+          element,
+          undefined,
+          inertPreparation,
+        );
         await appendApplication(client, command, element, 'APPLIED', null);
       }
       await ensurePostedStockBalanceProjection(
@@ -422,24 +449,12 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         command.context,
       );
-      // A pending key rebuild leaves the column as the live set built it: the
-      // union over every live root before this target joins (design 3.6).
-      const liveBeforeTarget = mergeExpectedTables(
-        await loadAccountedLiveTargets(client, command.context, [
-          source.target,
-        ]),
-      );
       await persistRootMembership(
         client,
         command,
         pointer.release_id,
         target,
         transition,
-      );
-      const retired = await loadRetiredStorage(
-        client,
-        command.context,
-        new Set([pointer.release_id, command.targetReleaseId]),
       );
       const verification = await verifyCatalogOnClient(
         client,
@@ -470,6 +485,15 @@ export class PostgresModuleStorageMaterializer {
         throw failure(
           'INERT_STORAGE_CONFLICT',
           `a change that never went live already stored this name with another shape; give the new field or record type another label (${collisions.join('; ')})`,
+        );
+      }
+      const stuck = [...inertPreparation.notConverged].filter(([table]) =>
+        verification.drift.some((entry) => entry.includes(table)),
+      );
+      if (stuck.length > 0) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a change that never went live already stored this record type and it cannot be brought up to date (${stuck.map(([, reason]) => reason).join('; ')}); give the record type, or the field whose kind changed, another label (${verification.drift.join('; ')})`,
         );
       }
       if (verification.drift.length > 0) {
@@ -1404,6 +1428,7 @@ async function applyDdlElement(
   target: StorageTargetPayloadV1,
   element: StorageTransitionElement,
   dateTimeWindowRowCeiling: number = DATE_TIME_WINDOW_ROW_CEILING,
+  inert: InertPreparation = NO_INERT_PREPARATION,
 ): Promise<void> {
   switch (element.kind) {
     case 'createTable': {
@@ -1411,7 +1436,7 @@ async function applyDdlElement(
         (item) => item.physicalTableName === element.physicalObjectName,
       );
       if (!entity) throw failure('ELEMENT_TARGET_MISSING', element.elementId);
-      await createManagedTable(client, target, entity);
+      await createManagedTable(client, target, entity, inert);
       return;
     }
     case 'createPartition': {
@@ -1669,7 +1694,14 @@ async function applyDdlElement(
     case 'widenEnumDomain':
       {
         const located = locateCheckConstraint(target, element);
-        await widenEnumDomainCheck(client, located.entity, located.check);
+        await widenEnumDomainCheck(
+          client,
+          located.entity,
+          located.check,
+          inert.abandonedEnumOptions.get(
+            `${located.entity.physicalTableName}.${located.check.physicalName}`,
+          ),
+        );
       }
       return;
     case 'duplicateScan':
@@ -1695,10 +1727,240 @@ function confirmedFactTriggers(tableName: string) {
   ];
 }
 
+/**
+ * STORAGE-RETIRE-2. What a refused change left behind that decides how the
+ * next change is applied at preparation:
+ *
+ * - `abandonedEnumOptions`: per enum-domain check, the options only retired
+ *   plans name. A widening keeps them (the union), never drops them.
+ * - `convergeTables`: tables this target creates that already exist because a
+ *   refused change staged them. They are converged (missing columns and the
+ *   target's search key added, requiredness aligned, leftovers made optional)
+ *   only while provably never live and empty: no accounted root claims the
+ *   table, a retired plan explains it with the same table class, no column
+ *   changed its type, and the heap has never held a row (`pg_relation_size`
+ *   is zero, which row-level security cannot hide). Otherwise the table is
+ *   left as it is and the catalog check refuses with `notConverged`'s reason.
+ */
+interface InertPreparation {
+  readonly abandonedEnumOptions: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly convergeTables: ReadonlySet<string>;
+  readonly notConverged: ReadonlyMap<string, string>;
+}
+
+const NO_INERT_PREPARATION: InertPreparation = Object.freeze({
+  abandonedEnumOptions: new Map<string, ReadonlySet<string>>(),
+  convergeTables: new Set<string>(),
+  notConverged: new Map<string, string>(),
+});
+
+async function planInertPreparation(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  prepared: readonly StorageTransitionElement[],
+  liveBeforeTarget: ReadonlyMap<string, StorageEntityTarget>,
+  retired: readonly StorageTargetPayloadV1[],
+): Promise<InertPreparation> {
+  if (retired.length === 0) return NO_INERT_PREPARATION;
+  const abandonedEnumOptions = abandonedEnumOptionsOf(retired);
+  const retiredEntities = new Map<string, StorageEntityTarget[]>();
+  for (const plan of retired) {
+    for (const entity of plan.entities) {
+      retiredEntities.set(entity.physicalTableName, [
+        ...(retiredEntities.get(entity.physicalTableName) ?? []),
+        entity,
+      ]);
+    }
+  }
+  const convergeTables = new Set<string>();
+  const notConverged = new Map<string, string>();
+  for (const element of prepared) {
+    if (element.kind !== 'createTable') continue;
+    const entity = target.entities.find(
+      (item) => item.physicalTableName === element.physicalObjectName,
+    );
+    if (!entity) continue;
+    const table = entity.physicalTableName;
+    const existing = await client.query<{
+      empty: boolean;
+      kind: string;
+    }>(
+      `SELECT relation.relkind AS kind,
+              pg_relation_size(relation.oid) = 0 AS empty
+         FROM pg_class AS relation
+         JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+        WHERE namespace.nspname = 'north_star_module' AND relation.relname = $1`,
+      [table],
+    );
+    const found = existing.rows[0];
+    if (!found) continue;
+    const plans = retiredEntities.get(table) ?? [];
+    const reason = liveBeforeTarget.has(table)
+      ? 'a live release already stores this record type with another layout'
+      : plans.length === 0
+        ? 'no refused change explains the stored table'
+        : plans.some(
+              (plan) =>
+                canonicalize(nonAdditiveEntityShape(plan)) !==
+                canonicalize(nonAdditiveEntityShape(entity)),
+            )
+          ? 'a refused change stored this record type as another kind of record'
+          : found.kind !== 'r' || !found.empty
+            ? 'the stored table is not empty'
+            : await changedColumnType(client, entity);
+    if (reason === null) convergeTables.add(table);
+    else notConverged.set(table, reason);
+  }
+  return { abandonedEnumOptions, convergeTables, notConverged };
+}
+
+/** Per enum-domain check (`table.check`), every option a retired plan names. */
+function abandonedEnumOptionsOf(
+  retired: readonly StorageTargetPayloadV1[],
+): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  for (const plan of retired) {
+    for (const entity of plan.entities) {
+      for (const check of entity.checkConstraints ?? []) {
+        if (check.checkKind !== 'enumDomain') continue;
+        const key = `${entity.physicalTableName}.${check.physicalName}`;
+        const options = result.get(key) ?? new Set<string>();
+        for (const option of check.enumOptionIds) options.add(option);
+        result.set(key, options);
+      }
+    }
+  }
+  return result;
+}
+
+/** A column of the target whose stored type differs (the same field with
+ *  another kind): convergence never retypes, so it is left to the check. */
+async function changedColumnType(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+): Promise<string | null> {
+  const stored = await managedColumnShapes(client, entity.physicalTableName);
+  for (const column of entity.columns) {
+    const actual = stored.get(column.physicalName);
+    if (actual && actual.type !== catalogType(column.postgresqlType)) {
+      return `the field ${column.canonicalFieldId} was stored with another type by a refused change`;
+    }
+  }
+  return null;
+}
+
+async function managedColumnShapes(
+  client: PoolClient,
+  table: string,
+): Promise<Map<string, { notNull: boolean; type: string }>> {
+  const result = await client.query<{
+    name: string;
+    not_null: boolean;
+    type: string;
+  }>(
+    `SELECT attribute.attname AS name,
+            format_type(attribute.atttypid, attribute.atttypmod) AS type,
+            attribute.attnotnull AS not_null
+       FROM pg_attribute AS attribute
+      WHERE attribute.attrelid = $1::regclass
+        AND attribute.attnum > 0 AND NOT attribute.attisdropped`,
+    [`north_star_module.${quoted(table)}`],
+  );
+  return new Map(
+    result.rows.map((row) => [
+      row.name,
+      { notNull: row.not_null, type: row.type },
+    ]),
+  );
+}
+
+/**
+ * Converge a never-live, empty table a refused change staged to this target's
+ * layout, additively: missing columns are added (required ones NOT NULL, which
+ * an empty table admits), a column's requiredness follows the target, and a
+ * leftover column the target does not name is made optional so the
+ * application's writes, which never name it, are not refused. Checks,
+ * indexes, policies, triggers and grants are then ensured by the caller and
+ * by their own elements, all idempotent. Nothing is dropped or retyped.
+ */
+async function convergeInertTable(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  entity: StorageEntityTarget,
+): Promise<void> {
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const stored = await managedColumnShapes(client, entity.physicalTableName);
+  const relationColumns = target.relations
+    .filter(
+      (relation) =>
+        relation.sourceEntityId === entity.entityId &&
+        relation.relationColumn.origin !== 'field',
+    )
+    .map((relation) => relation.relationColumn);
+  const wanted = new Map<string, { definition: string; nullable: boolean }>();
+  for (const column of entity.columns) {
+    wanted.set(column.physicalName, {
+      definition: `${safeType(column.postgresqlType)}${column.nullable ? '' : ' NOT NULL'}${defaultSql(column.defaultSemantics, column.defaultValue, column.postgresqlType)}`,
+      nullable: column.nullable,
+    });
+  }
+  for (const column of relationColumns) {
+    wanted.set(column.physicalName, {
+      definition: `${safeType(column.postgresqlType)}${column.nullable ? '' : ' NOT NULL'}`,
+      nullable: column.nullable,
+    });
+  }
+  for (const column of entity.derivedStateFields) {
+    wanted.set(column.physicalName, { definition: 'text', nullable: true });
+  }
+  for (const [name, column] of wanted) {
+    const actual = stored.get(name);
+    if (!actual) {
+      await client.query(
+        `ALTER TABLE ${table} ADD COLUMN ${quoted(name)} ${column.definition}`,
+      );
+    } else if (actual.notNull === column.nullable) {
+      await client.query(
+        `ALTER TABLE ${table} ALTER COLUMN ${quoted(name)} ${column.nullable ? 'DROP' : 'SET'} NOT NULL`,
+      );
+    }
+  }
+  for (const column of entity.foldedColumns ?? []) {
+    await client.query(
+      `ALTER TABLE ${table}
+         ADD COLUMN IF NOT EXISTS ${quoted(column.physicalName)} text COLLATE "C"
+         GENERATED ALWAYS AS (${unicodeCaseFoldSql(quoted(column.sourceColumn))}) STORED`,
+    );
+  }
+  const base = new Set([
+    'tenant_id',
+    'environment_id',
+    entity.recordIdentity.column,
+    entity.optimisticRevision.column,
+    entity.archive.archivedAtColumn,
+    ...(entity.legalEntity ? [entity.legalEntity.column] : []),
+    ...(entity.factStorage ? [entity.factStorage.businessPeriod.column] : []),
+    ...(entity.searchKey ? [entity.searchKey.physicalName] : []),
+    ...(entity.foldedColumns ?? []).map((column) => column.physicalName),
+  ]);
+  for (const [name, actual] of stored) {
+    if (base.has(name) || wanted.has(name) || !actual.notNull) continue;
+    await client.query(
+      `ALTER TABLE ${table} ALTER COLUMN ${quoted(name)} DROP NOT NULL`,
+    );
+  }
+  if (entity.searchKey) {
+    // The key over this target's columns; on an empty table the rebuild
+    // rewrites nothing.
+    await rebuildSearchKey(client, entity, entity.searchKey);
+  }
+}
+
 async function createManagedTable(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   entity: StorageEntityTarget,
+  inert: InertPreparation = NO_INERT_PREPARATION,
 ): Promise<void> {
   const postedStockProjection = isPostedStockBalanceEntity(entity);
   const receivedProjection = entity.entityId.endsWith(
@@ -1799,6 +2061,9 @@ async function createManagedTable(
          FROM north_star_module_materializer`,
     );
   }
+  if (inert.convergeTables.has(entity.physicalTableName)) {
+    await convergeInertTable(client, target, entity);
+  }
   // A table a release before compiler profile v4 created (and a rollback left
   // behind) has no key column; the keyed release that re-introduces it builds
   // it, under the rebuild's lock, timeout and row ceiling.
@@ -1814,6 +2079,18 @@ async function createManagedTable(
   }
   for (const check of entity.checkConstraints ?? []) {
     await ensureEnumCheckConstraint(client, entity, check);
+    if (inert.convergeTables.has(entity.physicalTableName)) {
+      // A refused change's check on this inert table: the union, as on a
+      // live table (widenEnumDomainCheck refuses an option it cannot explain).
+      await widenEnumDomainCheck(
+        client,
+        entity,
+        check,
+        inert.abandonedEnumOptions.get(
+          `${entity.physicalTableName}.${check.physicalName}`,
+        ),
+      );
+    }
   }
   for (const check of entity.dateTimeCaptureChecks ?? []) {
     await ensureDateTimeCaptureCheck(client, entity, check);
@@ -2941,6 +3218,7 @@ async function widenEnumDomainCheck(
   client: PoolClient,
   entity: StorageEntityTarget,
   check: StorageEntityTarget['checkConstraints'][number],
+  abandoned: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   // The live definition is read UNDER a lock that excludes concurrent DDL on
   // the table (SHARE UPDATE EXCLUSIVE conflicts with every ALTER TABLE and
@@ -3000,8 +3278,14 @@ async function widenEnumDomainCheck(
     liveSet.has(optionId),
   );
   if (targetWithinLive) return;
-  const liveWithinTarget = [...liveSet].every((optionId) =>
-    targetSet.has(optionId),
+  // STORAGE-RETIRE-2: an option only a refused change's plan names (a
+  // retired generation, never live) stays in the database check, so the
+  // replacement is the union of the live check and the target. Nothing the
+  // live check admits is ever dropped; the released application alone decides
+  // which options a person may choose. An option no retired plan explains is
+  // still a divergence and is refused below.
+  const liveWithinTarget = [...liveSet].every(
+    (optionId) => targetSet.has(optionId) || abandoned.has(optionId),
   );
   if (!liveWithinTarget) {
     throw failure(
@@ -3009,6 +3293,14 @@ async function widenEnumDomainCheck(
       `${entity.physicalTableName}.${check.physicalName} admits options the target does not; this element only widens`,
     );
   }
+  // The compiler's option order (code point), so the union renders exactly
+  // as a compiled check with the same options would.
+  check = {
+    ...check,
+    enumOptionIds: [...new Set([...liveSet, ...targetSet])].toSorted(
+      (left, right) => (left < right ? -1 : left > right ? 1 : 0),
+    ),
+  };
   await client.query(
     `ALTER TABLE north_star_module.${quoted(entity.physicalTableName)}
        DROP CONSTRAINT ${quoted(check.physicalName)},
@@ -3541,6 +3833,64 @@ async function verifyCatalogOnClient(
     updateAction: constraint.update_action,
     validated: constraint.validated,
   }));
+  // STORAGE-RETIRE-2: an enum-domain check may hold the union of what the
+  // accounted roots admit and options only retired plans name (a refused
+  // change's widening is never undone). Accepted only when every expected
+  // option is present, every extra one is named by a retired plan, and the
+  // definition is exactly the one this materializer renders for that union.
+  const abandonedOptions = abandonedEnumOptionsOf(retired.targets);
+  const expectedConstraintByKey = new Map(
+    expectedConstraints.map((value) => [
+      `${value.tableName}.${value.name}`,
+      value,
+    ]),
+  );
+  const rawConstraintDefinition = new Map(
+    constraints.rows.map((row) => [
+      `${row.table_name}.${row.name}`,
+      row.definition,
+    ]),
+  );
+  const acceptsAbandonedOptions = (
+    key: string,
+    actual: (typeof actualConstraints)[number],
+  ): boolean => {
+    const abandoned = abandonedOptions.get(key);
+    const expected = expectedConstraintByKey.get(key);
+    const entity = expectedTables.get(actual.tableName);
+    const check = entity?.checkConstraints?.find(
+      (candidate) =>
+        candidate.physicalName === actual.name &&
+        candidate.checkKind === 'enumDomain',
+    );
+    const raw = rawConstraintDefinition.get(key);
+    if (!abandoned || !expected || !entity || !check || !raw) return false;
+    const options = new Set(
+      [...raw.matchAll(/'((?:[^']|'')*)'::text/gu)].map((match) =>
+        match[1]!.replaceAll("''", "'"),
+      ),
+    );
+    if (!check.enumOptionIds.every((option) => options.has(option)))
+      return false;
+    if (
+      ![...options].every(
+        (option) => check.enumOptionIds.includes(option) || abandoned.has(option),
+      )
+    )
+      return false;
+    const union = {
+      ...expected,
+      definition: normalizeSqlExpressionRequired(
+        enumCheckExpression(entity, {
+          ...check,
+          enumOptionIds: [...options].toSorted((left, right) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          ),
+        }),
+      ),
+    };
+    return canonicalize(union) === canonicalize(actual);
+  };
   compareCatalogCollection(
     drift,
     'managed constraint',
@@ -3548,7 +3898,7 @@ async function verifyCatalogOnClient(
     actualConstraints,
     (value) => `${value.tableName}.${value.name}`,
     undefined,
-    undefined,
+    acceptsAbandonedOptions,
     inert.get('managed constraint'),
   );
   for (const constraint of actualConstraints) {
@@ -4283,6 +4633,20 @@ function buildInertCatalog(
         if (claimed === undefined) add(accepted, label, key, shape);
         else if (claimed !== shape) add(conflicting, label, key, shape);
       }
+    }
+  }
+  // A column only retired plans name (no accounted root claims it) is
+  // read and written by nothing live; convergence makes a required one
+  // optional so the application's writes are not refused. That relaxed shape
+  // is the plan's shape with the NOT NULL dropped, and nothing else.
+  const claimedColumns = live.get('managed column') ?? new Map();
+  const acceptedColumns = accepted.get('managed column');
+  for (const [key, shapes] of acceptedColumns ?? []) {
+    if (claimedColumns.has(key)) continue;
+    for (const shape of [...shapes]) {
+      const column = JSON.parse(shape) as { nullable: boolean };
+      if (!column.nullable)
+        shapes.add(canonicalize({ ...column, nullable: true }));
     }
   }
   const labels = new Set([...accepted.keys(), ...conflicting.keys()]);
@@ -6138,38 +6502,42 @@ function mergeSearchKey(
   return { searchKey: { ...base, segments } };
 }
 
+/** An entity's shape without the members two roots may add to (columns,
+ *  checks, indexes, ...): two plans for one table must agree on this. */
+function nonAdditiveEntityShape(entity: StorageEntityTarget) {
+  const {
+    abiFunctionChecks: _abiFunctionChecks,
+    columns: _columns,
+    checkConstraints: _checkConstraints,
+    dateTimeCaptureChecks: _dateTimeCaptureChecks,
+    consumerWriterRoots: _consumerWriterRoots,
+    derivedStateFields: _derivedStateFields,
+    foldedColumns: _foldedColumns,
+    searchKey: _searchKey,
+    indexes: _indexes,
+    uniqueKeys: _uniqueKeys,
+    ...base
+  } = entity;
+  void _abiFunctionChecks;
+  void _columns;
+  void _checkConstraints;
+  void _dateTimeCaptureChecks;
+  void _consumerWriterRoots;
+  void _derivedStateFields;
+  void _foldedColumns;
+  void _searchKey;
+  void _indexes;
+  void _uniqueKeys;
+  return base.factStorage
+    ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
+    : base;
+}
+
 function mergeCompatibleEntity(
   prior: StorageEntityTarget,
   next: StorageEntityTarget,
 ): StorageEntityTarget {
-  const withoutAdditive = (entity: StorageEntityTarget) => {
-    const {
-      abiFunctionChecks: _abiFunctionChecks,
-      columns: _columns,
-      checkConstraints: _checkConstraints,
-      dateTimeCaptureChecks: _dateTimeCaptureChecks,
-      consumerWriterRoots: _consumerWriterRoots,
-      derivedStateFields: _derivedStateFields,
-      foldedColumns: _foldedColumns,
-      searchKey: _searchKey,
-      indexes: _indexes,
-      uniqueKeys: _uniqueKeys,
-      ...base
-    } = entity;
-    void _abiFunctionChecks;
-    void _columns;
-    void _checkConstraints;
-    void _dateTimeCaptureChecks;
-    void _consumerWriterRoots;
-    void _derivedStateFields;
-    void _foldedColumns;
-    void _searchKey;
-    void _indexes;
-    void _uniqueKeys;
-    return base.factStorage
-      ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }
-      : base;
-  };
+  const withoutAdditive = nonAdditiveEntityShape;
   // PARTS-FROM-STOCK: a release that declares its first stock document names
   // the movement's existing quantity column for the document posting
   // (`factStorage.fieldColumns.quantityDelta`). Naming a column that is
