@@ -149,6 +149,11 @@
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
           "expected": "the record status returned a typed value"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "was started by another person"
         }
       ]
     },
