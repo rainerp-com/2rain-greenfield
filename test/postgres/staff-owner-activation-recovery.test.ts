@@ -385,11 +385,19 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
           retryLimit: 1,
         });
         assert.deepEqual(more, []);
-        assert.equal(unrecorded?.status, 'FAILED');
-        assert.equal(
-          unrecorded?.status === 'FAILED' && unrecorded.reason,
-          GIVE_UP_NOT_RECORDED,
+        // Past its limit the attempt is not tried again; only the give-up
+        // write is, and it failed.
+        assert.ok(
+          unrecorded?.status === 'FAILED' &&
+            unrecorded.reason !== UNEXPECTED_ACTIVATION_FAILURE,
+          'retried past its limit',
         );
+        assert.equal(unrecorded.reason, GIVE_UP_NOT_RECORDED);
+        assert.match(
+          unrecorded.detail ?? '',
+          /permission denied for table staff_activation_give_ups/u,
+        );
+        assert.equal(unrecorded.failures, 1);
       } finally {
         await pool.query(
           'GRANT INSERT ON platform.staff_activation_give_ups TO north_star_activation_verifier',
@@ -511,7 +519,8 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
             e.attempt,
           ]),
         ),
-        /permission denied/u,
+        /permission denied for table staff_activation_give_ups/u,
+        'the signed-in runtime wrote a give-up',
       );
       // The worker cannot change or remove one; even the owner's update,
       // delete and truncate raise: a give-up is history.
@@ -521,7 +530,7 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       ])
         assert.match(
           await refusal(scoped(review.verifier, tenantId, sql)),
-          /permission denied/u,
+          /permission denied for table staff_activation_give_ups/u,
         );
       for (const sql of [
         "UPDATE platform.staff_activation_give_ups SET reason='changed'",

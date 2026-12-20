@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "HARDEN-1",
+  "entries": [
+    {
+      "name": "supervisor-accepts-worker-beside-internet-facing",
+      "claim": "`staff services` never starts the worker (schema-owner publishing login) beside identity, erp or contact under one operating-system account, nor those beside the worker's logins, unless STAFF_SERVICES_SHARED_ACCOUNT names the one accepting value.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  if (!facing.length) return;\n",
+      "replacement": "  return;\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "refuses the worker beside an internet-facing service"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses the worker beside an internet-facing service unless explicitly accepted",
+          "expected": "started the worker beside an internet-facing service"
+        }
+      ]
+    },
+    {
+      "name": "raw-failure-text-reaches-a-person",
+      "claim": "An unexpected activation failure is stored and shown as one fixed sentence; the raw exception text never reaches the give-up row or the Customize screen.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "        reason: UNEXPECTED_ACTIVATION_FAILURE,\n        detail: workerLogDetail(error),\n      };",
+      "replacement": "        reason: message,\n      };",
+      "test": {
+        "files": ["test/unit/staff-activation-failure-text.test.ts"],
+        "namePattern": "fixed sentence"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-activation-failure-text.test.ts",
+          "name": "an unexpected activation failure stores a fixed sentence and logs a redacted detail",
+          "expected": "duplicate key value violates unique constraint"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-author-approves-own-upgrade",
+      "claim": "A staff-approved upgrade never goes live when its approver is the upgrade's own author, even though that author is not the candidate release's maker.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "\n                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved",
+      "replacement": ") AS self_approved",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "an upgrade approved by its own author went live"
+        }
+      ]
+    },
+    {
+      "name": "give-up-readable-across-tenants",
+      "claim": "A row of platform.staff_activation_give_ups is never readable from another tenant's context in the same environment, on the runtime or the verifier login.",
+      "file": "db/migrations/0190_staff_activation_give_ups.sql",
+      "original": "CREATE POLICY scoped_staff_activation_give_ups ON platform.staff_activation_give_ups USING (\n  tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n",
+      "replacement": "CREATE POLICY scoped_staff_activation_give_ups ON platform.staff_activation_give_ups USING (\n  true\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "a give-up was readable across tenants"
+        }
+      ]
+    },
+    {
+      "name": "give-up-for-verified-attempt",
+      "claim": "A give-up can be written only for a staff attempt that never verified: a verified go-live can never be marked given up.",
+      "file": "db/migrations/0190_staff_activation_give_ups.sql",
+      "original": "     OR EXISTS (\n      SELECT FROM platform.release_activation_verification_receipts r\n       WHERE r.activation_attempt_id = NEW.activation_attempt_id\n         AND r.status = 'SWAPPED_VERIFIED') THEN\n",
+      "replacement": "     THEN\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "a verified attempt was given up"
+        }
+      ]
+    },
+    {
+      "name": "runtime-writes-give-up",
+      "claim": "The signed-in runtime login can read but never write a give-up, so nobody signed in can suppress someone else's go-live.",
+      "file": "db/migrations/0190_staff_activation_give_ups.sql",
+      "original": "GRANT SELECT ON platform.staff_activation_give_ups TO north_star_runtime;\n",
+      "replacement": "GRANT SELECT, INSERT ON platform.staff_activation_give_ups TO north_star_runtime;\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "the signed-in runtime wrote a give-up"
+        }
+      ]
+    }
+  ]
+}

@@ -546,7 +546,10 @@ export function workerLogDetail(error: unknown): string {
   const fields =
     error instanceof Error
       ? (['code', 'table', 'constraint', 'column', 'routine'] as const)
-          .map((name) => [name, (error as Record<string, unknown>)[name]])
+          .map((name) => [
+            name,
+            (error as unknown as Record<string, unknown>)[name],
+          ])
           .filter(
             (entry): entry is [string, string] =>
               typeof entry[1] === 'string' &&
