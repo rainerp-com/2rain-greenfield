@@ -90,6 +90,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_POSTING_CONFLICT: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
+  // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the
+  // drafter may propose a reuse entry, never repair one away).
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: false,
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: true,
   CUSTOMIZE_TARGET_NOT_CHOICE: true,
   CUSTOMIZE_TARGET_NOT_FOUND: true,

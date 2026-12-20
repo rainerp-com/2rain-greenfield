@@ -51,6 +51,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: [
+    'When a record type this change set adds already exists (the same label), add a reuse entry for it: use the existing record type (each incompatible field, link, line table or rule then needs map, add as new, or leave out) or keep both under a different label. A mapped field must have the same kind, unit, currency, scale, choices, required and unique settings.',
+  ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
     'A link is created in the same change set as the record type it starts from, or added later to a record type or line table that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',

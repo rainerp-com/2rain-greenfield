@@ -25,6 +25,8 @@ export {
 } from './staff-role-selection.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
+export * from './record-type-reuse.js';
+export * from './record-type-reuse-schema.js';
 export * from './signature-slot-draft.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';

@@ -92,6 +92,7 @@ import {
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
+import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -754,6 +755,9 @@ const changeSet = z.strictObject({
     .array(ChangeMemberSchema)
     .min(2)
     .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+  // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
+  // resolved into ordinary members before drafting (record-type-reuse.ts).
+  reuse: RecordTypeReuseListSchema.optional(),
 });
 export const CustomizationPatchSchema: z.ZodDiscriminatedUnion<
   [typeof SinglePatchSchema, typeof changeSet],
