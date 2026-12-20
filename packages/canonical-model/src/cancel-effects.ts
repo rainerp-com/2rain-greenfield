@@ -129,7 +129,8 @@ export function bookingSeePermissions(
     const entity = target(q.sourceEntity ?? q.sourceEntityId);
     const permission = target(q.permission ?? q.permissionId);
     if (!entity || !permission) continue;
-    (out[entity] ??= []).includes(permission) || out[entity].push(permission);
+    const listed = (out[entity] ??= []);
+    if (!listed.includes(permission)) listed.push(permission);
   }
   return out;
 }
