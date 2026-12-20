@@ -1,6 +1,7 @@
 # SHARED-RECORD-TYPE-1 — two business setups share one record type: "use the existing record type" or "keep both", resolved into an ordinary draft
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Lane 2026-12-19, `packet/SHARED-RECORD-TYPE-1` from `claude/fix-245` at `b8c587ad3`. No migration, no rung, no grant, no Critical path. Gap G01 closed.
 
 ## Start: what exists, what is missing, the slice (owner-endorsed review 2026-12-18)
