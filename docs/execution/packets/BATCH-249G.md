@@ -1,6 +1,6 @@
 # BATCH-249G — "task: confirm" 25 → 19 transactions by one live read per invocation; the review's F1-F4; F6
 
-Status: STOP (in progress)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Critical: authorization (the policy gateway, every operation invocation) and Tasks. Branch `packet/BATCH-249G` from `origin/packet/BATCH-249F` `ad399abe0`. No migration, no grant, role or SECURITY DEFINER function.
 
@@ -25,15 +25,16 @@ Critical: authorization (the policy gateway, every operation invocation) and Tas
 ## F1-F4, F6
 - **F1 fixed.** The first-step close never runs on a resumed session (`surface-composition.ts`, `!current.resumed`); Dismiss or the sweep resolves it. Two-server test in `tasks-refused` (F1).
 - **F2 fixed.** `journalsCanExist`: a record page with any action reads its journals, so a Task cut to one step keeps its box (`tasks-survive-today` n). No page-budget change.
-- **F3 fixed.** Each kill of `tasks-survive-step-input-written-first` declares its own reason (regular expressions, measured): b, c, d, e, f, h, i, k, l and the new m, n. j no longer dies under that mutation (its size claim has 249B's own controls).
+- **F3 fixed.** Each kill of `tasks-survive-step-input-written-first` declares its own reason (regular expressions, measured): b, c, d, e, f, h, i, k, l and the new m, n. j no longer dies under that mutation (measured).
 - **F4 fixed.** A failed finishing statement after every step committed shows "done" with the receipt and a note, never "moved on"; the journal stays marked so Finish claims it from the store and only closes it (`tasks-survive-today` m).
 - **F6 fixed.** pg emits `error` on a checked-out client whose backend ends, with no listener: the process died. `survivePoolClientErrors` (`composed-application-runtime.ts`) gives every client of the ERP's pools a listener; pg-pool drops a broken client on release. `backend-terminated.test.ts`: red before (busy case: no answer, `Client._handleErrorEvent`), green after.
 
 ## Proofs (sandbox PostgreSQL 16, Node 22.23.5; final code)
 - page-budget 1/1 (19/21). current-policy 2/2. tasks-refused 10/10. tasks-survive-today 17/17 (the F3 control's clean run on this head; a separate run was OOM-killed). tasks-survive-staff 8/8. confirmation-grant-rows 6/6, -stock 6/6, -survive 7/7. speed-fixes 1/1. backend-terminated 1/1. ai-employee 11/11.
-- Policy-topic PostgreSQL files (`git grep -l -E 'PostgresCurrentPolicyGateway|withdraw|agentDelegation|ai_employee|aiEmployees|workflow identity|approval limit|approvalLimit' -- test/postgres`, 47 files): PENDING.
-- test:unit: compile-perf 5/5, core:1 939/939, core:2 847/847, core:3 987/987 (language-conformance-ledger OOM-killed under load, 24/24 alone), walkthroughs PENDING. test:compiler 234/235: `determinism` wants Node v22.22.2 (sandbox v22.23.5). test:integration 461/465: three byte-for-byte reviews fail identically on base `ad399abe0` (Node version); `document-pdf` failed under load and passes alone (6/6).
-- typecheck, `eslint .`, `prettier --check .`, architecture files naming touched files 137/139 then `request-runtime-view-boundary` fixed (4/4; the other red is the Node-version lock test), expected-red validate, `regen-shared --check`, `pack-postgres-shards --check`, `git diff --check origin/main HEAD`: green. No SQL change: no schema snapshot.
+- Policy-topic PostgreSQL files (`git grep -l -E 'PostgresCurrentPolicyGateway|withdraw|agentDelegation|ai_employee|aiEmployees|workflow identity|approval limit|approvalLimit' -- test/postgres`: the 4 above plus 43 more, run one or two at a time): 42/43 files green, 452 subtests (the six that first ran before the read became explicit were re-run on the final code: green). `record-import` fails identically on base `ad399abe0` ("UTC−07:00 is not an offset of America/Edmonton": the sandbox's time-zone data).
+- test:unit 3,257/3,257: compile-perf 5, core:1 939, core:2 847, core:3 987 (language-conformance-ledger was OOM-killed under load; 24/24 alone), walkthroughs 479. test:compiler 234/235: `determinism` wants Node v22.22.2 (sandbox v22.23.5). test:integration 461/465: three byte-for-byte reviews fail identically on base (Node version); `document-pdf` failed under load and passes alone (6/6).
+- Browser (Playwright, one worker, local wrapper pointing at `/opt/pw-browsers/chromium`, uncommitted): operations 12/12, inventory 12/12.
+- typecheck, `eslint .`, `prettier --check .`, expected-red validate, `regen-shared --check`, `pack-postgres-shards --check`, `git diff --check origin/main HEAD`: green. Architecture files naming touched files: 138/139 after the fix below; the red is `repository-hygiene` "matrix lock … bounded deadline" (`docker ps` unavailable to that script). No SQL change: no schema snapshot.
 
 ## Fixes found by the proofs
 - The shared read first stored a formatted version that was formatted again: a reviewed stock document's door refused (`confirmation-grant-stock`). Fixed with a control.
@@ -50,7 +51,14 @@ Critical: authorization (the policy gateway, every operation invocation) and Tas
 
 ## Decisions (one line each)
 - The grant-ceiling gateway is excluded rather than proved equal (brief item 4 allows either).
-- F1's test withdraws the operation boundary (a record write decides its own permission inside its write, after the request-key lock, so withdrawing that would queue B behind A).
+- F1's test withdraws the operation boundary (a record write decides its own permission inside its write, after the request-key lock, so withdrawing that would queue B behind A). A's own step is then refused inside its write (the epoch moved) and commits nothing; the test asserts the harm (never half done without a journal), not A's success.
+- An AI employee's control kills through the guard (grouped, its writes are refused): the exclusion has no path where grouping would silently allow.
+- F2 reads journals on every record page with an action: one more statement inside the snapshot on pages without a multi-step Task; no budgeted page changed.
 
 ## Not verified
-- PENDING
+- Full CI (no workflow dispatched). The PostgreSQL proofs ran on sandbox PostgreSQL 16 with Node 22.23.5, not the pinned 22.22.2.
+- The browser suites ran through a local config wrapper (executable path only), so their unfiltered-run reporter exits 1 by design.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"BATCH-249G","base":"ad399abe0417082471bc2675ca29001c3f41d4fe","head":"8a97aac518fba98bd25050ac9255679ad9462159","changedPaths":["apps/web/src/surface-composition.ts","docs/execution/packets/BATCH-249G.md","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/current-policy.ts","packages/postgres-provider/src/request-context.ts","packages/runtime/src/request-runtime-view.ts","packages/runtime/src/semantic-operation-gateway.ts","test/evidence/BATCH-249G.expected-red.json","test/evidence/TASKS-SURVIVE-1.expected-red.json","test/postgres/backend-terminated.test.ts","test/postgres/current-policy.test.ts","test/postgres/speed-fixes.test.ts","test/postgres/tasks-refused.test.ts","test/postgres/tasks-survive-today.test.ts"],"symbols":[{"path":"packages/runtime/src/request-runtime-view.ts","name":"InvocationDecisionRead"},{"path":"packages/runtime/src/request-runtime-view.ts","name":"withInvocationDecisionRead"},{"path":"packages/runtime/src/request-runtime-view.ts","name":"invocationDecisionReadOf"},{"path":"packages/postgres-provider/src/current-policy.ts","name":"readLiveGrantsAtEpoch"},{"path":"packages/postgres-provider/src/request-context.ts","name":"readSnapshotAcceptsReads"},{"path":"packages/postgres-provider/src/composed-application-runtime.ts","name":"survivePoolClientErrors"},{"path":"apps/web/src/surface-composition.ts","name":"journalsCanExist"}]}
+```
