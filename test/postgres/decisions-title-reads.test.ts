@@ -1,12 +1,9 @@
-// postgres-suite: postgres-175 (estimate 200 s)
+// postgres-suite: postgres-175 (estimate 120 s)
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import type pg from 'pg';
-import {
-  DECISION_TITLE_READS,
-  StaffIdentity,
-} from '../../apps/api/src/staff-identity.js';
+import { StaffIdentity } from '../../apps/api/src/staff-identity.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { planningSession } from '../helpers/staff-planning-session.js';
@@ -16,17 +13,16 @@ const ns = 'northstar.app:';
 
 // BATCH-250B (OWNER-JOURNEYS-5 review R9). Decisions names each pending
 // Customize design by reading the terms this person's review would show. The
-// read takes a share lock on the release pointer; it must end with that read
-// (a release switch is never held off for a whole listing), and one listing
-// titles at most DECISION_TITLE_READS designs; the others keep the
-// database's label.
-test('Decisions titles at most a bounded number of pending designs and holds no release lock between title reads', async () => {
+// read takes a share lock on the release pointer; it must end with that read,
+// so a release switch is never held off for the rest of the listing. (The
+// bound of DECISION_TITLE_READS reads per listing: test/unit.)
+test('Decisions holds no release lock after a title read', async () => {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
       const { pool, handle, visit, builder, tenantId, environmentId } = session;
       const owner = session.actor.principalId;
-      const count = DECISION_TITLE_READS + 1;
+      const count = 1;
       for (let i = 1; i <= count; i++) {
         const form = new URLSearchParams({
           _csrf: csrf(handle),
@@ -122,19 +118,13 @@ test('Decisions titles at most a bounded number of pending designs and holds no 
         (row) => row.kind === 'customize',
       );
       assert.equal(rows.length, count, 'every pending design is listed');
-      const titled = rows.filter((row) =>
-        /^Bill \d+: new record types? and \d+ more changes?$|^Bill \d+ and .*: new record types/u.test(
-          row.label,
-        ),
-      );
-      assert.equal(
-        titled.length,
-        DECISION_TITLE_READS,
-        'titled ' + JSON.stringify(rows.map((row) => row.label)),
+      assert.match(
+        rows[0]!.label,
+        /^Bill 1: new record types? and \d+ more changes?$/u,
       );
       assert.deepEqual(
         between,
-        Array.from({ length: DECISION_TITLE_READS }, () => 'free'),
+        ['free'],
         'a title read kept its lock on the release pointer',
       );
     },
