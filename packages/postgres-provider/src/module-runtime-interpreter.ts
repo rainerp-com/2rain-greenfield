@@ -121,6 +121,7 @@ import type {
 } from '../../canonical-model/src/filtered-aggregates.js';
 import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import {
+  catalogPostingRules,
   frozenValueIds,
   isPostedState,
   postedAmountRules,
@@ -5527,10 +5528,25 @@ async function documentIsPosted(
   prior: RawRecord | null,
   rules: readonly PostedAmountRule[],
 ): Promise<boolean> {
+  return (
+    (await postedRuleOf(client, storage, entity, input, prior, rules)) !==
+    undefined
+  );
+}
+
+/** The first rule under which the record or its document is posted or issued. */
+async function postedRuleOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+  rules: readonly PostedAmountRule[],
+): Promise<PostedAmountRule | undefined> {
   for (const rule of rules) {
     if (rule.relationId === null) {
       if (prior && isPostedState(rule, prior.values[rule.stateFieldId]))
-        return true;
+        return rule;
       continue;
     }
     const relation = storage.relations.find(
@@ -5599,9 +5615,9 @@ async function documentIsPosted(
       row &&
       isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId])
     )
-      return true;
+      return rule;
   }
-  return false;
+  return undefined;
 }
 
 /**
@@ -5661,11 +5677,26 @@ async function refuseFrozenValueWrite(
       frozen.has(column.canonicalFieldId),
     )?.canonicalFieldId;
   if (!subject) return;
-  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
-    return;
+  const postedBy = await postedRuleOf(
+    client,
+    storage,
+    entity,
+    input,
+    prior,
+    rules,
+  );
+  if (!postedBy) return;
   // Review L1: the field's label from the pinned definition, whatever
   // record type it is on (not only the types a calculation is used on).
   const label = frozenFieldLabel(storage, subject);
+  // POSTING-RULES-2 (review M1): a record an owner's posting rule holds is
+  // unlocked by its reverse step (the posted-record lock's own sentence).
+  if (postedBy.postingRule)
+    throw failure(
+      'MODULE_POSTING_RULE_REFUSED',
+      `This record is posted. Take its reverse step before changing it. (“${label}” is read by its posting rule.)`,
+      subject,
+    );
   const issued = rules.some((rule) => rule.draft !== undefined);
   throw failure(
     'MODULE_POSTED_VALUE_FROZEN',
@@ -5695,11 +5726,19 @@ function frozenValuesFor(
   // Review L2: once per release (its catalog, parsed once per content) and
   // calculation version (the pinned definition's digest); a target without
   // a digest (built by hand) falls back to the definition object.
+  // POSTING-RULES-2: and per query catalog, whose posting rules change
+  // without the operation catalog.
   const versionKey: object | string = pinned.definitionDigest ?? definition;
-  let byDefinition = frozenByCatalog.get(catalog);
+  const query = queryPayloadKey(view);
+  let byQuery = frozenByCatalog.get(catalog);
+  if (!byQuery) {
+    byQuery = new WeakMap();
+    frozenByCatalog.set(catalog, byQuery);
+  }
+  let byDefinition = byQuery.get(query);
   if (!byDefinition) {
     byDefinition = new Map();
-    frozenByCatalog.set(catalog, byDefinition);
+    byQuery.set(query, byDefinition);
   }
   const known = byDefinition.get(versionKey);
   if (known) return known;
@@ -5712,6 +5751,7 @@ function frozenValuesFor(
         sets: use.sets ?? [],
       })),
     ),
+    catalogPostingRules(view.projections.query.payload),
   );
   if (byDefinition.size >= 32) byDefinition.clear();
   byDefinition.set(versionKey, frozen);
@@ -5721,8 +5761,18 @@ function frozenValuesFor(
 const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
 const frozenByCatalog = new WeakMap<
   object,
-  Map<object | string, ReadonlySet<string>>
+  WeakMap<object, Map<object | string, ReadonlySet<string>>>
 >();
+/** POSTING-RULES-2: the pinned query catalog as a cache key. */
+const NO_QUERY_CATALOG = Object.freeze({});
+function queryPayloadKey(
+  view: SemanticOperationExecutionRequest['view'],
+): object {
+  const payload: unknown = view.projections.query.payload;
+  return typeof payload === 'object' && payload !== null
+    ? payload
+    : NO_QUERY_CATALOG;
+}
 /** Review L2: how many times the frozen set was computed (tests read it). */
 export const frozenValueComputations = { count: 0 };
 
@@ -5770,21 +5820,33 @@ function postedRulesFor(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  let byEntity = postedRulesByCatalog.get(catalog);
+  const query = queryPayloadKey(view);
+  let byQuery = postedRulesByCatalog.get(catalog);
+  if (!byQuery) {
+    byQuery = new WeakMap();
+    postedRulesByCatalog.set(catalog, byQuery);
+  }
+  let byEntity = byQuery.get(query);
   if (!byEntity) {
     byEntity = new Map();
-    postedRulesByCatalog.set(catalog, byEntity);
+    byQuery.set(query, byEntity);
   }
   let rules = byEntity.get(entityId);
   if (!rules) {
-    rules = postedAmountRules(catalog, entityId);
+    // POSTING-RULES-2 (review M1): an owner's posting rules hold their
+    // records as a posted document holds its own.
+    rules = postedAmountRules(
+      catalog,
+      entityId,
+      catalogPostingRules(view.projections.query.payload),
+    );
     byEntity.set(entityId, rules);
   }
   return rules;
 }
 const postedRulesByCatalog = new WeakMap<
   object,
-  Map<string, readonly PostedAmountRule[]>
+  WeakMap<object, Map<string, readonly PostedAmountRule[]>>
 >();
 
 /**

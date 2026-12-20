@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
 /**
@@ -207,13 +208,20 @@ const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
  * (the post step's to-state; the compiler refuses a rule whose posted state
  * is the initial one, so no record is created there), whether or not any
  * amount posted, and lasts until its reverse step. While it holds, a write
- * that changes a field or link the rule reads (date, currency, a header
- * amount or dimension; for a rule that reads lines, a line added, archived
- * or restored, or a read line field or link changed), an archive, or a step
- * out of the posted state other than the reverse step is refused with a
- * sentence. An ended rule locks nothing here (its post step no longer
- * posts); what it posted before stays guarded by the kernel's held-entry
- * check after the write.
+ * that changes a link the rule reads (a header or line dimension, a line's
+ * link to its document), an archive, for a rule that reads lines a line
+ * added, archived or restored, or a step out of the posted state other than
+ * the reverse step is refused with a sentence.
+ *
+ * POSTING-RULES-2 (batch-246 review M1): a FIELD the rule reads (date,
+ * currency, a header or line amount) and every value a stored formula or
+ * calculation computes it from are frozen by the platform's one derivation
+ * (`frozenValueIds` / `postedAmountRules` over the query catalog's rules,
+ * `refuseFrozenValueWrite`, earlier in the same preparation), for an active
+ * or an ended rule alike, with this lock's sentence; the field comparison
+ * this lock made is gone. The links it compares are the same derivation's
+ * (`postingRuleReadIds`). What an ended rule posted stays guarded by the
+ * kernel's held-entry check after the write.
  */
 export async function requirePostingRuleUnlocked(
   client: PoolClient,
@@ -255,29 +263,19 @@ export async function requirePostingRuleUnlocked(
       throw new Error(`posting rule link ${String(relationId)} is not stored`);
     return relation.relationColumn.physicalName;
   };
-  type Leg = NonNullable<CatalogRule['legs']>[number];
-  const legs: readonly Leg[] = rule.legs ?? [];
-  const lineLeg = (leg: Leg) =>
-    leg.scope === 'line' || leg.amount?.kind === 'lineSum';
-  // What the rule reads of the written record (its document or one line).
-  const readFields = new Set<unknown>(
-    header
-      ? [
-          rule.dateFieldId,
-          rule.currencyFieldId,
-          ...legs
-            .filter((leg) => !lineLeg(leg) && leg.amount?.kind === 'field')
-            .map((leg) => leg.amount?.fieldId),
-        ]
-      : legs.filter(lineLeg).map((leg) => leg.amount?.fieldId),
-  );
+  // The links the rule reads that start at the written record (its
+  // document's dimension links, or a line's dimension links and its link to
+  // the document), from the one derivation of what a rule reads.
+  const reads = postingRuleReadIds(rule);
   const readRelations = new Set<unknown>(
-    legs
-      .filter((leg) => (leg.scope === 'line') === !header)
-      .map((leg) => leg.dimension?.relationId)
-      .filter((id: unknown) => id !== undefined),
+    storage.relations
+      .filter(
+        (relation) =>
+          relation.sourceEntityId === entity.entityId &&
+          reads.has(relation.relationId),
+      )
+      .map((relation) => relation.relationId),
   );
-  if (!header) readRelations.add(rule.lines?.relationId);
   // Fourth review F6: by tenant, environment and record id, without the
   // company. It reads only the written record's own row and state (and, for a
   // line, its document by the stored parent link); the press has already
@@ -293,13 +291,6 @@ export async function requirePostingRuleUnlocked(
     // own type (a parameter takes the type of the column it is compared to).
     const values: unknown[] = [write.recordId];
     const distinct: string[] = [];
-    for (const [fieldId, value] of Object.entries(write.patch))
-      if (readFields.has(fieldId)) {
-        values.push(value);
-        distinct.push(
-          `${quote(columnOf(entity, fieldId))} IS DISTINCT FROM $${values.length}`,
-        );
-      }
     const links: Record<string, string | null> = { ...write.relations };
     if (write.linkSet) links[write.linkSet.relationId] = write.linkSet.target;
     for (const [relationId, target] of Object.entries(links))

@@ -25,6 +25,16 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import {
+  catalogPostingRules,
+  frozenValueIds,
+  POSTING_REFERENCE_CLASS,
+  postedAmountRules,
+  postingRuleReadIds,
+} from '../../packages/canonical-model/src/posted-amounts.js';
 import { customerDecisionRefusal } from '../../packages/compiler/src/documents.js';
 import { linkedStepProblem } from '../../packages/compiler/src/linked-step-admission.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
@@ -36,8 +46,14 @@ import {
   TRANSFER,
   TRANSFER_LINES,
   deposit,
+  endedTotalPatches,
+  endedTotalRule,
   forfeitMember,
   handoffPatches,
+  JOB_TICKET,
+  JOB_TICKET_LINES,
+  jobTicket,
+  jobTicketLine,
   handoffStep,
   postingRuleCustomized,
   role,
@@ -666,6 +682,79 @@ test('the drafter states the same rule the visual builder records, with its targ
     drafted.patch,
     customization.CustomizationPatchSchema.parse(forfeitMember),
   );
+});
+
+test('a posting rule is in the one derivation of frozen values, active or ended (POSTING-RULES-2, review M1)', () => {
+  // An ended rule on a stored total of the lines: the ticket's posted state
+  // holds it, the total and every line amount it is computed from are frozen.
+  const { authored, bindings } = customized([
+    forfeitMember,
+    ...endedTotalPatches,
+    ...endedTotalRule(),
+  ]);
+  const queryCatalog = {
+    postingRules: postingRuleCatalog(normalized(authored)),
+  };
+  const rules = catalogPostingRules(queryCatalog);
+  const ticketRule = rules.find((r) => r.sourceTypeId === JOB_TICKET);
+  assert.equal(ticketRule?.retired, true, 'the ticket rule is ended');
+  // Every ID-bearing key of a catalog rule is classified (none falls to
+  // the unclassified default), and a rule reads exactly its date,
+  // currency and amounts.
+  const keys = new Set<string>();
+  const walk = (value: unknown, key: string): void => {
+    if (typeof value === 'string') {
+      if (/^[a-z][a-z0-9.]*:[a-z]/u.test(value)) keys.add(key);
+    } else if (Array.isArray(value)) value.forEach((v) => walk(v, key));
+    else if (value && typeof value === 'object')
+      for (const [k, v] of Object.entries(value)) walk(v, k);
+  };
+  for (const rule of rules) walk(rule, '');
+  assert.deepEqual(
+    [...keys].filter((key) => !Object.hasOwn(POSTING_REFERENCE_CLASS, key)),
+    [],
+    'a posting rule key is neither frozen, free nor structural',
+  );
+  assert.deepEqual(
+    [...postingRuleReadIds(ticketRule)].sort(),
+    [
+      jobTicket('currency'),
+      jobTicket('ticket_date'),
+      jobTicket('total'),
+    ].sort(),
+  );
+  // The compiled operation catalog of the same definition.
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(compiled.status === 'compiled');
+  const catalog = parsePinnedOperationCatalog(
+    projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+  ) as readonly unknown[];
+  assert.ok(catalog.length > 0, 'no operation catalog');
+  const frozen = frozenValueIds(catalog, [], rules);
+  for (const id of [
+    jobTicket('total'),
+    jobTicketLine('amount'),
+    deposit('kept'),
+    deposit('received_on'),
+  ])
+    assert.ok(frozen.has(id), `${id} is not frozen`);
+  assert.equal(frozen.has(deposit('name')), false, 'a free field froze');
+  // Without the rules nothing of theirs is frozen.
+  assert.equal(frozenValueIds(catalog).has(jobTicket('total')), false);
+  // Posted in the post step's to-state, the header and (through the stored
+  // total) its lines.
+  const posted = `northstar.app:state.custom_job_ticket_posted`;
+  // (A document posting's line rule is offered for every type and applied
+  // only where its link starts, so only the rules' own are compared.)
+  const ruled = (entity: string, given = rules) =>
+    postedAmountRules(catalog, entity, given)
+      .filter((r) => r.posted === posted)
+      .map((r) => [r.relationId, r.postingRule]);
+  assert.deepEqual(ruled(JOB_TICKET), [[null, true]]);
+  assert.deepEqual(ruled(JOB_TICKET_LINES), [
+    ['northstar.app:relation.custom_job_ticket_lines_parent', true],
+  ]);
+  assert.deepEqual(ruled(JOB_TICKET_LINES, []), []);
 });
 
 test('the drafter keeps its posting-rule sentences (POSTING-RULES-2, review M3)', () => {

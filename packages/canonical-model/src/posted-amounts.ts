@@ -17,6 +17,11 @@
  *   (`item` of issue / void / carry-in, `source` and `target` of apply and
  *   unapply, the legs of issue-with-apply and target issue) is issued in
  *   every state but its `draft`.
+ * - POSTING-RULES-2 (batch-246 review M1, orchestrator ruling 3): an owner's
+ *   posting rule of the query catalog (`postingRules.rules`, active or
+ *   ended): its type is posted in its post step's to-state, from the post
+ *   step until its reverse step takes it out (owner ruling 5); its line table
+ *   follows. What it reads is frozen by the same derivation.
  * Their lines (`lines.relation` / `lines.relationId`) follow their header.
  */
 import { DocumentPostingBinding } from './document-posting-schema.js';
@@ -33,6 +38,33 @@ export interface PostedAmountRule {
   readonly posted?: string;
   /** Issued in every state but this one (an open item). */
   readonly draft?: string;
+  /** POSTING-RULES-2: posted by an owner's posting rule (its reverse step unlocks). */
+  readonly postingRule?: true;
+}
+
+/**
+ * POSTING-RULES-2 (review M1): the posting rules of a release's query
+ * catalog (`postingRules.rules`), as the kernel reads them. Nothing else.
+ */
+export function catalogPostingRules(
+  queryCatalog: unknown,
+): readonly Record<string, unknown>[] {
+  const member = isRecord(queryCatalog) ? queryCatalog.postingRules : null;
+  const rules = isRecord(member) ? member.rules : null;
+  return Array.isArray(rules) ? rules.filter(isRecord) : [];
+}
+
+/**
+ * POSTING-RULES-2 (review M1): every field and link ID a posting rule reads
+ * (its date, currency, amounts, dimension links and line link), by the one
+ * classification every posting declaration uses.
+ */
+export function postingRuleReadIds(rule: unknown): ReadonlySet<string> {
+  return new Set(
+    postingFieldReferences(rule)
+      .filter((reference) => reference.class === 'frozen')
+      .map((reference) => reference.id),
+  );
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -57,8 +89,9 @@ export function openItemTypesOf(
 export function postedAmountRules(
   catalog: readonly unknown[],
   entityId: string,
+  postingRules: readonly unknown[] = [],
 ): readonly PostedAmountRule[] {
-  const rules = [...declaredRules(catalog, entityId)];
+  const rules = [...declaredRules(catalog, entityId, postingRules)];
   const add = (rule: PostedAmountRule) => {
     if (!rules.some((known) => sameRule(known, rule)))
       rules.push(Object.freeze(rule));
@@ -68,7 +101,7 @@ export function postedAmountRules(
   // document, so a write that would change that total is refused at the
   // write itself, before the refresh. A total nothing posts or bills adds
   // no rule.
-  const frozen = frozenValueIds(catalog);
+  const frozen = frozenValueIds(catalog, [], postingRules);
   for (const op of catalog) {
     if (!isRecord(op) || !isRecord(op.effect) || !isRecord(op.inputContract))
       continue;
@@ -84,7 +117,7 @@ export function postedAmountRules(
           total.source !== 'timeEntries' &&
           typeof total.relationId === 'string'
         )
-          for (const own of declaredRules(catalog, header).filter(
+          for (const own of declaredRules(catalog, header, postingRules).filter(
             (rule) => rule.relationId === null,
           ))
             add({ ...own, relationId: total.relationId });
@@ -97,26 +130,44 @@ const sameRule = (left: PostedAmountRule, right: PostedAmountRule) =>
   left.relationId === right.relationId &&
   left.stateFieldId === right.stateFieldId &&
   left.posted === right.posted &&
-  left.draft === right.draft;
+  left.draft === right.draft &&
+  left.postingRule === right.postingRule;
 
 /** The rules the posting and open-item declarations state themselves. */
 function declaredRules(
   catalog: readonly unknown[],
   entityId: string,
+  postingRules: readonly unknown[] = [],
 ): readonly PostedAmountRule[] {
   const rules: PostedAmountRule[] = [];
   const add = (rule: PostedAmountRule) => {
-    if (
-      !rules.some(
-        (known) =>
-          known.relationId === rule.relationId &&
-          known.stateFieldId === rule.stateFieldId &&
-          known.posted === rule.posted &&
-          known.draft === rule.draft,
-      )
-    )
+    if (!rules.some((known) => sameRule(known, rule)))
       rules.push(Object.freeze(rule));
   };
+  // POSTING-RULES-2 (review M1): an owner's posting rule, active or ended,
+  // holds its type from the post step's to-state until the reverse step.
+  for (const rule of postingRules) {
+    if (!isRecord(rule) || !isRecord(rule.post)) continue;
+    const posted = rule.post.toStateId;
+    const stateFieldId = rule.stateFieldId;
+    if (
+      typeof posted !== 'string' ||
+      posted === '' ||
+      typeof stateFieldId !== 'string' ||
+      stateFieldId === ''
+    )
+      continue;
+    if (rule.sourceTypeId === entityId)
+      add({ relationId: null, stateFieldId, posted, postingRule: true });
+    const lines = isRecord(rule.lines) ? rule.lines : null;
+    if (lines?.entityId === entityId && typeof lines.relationId === 'string')
+      add({
+        relationId: lines.relationId,
+        stateFieldId,
+        posted,
+        postingRule: true,
+      });
+  }
   for (const op of catalog) {
     if (!isRecord(op)) continue;
     if (op.documentPosting !== undefined) {
@@ -176,7 +227,8 @@ export interface FrozenValueCalculation {
  * route.
  *
  * Seeds: EVERY field and link reference the posting and open-item
- * declarations make (`postingFieldReferences`), walked from the parsed
+ * declarations and the posting rules of the query catalog make
+ * (`postingFieldReferences`), walked from the parsed
  * binding itself, so a reference a later schema adds is frozen unless it is
  * classified free in `POSTING_REFERENCE_CLASS` (review R1: a line's account
  * role, its recognition dates, the stock-line flag and quantity were missed
@@ -191,8 +243,12 @@ export interface FrozenValueCalculation {
 export function frozenValueIds(
   catalog: readonly unknown[],
   calculations: readonly FrozenValueCalculation[] = [],
+  postingRules: readonly unknown[] = [],
 ): ReadonlySet<string> {
   const frozen = new Set<string>();
+  // POSTING-RULES-2 (review M1): what an owner's posting rule reads.
+  for (const rule of postingRules)
+    for (const id of postingRuleReadIds(rule)) frozen.add(id);
   const formulas: { readonly fieldId: string; readonly reads: Set<string> }[] =
     [];
   for (const op of catalog) {
@@ -340,6 +396,20 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   receiptIssue: 'structural',
   receiptRead: 'structural',
   invoiceRead: 'structural',
+  // POSTING-RULES-2 (review M1): an owner's posting rule of the query
+  // catalog. Its date, currency, amounts (`fieldId`), dimension links and
+  // line link (`relationId`) are frozen; its own ID, type, steps, states,
+  // legs, roles and dimension kinds are not record fields.
+  dateFieldId: 'frozen',
+  fieldId: 'frozen',
+  ruleId: 'structural',
+  sourceTypeId: 'structural',
+  transitionId: 'structural',
+  fromStateId: 'structural',
+  toStateId: 'structural',
+  legId: 'structural',
+  roleId: 'structural',
+  dimensionId: 'structural',
 });
 
 const DECLARED_ID =

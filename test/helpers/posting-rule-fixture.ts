@@ -347,7 +347,9 @@ export const handoffPatches = [
     entity: HANDOFF,
     label: 'Deposit',
     target: DEPOSIT,
-    required: true,
+    // Optional: the release verifier's witness presses the move on a fresh
+    // record whose link is empty (LINKED-STEP-MOVE §8).
+    required: false,
   },
   {
     kind: 'declareLifecycle',
@@ -366,3 +368,235 @@ export const handoffStep = (move: string) => ({
   link: HANDOFF_DEPOSIT,
   operation: depositAction(move),
 });
+
+/**
+ * POSTING-RULES-2 (batch-246 review H2): two more owner-built types whose
+ * rules post the roles the bank-deposit and fixed-asset guards judge.
+ *
+ * - A cash sale: "Post" debits undeposited funds and credits revenue for its
+ *   amount; "Cancel" posts the exact mirror.
+ * - An asset purchase: "Approve" debits a fixed asset and credits an accrued
+ *   liability for its cost; "Cancel" posts the exact mirror.
+ */
+export const CASH_SALE = entity('cash_sale');
+export const cashSale = (local: string) => field(`cash_sale_${local}`);
+export const ASSET_BUY = entity('asset_purchase');
+export const assetBuy = (local: string) => field(`asset_purchase_${local}`);
+
+export const mirrorGuardPatches = [
+  {
+    kind: 'addRecordType',
+    label: 'Cash sale',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Sold on', type: 'date', required: true },
+      { label: 'Amount', ...money, required: true },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: CASH_SALE,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Posted' }, { label: 'Cancelled' }],
+    transitions: [
+      { label: 'Post', from: 'Draft', to: 'Posted' },
+      { label: 'Cancel', from: 'Posted', to: 'Cancelled' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Asset purchase',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Bought on', type: 'date', required: true },
+      { label: 'Cost', ...money, required: true },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ASSET_BUY,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Approved' }, { label: 'Cancelled' }],
+    transitions: [
+      { label: 'Approve', from: 'Draft', to: 'Approved' },
+      { label: 'Cancel', from: 'Approved', to: 'Cancelled' },
+    ],
+  },
+  {
+    kind: 'addPostingRule',
+    schemaVersion: 'v6',
+    entity: CASH_SALE,
+    postStep: step('cash_sale_post'),
+    reverseStep: step('cash_sale_cancel'),
+    dateField: cashSale('sold_on'),
+    currencyField: cashSale('currency'),
+    legs: [
+      {
+        legId: 'received',
+        side: 'debit',
+        roleId: role('undeposited_funds'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: cashSale('amount') },
+      },
+      {
+        legId: 'sold',
+        side: 'credit',
+        roleId: role('revenue'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: cashSale('amount') },
+      },
+    ],
+  },
+  {
+    kind: 'addPostingRule',
+    schemaVersion: 'v6',
+    entity: ASSET_BUY,
+    postStep: step('asset_purchase_approve'),
+    reverseStep: step('asset_purchase_cancel'),
+    dateField: assetBuy('bought_on'),
+    currencyField: assetBuy('currency'),
+    legs: [
+      {
+        legId: 'capitalized',
+        side: 'debit',
+        roleId: role('fixed_asset'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: assetBuy('cost') },
+      },
+      {
+        legId: 'owed',
+        side: 'credit',
+        roleId: role('accrued_liability'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: assetBuy('cost') },
+      },
+    ],
+  },
+];
+
+/**
+ * POSTING-RULES-2 (batch-246 review M1): a Job ticket whose "Total" is a
+ * stored total of its lines' amounts, posted by a rule (Dr expense / Cr
+ * accrued liability, the Total, on "Post") that the owner has ENDED. A
+ * ticket that took "Post" stays held: a line edit that would rewrite the
+ * Total is refused by the platform's frozen-value derivation, as for a
+ * posted document.
+ */
+export const JOB_TICKET = entity('job_ticket');
+export const JOB_TICKET_LINES = entity('job_ticket_lines');
+export const jobTicket = (local: string) => field(`job_ticket_${local}`);
+export const jobTicketLine = (local: string) =>
+  field(`job_ticket_lines_${local}`);
+export const JOB_TICKET_LINES_PARENT = relation('job_ticket_lines_parent');
+
+export const endedTotalPatches = [
+  {
+    kind: 'addRecordType',
+    label: 'Job ticket',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Ticket date', type: 'date', required: true },
+      { label: 'Total', type: 'decimal', scale: 2 },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: JOB_TICKET,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Posted' }],
+    transitions: [
+      { label: 'Post', from: 'Draft', to: 'Posted' },
+      { label: 'Undo', from: 'Posted', to: 'Draft' },
+    ],
+  },
+  {
+    kind: 'addLineTable',
+    entity: JOB_TICKET,
+    label: 'Lines',
+    fields: [
+      { label: 'Note', type: 'text' },
+      { label: 'Amount', type: 'decimal', scale: 2, required: true },
+    ],
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: JOB_TICKET,
+    value: {
+      kind: 'total',
+      label: 'Sum of Amount (Lines)',
+      relationId: JOB_TICKET_LINES_PARENT,
+      operator: 'sum',
+      aggregandFieldId: jobTicketLine('amount'),
+    },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: JOB_TICKET,
+    value: {
+      kind: 'derived',
+      fieldId: jobTicket('total'),
+      expression: { kind: 'value', label: 'Sum of Amount (Lines)' },
+    },
+  },
+  // The ticket's lines get their own stage: "Adjust" carries the line Amount
+  // as a move argument (declared by an approval that is then taken off), so
+  // a line amount can change while the ticket stands Posted (its header has
+  // an action there), the route a stored total meets after the post step.
+  {
+    kind: 'declareLifecycle',
+    entity: JOB_TICKET_LINES,
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Adjusted' }],
+    transitions: [{ label: 'Adjust', from: 'Planned', to: 'Adjusted' }],
+  },
+  {
+    kind: 'requireApproval',
+    entity: JOB_TICKET_LINES,
+    action: 'Adjust',
+    argumentFields: [jobTicketLine('amount')],
+  },
+  {
+    kind: 'requireApproval',
+    entity: JOB_TICKET_LINES,
+    action: 'Adjust',
+    required: false,
+  },
+];
+
+/** The rule on the stored Total, then its end (both through Customize). */
+export const endedTotalRule = (totalFieldId: string = jobTicket('total')) => [
+  {
+    kind: 'addPostingRule',
+    schemaVersion: 'v6',
+    entity: JOB_TICKET,
+    postStep: step('job_ticket_post'),
+    reverseStep: step('job_ticket_undo'),
+    dateField: jobTicket('ticket_date'),
+    currencyField: jobTicket('currency'),
+    legs: [
+      {
+        legId: 'cost',
+        side: 'debit',
+        roleId: role('expense'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: totalFieldId },
+      },
+      {
+        legId: 'owed',
+        side: 'credit',
+        roleId: role('accrued_liability'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: totalFieldId },
+      },
+    ],
+  },
+  { kind: 'endPostingRule', schemaVersion: 'v6', entity: JOB_TICKET },
+];
