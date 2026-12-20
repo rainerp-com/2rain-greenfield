@@ -325,3 +325,36 @@ export function verificationRefusalSentence(code: unknown): string | null {
     ? VERIFICATION_REFUSAL_SENTENCES[code]!
     : null;
 }
+
+/**
+ * The refusal code of this family an error carries (its own, or its cleanup
+ * error's, `runThenCleanup`), with its sentence; null for any other error.
+ */
+export function explainVerificationRefusal(
+  error: unknown,
+): { readonly code: string; readonly sentence: string } | null {
+  for (const candidate of [
+    error,
+    (error as { cleanupError?: unknown } | null)?.cleanupError,
+  ]) {
+    const code = (candidate as { code?: unknown } | null)?.code;
+    const sentence = verificationRefusalSentence(code);
+    if (sentence) return { code: code as string, sentence };
+  }
+  return null;
+}
+
+/**
+ * Puts the sentence first in an error of this family (the Customize page
+ * shows the message); the detail stays after it. Returns the error.
+ */
+export function leadWithVerificationSentence<T>(error: T): T {
+  const explained = explainVerificationRefusal(error);
+  if (
+    explained &&
+    error instanceof Error &&
+    !error.message.startsWith(explained.sentence)
+  )
+    error.message = `${explained.sentence} Detail: ${error.message}`;
+  return error;
+}

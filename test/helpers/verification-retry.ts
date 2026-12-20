@@ -67,3 +67,28 @@ export function killChild(input: {
     child.on('exit', (code, signal) => resolve({ signal, code, output }));
   });
 }
+
+/**
+ * Records archived since `since` whose first change document is older than
+ * `createdBefore`: records that existed before the verification under test
+ * started (a person's records among them), as `recordId of type`.
+ */
+export async function archivedOlder(
+  pool: pg.Pool,
+  since: string,
+  createdBefore: string,
+): Promise<string[]> {
+  const { rows } = await pool.query<{ key: string }>(
+    `SELECT DISTINCT a.record_id || ' of ' || a.record_type AS key
+       FROM platform.trust_business_change_documents a
+       JOIN platform.trust_business_change_documents c
+         ON c.tenant_id = a.tenant_id AND c.environment_id = a.environment_id
+        AND c.record_type = a.record_type AND c.record_id = a.record_id
+        AND c.revision = 1
+      WHERE a.recorded_at >= $1::timestamptz AND a.changes @> ${ARCHIVED}
+        AND c.recorded_at < $2::timestamptz
+      ORDER BY 1`,
+    [since, createdBefore],
+  );
+  return rows.map((row) => row.key);
+}

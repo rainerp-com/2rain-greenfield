@@ -1,4 +1,5 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { leadWithVerificationSentence } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -3273,7 +3274,9 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
-        );
+        ).catch((error: unknown) => {
+          throw leadWithVerificationSentence(error);
+        });
         const preparationId = randomUUID() as MintedUuid;
         await withTrustedRequestTransaction(pool, actor, async (client) => {
           await authorize(client);
@@ -3306,7 +3309,9 @@ export class PostgresCustomizationService {
         this.options.writeInvariants,
         this.options.capabilityOperationExecutorFactories ?? [],
         this.connection.adminPool,
-      );
+      ).catch((error: unknown) => {
+        throw leadWithVerificationSentence(error);
+      });
       // The session, policy epoch and ownership are checked inside the
       // transaction that first makes this change visible to reviewers.
       await withTrustedRequestTransaction(pool, actor, async (client) => {
@@ -3447,7 +3452,9 @@ export class PostgresCustomizationService {
               'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
               error.message,
             );
-          throw error;
+          // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
+          // as a sentence that says what to do, its code kept.
+          throw leadWithVerificationSentence(error);
         });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.

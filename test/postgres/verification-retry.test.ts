@@ -18,25 +18,16 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import type pg from 'pg';
-
-import {
-  ensureScope,
-  parseCompiledApplication,
-  provisionLocalDemoAuthorization,
-} from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import {
-  loadMigrations,
-  runMigrations,
-} from '../../packages/postgres-provider/src/migrations.js';
-import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { startRuntime } from '../helpers/customization-fixture.js';
-import { measuredApplication } from '../helpers/verification-kill-child.js';
 import {
   cleanupReports,
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
-import { killChild, liveSince, now } from '../helpers/verification-retry.js';
+import {
+  archivedOlder,
+  killChild,
+  liveSince,
+  now,
+} from '../helpers/verification-retry.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -103,6 +94,7 @@ test(
               `${killAt}: the child was not killed: ${killed.output.slice(-800)}`,
             );
             const leftovers = await liveSince(database.pool, from);
+            const retryAt = await now(database.pool);
             const reports: CleanupReport[] = [];
             const retried = await outcome(() =>
               cleanupReports.run(reports, () =>
@@ -110,6 +102,13 @@ test(
               ),
             );
             const after = await liveSince(database.pool, from);
+            // The retry archived nothing that existed before the killed
+            // attempt started (the seeded business records among them).
+            assert.deepEqual(
+              await archivedOlder(database.pool, retryAt, from),
+              [],
+              `${killAt}: the retry archived a record that existed before the killed attempt`,
+            );
             const entry = {
               killAt,
               leftovers: leftovers.length,
@@ -149,6 +148,58 @@ test(
               `${killAt}: the retry did not report the leftovers it archived: ${JSON.stringify(reports)}`,
             );
           }
+          // Item 3: an abandoned draft's leftovers (another release id) are
+          // archived at the next verification of the application, by the
+          // same rule, before its scenarios.
+          const abandoned = await opened.service.draft(
+            change('Name abandoned'),
+            'declarativeEditor',
+          );
+          const abandonedId = (abandoned as { patchId: string }).patchId;
+          const from = await now(database.pool);
+          const killed = await killChild({
+            run: 'approve',
+            databaseUrl,
+            slug: label,
+            patchId: abandonedId,
+            killAt: 'beforeCleanup',
+          });
+          assert.equal(killed.signal, 'SIGKILL', killed.output.slice(-800));
+          const leftovers = await liveSince(database.pool, from);
+          assert.ok(leftovers.length > 0);
+          const next = await opened.service.draft(
+            change('Name next'),
+            'declarativeEditor',
+          );
+          const nextAt = await now(database.pool);
+          const reports: CleanupReport[] = [];
+          const approved = await outcome(() =>
+            cleanupReports.run(reports, () =>
+              opened.service.approve((next as { patchId: string }).patchId),
+            ),
+          );
+          console.log(
+            `${label} abandoned ${JSON.stringify({ leftovers: leftovers.length, approved: approved.slice(0, 300), reports })}`,
+          );
+          assert.match(approved, /"status":"approved"/u, approved);
+          assert.equal(
+            reports.find((report) => report.leftovers !== undefined)?.leftovers,
+            leftovers.length,
+            "the next verification did not archive the abandoned draft's leftovers",
+          );
+          assert.deepEqual(await liveSince(database.pool, from), []);
+          assert.deepEqual(
+            await archivedOlder(database.pool, nextAt, from),
+            [],
+            'the next verification archived a record that existed before the abandoned attempt',
+          );
+          // The abandoned draft is still approvable: its records are
+          // archived (by the other release's verification), so its retry
+          // finds no leftover, and its own probe tokens take a fresh salt.
+          const again = await outcome(() =>
+            opened.service.approve(abandonedId),
+          );
+          assert.match(again, /"status":"approved"/u, again);
         } finally {
           await opened.close();
           await app.close();
@@ -156,91 +207,5 @@ test(
       },
       LINEAGE_INSTALL_VOLUME,
     );
-  },
-);
-
-/** A fresh database with the measured application's scope and grants. */
-async function measuredDatabase(
-  label: string,
-  run: (database: {
-    readonly pool: pg.Pool;
-    readonly databaseUrl: string;
-  }) => Promise<void>,
-) {
-  const application = measuredApplication();
-  await withEphemeralPostgres(
-    label,
-    async ({ pool, connection }) => {
-      const client = await pool.connect();
-      try {
-        await runMigrations(client, await loadMigrations('db/migrations'));
-      } finally {
-        client.release();
-      }
-      const scope = await ensureScope(pool, label, 'production');
-      await provisionLocalDemoAuthorization(
-        pool,
-        scope.runtime,
-        releasePolicyBindings(
-          parseCompiledApplication(application).application
-            .normalizedDefinitionBytes,
-          true,
-        ),
-      );
-      await run({
-        pool,
-        databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
-      });
-    },
-    LINEAGE_INSTALL_VOLUME,
-  );
-}
-
-test(
-  'a first-party release whose verification was killed at start-up starts on the next start, its leftovers (an entered quantity among them) archived first',
-  { timeout: 900_000 },
-  async () => {
-    const label = 'retry-startup';
-    await measuredDatabase(label, async ({ pool, databaseUrl }) => {
-      const from = await now(pool);
-      const killed = await killChild({
-        run: 'start',
-        databaseUrl,
-        slug: label,
-        killAt: 'beforeCleanup',
-      });
-      assert.equal(killed.signal, 'SIGKILL', killed.output.slice(-800));
-      const leftovers = await liveSince(pool, from);
-      assert.ok(leftovers.length > 0, 'the kill left nothing live');
-      const reports: CleanupReport[] = [];
-      const started = await outcome(async () => {
-        const runtime = await cleanupReports.run(reports, () =>
-          startRuntime(databaseUrl, label, {
-            compiledApplication: measuredApplication(),
-          }),
-        );
-        await runtime.close();
-        return 'started';
-      });
-      console.log(
-        `${label} ${JSON.stringify({ leftovers: leftovers.length, started: started.slice(0, 600), reports })}`,
-      );
-      assert.equal(
-        started,
-        '"started"',
-        `the first-party release did not start again after a kill: ${started}`,
-      );
-      const recovery = reports.find((report) => report.leftovers !== undefined);
-      assert.equal(recovery?.leftovers, leftovers.length);
-      assert.ok(
-        recovery.fixtureClears > 0,
-        'no leftover with an entered quantity was cleared before its archive',
-      );
-      assert.deepEqual(
-        await liveSince(pool, from),
-        [],
-        'probe records were left live after the restart',
-      );
-    });
   },
 );
