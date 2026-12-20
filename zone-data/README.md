@@ -20,8 +20,15 @@ reads the Alpine `tzdata` package (2026f in `postgres:16.15-alpine3.24`).
    `icu/SHA256SUMS` with `sha256sum *.res > SHA256SUMS`.
 2. Move the PostgreSQL digest, everywhere it is pinned, to an image whose
    `tzdata` package carries the same release or a newer one.
-3. In `packages/postgres-provider/src/zone-data-guard.ts`, raise
-   `ZONE_DATA_RELEASE` and add the changed zone's instants to
-   `ZONE_DATA_PROBES`, with the offsets the new release gives.
+3. In `packages/postgres-provider/src/zone-data-guard.ts`, set
+   `ZONE_DATA_RELEASE` to the vendored release and `ZONE_DATA_FLOOR` to the
+   release that made the change, and add the changed zone's instants to
+   `ZONE_DATA_PROBES`, at dates where the old and new data differ, with the
+   offsets the new release gives.
 4. Run `test/unit/zone-data-guard.test.ts` and
    `test/postgres/zone-data-agreement.test.ts`.
+
+A demo database container created from an older image keeps that image (and
+its zone data) when `pnpm dev` restarts it; the server then refuses to start
+with the zone-data sentence. `pnpm --filter @north-star/api dev:reset`
+recreates it from the pinned image.
