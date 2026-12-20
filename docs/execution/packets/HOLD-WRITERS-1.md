@@ -1,13 +1,13 @@
 # HOLD-WRITERS-1 — Every way a record moves meets its stock hold as the by-hand press does
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0203 (provisional, next free). No permission, grant or reader rung. Critical: `db/migrations/**`, `inventory-posting-service.ts` (one refusal sentence). Joins shard postgres-132 (240 s before; this file alone measured 995 s in the sandbox, over the 480 s budget: integration should give it its own shard, which needs a suite script and the CI matrix).
+Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0203 (provisional, next free). No permission, grant or reader rung. Critical: `db/migrations/**`, `inventory-posting-service.ts` (one refusal sentence). Shard postgres-153 (wired by the review-fix commits below).
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** The by-hand press runs `requireNothingWaiting`, `applyLineStockHold`, calculations, then `rederiveHeaderLines` and `refreshOwnTotals` (`module-runtime-interpreter.ts` `#executeOperation`). The customer Decide door (`platform.contact_decide`, 0127) moves a record with its own UPDATE; its edge check (`contact_decision_edge`, twin `customerDecisionRefusal`) knew nothing of holds.
 - **Missing (review of batch 246).** H1: a customer Accept/Decline could be a hold, release, take-leave or reopen move, or feed a step-reading calculation. M1: a linked move did not re-derive B's lines. M2: a hold move held the lines before the value their quantity reads was set. M3: a line's own move could change the held quantity under a hold or a waiting slip. M5: a held take whose record is archived refused raw.
 - **Slice.** One shared check `customerDecisionStaffOnly` (canonical `line-stock.ts`) used by compile, apply and the Customize link form (no longer offers such moves); 0203 re-creates `contact_decision_edge` with the same two clause groups. M2/M3 checks at the end of `prepareMutationOnClient`, so the by-hand press, approved requests and linked moves all meet them. M1 in `#runLinkedMove`.
-- **Follow-ups (not built).** The Decide door learning to hold and release (owner ruling 1, next packet); M2's fuller fix (hold after the lines re-derive, ruling 2); the SQL edge has no `linkedSteps` clause (compile has it; pre-existing); M2 reads a quantity formula's direct header reads only (a quantity reading a line value that reads the header is not seen); L4, L6, L7, L8, L9 (listed below).
+- **Follow-ups (not built).** The Decide door learning to hold and release (owner ruling 1, next packet); M2's fuller fix (hold after the lines re-derive, ruling 2); the SQL edge has no `linkedSteps` clause (compile has it; pre-existing); L4, L6, L7, L8, L9 (listed below).
 
 ## Findings, one line each
 - **H1** refused at compile, apply and in SQL, sentence "A move that holds or releases stock, or that waits for a parts slip, is pressed by staff; a customer decision cannot make it." (and one for a calculation reading the step). Proven on PostgreSQL: the door's re-read returns no edge for Quick parts or Cancel, one for Done.
@@ -20,8 +20,16 @@ Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0
 - **Ruling 4** the hold card adds: "Lines added or raised while nothing is held are not held until the next move that holds."
 - **Listed, not built:** L4 (APPROVAL-COMPOSES-1 follow-up i), L5 (OWNER-SEAT-3), L6, L7, L8 (transient `NOWAIT` on a take), L9, L11 (moot).
 
-## Gates (lane)
-- See the final message of the lane for counts and SHAs (typecheck, eslint, prettier, unit files, PostgreSQL `test/postgres/hold-writers.test.ts`, `regen-shared --check`, schema snapshot).
+## Review-fix commits by another session (`d41a0ed5d`..`018907344`, on top of `c0cba52f0`)
+B1: a take-leave move blocks a customer decision only when it starts in a take step, and the door refuses while a slip waits (0203 grows `contact_decision_slip_waits` and replaces `contact_decide`). B2: the M2 check follows chained line values. An M1 provider-level PostgreSQL test (`hold-writers-linked-calculation.test.ts`), more controls, shard 153 in CI. This lane merged them (`git merge`, no rebase) and regenerated `db/schema.snapshot.json` for the grown 0203 (three definitions and one grant; the sandbox's collation swap of `attest_booking_approval` left out). This lane did not run their tests or controls.
+
+## Gates (lane, at `c0cba52f0`, before the review-fix commits)
+Node 22.23.5 (sandbox; repo pins 22.22.2), PostgreSQL 16.
+- Typecheck 0 errors; eslint and prettier clean on every touched file; `regen-shared --check` current; `db/schema.snapshot.json` regenerated (only the changed definition kept: the sandbox's collation swapped two unrelated overloads).
+- Unit: hold-writers 5/5, customer-decision-admission 2/2, fab-gaps-2 14/14, move-kind 16/16, linked-step-move 16/16, approval-composes 22/22, signature-slot-admission 9/9, signature-slot-form 18/18, signature-slot-customize 23/23, guard-move-customize 10/10, customization-two-stage-draft 9/9, ai-builder-parity 21/21, line-stock-hold 5/5. Architecture: expected-red-live-target 13/13, record-state-writers 10/10, repository-hygiene 12/13 (the matrix-lock timing test fails on the base too, sandbox).
+- PostgreSQL: hold-writers 5/5 (995 s; green again in each control's restored run), customer-link-decisions 30/30, linked-step-move 13/13, line-stock-hold 8/8.
+- Expected-red: HOLD-WRITERS-1 6/6 red as declared and restored; X14-CUSTOMER-LINKS-S3 six edge controls re-pointed from 0127 to 0203 (the live definition): validate OK, `x14-edge-approval-block` run red and restored, the other five not run.
+- Not run: `scripts/check-records.sh` (fails in the sandbox on a missing parent commit of the shallow clone); full CI (rides the batch).
 
 ## Controls (`test/evidence/HOLD-WRITERS-1.expected-red.json`, 6 entries)
 Compile stock refusal; compile calculation refusal; MOVE-KIND-1 L3 shown state; SQL edge clause (0203); M2 refusal; M3 refusal.
