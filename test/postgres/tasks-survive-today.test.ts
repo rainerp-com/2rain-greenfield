@@ -1316,6 +1316,182 @@ test(
         );
 
         await t.test(
+          'j. BATCH-249B: the journal frame of a counter sale measured against the 256 KB limit: 50 lines fit and finish once; the most lines the form admits (100) are over the limit and refused in plain words before anything is posted, never run without a journal',
+          async () => {
+            // Stock for 150 lines of one each.
+            const recordId = randomUUID();
+            const restock = await fixture.create(
+              'inventory_transaction',
+              {
+                effective_at: new Date().toISOString(),
+                reason_code: 'SETUP',
+                reason_narrative: 'Stock for the frame measurement',
+                type: `${ns}:option.inventory_transaction_type_adjustment`,
+                actor_id: 'tasks-survive',
+                recorded_at: new Date().toISOString(),
+                source_id: recordId,
+                source_type: 'inventoryTransaction',
+                state: `${ns}:option.inventory_transaction_state_draft`,
+              },
+              {},
+              true,
+              recordId,
+            );
+            await fixture.create(
+              'inventory_transaction_line',
+              {
+                from_location_id: null,
+                to_location_id: fixture.location,
+                item_id: fixture.item,
+                line_number: '1',
+                quantity: '150',
+                unit_id: 'EA',
+              },
+              { transaction: restock.recordId },
+            );
+            await fixture.invoke('inventory_transaction_post', {
+              recordId: restock.recordId,
+              expectedRevision: restock.revision,
+            });
+            const linesOrder = async (lines: number) => {
+              const order = (
+                await fixture.create('sales_order', {
+                  customer_party_id: fixture.customer,
+                  order_date: new Date().toISOString(),
+                  requested_date: null,
+                  currency: 'CAD',
+                  // The longest note the form admits.
+                  notes: 'N'.repeat(1000),
+                  ...shipTo,
+                })
+              ).recordId;
+              for (let line = 1; line <= lines; line++)
+                await fixture.create(
+                  'sales_order_line',
+                  {
+                    item_id: fixture.item,
+                    unit_id: 'EA',
+                    line_number: String(line),
+                    ordered_quantity: '1',
+                    unit_price: '12.5',
+                  },
+                  { order },
+                );
+              return order;
+            };
+            const reviewed = async (order: string) => {
+              const opened = await open(B.baseUrl, order);
+              assert.ok(opened.token, said(opened.started.html));
+              const review = await prepare(B.baseUrl, order, opened.token);
+              assert.doesNotMatch(
+                review.html,
+                /Enter at most/u,
+                'the form refused the lines',
+              );
+              return {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              };
+            };
+
+            // 50 lines: the first step is held so the journal is measured as
+            // written; then the Task finishes, once.
+            const fifty = await linesOrder(50);
+            const stock = await onHand();
+            const confirm = await reviewed(fifty);
+            await fixture.pool.query(`
+              CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
+              LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+              BEGIN PERFORM pg_advisory_xact_lock_shared(774414); RETURN NEW; END $$;
+              GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
+              CREATE TRIGGER tasks_survive_hold BEFORE INSERT ON platform.task_journal_steps
+                FOR EACH ROW WHEN (NEW.run = 0) EXECUTE FUNCTION public.tasks_survive_hold();`);
+            const holder = await fixture.pool.connect();
+            let confirming: Promise<{ status: number; html: string }>;
+            let measured: { frame: number; runs: number } | undefined;
+            try {
+              await holder.query('SELECT pg_advisory_lock(774414)');
+              let settled = false;
+              confirming = post(B.baseUrl, orderPath(fifty), confirm).finally(
+                () => {
+                  settled = true;
+                },
+              );
+              for (let i = 0; i < 1200 && !settled && !measured; i++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+                measured = (
+                  await fixture.pool.query<{ frame: number; runs: number }>(
+                    `SELECT octet_length(frame::text) + octet_length(run_labels::text) AS frame, run_count AS runs
+                       FROM platform.task_journals WHERE record_id = $1`,
+                    [fifty],
+                  )
+                ).rows[0];
+              }
+            } finally {
+              await holder.query('SELECT pg_advisory_unlock(774414)');
+              holder.release();
+              await fixture.pool.query(
+                `DROP TRIGGER tasks_survive_hold ON platform.task_journal_steps;
+                 DROP FUNCTION public.tasks_survive_hold();`,
+              );
+            }
+            const done = await confirming;
+            assert.ok(measured, `no journal for 50 lines: ${said(done.html)}`);
+            t.diagnostic(
+              `a 50-line counter sale (1000-character note): frame and labels ${String(measured.frame)} bytes of 262144 (${String(Math.round(measured.frame / 50))} per line), ${String(measured.runs)} steps`,
+            );
+            assert.ok(measured.frame <= 262144);
+            assert.match(
+              done.html,
+              /Counter sale: take payment: done/u,
+              said(done.html),
+            );
+            const sale = await books(fifty);
+            assert.equal(sale.state, 'sales_order_released');
+            assert.equal(sale.reserved.length, 50);
+            assert.equal(sale.shipments, 1);
+            assert.deepEqual(sale.payments, [units('625')]);
+            assert.equal(await onHand(), stock - units('50'));
+
+            // 100 lines, the most the form admits: over the limit. Refused at
+            // Confirm in plain words; nothing is posted and no journal stays.
+            const hundred = await linesOrder(100);
+            const before = await books(hundred);
+            const hundredStock = await onHand();
+            const refused = await post(
+              B.baseUrl,
+              orderPath(hundred),
+              await reviewed(hundred),
+            );
+            t.diagnostic(`a 100-line counter sale: "${said(refused.html)}"`);
+            assert.deepEqual(
+              await books(hundred),
+              before,
+              'a Task over the journal limit posted a step',
+            );
+            assert.match(
+              said(refused.html),
+              /This task is too large to keep its progress safe\. Confirm fewer lines at a time\. What you entered is kept\./u,
+            );
+            assert.doesNotMatch(refused.html, /: done/u);
+            assert.equal(before.reserved.length, 0);
+            assert.equal(await onHand(), hundredStock);
+            assert.equal(
+              (
+                await fixture.pool.query(
+                  'SELECT 1 FROM platform.task_journals WHERE record_id = $1',
+                  [hundred],
+                )
+              ).rowCount,
+              0,
+              'a refused Task left a journal',
+            );
+          },
+        );
+
+        await t.test(
           "g. an oversized and a refused journal write leave no typed value in the PostgreSQL log or in the server processes' output",
           async () => {
             const marker = `TYPED-${String(Date.now())}-VALUE`;
