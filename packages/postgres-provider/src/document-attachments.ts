@@ -85,6 +85,7 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { holdBusinessWriteFence } from './write-fence.js';
+import { customerDecisionsHeldBySlip } from './line-stock-guard.js';
 import {
   sealVerdicts,
   trustedKeys,
@@ -225,9 +226,24 @@ export class PostgresDocumentGateway implements DocumentGateway {
             ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
+        // HOLD-EDIT-1 (orchestrator ruling 3b): why a customer's decision
+        // is refused while a slip waits, in plain words for staff.
+        const { storage } = await this.release(view.release.releaseId);
+        const notices = storage
+          ? await customerDecisionsHeldBySlip(
+              c,
+              storage,
+              view.projections.operation.payload,
+              links,
+              record.entity.entityId,
+              record.recordId,
+              record.scope,
+            )
+          : [];
         return {
           commands,
           events: events.rows.map((e) => ({ ...e, at: e.at.toISOString() })),
+          ...(notices.length && { notices }),
         };
       },
     );

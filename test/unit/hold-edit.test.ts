@@ -38,6 +38,7 @@ import {
   rederiveHoldsForMeanings,
 } from '../../packages/customization/src/apply/move-meaning.js';
 import * as handyman from '../helpers/handyman-discovery-steps.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   applyCustomizationPatches,
   compileCustomizationCandidate,
@@ -715,6 +716,36 @@ test('review H2: the same two changes published one after the other are refused 
   clean(c);
 });
 
+test('orchestrator ruling 5: an upgrade replays the members in order over the base, so the remembered steps are derived again the same way and the second change is refused at replay too', () => {
+  // No other writer exists to check here: a draft made on an older release
+  // is refused as stale when it is approved ("draft it again", no rebase);
+  // there is no joining of two drafts (two members of one draft are the
+  // H2 case above); an import template is an authoring channel through
+  // the same draft path.
+  const parse = (change: unknown) => {
+    const parsed = parseCustomizationPatch(change);
+    assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+    return (parsed as { patch: CustomizationPatch }).patch;
+  };
+  const submitHolds = edit([{ action: 'Submit', does: 'holds' }]);
+  const chain = [...requestedDeclared(), submitHolds];
+  const replayed = replayCustomizationPatches(base(), chain.map(parse));
+  assert.equal(replayed.status, 'applied', JSON.stringify(replayed));
+  const authored = (replayed as { authored: Authored }).authored;
+  assert.deepEqual(holdOf(authored), holdOf(applied(chain)));
+  assert.ok(holdOf(authored).inFlight, 'the replay remembers Requested');
+  clean(authored);
+  const refused = replayCustomizationPatches(base(), [
+    ...chain.map(parse),
+    parse(edit([{ action: 'Start', does: 'leaves' }])),
+  ]);
+  assert.notEqual(refused.status, 'applied');
+  assert.match(
+    JSON.stringify(refused),
+    /already at Requested may hold nothing there/u,
+  );
+});
+
 test('review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold', () => {
   const declared = [
     hostChange(),
@@ -1053,35 +1084,33 @@ test('review B1 (orchestrator ruling 2), walkthrough shape: the handyman Job wit
       (decide.purpose as Row).declineOperationId as string,
     ),
   );
+  const newStep = {
+    kind: 'extendLifecycle',
+    entity: job,
+    states: [{ label: 'Waiting for parts', role: 'attention' }],
+    transitions: [
+      { label: 'Wait for parts', from: 'In progress', to: 'Waiting for parts' },
+      { label: 'Parts arrived', from: 'Waiting for parts', to: 'In progress' },
+    ],
+  };
   const grown = applyCustomizationPatches(
     handyman.base,
     [
       ...chain,
-      (
-        parseCustomizationPatch({
-          kind: 'extendLifecycle',
-          entity: job,
-          states: [{ label: 'Waiting for parts', role: 'attention' }],
-          transitions: [
-            {
-              label: 'Wait for parts',
-              from: 'In progress',
-              to: 'Waiting for parts',
-            },
-            {
-              label: 'Parts arrived',
-              from: 'Waiting for parts',
-              to: 'In progress',
-            },
-          ],
-        }) as { patch: CustomizationPatch }
-      ).patch,
+      (parseCustomizationPatch(newStep) as { patch: CustomizationPatch }).patch,
     ],
     undefined,
     true,
   );
   assert.equal(grown.status, 'applied', JSON.stringify(grown));
   clean((grown as { authored: Authored }).authored);
+  // The same chain replayed by an upgrade (review B1: "decide link, lines
+  // take stock at steps, later a new step" must not stop at the third).
+  const replayed = replayCustomizationPatches(handyman.base, [
+    ...chain,
+    (parseCustomizationPatch(newStep) as { patch: CustomizationPatch }).patch,
+  ]);
+  assert.equal(replayed.status, 'applied', JSON.stringify(replayed));
 });
 
 test('review L4: a cancelling move named as leaving held stock is refused in plain words', () => {

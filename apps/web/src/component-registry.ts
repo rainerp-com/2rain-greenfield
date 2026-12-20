@@ -392,6 +392,8 @@ export type SurfaceDataRenderState =
       readonly documentsUploads?: boolean;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
+      /** HOLD-EDIT-1: why a customer's decision is refused now. */
+      readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
       readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
@@ -593,7 +595,11 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           context.data?.status === 'READY'
             ? context.data.contactEvents
             : undefined;
-        if (!events?.length) return '';
+        const notices =
+          context.data?.status === 'READY'
+            ? (context.data.contactNotices ?? [])
+            : [];
+        if (!events?.length && !notices.length) return '';
         const labels: Record<string, string> = {
           'enroll-start': 'Enrollment started',
           enroll: 'Passkey enrolled',
@@ -606,8 +612,12 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
           refuse: 'Access refused',
         };
         return (
-          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2><ol>' +
-          events
+          '<section class="panel data-panel" aria-label="Customer access"><h2>Customer access</h2>' +
+          notices
+            .map((notice) => `<p role="note">${escapeHtml(notice)}</p>`)
+            .join('') +
+          '<ol>' +
+          (events ?? [])
             .map(
               (e) =>
                 `<li>${escapeHtml(labels[e.event] ?? e.event)} · <time>${escapeHtml(e.at)}</time> · ${escapeHtml(e.actorLabel ?? e.actor)}${e.version ? ' · Version ' + escapeHtml(e.version) : ''}</li>`,

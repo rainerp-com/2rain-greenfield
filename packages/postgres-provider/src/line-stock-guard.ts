@@ -475,3 +475,76 @@ export async function requireNothingWaiting(
     );
   }
 }
+
+/**
+ * HOLD-EDIT-1 (orchestrator ruling 3b): what staff read on the record when a
+ * customer's decision on a link is refused because a slip waits. The door
+ * (platform.contact_decide, migration 0203) refuses a move out of the take
+ * steps while a slip or return of the record is Ready, as a staff press is
+ * refused, and records only "Access refused"; this is the plain reason, for
+ * each decided move the release lists as leaving the take steps while one
+ * waits. Read under the record's own share lock, without a write.
+ */
+export async function customerDecisionsHeldBySlip(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  links: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly purpose: {
+      readonly kind: string;
+      readonly approveOperationId?: string;
+      readonly declineOperationId?: string;
+    };
+  }[],
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<readonly string[]> {
+  const notices: string[] = [];
+  const bindings = frozenLineStockBindings(catalog);
+  if (!bindings.length) return notices;
+  const storage = new LineStockStorage(target);
+  for (const link of links) {
+    if (link.entityId !== entityId || link.purpose.kind !== 'decide') continue;
+    for (const [choice, operationId] of [
+      ['approve', link.purpose.approveOperationId],
+      ['decline', link.purpose.declineOperationId],
+    ] as const) {
+      for (const { operationId: take, binding } of bindings) {
+        if (
+          operationId === undefined ||
+          binding.host.entity !== entityId ||
+          !(binding.host.takeIn?.leaveMoves.includes(operationId) ?? false)
+        )
+          continue;
+        const waiting = await waitingSlipNames(
+          client,
+          storage,
+          lineStockMachines(catalog, take, binding),
+          binding,
+          recordId,
+          company,
+        );
+        if (waiting.length)
+          notices.push(
+            customerDecisionHeldBySlip(
+              link.label,
+              choice,
+              binding.noun,
+              waiting[0]!,
+            ),
+          );
+      }
+    }
+  }
+  return notices;
+}
+export const customerDecisionHeldBySlip = (
+  link: string,
+  choice: 'approve' | 'decline',
+  noun: string,
+  slip: string,
+) =>
+  `${link}: the customer cannot ${choice} while ${noun} slip ${slip} is waiting, and a customer who tries is refused. Take or discard the slip, then the customer can decide.`;
