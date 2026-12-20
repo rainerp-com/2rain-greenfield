@@ -75,6 +75,7 @@ test("G01 closed: the repair business's own Invoice uses the rental business's I
     undefined,
     true,
   );
+  assert.equal(applied.status, 'refused');
   assert.equal(
     (applied as { code: string }).code,
     'CUSTOMIZE_RECORD_TYPE_EXISTS',
@@ -92,13 +93,21 @@ test("G01 closed: the repair business's own Invoice uses the rental business's I
     report!.parts.filter((p) => p.part === 'rule').map((p) => p.name),
     ['declareLifecycle', 'declareOpenItem', 'declareOpenItemPosting'],
   );
+  // The recorded change is the one added member plus its stored report
+  // (owner ruling 3); the members the shards publish are unchanged.
   const index = composed.kept.indexOf('repair:H35');
   assert.deepEqual(composed.chain[index], {
-    kind: 'addLink',
-    entity: 'northstar.app:entity.custom_invoice',
-    label: 'Job',
-    target: 'northstar.app:entity.custom_job',
-    required: false,
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_invoice',
+        label: 'Job',
+        target: 'northstar.app:entity.custom_job',
+        required: false,
+      },
+    ],
+    reuseReport: composed.reused['repair:H35'],
   });
 });
 

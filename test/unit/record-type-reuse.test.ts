@@ -22,8 +22,15 @@ import {
   resolveRecordTypeReuse,
   type CustomizationPatch,
   type RecordTypeReuse,
+  describeReuseReport,
+  type ReuseReport,
 } from '../../packages/customization/src/index.js';
 import { base } from '../helpers/rental-discovery-steps.js';
+import {
+  renderCustomizeScreen,
+  reuseFromForm,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 
 const NS = 'northstar.app';
 const ent = (l: string) => `${NS}:entity.custom_${l}`;
@@ -490,4 +497,725 @@ test('the AI drafter proposes the same reuse choice through the same change set,
     ).change.patches.map((m) => m.kind),
     ['addRecordType', 'addField', 'addLink'],
   );
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes (VERDICT REVISE bf645ee5f): H1-H4, M1-M6.
+// ---------------------------------------------------------------------------
+
+const chainOf = (...patches: unknown[]): CustomizationPatch[] => [
+  parse(patches.length === 1 ? patches[0] : { kind: 'changeSet', patches }),
+];
+const listView = (label: string, columns: string[]) => ({
+  kind: 'saveListView',
+  surface: `${NS}:surface.custom_invoice_list`,
+  label,
+  columns,
+  sort: [],
+  filters: [],
+});
+const resolveOn = (
+  on: CustomizationPatch[],
+  patches: unknown[],
+  reuse?: RecordTypeReuse[],
+) =>
+  resolveRecordTypeReuse({
+    namespace: NS,
+    chain: on,
+    change: parse({ kind: 'changeSet', patches, ...(reuse && { reuse }) }),
+  });
+const lines = (label: string) => ({
+  kind: 'addLineTable',
+  entity: ent('invoice'),
+  label,
+  fields: [
+    { label: 'Item', type: 'text' },
+    { label: 'Quantity', type: 'decimal', scale: 2 },
+  ],
+});
+const reportOf = (r: unknown) =>
+  (
+    r as {
+      report: {
+        parts: { part: string; name: string; outcome: string; to?: string }[];
+      }[];
+    }
+  ).report[0]!.parts;
+const membersOf = (r: unknown) =>
+  (r as { change: { patches: Record<string, unknown>[] } }).change.patches;
+const messageOf = (r: unknown) => (r as { message?: string }).message ?? '';
+const plainInvoice = () => invoice('Invoice', invoiceFields.slice(0, 2));
+/** A new incoming type whose link points at a line table by its identity. */
+const pointAt = (lineEntity: string) => [
+  job('Work card'),
+  {
+    kind: 'addLink',
+    entity: ent('work_card'),
+    label: 'Invoice line',
+    target: lineEntity,
+  },
+];
+
+test('H1: a first line table is <type>_lines whatever its label; an added table and every reference land on the right lines', () => {
+  // A's Invoice: first table "Charges" (custom_invoice_lines).
+  const on = chainOf(plainInvoice(), lines('Charges'));
+  // B's Invoice: first table "Items" (its own custom_invoice_lines).
+  const resolved = resolveOn(
+    on,
+    [plainInvoice(), lines('Items'), ...pointAt(ent('invoice_lines'))],
+    [useInvoice()],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  assert.deepEqual(
+    reportOf(resolved).find((p) => p.part === 'lineTable'),
+    {
+      part: 'lineTable',
+      name: 'Items',
+      outcome: 'added',
+      to: ent('invoice_items'),
+      toLabel: 'Items',
+    },
+  );
+  const link = membersOf(resolved).find((m) => m.label === 'Invoice line')!;
+  assert.equal(
+    link.target,
+    ent('invoice_items'),
+    "a reference landed on the existing first table's lines",
+  );
+  const applied = applyCustomizationPatches(base, [
+    ...on,
+    (resolved as { change: CustomizationPatch }).change,
+  ]);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 600),
+  );
+});
+
+test('H1: leaving out a first line table refuses a reference to it by name', () => {
+  const on = chainOf(plainInvoice(), lines('Charges'));
+  const refused = resolveOn(
+    on,
+    [plainInvoice(), lines('Items'), ...pointAt(ent('invoice_lines'))],
+    [
+      useInvoice([
+        { part: 'lineTable', name: 'Items', choice: { kind: 'leaveOut' } },
+      ]),
+    ],
+  );
+  assert.equal(
+    refused.status,
+    'refused',
+    'a reference to left-out lines was bound to the existing lines',
+  );
+  assert.match(
+    messageOf(refused),
+    /refers to .*entity\.custom_invoice_lines, which was left out/u,
+  );
+});
+
+test('H1: the same lines at another position map to the existing table, not to the existing first one', () => {
+  // A's Invoice: "Charges" first, "Items" second (custom_invoice_items).
+  const on = chainOf(plainInvoice(), lines('Charges'), lines('Items'));
+  const resolved = resolveOn(
+    on,
+    [plainInvoice(), lines('Items'), ...pointAt(ent('invoice_lines'))],
+    [useInvoice()],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  assert.equal(
+    reportOf(resolved).find((p) => p.part === 'lineTable')?.to,
+    ent('invoice_items'),
+  );
+  assert.equal(
+    membersOf(resolved).find((m) => m.label === 'Invoice line')!.target,
+    ent('invoice_items'),
+  );
+});
+
+/** A: Job and Invoice, the Invoice links to A's Job. */
+const jobAndInvoice = () =>
+  chainOf(job(), plainInvoice(), {
+    kind: 'addLink',
+    entity: ent('invoice'),
+    label: 'Job',
+    target: ent('job'),
+  });
+
+test('H2: share the Invoice and keep both Jobs: the link to Job is compared with the Job it will really point at', () => {
+  const incoming = [
+    job(),
+    plainInvoice(),
+    {
+      kind: 'addLink',
+      entity: ent('invoice'),
+      label: 'Job',
+      target: ent('job'),
+    },
+  ];
+  const choice = (parts?: Parameters<typeof useInvoice>[0]) => [
+    {
+      incoming: 'Job',
+      use: { kind: 'keepBoth' as const, label: 'Service job' },
+    },
+    useInvoice(parts),
+  ];
+  const refused = resolveOn(jobAndInvoice(), incoming, choice());
+  assert.equal(
+    refused.status,
+    'refused',
+    "a link to the kept Job was judged the same as the existing link to A's Job",
+  );
+  assert.match(messageOf(refused), /link Job \(target differs/u);
+  const added = resolveOn(
+    jobAndInvoice(),
+    incoming,
+    choice([
+      {
+        part: 'link',
+        name: 'Job',
+        choice: { kind: 'add', label: 'Service job' },
+      },
+    ]),
+  );
+  assert.equal(added.status, 'resolved', JSON.stringify(added));
+  const link = membersOf(added).find((m) => m.kind === 'addLink')!;
+  assert.equal(link.target, ent('service_job'));
+  assert.equal(link.entity, ent('invoice'));
+});
+
+test('H2: two types both shared: a link renamed through the other choice is the same link', () => {
+  const resolved = resolveOn(
+    jobAndInvoice(),
+    [
+      job('Work order'),
+      invoice('Invoice', [
+        ...invoiceFields.slice(0, 2),
+        { label: 'Notes', type: 'longText' },
+      ]),
+      {
+        kind: 'addLink',
+        entity: ent('invoice'),
+        label: 'Job',
+        target: ent('work_order'),
+      },
+    ],
+    [
+      { incoming: 'Work order', use: { kind: 'existing', entity: ent('job') } },
+      useInvoice(),
+    ],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  const invoiceReport = (
+    resolved as {
+      report: {
+        incoming: string;
+        parts: { part: string; outcome: string }[];
+      }[];
+    }
+  ).report.find((r) => r.incoming === 'Invoice')!;
+  assert.equal(
+    invoiceReport.parts.find((p) => p.part === 'link')?.outcome,
+    'same',
+  );
+});
+
+const approvalLifecycle = () => ({
+  kind: 'declareLifecycle',
+  entity: ent('invoice'),
+  initial: 'Draft',
+  states: [{ label: 'Draft' }, { label: 'Open' }, { label: 'Void' }],
+  transitions: [
+    { label: 'Issue', from: 'Draft', to: 'Open' },
+    { label: 'Cancel', from: 'Open', to: 'Void' },
+  ],
+});
+const approval = (action: string, extra: object = {}) => ({
+  kind: 'requireApproval',
+  entity: ent('invoice'),
+  action,
+  ...extra,
+});
+
+test('H3: two approvals on one type are two rules; one that takes an approval off is never applied unlisted', () => {
+  const on = chainOf(
+    plainInvoice(),
+    approvalLifecycle(),
+    approval('Issue'),
+    approval('Cancel'),
+  );
+  const refused = resolveOn(
+    on,
+    [
+      plainInvoice(),
+      approvalLifecycle(),
+      approval('Issue', { required: false }),
+      approval('Cancel'),
+    ],
+    [useInvoice()],
+  );
+  assert.equal(
+    refused.status,
+    'refused',
+    'the approval on Issue was taken off unlisted',
+  );
+  assert.match(
+    messageOf(refused),
+    /rule requireApproval "Issue" \(differs from Invoice's requireApproval "Issue"/u,
+  );
+  // Leaving it out: both are listed, the same one as already there.
+  const left = resolveOn(
+    on,
+    [
+      plainInvoice(),
+      approvalLifecycle(),
+      approval('Issue', { required: false }),
+      approval('Cancel'),
+    ],
+    [
+      useInvoice([
+        {
+          part: 'rule',
+          name: 'requireApproval "Issue"',
+          choice: { kind: 'leaveOut' },
+        },
+      ]),
+    ],
+  );
+  assert.equal(left.status, 'refused'); // nothing left to add
+  assert.match(messageOf(left), /nothing to add/u);
+});
+
+test('H3: a rule the existing type lacks is an explicit question naming the change; taking an approval off is never defaulted', () => {
+  const on = chainOf(plainInvoice(), approvalLifecycle(), approval('Cancel'));
+  const incoming = [
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Notes', type: 'longText' },
+    ]),
+    approvalLifecycle(),
+    approval('Issue', { required: false }),
+  ];
+  const asked = resolveOn(on, incoming, [useInvoice()]);
+  assert.equal(
+    asked.status,
+    'refused',
+    'a rule changing the existing Invoice was applied by default',
+  );
+  assert.match(
+    messageOf(asked),
+    /takes the approval on "Issue" off on the existing Invoice, for everyone using it/u,
+  );
+  const applied = resolveOn(on, incoming, [
+    useInvoice([
+      {
+        part: 'rule',
+        name: 'requireApproval "Issue"',
+        choice: { kind: 'add' },
+      },
+    ]),
+  ]);
+  assert.equal(applied.status, 'resolved', JSON.stringify(applied));
+  assert.deepEqual(
+    reportOf(applied).find((p) => p.name === 'requireApproval "Issue"'),
+    {
+      part: 'rule',
+      name: 'requireApproval "Issue"',
+      outcome: 'added',
+      reasons: [
+        'takes the approval on "Issue" off on the existing Invoice (the owner\'s choice)',
+      ],
+    },
+  );
+});
+
+test('H4: the report names what each part became, is recorded with the change, and is shown with targets', async () => {
+  const on = chainOf(
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Gross weight', type: 'quantity', scale: 2, unit: 'kg' },
+    ]),
+  );
+  const resolved = resolveOn(
+    on,
+    [
+      invoice('Invoice', [
+        ...invoiceFields.slice(0, 2),
+        { label: 'Net weight', type: 'quantity', scale: 2, unit: 'kg' },
+        { label: 'Notes', type: 'longText' },
+      ]),
+      job(),
+    ],
+    [
+      useInvoice([
+        {
+          part: 'field',
+          name: 'Net weight',
+          choice: { kind: 'map', to: fld('invoice_gross_weight') },
+        },
+      ]),
+    ],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  const change = (resolved as { change: CustomizationPatch }).change;
+  // Recorded with the change: it parses, and apply ignores it.
+  const again = parse(change);
+  assert.deepEqual(
+    (again as { reuseReport?: unknown }).reuseReport,
+    (resolved as { report: unknown }).report,
+  );
+  // A sent-in report alongside a choice is refused by the parser.
+  assert.equal(
+    parseCustomizationPatch({
+      ...(change as object),
+      reuse: [useInvoice()],
+    }).status,
+    'invalid',
+  );
+  const lines = describeReuseReport(
+    (resolved as { report: ReuseReport[] }).report,
+  );
+  assert.equal(
+    lines[0]!.heading,
+    `Incoming Invoice uses the existing record type Invoice (${ent('invoice')})`,
+  );
+  assert.ok(
+    lines[0]!.lines.includes(
+      `field Net weight: mapped onto Gross weight (${fld('invoice_gross_weight')})`,
+    ),
+    `the report does not say what Net weight became: ${lines[0]!.lines.join(' | ')}`,
+  );
+  // The review page reached from the status list shows the stored report.
+  const service = {
+    reviewChange: () =>
+      Promise.resolve({
+        status: 'drafted',
+        patchId: 'p1',
+        renderedDiff: 'diff',
+        reuse: (resolved as { report: ReuseReport[] }).report,
+      }),
+    targets: () => Promise.resolve({}),
+  } as unknown as CustomizeScreenService;
+  const page = await renderCustomizeScreen(service, 'http://local/?customize', {
+    action: 'reviewChange',
+    patchId: 'p1',
+  });
+  assert.match(page.html, /mapped onto Gross weight/u);
+  assert.match(page.html, /uses the existing record type Invoice/u);
+});
+
+test('H4/ruling 1: the owner makes the choice by hand: the sharing form offers per type and per part, and its answers are the reuse choice', async () => {
+  const proposals = proposeRecordTypeReuse({
+    namespace: NS,
+    chain,
+    change: parse({ kind: 'changeSet', patches: businessB() }),
+  });
+  let drafted: unknown;
+  const service = {
+    proposeRecordTypeReuse: () => Promise.resolve(proposals),
+    draft: (input: unknown) => {
+      drafted = input;
+      return Promise.resolve({ status: 'refused', code: 'X', message: 'stop' });
+    },
+    targets: () => Promise.resolve({}),
+  } as unknown as CustomizeScreenService;
+  const form = await renderCustomizeScreen(service, 'http://local/?customize', {
+    action: 'shareImport',
+    change: JSON.stringify({ kind: 'changeSet', patches: businessB() }),
+  });
+  assert.match(form.html, /data-customize-form="shareDraft"/u);
+  assert.match(form.html, /Use the existing Invoice/u);
+  assert.match(form.html, /Keep both/u);
+  assert.match(form.html, /Map onto Weight/u);
+  const answers = reuseFromForm({
+    'incoming:0': 'Invoice',
+    'entity:0': ent('invoice'),
+    'use:0': 'existing',
+    'part:0:0': JSON.stringify({ part: 'field', name: 'Notes' }),
+    'choice:0:0': 'leaveOut',
+  });
+  assert.deepEqual(answers, [
+    useInvoice([
+      { part: 'field', name: 'Notes', choice: { kind: 'leaveOut' } },
+    ]),
+  ]);
+  await renderCustomizeScreen(service, 'http://local/?customize', {
+    action: 'shareDraft',
+    change: JSON.stringify({ kind: 'changeSet', patches: businessB() }),
+    'incoming:0': 'Invoice',
+    'entity:0': ent('invoice'),
+    'use:0': 'keepBoth',
+    'keep:0': 'Repair invoice',
+  });
+  assert.deepEqual((drafted as { reuse: unknown }).reuse, [
+    { incoming: 'Invoice', use: { kind: 'keepBoth', label: 'Repair invoice' } },
+  ]);
+});
+
+test('M1: a member the comparison does not understand is refused by name, cannot be applied, and can be left out', () => {
+  const on = chainOf(
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Status', type: 'choice', options: ['Open', 'Paid'] },
+    ]),
+  );
+  const incoming = [
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Status', type: 'choice', options: ['Open', 'Paid'] },
+      { label: 'Notes', type: 'longText' },
+    ]),
+    listView('Unpaid', [fld('invoice_name')]),
+  ];
+  const refused = resolveOn(on, incoming, [useInvoice()]);
+  assert.equal(refused.status, 'refused');
+  assert.match(
+    messageOf(refused),
+    /rule saveListView "Unpaid" \(the sharing check does not compare saveListView/u,
+  );
+  const forced = resolveOn(on, incoming, [
+    useInvoice([
+      { part: 'rule', name: 'saveListView "Unpaid"', choice: { kind: 'add' } },
+    ]),
+  ]);
+  assert.equal(
+    forced.status,
+    'refused',
+    'a member that was not compared was applied onto the existing type',
+  );
+  const left = resolveOn(on, incoming, [
+    useInvoice([
+      {
+        part: 'rule',
+        name: 'saveListView "Unpaid"',
+        choice: { kind: 'leaveOut' },
+      },
+    ]),
+  ]);
+  assert.equal(left.status, 'resolved', JSON.stringify(left));
+  assert.ok(
+    reportOf(left).some(
+      (p) => p.name === 'saveListView "Unpaid"' && p.outcome === 'leftOut',
+    ),
+  );
+  // An identical member already in the chain is the same, and dropped.
+  const same = resolveOn(
+    chainOf(
+      invoice('Invoice', [
+        ...invoiceFields.slice(0, 2),
+        { label: 'Status', type: 'choice', options: ['Open', 'Paid'] },
+      ]),
+      incoming[1],
+    ),
+    incoming,
+    [useInvoice()],
+  );
+  assert.equal(same.status, 'resolved', JSON.stringify(same));
+});
+
+test('M2: a currency read by label follows the mapping; reading a left-out field is refused', () => {
+  const on = chainOf(invoice('Invoice', invoiceFields.slice(0, 1)));
+  const withTotal = [invoice('Invoice', invoiceFields.slice(0, 3))];
+  const refused = resolveOn(on, withTotal, [
+    useInvoice([
+      { part: 'field', name: 'Currency', choice: { kind: 'leaveOut' } },
+    ]),
+  ]);
+  assert.equal(
+    refused.status,
+    'refused',
+    "Total silently read the existing type's currency",
+  );
+  assert.match(
+    messageOf(refused),
+    /field Total \(reads its currency from Currency, which was left out/u,
+  );
+  const renamed = resolveOn(on, withTotal, [
+    useInvoice([
+      {
+        part: 'field',
+        name: 'Currency',
+        choice: { kind: 'add', label: 'Billing currency' },
+      },
+    ]),
+  ]);
+  assert.equal(renamed.status, 'resolved', JSON.stringify(renamed));
+  const total = membersOf(renamed).find(
+    (m) => (m.field as { label?: string } | undefined)?.label === 'Total',
+  )!;
+  assert.deepEqual((total.field as { currency: unknown }).currency, {
+    kind: 'stored',
+    fieldLabel: 'Billing currency',
+  });
+});
+
+test('M2: rules bound to a left-out lifecycle are refused', () => {
+  const on = chainOf(
+    plainInvoice(),
+    lifecycle(ent('invoice'), ['Draft', 'Sent']),
+  );
+  const refused = resolveOn(
+    on,
+    [plainInvoice(), lifecycle(ent('invoice')), approval('Issue')],
+    [
+      useInvoice([
+        {
+          part: 'rule',
+          name: 'declareLifecycle',
+          choice: { kind: 'leaveOut' },
+        },
+        {
+          part: 'rule',
+          name: 'requireApproval "Issue"',
+          choice: { kind: 'add' },
+        },
+      ]),
+    ],
+  );
+  assert.equal(refused.status, 'refused');
+  assert.match(messageOf(refused), /which was left out: leave this out too/u);
+});
+
+test('M3: an existing field is compared in its current form (a later choice counts)', () => {
+  const on = chainOf(
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Status', type: 'choice', options: ['Open', 'Paid'] },
+    ]),
+    { kind: 'addChoice', enumField: fld('invoice_status'), option: 'Disputed' },
+  );
+  const resolved = resolveOn(
+    on,
+    [
+      invoice('Invoice', [
+        ...invoiceFields.slice(0, 2),
+        {
+          label: 'Status',
+          type: 'choice',
+          options: ['Open', 'Paid', 'Disputed'],
+        },
+        { label: 'Notes', type: 'longText' },
+      ]),
+    ],
+    [useInvoice()],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  assert.equal(
+    reportOf(resolved).find((p) => p.name === 'Status')?.outcome,
+    'same',
+  );
+});
+
+test('M4: a missing required field is a question; added, it is optional and says so', () => {
+  const on = chainOf(plainInvoice());
+  const incoming = [
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'PO number', type: 'text', required: true },
+    ]),
+  ];
+  const refused = resolveOn(on, incoming, [useInvoice()]);
+  assert.equal(
+    refused.status,
+    'refused',
+    'a required field was added to the existing type without a question',
+  );
+  assert.match(messageOf(refused), /field PO number \(required here/u);
+  const added = resolveOn(on, incoming, [
+    useInvoice([{ part: 'field', name: 'PO number', choice: { kind: 'add' } }]),
+  ]);
+  assert.equal(added.status, 'resolved', JSON.stringify(added));
+  const field = membersOf(added)[0]!.field as { required?: boolean };
+  assert.equal(field.required, undefined);
+  assert.deepEqual(
+    reportOf(added).find((p) => p.name === 'PO number')?.reasons,
+    ['added as optional'],
+  );
+});
+
+test('M5: a choice naming no part, a part chosen twice, a type chosen twice and two fields onto one are refused', () => {
+  const misspelled = resolveOf(businessB(), [
+    useInvoice([
+      { part: 'field', name: 'Wieght', choice: { kind: 'leaveOut' } },
+    ]),
+  ]);
+  assert.equal(
+    misspelled.status,
+    'refused',
+    'a misspelled leave-out was ignored',
+  );
+  assert.match(
+    messageOf(misspelled),
+    /field Wieght \(this incoming Invoice has no field with that name/u,
+  );
+  const twice = resolveOf(businessB(), [useInvoice(), useInvoice()]);
+  assert.match(messageOf(twice), /chosen twice/u);
+  const onto = resolveOf(
+    businessB('Invoice', []).map((m) =>
+      (m as { label?: string }).label === 'Invoice' &&
+      (m as { kind: string }).kind === 'addRecordType'
+        ? invoice('Invoice', [
+            ...invoiceFields,
+            { label: 'Net weight', type: 'quantity', scale: 2, unit: 'kg' },
+          ])
+        : m,
+    ),
+    [
+      useInvoice([
+        {
+          part: 'field',
+          name: 'Net weight',
+          choice: { kind: 'map', to: fld('invoice_weight') },
+        },
+      ]),
+    ],
+  );
+  assert.equal(
+    onto.status,
+    'refused',
+    'two incoming fields became one existing field',
+  );
+  assert.match(messageOf(onto), /two incoming fields cannot become one/u);
+});
+
+test('M6: keep both maps every own identity exactly, even beside a longer-named type', () => {
+  const on = chainOf(
+    plainInvoice(),
+    invoice('Invoice batch', [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'No', type: 'text' },
+    ]),
+  );
+  const resolved = resolveOn(
+    on,
+    [
+      invoice('Invoice', [
+        ...invoiceFields.slice(0, 2),
+        { label: 'Batch no', type: 'text' },
+      ]),
+      job(),
+      {
+        kind: 'addLink',
+        entity: ent('job'),
+        label: 'Invoice',
+        target: ent('invoice'),
+      },
+      listView('By batch', [fld('invoice_batch_no')]),
+    ],
+    [
+      {
+        incoming: 'Invoice',
+        use: { kind: 'keepBoth', label: 'Repair invoice' },
+      },
+    ],
+  );
+  assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
+  const view = membersOf(resolved).find((m) => m.kind === 'saveListView')!;
+  assert.deepEqual(
+    view.columns,
+    [fld('repair_invoice_batch_no')],
+    "a kept-both field reference was left on the existing Invoice batch's field",
+  );
+  assert.equal(view.surface, `${NS}:surface.custom_repair_invoice_list`);
 });
