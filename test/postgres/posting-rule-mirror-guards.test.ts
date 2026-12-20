@@ -48,6 +48,7 @@ import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { installableOpenItems } from '../helpers/open-item-fixture.js';
 import {
   ASSET_BUY,
+  ASSET_SALE,
   endedTotalPatches,
   endedTotalRule,
   forfeitMember,
@@ -389,7 +390,7 @@ async function proof(
         depositor,
       )
     )[0]!.c.map((c) => `${c.entryId}:${c.lineNumber}`);
-  const register = (source: string, record: string) =>
+  const register = (source: string, record: string, entityId = ASSET_BUY) =>
     refusal(
       trusted(
         'SELECT platform.fixed_asset_register($1,$2,$3) AS r',
@@ -397,7 +398,7 @@ async function proof(
           COMPANY,
           randomUUID(),
           JSON.stringify({
-            entityId: ASSET_BUY,
+            entityId,
             recordId: record,
             sourceEntryId: source,
             sourceLineNumber: 1,
@@ -626,6 +627,24 @@ async function proof(
     await register(withdrawnMirror!.entryId, withdrawn),
     /fixedAsset\.costLineRefused/u,
     'a rule mirror was registered as an asset',
+  );
+  // Review L-2 (BATCH-249C): a rule that CREDITS a fixed asset; its mirror's
+  // first line DEBITS it, and only the rule-mirror clause says it never stands.
+  const sold = await created('asset_sale', {
+    name: 'Sale',
+    currency: 'CAD',
+    sold_on: '2026-12-11',
+    cost: '300',
+  });
+  assert.equal(await stepOf('asset_sale', 'approve', sold), 'succeeded');
+  assert.equal(await stepOf('asset_sale', 'cancel', sold), 'succeeded');
+  const [salePost, saleMirror] = await entriesOf(sold);
+  assert.deepEqual(salePost!.lines[0], ['1500', 'C', '30000']);
+  assert.deepEqual(saleMirror!.lines[0], ['1500', 'D', '30000']);
+  assert.match(
+    await register(saleMirror!.entryId, sold, ASSET_SALE),
+    /fixedAsset\.costLineRefused/u,
+    'a rule mirror that debits a fixed asset was registered (review L-2)',
   );
 
   // M1 (narrowed by BATCH-249C): an ended rule holds only what it really posted.

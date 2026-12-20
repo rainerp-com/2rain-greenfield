@@ -377,11 +377,16 @@ export const handoffStep = (move: string) => ({
  *   amount; "Cancel" posts the exact mirror.
  * - An asset purchase: "Approve" debits a fixed asset and credits an accrued
  *   liability for its cost; "Cancel" posts the exact mirror.
+ * - An asset sale (BATCH-249C, POSTING-RULES-2 review L-2): "Approve"
+ *   CREDITS a fixed asset (its first line) and debits an accrued liability;
+ *   "Cancel" posts the exact mirror, whose first line DEBITS the fixed asset.
  */
 export const CASH_SALE = entity('cash_sale');
 export const cashSale = (local: string) => field(`cash_sale_${local}`);
 export const ASSET_BUY = entity('asset_purchase');
 export const assetBuy = (local: string) => field(`asset_purchase_${local}`);
+export const ASSET_SALE = entity('asset_sale');
+export const assetSale = (local: string) => field(`asset_sale_${local}`);
 
 export const mirrorGuardPatches = [
   {
@@ -419,6 +424,27 @@ export const mirrorGuardPatches = [
   {
     kind: 'declareLifecycle',
     entity: ASSET_BUY,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Approved' }, { label: 'Cancelled' }],
+    transitions: [
+      { label: 'Approve', from: 'Draft', to: 'Approved' },
+      { label: 'Cancel', from: 'Approved', to: 'Cancelled' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Asset sale',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Sold on', type: 'date', required: true },
+      { label: 'Cost', ...money, required: true },
+    ],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ASSET_SALE,
     initial: 'Draft',
     states: [{ label: 'Draft' }, { label: 'Approved' }, { label: 'Cancelled' }],
     transitions: [
@@ -476,15 +502,40 @@ export const mirrorGuardPatches = [
       },
     ],
   },
+  {
+    kind: 'addPostingRule',
+    schemaVersion: 'v6',
+    entity: ASSET_SALE,
+    postStep: step('asset_sale_approve'),
+    reverseStep: step('asset_sale_cancel'),
+    dateField: assetSale('sold_on'),
+    currencyField: assetSale('currency'),
+    legs: [
+      {
+        legId: 'disposed',
+        side: 'credit',
+        roleId: role('fixed_asset'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: assetSale('cost') },
+      },
+      {
+        legId: 'settled',
+        side: 'debit',
+        roleId: role('accrued_liability'),
+        scope: 'header',
+        amount: { kind: 'field', fieldId: assetSale('cost') },
+      },
+    ],
+  },
 ];
 
 /**
  * POSTING-RULES-2 (batch-246 review M1): a Job ticket whose "Total" is a
  * stored total of its lines' amounts, posted by a rule (Dr expense / Cr
  * accrued liability, the Total, on "Post") that the owner has ENDED. A
- * ticket that took "Post" stays held: a line edit that would rewrite the
- * Total is refused by the platform's frozen-value derivation, as for a
- * posted document.
+ * ticket that takes "Post" posts nothing and is not held (BATCH-249C: an
+ * ended rule holds only a record it really posted), so a line edit
+ * rewrites the Total.
  */
 export const JOB_TICKET = entity('job_ticket');
 export const JOB_TICKET_LINES = entity('job_ticket_lines');
