@@ -204,6 +204,9 @@ test(
               [laneField(`${type}_lines`, 'name')]: 'Part',
               [laneField(`${type}_lines`, 'count')]: '1',
               [laneField(`${type}_lines`, 'unit_price')]: '100',
+              ...(type === 'joint_job'
+                ? { [laneField('joint_job_lines', 'tier')]: '1' }
+                : {}),
               ...values,
             },
             relations: { [laneParent(type)]: recordId },
