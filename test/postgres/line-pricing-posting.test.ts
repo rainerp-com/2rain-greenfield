@@ -356,14 +356,22 @@ test(
             assert.deepEqual(await ledger(), posted, `${kind}: retry`);
 
             // An issued document's lines refuse every edit, so no rule
-            // input (or rule) can re-price them.
+            // input (or rule) can re-price them. An edit that would change
+            // an amount is refused first by the platform's posted rule, by
+            // name (UNIVERSAL-CALCULATIONS-2 S4, CALCULATIONS-JOINT-1); one
+            // that changes no amount is refused by the line's own guard.
+            const editLine = (name: string, value: string) =>
+              world.invoke(`custom_${kind}_lines_update`, {
+                recordId: lines[0]!.recordId,
+                expectedRevision: lines[0]!.revision,
+                patch: { [field(`${kind}_lines_${name}`)]: value },
+              });
+            await assert.rejects(() => editLine('percent_off', '50'), {
+              code: 'MODULE_POSTED_AMOUNT_FROZEN',
+              subjectId: field(`${kind}_lines_amount`),
+            });
             await assert.rejects(
-              () =>
-                world.invoke(`custom_${kind}_lines_update`, {
-                  recordId: lines[0]!.recordId,
-                  expectedRevision: lines[0]!.revision,
-                  patch: { [field(`${kind}_lines_percent_off`)]: '50' },
-                }),
+              () => editLine('item', 'renamed'),
               /precondition does not hold on the parent image/u,
             );
             assert.deepEqual(
