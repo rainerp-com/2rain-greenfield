@@ -741,6 +741,12 @@ export type StaffReviewSubmit = (
   confirmed?: StaffPreviewConfirmation,
 ) => Promise<unknown>;
 
+/** Review r2 R4: the sentence a screen shows in place of "Send for review". */
+export type StaffReviewWithheld = (
+  patchId: string,
+  actor: TrustedRequestContext,
+) => Promise<string | null>;
+
 export interface StaffPreviewBase {
   /** The server snapshot that authorized a required line reference. */
   readonly policyEpoch?: string;
@@ -3640,12 +3646,7 @@ export class PostgresCustomizationService {
       (record.channel !== 'visualBuilder' && !confirmed)
     )
       throw unavailable();
-    if (
-      this.options.storageReviewsOff &&
-      storageElements(
-        (await this.#loadRelease(actor, record.resultingReleaseId)).compiled,
-      ).length > 0
-    )
+    if (await this.#storageReviewWithheld(actor, record))
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_STORAGE_REVIEWS_OFF',
         STAFF_STORAGE_REVIEWS_OFF,
@@ -3706,6 +3707,38 @@ export class PostgresCustomizationService {
     const requestId = rows?.[0]?.staff_request_customize_review;
     if (!requestId) throw unavailable();
     return { status: 'requested', requestId };
+  }
+
+  /**
+   * STAFF-APPROVAL-MERGE-1 (review r2 R4): with storage reviews off, a saved
+   * change that adds storage is not offered for review; the screen shows this
+   * sentence in place of "Send for review". Null when it may be sent (the
+   * press is still checked by `requestStaffReview`).
+   */
+  async staffReviewWithheld(
+    patchId: string,
+    actor: TrustedRequestContext,
+  ): Promise<string | null> {
+    if (!this.options.storageReviewsOff || !isStaffRequest(actor)) return null;
+    await this.#context(actor);
+    const record = await this.#patch(actor, patchId).catch(() => null);
+    if (!record) return null;
+    return (await this.#storageReviewWithheld(actor, record))
+      ? STAFF_STORAGE_REVIEWS_OFF
+      : null;
+  }
+
+  /** Ruling 4: the one test of "storage reviews are off for this change". */
+  async #storageReviewWithheld(
+    actor: TrustedRequestContext,
+    record: { readonly resultingReleaseId: MintedUuid },
+  ): Promise<boolean> {
+    return (
+      this.options.storageReviewsOff === true &&
+      storageElements(
+        (await this.#loadRelease(actor, record.resultingReleaseId)).compiled,
+      ).length > 0
+    );
   }
 
   /** STAFF-DRAFTS-1 (review R4): the author's own request, read through SQL. */
@@ -4118,16 +4151,29 @@ export class PostgresCustomizationService {
       if (withoutStorage && record.kind !== 'saveStaffRole')
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
-      // Another storage plan in flight, or an orphan nobody owns, blocks.
-      const competing = await admin.query(
-        `SELECT 1 FROM north_star_internal.module_storage_generations g
-          WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
-            AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
-            AND (g.state<>'PREPARED' OR g.expires_at > clock_timestamp()) LIMIT 1`,
-        [context.tenantId, context.environmentId, active.releaseId],
+      // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
+      // inserting function would return that is known now is asked now,
+      // before any storage is staged: storage staged and then refused stays
+      // in its table and blocks every other storage change. Another storage
+      // plan in flight, or an orphan nobody owns, is the SQL clause's
+      // ANOTHER_REVIEW_PENDING (review r2 R2: the TypeScript duplicate that
+      // asked it here first is gone; this is the only place it is asked
+      // before staging, and it is asked where that check stood).
+      const [asked] = await call<{ refusal: string | null }>(
+        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
+        [request.request_id, request.claim_token, !withoutStorage],
       );
-      if (!withoutStorage && competing.rowCount)
-        return 'ANOTHER_REVIEW_PENDING';
+      if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
+        return asked.refusal;
+      if (asked?.refusal) {
+        if (
+          !(STAFF_REVIEW_REFUSAL_CODES as readonly string[]).includes(
+            asked.refusal,
+          )
+        )
+          throw new Error('the review pre-check returned ' + asked.refusal);
+        return asked.refusal as StaffReviewRefusalCode;
+      }
       try {
         await assertStoredComputationsOnEmptyTables(
           full.adminPool,
@@ -4147,25 +4193,6 @@ export class PostgresCustomizationService {
         rows[row] = values;
       };
       const preparationId = randomUUID() as MintedUuid;
-      // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
-      // inserting function would return that is known now is asked now,
-      // before any storage is staged: storage staged and then refused stays
-      // in its table and blocks every other storage change.
-      const [asked] = await call<{ refusal: string | null }>(
-        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
-        [request.request_id, request.claim_token, !withoutStorage],
-      );
-      if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
-        return asked.refusal;
-      if (asked?.refusal) {
-        if (
-          !(STAFF_REVIEW_REFUSAL_CODES as readonly string[]).includes(
-            asked.refusal,
-          )
-        )
-          throw new Error('the review pre-check returned ' + asked.refusal);
-        return asked.refusal as StaffReviewRefusalCode;
-      }
       let prepared:
         | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
         | undefined;

@@ -247,9 +247,9 @@
     },
     {
       "name": "storage-reviews-off-by-default",
-      "claim": "With the ERP's default drafting setting (no-storage) a change that adds storage is not sent for review, until packet STORAGE-RETIRE-1 removes the residual of storage refused after staging (orchestrator ruling 4).",
+      "claim": "With the ERP's default drafting setting (no-storage) a change that adds storage is neither offered for review nor sent, until packet STORAGE-RETIRE-1 removes the residual of storage refused after staging (orchestrator ruling 4).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      this.options.storageReviewsOff &&\n",
+      "original": "      this.options.storageReviewsOff === true &&\n",
       "replacement": "      false &&\n",
       "test": {
         "files": ["test/postgres/staff-storage-refusal.test.ts"]
@@ -259,6 +259,11 @@
           "file": "test/postgres/staff-storage-refusal.test.ts",
           "name": "a storage change refused before staging leaves nothing behind; an upgrade never stages beside a waiting field; the post-staging residual is explicit",
           "expected": "a change that adds storage was sent for review with storage reviews off"
+        },
+        {
+          "file": "test/postgres/staff-storage-refusal.test.ts",
+          "name": "with storage reviews off by default, a new field is not offered for review and an old press reads why on the normal page",
+          "expected": "a change that adds storage was offered for review with storage reviews off"
         }
       ]
     }

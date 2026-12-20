@@ -380,6 +380,10 @@ export type SurfaceDataRenderState =
           readonly label: string;
         };
         readonly outcome?: 'saved' | 'reused' | 'submitted';
+        /** Review r2 R4: why "Send for review" sent nothing. */
+        readonly reviewRefusal?: string;
+        /** Review r2 R4: shown in place of "Send for review". */
+        readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
       };
@@ -2267,6 +2271,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     offer,
     reviewOffer,
     outcome,
+    reviewRefusal,
+    reviewWithheld,
     refund,
     activationGiveUps = [],
     role,
@@ -2637,6 +2643,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
       const notices = givenUp + stillWaiting + notReady + requests + settings;
+      // Review r2 R4: a refused "Send for review" says why, on this page.
+      if (reviewRefusal !== undefined)
+        return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review</h2><p>${escapeHtml(reviewRefusal)}</p><p>Nothing was sent; the saved draft is kept.</p></section>`;
+      const withheld =
+        reviewWithheld !== undefined
+          ? `<p class="panel" role="note" data-review-withheld>${escapeHtml(reviewWithheld)}</p>`
+          : '';
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2644,7 +2657,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>${withheld}`;
       }
       return (
         notices +

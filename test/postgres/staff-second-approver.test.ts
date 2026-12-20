@@ -455,8 +455,19 @@ test('the owner names a second approver, who approves a platform upgrade the own
           'the runtime login can still put an upgrade in front of reviewers',
         );
         assert.deepEqual(await review.activations({ release }), []);
-        // A second pass stages nothing new (same upgrade, pointer and fence).
-        assert.deepEqual(await review.activations({ release }), []);
+        // A second pass stages nothing new (same upgrade, pointer and fence),
+        // and reports nothing: the one staged decision is found, not refused
+        // (review r2 R3: what the pass reported is what the owner reads).
+        const secondPass: unknown[] = [];
+        assert.deepEqual(
+          await review.activations({ release, staged: secondPass }),
+          [],
+        );
+        assert.deepEqual(
+          secondPass,
+          [],
+          'the second pass did not find the one staged decision of this upgrade',
+        );
         const staged = (
           await pool.query<{ preparation_id: MintedUuid }>(
             `SELECT p.preparation_id FROM platform.release_activation_preparations p

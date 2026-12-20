@@ -142,6 +142,11 @@ export interface BrowserStaffFixture {
   debts?: DebtLedger;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
+    /**
+     * Review r2 R4: true makes the screens offer "Send for review" as a page
+     * rendered before storage reviews were turned off did (an old press).
+     */
+    offerWithheldReviews?: boolean;
     onClose: (close: () => Promise<void>) => void;
     verifier: pg.Pool;
     runtime: pg.Pool;
@@ -242,6 +247,11 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
+     * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
+     */
+    storageReviews?: false;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -490,6 +500,7 @@ export async function withStaffBrowser<T>(
                 authored.package.packageId,
               ),
             },
+            options.storageReviews === false ? { storageReviews: false } : {},
           );
           cleanup.push(() => drafts.close());
           // Observe the exact diff returned by the first real save, without
@@ -571,6 +582,10 @@ export async function withStaffBrowser<T>(
             ...drafts.drafting,
             draftStaffPreview,
             requestStaffReview: requestAndPrepare,
+            staffReviewWithheld: async (...args) =>
+              review?.offerWithheldReviews
+                ? null
+                : drafts.drafting.staffReviewWithheld(...args),
           };
           review = {
             databaseUrl: db,

@@ -13,8 +13,13 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type {
   PostgresCustomizationService,
   StaffReviewSubmit,
+  StaffReviewWithheld,
 } from './customization-service.js';
-import { submitConfirmed } from './staff-refund-draft.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  submitConfirmed,
+} from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -346,6 +351,8 @@ export function staffFieldPreview(
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
     /**
      * STAFF-APPROVAL-MERGE-1 (ruling 4): the author's own review requests,
      * shown on every drafting screen (field, refund and role share it).
@@ -893,13 +900,16 @@ export function staffFieldPreview(
                 ? ('reused' as const)
                 : ('saved' as const);
               if (!submit) return status;
-              return {
+              return staffReviewOffer(
                 status,
-                reviewToken:
+                outcome.patchId,
+                context,
+                drafts.withheld,
+                () =>
                   outcome.patchId +
                   '.' +
                   signature(outcome.patchId).toString('hex'),
-              };
+              );
             }
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
@@ -943,6 +953,8 @@ export function staffFieldPreview(
                   error.code === 'CUSTOMIZE_DRAFT_STALE'
                 )
                   return 'stale' as const;
+                const notSent = staffReviewNotSent(error);
+                if (notSent) return notSent;
                 throw error;
               }
             },

@@ -4330,6 +4330,43 @@ test('a saved or reused field offers a separate review form only when a token is
   });
 });
 
+// STAFF-APPROVAL-MERGE-1 (review r2 R4): a refused "Send for review" and a
+// change storage reviews leave out are both said on the normal page, escaped.
+test('the drafting banner says why a change was not sent and why it is not offered for review', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const shared = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      label: 'Dock note',
+      invalid: false,
+    };
+    const refused = component('draftBanner', {
+      ...shared,
+      reviewRefusal: 'This change adds storage <and> is not sent.',
+    });
+    assert.match(
+      refused,
+      /<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review<\/h2><p>This change adds storage &lt;and&gt; is not sent\.<\/p>/u,
+    );
+    assert.match(refused, /Nothing was sent; the saved draft is kept\./u);
+    assert.doesNotMatch(refused, /Sent for review|Draft saved/u);
+    const withheld = { ...shared, reviewWithheld: 'Storage <reviews> are off.' };
+    for (const outcome of ['saved', 'reused'] as const) {
+      const banner = component('draftBanner', { ...withheld, outcome });
+      assert.match(
+        banner,
+        /<p class="panel" role="note" data-review-withheld>Storage &lt;reviews&gt; are off\.<\/p>/u,
+      );
+      assert.doesNotMatch(
+        component('properties', { ...withheld, outcome }),
+        /previewReview|Send for review/u,
+      );
+    }
+  });
+});
+
 // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): every drafting
 // screen's banner tells the author where each of their review requests
 // stands, escaped, apart from the owner's activation notices.

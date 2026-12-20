@@ -355,8 +355,15 @@ type FieldDraftOutcome =
   | 'reused'
   | 'stale'
   | 'refused'
-  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
-type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
+  // Review r2 R4: storage reviews are off for this change; say so instead.
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+// Review r2 R4: a refused "Send for review" shows its sentence on the page.
+type FieldReviewOutcome =
+  | 'submitted'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'notSent'; readonly message: string };
 type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
@@ -2564,7 +2571,18 @@ async function renderSurfaceRuntimeWithDataInContext(
     const outcome = typeof result === 'string' ? result : result.status;
     if (outcome === 'stale')
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
-    if (
+    if (typeof result === 'object' && result.status === 'notSent') {
+      // Review r2 R4: nothing was sent; the author reads why on this page.
+      if (reads.preview.review === undefined)
+        return renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        });
+      data = {
+        ...data,
+        fieldPreview: { ...data.fieldPreview, reviewRefusal: result.message },
+      };
+      statusCode = 409;
+    } else if (
       (outcome !== 'saved' &&
         outcome !== 'reused' &&
         outcome !== 'submitted') ||
@@ -2573,19 +2591,23 @@ async function renderSurfaceRuntimeWithDataInContext(
       return renderApplicationDiagnostic(403, {
         code: 'OPERATION_PERMISSION_DENIED',
       });
-    data = {
-      ...data,
-      fieldPreview: {
-        ...data.fieldPreview,
-        outcome,
-        ...(typeof result === 'object' && {
-          reviewOffer: {
-            token: result.reviewToken,
-            label: reads.preview.label,
-          },
-        }),
-      },
-    };
+    else
+      data = {
+        ...data,
+        fieldPreview: {
+          ...data.fieldPreview,
+          outcome,
+          ...(typeof result === 'object' &&
+            'reviewToken' in result && {
+              reviewOffer: {
+                token: result.reviewToken,
+                label: reads.preview.label,
+              },
+            }),
+          ...(typeof result === 'object' &&
+            'withheld' in result && { reviewWithheld: result.withheld }),
+        },
+      };
   }
   return renderSelectedSurface(
     view,
