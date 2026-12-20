@@ -441,7 +441,32 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
           const decide = (input: ImmutableJsonValue = Object.freeze({})) =>
             authorizeCurrentPolicy(policy, view, permissionId, input);
 
+          // Ordered so each check runs before anything that could hide the
+          // next one's failure (a closed read, a restored grant).
+          // A withdrawal before the invocation began: refused, as today.
+          await grant(true);
+          await withInvocationDecisionRead(view, async () => {
+            assert.equal(
+              (await decide()).decision,
+              'DENY',
+              'a withdrawn grant was read as live',
+            );
+          });
+
+          // Each invocation reads again: nothing is carried to the next.
+          const carried =
+            "the next invocation was answered from the previous one's read";
+          await grant(false);
+          await withInvocationDecisionRead(view, async () => {
+            assert.equal((await decide()).decision, 'ALLOW', carried);
+          });
+          await grant(true);
+          await withInvocationDecisionRead(view, async () => {
+            assert.equal((await decide()).decision, 'DENY', carried);
+          });
+
           // A decision outside any invocation: today's per-decision read.
+          await grant(false);
           const single = await decide();
           assert.equal(single.decision, 'ALLOW');
           // Before the door: one read for every decision, taken at the first.
@@ -471,29 +496,6 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
             'a decision after the door was answered from the read before it',
           );
           assert.notEqual(afterDoor.policyVersion, before[0]!.policyVersion);
-
-          // A withdrawal before the invocation began: refused, as today.
-          await withInvocationDecisionRead(view, async () => {
-            assert.equal(
-              (await decide()).decision,
-              'DENY',
-              'a withdrawn grant was read as live',
-            );
-          });
-
-          // Each invocation reads again: nothing is carried to the next.
-          await grant(false);
-          await withInvocationDecisionRead(view, async () => {
-            assert.equal((await decide()).decision, 'ALLOW');
-          });
-          await grant(true);
-          await withInvocationDecisionRead(view, async () => {
-            assert.equal(
-              (await decide()).decision,
-              'DENY',
-              "the next invocation was answered from the previous one's read",
-            );
-          });
 
           // Inside a page's read snapshot, an invocation's read is live: a
           // grant the snapshot still shows, withdrawn since, is refused.
