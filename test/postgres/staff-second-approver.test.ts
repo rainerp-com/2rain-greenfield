@@ -646,12 +646,12 @@ test('the owner names a second approver, who approves a platform upgrade the own
               [tenantId, environmentId],
             )
           ).rows[0]!.n;
-        const before = await allPreparations();
+        const preparedBefore = await allPreparations();
         const olderStaged: { code?: string }[] = [];
         assert.deepEqual(await review.activations({ staged: olderStaged }), []);
         assert.equal(
           await allPreparations(),
-          before,
+          preparedBefore,
           'an older release worker staged a downgrade',
         );
         assert.deepEqual(
