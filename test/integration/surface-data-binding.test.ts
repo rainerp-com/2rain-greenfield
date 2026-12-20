@@ -5,6 +5,7 @@ import {
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
 import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
+import { visibleText } from '../helpers/visible-text.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -2096,6 +2097,28 @@ for (const [name, failure, shown] of [
       'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
     ),
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+  ],
+  [
+    // POSTED-FREEZE-1: the freeze of an issued value says its sentence.
+    'the freeze of an issued value',
+    Object.assign(
+      new Error(
+        '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+      ),
+      {
+        name: 'ModuleRuntimeInterpreterError',
+        code: 'MODULE_POSTED_VALUE_FROZEN',
+      },
+    ),
+    '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+  ],
+  [
+    'another interpreter refusal in words',
+    Object.assign(new Error('Another record already uses this.'), {
+      name: 'ModuleRuntimeInterpreterError',
+      code: 'MODULE_UNIQUE_VIOLATION',
+    }),
+    null,
   ],
   [
     'a refusal named only by a key',
@@ -13107,7 +13130,7 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
           ...match[2]!.matchAll(
             /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
           ),
-        ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '')]),
+        ].map((cell) => [cell[1]!, visibleText(cell[2]!)]),
       ),
     }));
   const reads = (queryLocal: string) =>
@@ -14647,7 +14670,7 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
             'u',
           ).exec(itemPage.html)?.[1] ?? ''
         ).matchAll(/<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu),
-      ].map((match) => [match[1]!, match[2]!.replace(/<[^>]+>/gu, '')]),
+      ].map((match) => [match[1]!, visibleText(match[2]!)]),
     );
   assert.deepEqual(stockRow(mainStock), {
     Location: 'WH-1',

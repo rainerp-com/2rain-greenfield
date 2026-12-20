@@ -17,6 +17,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   pressed the Task on, its own lines, the Task's label and fixed limits:
  *   things the person was already shown.
  *
+ * - POSTED-FREEZE-1: the freeze of an issued or posted value
+ *   (`MODULE_POSTED_VALUE_FROZEN`). The interpreter writes it from one
+ *   template: the field's label (of the record the person pressed on), the
+ *   word issued or posted, and the fixed way to correct it. No value, no ID.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -59,6 +64,11 @@ export function plainRefusalSentence(error: unknown): string | null {
   )
     return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_POSTED_VALUE_FROZEN'
+  )
     return message;
   return null;
 }

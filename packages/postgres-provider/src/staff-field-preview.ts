@@ -509,7 +509,8 @@ export function staffFieldPreview(
         );
         if (rows.length !== 1) return null;
         // BATCH-248A: HARDEN-1's named give-ups, the waits and staging
-        // refusals, and STAFF-APPROVAL-MERGE-1's request lines share a list.
+        // refusals, STAFF-APPROVAL-MERGE-1's request lines and (BATCH-248B)
+        // SOLE-OWNER-APPROVAL-1's own-approved changes share a list.
         const givenUp: StaffBannerNotice[] = [
           ...(await activationGiveUps(client, context, view.pointer.fence)),
           ...(await activationWaits(client, context, view.pointer.fence)),

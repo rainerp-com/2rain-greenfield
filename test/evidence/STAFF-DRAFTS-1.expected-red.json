@@ -94,7 +94,7 @@
     },
     {
       "name": "worker-trusts-runtime-admission",
-      "claim": "The staff worker refuses a candidate release that the runtime login verified and admitted itself, because activation does not re-run verification (review R6). Since STAFF-APPROVAL-MERGE-1 (review B2) the worker verifies the candidate itself until it has recorded its own admission, so an admission row proves nothing.",
+      "claim": "The staff worker refuses a candidate release that the runtime login verified and admitted itself, because activation does not re-run verification (review R6). Since STAFF-APPROVAL-MERGE-1 (review B2) the worker verifies the candidate itself until it has recorded its own admission, so an admission row proves nothing: a worker that skips its own verification writes no witness, and the inserting function refuses the very first review.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
       "replacement": "          ensureReleaseAdmitted\n",
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/staff-review-requests.test.ts",
           "name": "signed-in authors request reviews on the runtime login and only the staff worker makes them visible to reviewers",
-          "expected": "the worker trusted a candidate the runtime login admitted"
+          "expected": "the worker did not verify the candidate itself, so the inserting function found no witness for its evidence"
         }
       ]
     },

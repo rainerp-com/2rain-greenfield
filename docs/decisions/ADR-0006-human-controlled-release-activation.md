@@ -129,7 +129,7 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   departures, and Customize's change history marks the change "approved by
   its own author; nobody else checked it" for everybody who may open
   Customize; `self_approved` still means what it says.
-- **No wait (owner, 2026-12-20).** An owner can remove the only other approver
+- **No wait (default until the owner rules).** An owner can remove the only other approver
   and approve their own design at once; that is recorded, named on the own
   approval, and not blocked. A waiting time, if ever wanted, is one constant
   beside `staff_approver_departures`, the one place that answers who stopped

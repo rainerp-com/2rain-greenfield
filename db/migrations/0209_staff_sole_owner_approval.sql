@@ -1,6 +1,6 @@
 -- SOLE-OWNER-APPROVAL-1 (ADR-0006 amendment; owner decision 2026-12-20, in the
 -- owner's words: "Allow sole owner"). One exception to the maker check (0092
--- staff_release_target, fed by 0204 staff_release_terms), no wider:
+-- staff_release_target, fed by 0207 staff_release_terms), no wider:
 --  1. The author may approve their own DESIGN (a `customize` decision on
 --     Customize patches all authored by them, no platform upgrade) when, at
 --     the moment of the decision, they hold this tenant's
@@ -220,7 +220,7 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_design_approvers(uuid,uuid,uuid
 CREATE TRIGGER zzz_staff_own_approval BEFORE INSERT ON platform.release_approvals
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_own_approval();
 
--- 0205's verifier body. One change: a `customize` decision whose signed terms
+-- 0208's verifier body. One change: a `customize` decision whose signed terms
 -- carried `ownApproval` and that the verifier now refuses (a second approver
 -- appeared, the seat was lost) is recorded as terminally not applied, with
 -- the reason, instead of being retried until it expires.
@@ -298,12 +298,12 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     INTO verifier_action USING proof,facts;
   RETURN facts || jsonb_build_object('verifierAction',verifier_action); END $$;
 
--- 0204's status read, answering rule 7 with the same function: whether
+-- 0207's status read, answering rule 7 with the same function: whether
 -- another person could approve this request's design now, whether its author
 -- may approve it themself, whether it was approved as their own, and (ruling
 -- 3) the sentence when only people re-enrolling keep the owner from it. The
 -- return type grows by three columns, so the function is re-created with its
--- 0204 grant, unchanged. Everything else is 0204's body.
+-- 0207 grant, unchanged. Everything else is 0207's body.
 DROP FUNCTION platform.staff_review_request_status(uuid,uuid,bytea,uuid);
 CREATE FUNCTION platform.staff_review_request_status(t uuid,e uuid,handle bytea,requested uuid)
 RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,refusal_detail text,

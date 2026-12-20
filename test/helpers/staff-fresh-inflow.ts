@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleText } from './visible-text.js';
 import { randomUUID } from 'node:crypto';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -350,7 +351,7 @@ export async function staffFreshInflow(
         ...row[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((m) => [m[1]!, visibleText(m[2]!).trim()]),
     );
     for (const [label, value] of Object.entries({
       'On order': onOrder,

@@ -150,8 +150,8 @@
       "name": "author-reviews-own-design",
       "claim": "The author of a submitted design, even with membership and approver eligibility, cannot open a review of it, so no self-approved attempt exists for the activation worker to pick up.",
       "file": "db/migrations/0209_staff_sole_owner_approval.sql",
-      "original": "IF item->>'maker'=p::text OR EXISTS",
-      "replacement": "IF false AND EXISTS",
+      "original": "        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
+      "replacement": "        NULL; END IF; END IF; END IF;",
       "test": {
         "files": ["test/postgres/staff-owner-activation.test.ts"],
         "namePattern": "independently approved owner design goes live"
