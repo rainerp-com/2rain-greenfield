@@ -19,7 +19,7 @@ import {
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {
   assertEnrolledAuthor,
-  passkeyPlanningSession,
+  ownerOnlySession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
@@ -46,7 +46,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
   const debts = new DebtLedger();
   await withStaffBrowser(
     async (f) => {
-      const session = await passkeyPlanningSession(f);
+      const session = await ownerOnlySession(f);
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, pool, tenantId, environmentId } =
         session;
@@ -279,17 +279,14 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       clock.mark('invoice, payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);
     },
-    { drafts: true, debts },
+    { drafts: true, blank: true, debts },
   );
   t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',
-    'fixtureSeedsFirstLocation',
     'operatorInvitesFirstOwner',
-    'operatorMakesReviewerEligible',
-    'serviceAppliesReviewerDecision',
-    'serviceActivatesApprovedRelease',
     'serviceSendsOwnerCommand',
+    'fixtureHostsStaffDraftWriter',
   ]);
 });
