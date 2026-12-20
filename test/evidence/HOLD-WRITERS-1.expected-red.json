@@ -67,6 +67,11 @@
           "file": "test/postgres/hold-writers.test.ts",
           "name": "H1: the decision door’s own re-read refuses a move the hold names, and keeps an ordinary one",
           "expected": "the decision door would place a hold it never places"
+        },
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "B1: the door counts a move out of the take steps only from a take step, and refuses any such move while a slip waits",
+          "expected": "a customer decision could move the record out of a take step"
         }
       ]
     },
