@@ -236,7 +236,9 @@ test('signed-in authors request reviews on the runtime login and only the staff 
         await runtime.query(
           `INSERT INTO platform.release_activation_preparations
            SELECT (jsonb_populate_record(p, jsonb_build_object('preparation_id',$2::uuid,'transition_preparation_receipt_id',$3::uuid,
-             'staff_review_patch_id',NULL,'reviewed_diff','Fixes a typo in the invoice footer.'))).*
+             'staff_review_patch_id',NULL,'reviewed_diff','Fixes a typo in the invoice footer.',
+             'rendered_diff_evidence_digest','\\x'||encode(sha256(convert_to('northstar.customization-rendered-diff/v1','UTF8')
+               ||'\\x00'::bytea||convert_to('Fixes a typo in the invoice footer.','UTF8')),'hex')))).*
              FROM platform.release_activation_preparations p WHERE preparation_id=$1`,
           [firstPrep.preparation_id, forgedPrep, receipt],
         );
