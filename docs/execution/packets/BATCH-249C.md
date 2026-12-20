@@ -1,7 +1,7 @@
 # BATCH-249C — posting rules finished, joined with the intercompany asset fix, on batch 248
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Branch `packet/BATCH-249C` from `packet/POSTING-RULES-3` (fe18d23aa); then INTERCOMPANY-REVERSAL-ASSET-1 (f7c411bc4), BATCH-248B (3f1ca0002) and BATCH-247 (80fd6713b, carries 5ff507414; 80fd adds record citations only) merged in. Critical (money, one grant).
 
 ## Start (what existed, what was missing, the slice)

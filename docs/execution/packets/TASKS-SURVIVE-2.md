@@ -1,7 +1,7 @@
 # TASKS-SURVIVE-2 — a confirmation page survives a restart or a second server
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 
 Branch `packet/TASKS-SURVIVE-2` from `a09b572f1` merged with `origin/claude/batch-246b` @ `8e8f0bb07`. Critical (confirmation authority, migration 0204, login grants). Design: `TASKS-SURVIVE-DESIGN-1` with its review's 16 amended rulings (they win). Slices S2a (commit `a51102e1b`) and S2b (commit `1669d6c37`) only, then controls and gate pins; S0, S1, S3-S5 are other lanes or later.
 

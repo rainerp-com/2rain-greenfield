@@ -1,7 +1,7 @@
 # CI-SPEED-4 — The unit job runs as three generated parts, so no slow runner can time it out again
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Critical read owed: `.github/workflows/ci.yml` changed (the `unit` job became a generated 3-part matrix); no workflow dispatched.
 Branch `packet/CI-SPEED-4` from `origin/packet/BATCH-248` at `d0c600a3b`. No migration, no grant, no product code. No limit raised.
 

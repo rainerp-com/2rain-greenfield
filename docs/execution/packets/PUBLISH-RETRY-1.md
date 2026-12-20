@@ -1,7 +1,7 @@
 # PUBLISH-RETRY-1 — An interrupted or failed publish can always be tried again
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Base: `a844ebafc` (PUBLISH-SPEED-3-CLEANUP); merged since: origin/packet/BATCH-247 (`5ff507414`) and origin/packet/BATCH-248B (`aa03f67a0`). The record-claim base is `aa03f67a0` (the last merged batch); paths that only BATCH-247 changed are that merge's. No migration. No permission or grant. Critical: `release-verification-service.ts` (RVS), `verification-leftovers.ts` (VL). CI: shards 171-176 (provisional).
 
 ## What it does (rounds 1 and 2, unchanged in meaning)

@@ -1,7 +1,7 @@
 # POSTING-RULES-2 — An owner's posting rules come back, safe beside linked steps, bank deposits and fixed assets
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Branch `packet/POSTING-RULES-2` from `claude/batch-247` (cac1fd58e) + `packet/POSTED-FREEZE-1` (612054721) + `packet/POSTING-RULES-1` (fe1cb256d). Critical (money). Migrations 0207 (POSTING-RULES-1's 0184, renumbered) and 0208 (new; provisional numbers). Shard 165 is new (posted-freeze moved off 153, which would pass 480 s).
 
 ## Start (what exists, what was missing, the slice)

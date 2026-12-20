@@ -1,7 +1,7 @@
 # TASKS-SURVIVE-1 — a confirmed Task cut by a restart is finished from its record page, each write once; an expired review says so and keeps what was typed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Critical: `db/migrations/0204_task_journal.sql` (new; provisional number), RLS/grant SQL · No STOP · Base `a09b572f1` + `origin/claude/batch-246b` @ `8e8f0bb07`
 
 **Today (evidence).** Confirmation key per process (`semantic-operation-gateway.ts:846`); Task sessions in a process Map (`surface-composition.ts` `sessions`); design proof `tasks-survive-today.test.ts` case c: a counter sale killed between writes stays half done and cannot be finished. **Missing:** any durable Task state; honest wording. **Built (smallest generic slice):** S0 honest refusal; S1 a Task journal for every composition Task (any owner-built record's Tasks, AI-drafted or visual), written from Confirm on. **Left (listed follow-ups):** S2a/S2b grant rows (lane TASKS-SURVIVE-2), S3 typed values before Confirm, S4, S5; Dismiss of a stuck journal; staff-session proof; payment lost-reply run.
