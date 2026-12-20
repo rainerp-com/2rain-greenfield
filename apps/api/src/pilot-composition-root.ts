@@ -6,6 +6,7 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
+import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
@@ -220,6 +221,8 @@ export async function createPilotApplication(options: {
           bankCompletionTaskInputReview(pool),
           bankMatchTaskInputReview(pool),
           intercompanyTaskInputReview(pool),
+          // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
+          fixedAssetTaskInputReview(pool),
         ),
         ...(hosted
           ? {

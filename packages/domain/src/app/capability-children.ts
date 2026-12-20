@@ -91,6 +91,12 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_bank_complete: [],
   bookkeeping_bank_reopen: [],
   bookkeeping_bank_discard: [],
+  // The fixed-asset Tasks act on the company record alone; the ledger reads
+  // every asset and line it needs (FIXED-ASSETS-WIRING-1).
+  bookkeeping_fixed_asset_accounts: [],
+  bookkeeping_fixed_asset_register: [],
+  bookkeeping_fixed_asset_run: [],
+  bookkeeping_fixed_asset_dispose: [],
   // Posting a staged journal reads its lines (DOCUMENT-POSTING slice 1).
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],

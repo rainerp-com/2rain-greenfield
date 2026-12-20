@@ -124,6 +124,21 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_configure",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_depreciate",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_fixed_asset_dispose",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_intercompany_designate",
         "resource": "northstar.app:entity.legal_entity"
       },

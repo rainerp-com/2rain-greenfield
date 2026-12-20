@@ -14,17 +14,21 @@
 --   register   put a posted cost line in service as asset number N
 --              (assets_configure; registration posts nothing)
 --   run        confirm a month's depreciation of every due asset by the
---              digest of what the review showed (assets_depreciate). The run
+--              digest of what the review showed (assets_depreciate), or, with
+--              reverseAssetNumber, undo one asset's depreciation of that
+--              month (the engine's exact mirror on the original day). The run
 --              and its lines are written with the grant; each line is then
 --              posted in its own transaction (the writer's one-entry rule,
 --              R4) by fixed_asset_run_post, only by the person who confirmed
 --              it, at exactly the confirmed amount (the engine refuses
 --              fixedAsset.previewChanged otherwise), once (0191's live index)
---   reverse    undo one asset's depreciation of one month (assets_depreciate)
 --   dispose    dispose of an asset at the gain or loss the review showed
 --              (assets_dispose; the engine refuses previewChanged otherwise)
 --
--- The five engine grants are explicit-only (0192/0193): no role's "all"
+-- The company page holds at most 24 Tasks (schema v6), so reversal shares the
+-- run's Task and capability: both are assets_depreciate in the engine.
+--
+-- The four engine grants are explicit-only (0192/0193): no role's "all"
 -- (the shipped Admin included) holds a fixed-asset permission; the owner seat,
 -- which names every permission, and a role that names one do.
 --
@@ -169,29 +173,30 @@ DECLARE exponent smallint; digits text; BEGIN
   SELECT c.minor_unit INTO exponent FROM platform.ledger_currencies c WHERE c.currency_code = currency;
   IF exponent IS NULL THEN RAISE EXCEPTION 'fixedAsset.amountInvalid'; END IF;
   IF exponent = 0 THEN RETURN amount::text; END IF;
-  digits := lpad(abs(amount)::text, exponent + 1, '0');
+  digits := abs(amount)::text;
+  digits := lpad(digits, greatest(char_length(digits), exponent + 1), '0');
   RETURN CASE WHEN amount < 0 THEN '-' ELSE '' END || left(digits, -exponent) || '.' || right(digits, exponent); END $$;
 
 -- An account of this company named by its code; never another company's.
 CREATE FUNCTION north_star_internal.fixed_asset_code(company uuid, code text) RETURNS uuid
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE found uuid; BEGIN
-  SELECT a.account_id INTO found FROM platform.ledger_accounts a
+DECLARE hit uuid; BEGIN
+  SELECT a.account_id INTO hit FROM platform.ledger_accounts a
     WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, btrim(coalesce(code, '')));
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.accountUnknown: %', coalesce(code, ''); END IF;
-  RETURN found; END $$;
+  RETURN hit; END $$;
 
 -- An asset of this company named by its number; never another company's.
 CREATE FUNCTION north_star_internal.fixed_asset_by_number(company uuid, number text) RETURNS uuid
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE found uuid; BEGIN
+DECLARE hit uuid; BEGIN
   IF coalesce(number, '') !~ '^[1-9][0-9]{0,8}$' THEN RAISE EXCEPTION 'fixedAsset.assetUnknown: %', coalesce(number, ''); END IF;
-  SELECT n.asset_id INTO found FROM platform.fixed_asset_numbers n
+  SELECT n.asset_id INTO hit FROM platform.fixed_asset_numbers n
     WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_number)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, number::integer);
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.assetUnknown: %', number; END IF;
-  RETURN found; END $$;
+  RETURN hit; END $$;
 
 -- The company's current account choice, or NULL.
 CREATE FUNCTION north_star_internal.fixed_asset_settings(company uuid) RETURNS platform.fixed_asset_account_settings
@@ -412,18 +417,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'revision', h.stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'fixedAsset',
       'old', NULL, 'new', number::text))); END $$;
 
--- 3. Confirm a month's run: arguments {month, digest}. The digest must be the
--- one the review showed, recomputed now under every asset row's lock (in
--- asset order); otherwise fixedAsset.reviewChanged and nothing is written.
--- The run and one line per due asset are written with the grant; nothing is
--- posted here (one entry per transaction: fixed_asset_run_post posts them).
+-- 3. Confirm a month's run: arguments {month, digest, reverseAssetNumber?}.
+-- The digest must be the one the review showed, recomputed now under every
+-- asset row's lock (in asset order); otherwise fixedAsset.reviewChanged and
+-- nothing is written. A run: the run and one line per due asset are written
+-- with the grant and nothing is posted here (one entry per transaction:
+-- fixed_asset_run_post posts them). A reversal (reverseAssetNumber): the
+-- engine's mirror of that asset's live posting of the month, in this
+-- transaction (one writer call).
 CREATE FUNCTION platform.ledger_apply_fixed_asset_run(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  h record; args jsonb := input->'arguments'; month text; plan jsonb; run uuid := gen_random_uuid(); BEGIN
+  h record; args jsonb := input->'arguments'; month text; plan jsonb; run uuid := gen_random_uuid(); reversed jsonb; BEGIN
   SELECT * INTO h FROM north_star_internal.fixed_asset_apply_head(grant_key, 'northstar.ledger:capability.ledger_fixed_asset_run',
-    'assets_depreciate', released, expected_fence, operation, request_key, channel, policy_version, input, ARRAY['month','digest']);
+    'assets_depreciate', released, expected_fence, operation, request_key, channel, policy_version, input,
+    ARRAY['month','digest','reverseAssetNumber']);
   month := north_star_internal.fixed_asset_arg(args, 'month');
   IF coalesce(north_star_internal.fixed_asset_arg(args, 'digest'), '') !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;
@@ -432,10 +441,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   plan := north_star_internal.fixed_asset_run_plan(h.company, month);
   IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN
     RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;
-  IF (plan->>'due')::integer = 0 THEN RAISE EXCEPTION 'fixedAsset.nothingDue'; END IF;
   -- Never into a month that is closed or before the books: the engine's own
   -- rule (the writer's ledger.closedBooks), refused before anything is kept.
   IF (plan->>'closed')::boolean THEN RAISE EXCEPTION 'ledger.closedBooks'; END IF;
+  IF north_star_internal.fixed_asset_arg(args, 'reverseAssetNumber') IS NOT NULL THEN
+    reversed := platform.fixed_asset_reverse_depreciation(h.company,
+      north_star_internal.fixed_asset_by_number(h.company, north_star_internal.fixed_asset_arg(args, 'reverseAssetNumber')), month);
+    RETURN jsonb_build_object('invocationId', h.invocation, 'policyVersion', 'northstar.current-policy/' || h.locked,
+      'revision', h.stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'fixedAssetDepreciation',
+        'old', reversed->>'amount', 'new', NULL))); END IF;
+  IF (plan->>'due')::integer = 0 THEN RAISE EXCEPTION 'fixedAsset.nothingDue'; END IF;
   INSERT INTO platform.fixed_asset_runs (tenant_id, environment_id, company_id, run_id, month, confirmed_digest, principal_id,
       invocation_id, confirmed_at)
     VALUES (t, e, h.company, run, month, plan->>'digest', north_star_internal.fixed_asset_principal(), h.invocation, clock_timestamp());
@@ -476,22 +491,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;
   RETURN platform.fixed_asset_depreciate(company, asset, r.month, l.amount) || jsonb_build_object('runId', run); END $$;
 
--- 4. Reverse one asset's depreciation of one month: arguments {assetNumber,
--- month}. The engine's exact mirror on the original day (closed: refused).
-CREATE FUNCTION platform.ledger_apply_fixed_asset_reverse(grant_key uuid, released uuid, expected_fence bigint,
-  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE h record; args jsonb := input->'arguments'; reversed jsonb; BEGIN
-  SELECT * INTO h FROM north_star_internal.fixed_asset_apply_head(grant_key, 'northstar.ledger:capability.ledger_fixed_asset_reverse',
-    'assets_depreciate', released, expected_fence, operation, request_key, channel, policy_version, input, ARRAY['assetNumber','month']);
-  reversed := platform.fixed_asset_reverse_depreciation(h.company,
-    north_star_internal.fixed_asset_by_number(h.company, north_star_internal.fixed_asset_arg(args, 'assetNumber')),
-    north_star_internal.fixed_asset_arg(args, 'month'));
-  RETURN jsonb_build_object('invocationId', h.invocation, 'policyVersion', 'northstar.current-policy/' || h.locked,
-    'revision', h.stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'fixedAssetDepreciation',
-      'old', reversed->>'amount', 'new', NULL))); END $$;
-
--- 5. Dispose: arguments {assetNumber, date, proceeds, proceedsAccountCode,
+-- 4. Dispose: arguments {assetNumber, date, proceeds, proceedsAccountCode,
 -- expectedGain}; decimals in the asset's currency, the gain as the review
 -- showed it (negative = loss). No proceeds: proceeds 0 and no account.
 CREATE FUNCTION platform.ledger_apply_fixed_asset_dispose(grant_key uuid, released uuid, expected_fence bigint,
@@ -533,7 +533,6 @@ REVOKE ALL ON FUNCTION north_star_internal.fixed_asset_gateway_frozen(),
   platform.ledger_apply_fixed_asset_run(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.fixed_asset_run_pending(uuid,uuid),
   platform.fixed_asset_run_post(uuid,uuid,uuid),
-  platform.ledger_apply_fixed_asset_reverse(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.ledger_apply_fixed_asset_dispose(uuid,uuid,bigint,text,uuid,text,text,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb),
   platform.ledger_apply_fixed_asset_accounts(uuid,uuid,bigint,text,uuid,text,text,jsonb),
@@ -541,7 +540,6 @@ REVOKE ALL ON FUNCTION platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb),
   platform.ledger_apply_fixed_asset_run(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.fixed_asset_run_pending(uuid,uuid),
   platform.fixed_asset_run_post(uuid,uuid,uuid),
-  platform.ledger_apply_fixed_asset_reverse(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.ledger_apply_fixed_asset_dispose(uuid,uuid,bigint,text,uuid,text,text,jsonb) FROM north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb),
   platform.ledger_apply_fixed_asset_accounts(uuid,uuid,bigint,text,uuid,text,text,jsonb),
@@ -549,15 +547,13 @@ GRANT EXECUTE ON FUNCTION platform.fixed_asset_review(uuid,uuid,bigint,text,json
   platform.ledger_apply_fixed_asset_run(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.fixed_asset_run_pending(uuid,uuid),
   platform.fixed_asset_run_post(uuid,uuid,uuid),
-  platform.ledger_apply_fixed_asset_reverse(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.ledger_apply_fixed_asset_dispose(uuid,uuid,bigint,text,uuid,text,text,jsonb) TO north_star_runtime;
 
--- The engine grants of the five capabilities (mirrored in
+-- The engine grants of the four capabilities (mirrored in
 -- capability-engine-grants.ts and the executor factories), explicit-only:
 -- no "all" role holds them; the owner seat and a role naming one do.
 INSERT INTO platform.capability_engine_grants(capability_id,binding,permission_id,resource_id,explicit_only) VALUES
   ('northstar.ledger:capability.ledger_fixed_asset_accounts','','northstar.ledger:permission.assets_configure','northstar.ledger:capability.fixed_assets',true),
   ('northstar.ledger:capability.ledger_fixed_asset_register','','northstar.ledger:permission.assets_configure','northstar.ledger:capability.fixed_assets',true),
   ('northstar.ledger:capability.ledger_fixed_asset_run','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',true),
-  ('northstar.ledger:capability.ledger_fixed_asset_reverse','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',true),
   ('northstar.ledger:capability.ledger_fixed_asset_dispose','','northstar.ledger:permission.assets_dispose','northstar.ledger:capability.fixed_assets',true);

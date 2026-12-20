@@ -66,6 +66,11 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     row('bank_complete', 'bank_reconcile', 'bank'),
     row('bank_reopen', 'bank_unreconcile', 'bank'),
     row('bank_discard', 'bank_reconcile', 'bank'),
+    // FIXED-ASSETS-WIRING-1 (migration 0201): explicit-only.
+    row('ledger_fixed_asset_accounts', 'assets_configure', 'fixed_assets', '', true),
+    row('ledger_fixed_asset_register', 'assets_configure', 'fixed_assets', '', true),
+    row('ledger_fixed_asset_run', 'assets_depreciate', 'fixed_assets', '', true),
+    row('ledger_fixed_asset_dispose', 'assets_dispose', 'fixed_assets', '', true),
     row(
       'ledger_report_read',
       'journal_read',
