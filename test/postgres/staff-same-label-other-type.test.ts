@@ -143,8 +143,9 @@ test('the same label with another type goes live under a numbered identity after
             ],
           )
         ).rows[0]?.type;
-      /** Writes `value` into `fieldId` on the seeded location, on the module
-       *  runtime login, reads it back, and leaves nothing behind. */
+      /** Writes `value` into `fieldId` on every location, on the module
+       *  runtime login, reads the distinct values back, and leaves nothing
+       *  behind. */
       const holds = async (fieldId: string, value: string) => {
         const writer = new pg.Pool({
           connectionString: review.databaseUrl('north_star_module_runtime'),
@@ -168,7 +169,7 @@ test('the same label with another type goes live under a numbered identity after
               [value, tenantId, environmentId],
             );
             await client.query('ROLLBACK');
-            return updated.rows.map((row) => row.value);
+            return [...new Set(updated.rows.map((row) => row.value))];
           } finally {
             client.release();
           }
@@ -183,7 +184,7 @@ test('the same label with another type goes live under a numbered identity after
       await prepared(amountText.patchId);
       await lapse(amountText.patchId);
       const amountId = `${ns}field.custom_item_amount`;
-      assert.equal(await columnType(item, amountId), 'text');
+      assert.equal(await columnType(item, amountId), 'character varying(240)');
 
       const amountNumber = field(item, 'Amount', { type: 'number' });
       const revised = await drafted(amountNumber);
@@ -195,10 +196,10 @@ test('the same label with another type goes live under a numbered identity after
       assert.equal(replay.patchId, revised.patchId);
       assert.equal(replay.reused, true);
       await goesLive(revised.patchId);
-      assert.equal(await columnType(item, `${amountId}_2`), 'bigint');
+      assert.equal(await columnType(item, `${amountId}_2`), 'numeric');
       assert.equal(
         await columnType(item, amountId),
-        'text',
+        'character varying(240)',
         'the abandoned column is never retyped, dropped or renamed',
       );
       // A third "Amount" on the same record is refused, plainly.
@@ -225,8 +226,11 @@ test('the same label with another type goes live under a numbered identity after
       assert.equal((await stored(countNumber.patchId)).key, 'count_2');
       await goesLive(countNumber.patchId);
       const countId = `${ns}field.custom_location_count`;
-      assert.equal(await columnType(location, `${countId}_2`), 'bigint');
-      assert.equal(await columnType(location, countId), 'text');
+      assert.equal(await columnType(location, `${countId}_2`), 'numeric');
+      assert.equal(
+        await columnType(location, countId),
+        'character varying(240)',
+      );
       assert.deepEqual(
         await holds(`${countId}_2`, '1250'),
         ['1250'],
