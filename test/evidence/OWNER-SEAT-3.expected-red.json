@@ -109,7 +109,7 @@
       "claim": "The removal terms say it takes effect when the staff worker applies it, never at once (the owner relies on a removal that has not happened yet).",
       "file": "db/migrations/0201_staff_approver_raise.sql",
       "original": "  SELECT 'Removal takes effect when the staff worker next applies decisions",
-      "replacement": "  SELECT 'Removal takes effect at once. Removal takes effect when the staff worker next applies decisions",
+      "replacement": "  SELECT 'Removal takes effect at once, not when the staff worker next applies decisions",
       "test": {
         "files": ["test/postgres/staff-approver-raise.test.ts"]
       },
