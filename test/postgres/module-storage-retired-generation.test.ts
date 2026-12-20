@@ -2,7 +2,7 @@
 // STORAGE-RETIRE-1: storage staged for a change that never went live is
 // accounted from that change's own stored plan, so it never blocks another.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -27,7 +27,16 @@ import {
   type CompilerInput,
   type StorageTargetPayloadV1,
 } from '../../packages/compiler/src/index.js';
-import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import {
+  COMPILER_TRANSITION_FACTS_VERSION,
+  EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
+  RELEASE_DIFF_BINDING_VERSION,
+  TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
+  TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
+  type MintedUuid,
+} from '../../packages/platform-runtime/src/index.js';
+import { PostgresReleaseApprovalService } from '../../packages/postgres-provider/src/release-approval-service.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import {
   ModuleStorageMaterializationError,
   PostgresModuleStorageMaterializer,
@@ -54,6 +63,7 @@ const migrations = resolve('db/migrations');
 const tenantA = 'a1000000-0000-4000-8000-0000000000e1';
 const environmentA = 'a2000000-0000-4000-8000-0000000000e2';
 const principalA = 'a3000000-0000-4000-8000-0000000000e3';
+const approverA = 'a4000000-0000-4000-8000-0000000000e4';
 
 type FieldType = Record<string, unknown>;
 const textType = (maximumLength: number): FieldType => ({
@@ -79,6 +89,7 @@ function withFields(
   const definition = structuredClone(base) as {
     fields: Array<Record<string, unknown>>;
   } & Record<string, unknown>;
+  const first = definition.fields.length;
   for (const [index, field] of fields.entries()) {
     definition.fields.push({
       classification: 'internal',
@@ -93,7 +104,7 @@ function withFields(
       fieldType: field.type,
       kind: 'fieldDefinition',
       label: field.label,
-      orderKey: 100 + index,
+      orderKey: 100 + first + index,
       presence: 'optional',
       reportable: true,
       schemaVersion: FIXTURE_LANGUAGE_VERSION,
@@ -124,6 +135,7 @@ function emptyModuleDefinition(): Record<string, unknown> {
 
 interface Harness {
   admin: pg.Pool;
+  approver: TrustedRequestContext;
   context: TrustedRequestContext;
   materializer: PostgresModuleStorageMaterializer;
   runtime: pg.Pool;
@@ -156,8 +168,9 @@ async function withHarness(
         [tenantA, environmentA],
       );
       await client.query(
-        `SELECT platform.set_release_executor_authority($1,$2,true,$2,$3)`,
-        [tenantA, principalA, randomUUID()],
+        `SELECT platform.set_release_executor_authority($1,$2,true,$2,$3),
+                platform.set_release_approver_eligibility($1,$4,true,$4,$5)`,
+        [tenantA, principalA, randomUUID(), approverA, randomUUID()],
       );
     } finally {
       client.release();
@@ -180,13 +193,17 @@ async function withHarness(
     materializerPool.on('error', () => undefined);
     moduleRuntimePool.on('error', () => undefined);
     try {
-      const entry = new AuthenticatedRequestEntryAdapter(async () => ({
+      const entry = new AuthenticatedRequestEntryAdapter(async (request) => ({
         environmentId: environmentA,
-        principalId: principalA,
+        principalId:
+          request.headers?.authorization === 'approver'
+            ? approverA
+            : principalA,
         tenantId: tenantA,
       }));
       await body({
         admin: pool,
+        approver: await entry.enter({ headers: { authorization: 'approver' } }),
         context: await entry.enter({ headers: { authorization: 'a' } }),
         materializer: new PostgresModuleStorageMaterializer(
           materializerPool,
@@ -279,6 +296,148 @@ async function goLive(harness: Harness, staged: Staged): Promise<void> {
     environmentA,
     staged.release,
   );
+}
+
+/** The real path: prepare, record the preparation, approve it, run the
+ *  approved attempt (which runs the in-attempt DDL and verifies the catalog
+ *  beside every retired plan), then swap the pointer. */
+async function goLiveThroughAttempt(
+  harness: Harness,
+  staged: Staged,
+): Promise<void> {
+  const generationId = randomUUID();
+  const preparationId = randomUUID();
+  const prepared = await harness.materializer.prepare({
+    context: harness.context,
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    generationId,
+    initiatedBy: principalA,
+    preparationId,
+    targetReleaseId: staged.release,
+  });
+  const pointer = await harness.admin.query<{
+    fence: string;
+    pointer_id: MintedUuid;
+    release_id: MintedUuid;
+  }>(
+    `SELECT fence, pointer_id, release_id FROM platform.active_release_pointers
+      WHERE tenant_id = $1 AND environment_id = $2`,
+    [tenantA, environmentA],
+  );
+  const live = pointer.rows[0]!;
+  const receiptId = randomUUID();
+  const digest = (label: string) => createHash('sha256').update(label).digest();
+  await withTrustedRequestTransaction(
+    harness.runtime,
+    harness.context,
+    async (client) => {
+      await client.query(
+        `INSERT INTO platform.transition_preparation_receipts (
+         tenant_id, environment_id, receipt_id, receipt_version,
+         source_release_id, source_manifest_root, target_release_id,
+         target_manifest_root, transition_scope, storage_domain_id,
+         schema_generation, compiler_facts_version, compiler_facts_digest,
+         compiler_transition_class, compiler_static_compatibility,
+         compiler_exact_pair, executor_evidence_version,
+         executor_evidence_digest, executor_applied_state, executor_exact_pair,
+         compatibility_policy_version, compatibility_policy_verdict,
+         recovery_mode, generation_id, prepared_subset_digest,
+         remaining_plan_digest, executor_schema_state, executor_data_state
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,'sharedDatabase','north_star_module',$9,
+         $10,$11,'REVERSIBLE','SATISFIED',true,$12,$13,'APPLIED',true,
+         $14,'ALLOW','REVERSIBLE',$15,$16,$17,'APPLIED',$18
+       )`,
+        [
+          tenantA,
+          environmentA,
+          receiptId,
+          TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
+          live.release_id,
+          Buffer.from(prepared.sourceManifestRoot),
+          staged.release,
+          Buffer.from(prepared.targetManifestRoot),
+          prepared.generationNumber,
+          COMPILER_TRANSITION_FACTS_VERSION,
+          digest('compiler-facts'),
+          EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
+          digest('executor-evidence'),
+          TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
+          generationId,
+          Buffer.from(prepared.preparedSubsetDigest),
+          Buffer.from(prepared.remainingPlanDigest),
+          prepared.dataState,
+        ],
+      );
+      await client.query(
+        `INSERT INTO platform.release_activation_preparations (
+         tenant_id, environment_id, preparation_id, preparation_version,
+         expected_pointer_id, expected_release_id, expected_fence,
+         source_manifest_root, target_release_id, target_manifest_root,
+         diff_binding_kind, diff_binding_version, release_diff_version,
+         release_diff_algorithm_version, canonical_diff_digest,
+         transition_plan_digest, compiler_attestation_digest, compiler_version,
+         compiler_semantic_profile_version, compiler_output_protocol_version,
+         verification_evidence_id, verification_evidence_version,
+         verification_evidence_digest, capability_support_version,
+         capability_support_digest, capability_support_result, renderer_version,
+         view_schema_version, rendered_diff_evidence_digest,
+         transition_preparation_receipt_id
+       ) VALUES (
+         $1,$2,$3,'northstar.release-activation-preparation/v1',$4,$5,$6,$7,$8,$9,
+         'RELEASE_DIFF',$10,'northstar.release-diff/v0-experimental',
+         'northstar.release-diff-algorithm/v1',$11,$12,$13,$14,$15,$16,$17,
+         'northstar.verification-evidence/v1',$18,
+         'northstar.capability-support/v1',$19,'SUPPORTED',
+         'northstar.release-diff-renderer/v1','northstar.release-diff-view/v1',$20,$21
+       )`,
+        [
+          tenantA,
+          environmentA,
+          preparationId,
+          live.pointer_id,
+          live.release_id,
+          live.fence,
+          Buffer.from(prepared.sourceManifestRoot),
+          staged.release,
+          Buffer.from(prepared.targetManifestRoot),
+          RELEASE_DIFF_BINDING_VERSION,
+          digest('canonical-diff'),
+          Buffer.from(prepared.transitionPlanDigest),
+          Buffer.from(staged.compiled.attestation.attestationDigest, 'hex'),
+          staged.compiled.bundle.releaseManifest.compilerVersion,
+          staged.compiled.bundle.releaseManifest.compilerSemanticProfileVersion,
+          staged.compiled.bundle.releaseManifest.outputProtocolVersion,
+          staged.evidence,
+          digest('verification-evidence'),
+          digest('capability-support'),
+          digest('rendered-diff'),
+          receiptId,
+        ],
+      );
+    },
+  );
+  const activationAttemptId = randomUUID() as MintedUuid;
+  await new PostgresReleaseApprovalService(harness.runtime).createApproval(
+    harness.approver,
+    {
+      activationAttemptId,
+      approvalId: randomUUID() as MintedUuid,
+      approvingHumanId: approverA as MintedUuid,
+      initiatingHumanId: principalA as MintedUuid,
+      issuingActorId: approverA as MintedUuid,
+      preparationId: preparationId as MintedUuid,
+      targetReleaseId: staged.release,
+    },
+  );
+  const executed = await harness.materializer.executeApprovedAttempt({
+    activationAttemptId,
+    context: harness.context,
+    coordinatorId: randomUUID(),
+    generationId,
+  });
+  assert.equal(executed.disposition, 'READY_TO_SWAP');
+  await goLive(harness, staged);
 }
 
 /** Prepare a staged release's storage: the generation row and its inert DDL
@@ -391,7 +550,7 @@ test('a field staged for a change that never went live blocks no other storage c
       ]),
       v1.compiled,
     );
-    await prepare(harness, amount);
+    const amountGeneration = await prepare(harness, amount);
     const amountColumn = columnOf(amount, 'amount');
 
     // 3. A different field is prepared and taken live beside both leftovers.
@@ -402,8 +561,7 @@ test('a field staged for a change that never went live blocks no other storage c
       ]),
       v1.compiled,
     );
-    assert.equal(await refusal(prepare(harness, memo)), 'ACCEPTED');
-    await goLive(harness, memo);
+    await goLiveThroughAttempt(harness, memo);
     assert.deepEqual(
       (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
       [],
@@ -419,8 +577,7 @@ test('a field staged for a change that never went live blocks no other storage c
       memo.compiled,
     );
     assert.equal(columnOf(notesAgain, 'notes'), notesColumn);
-    assert.equal(await refusal(prepare(harness, notesAgain)), 'ACCEPTED');
-    await goLive(harness, notesAgain);
+    await goLiveThroughAttempt(harness, notesAgain);
     assert.deepEqual(
       (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
       [],
@@ -445,7 +602,10 @@ test('a field staged for a change that never went live blocks no other storage c
     );
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(`^CATALOG_DRIFT: .*surplus managed column [a-z0-9_]+\\.${amountColumn}`, 'u'),
+      new RegExp(
+        `^CATALOG_DRIFT: .*surplus managed column [a-z0-9_]+\\.${amountColumn}`,
+        'u',
+      ),
     );
     await harness.admin.query(
       `ALTER TABLE north_star_module."${table}"
@@ -456,23 +616,37 @@ test('a field staged for a change that never went live blocks no other storage c
       [],
     );
 
-    // 6. Rule 2: a generation whose attempt completed may have been live; it is
-    //    never read as inert, so its objects stay unaccounted.
+    // 6. Rule 2: a target that any generation took into an attempt may have
+    //    been live. Its retired siblings are never read as inert either, so
+    //    its objects stay unaccounted.
+    const sibling = randomUUID();
     await harness.admin.query(
-      `UPDATE north_star_internal.module_storage_generations
-          SET state = 'READY_TO_SWAP'
-        WHERE target_release_id = $1`,
-      [amount.release],
+      `INSERT INTO north_star_internal.module_storage_generations (
+         tenant_id, environment_id, generation_id, generation_number,
+         source_release_id, source_manifest_root, target_release_id,
+         target_manifest_root, preparation_id, prepared_subset_digest,
+         remaining_plan_digest, transition_plan_digest, transition_artifact_root,
+         target_artifact_root, state, expires_at)
+       SELECT tenant_id, environment_id, $2,
+              (SELECT max(generation_number) + 1
+                 FROM north_star_internal.module_storage_generations),
+              source_release_id, source_manifest_root, target_release_id,
+              target_manifest_root, $3, prepared_subset_digest,
+              remaining_plan_digest, transition_plan_digest,
+              transition_artifact_root, target_artifact_root, 'READY_TO_SWAP',
+              expires_at
+         FROM north_star_internal.module_storage_generations
+        WHERE generation_id = $1`,
+      [amountGeneration, sibling, randomUUID()],
     );
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
       new RegExp(`surplus managed column [a-z0-9_]+\\.${amountColumn}`, 'u'),
     );
-    await harness.admin.query(
-      `UPDATE north_star_internal.module_storage_generations
-          SET state = 'PREPARED'
-        WHERE target_release_id = $1`,
-      [amount.release],
+    await expire(harness, sibling);
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
     );
 
     // 7. Rule 4: the expected shape is the stored, digest-bound plan's. A
@@ -582,6 +756,50 @@ test('a record type staged for a change that never went live blocks no other sto
   });
 });
 
+test('accounting beside concurrent prepares, a retry and a live check keeps the lock order and stays exact', async () => {
+  await withHarness('retired-generation-concurrency', async (harness) => {
+    const v1 = await liveV1(harness);
+    const leftover = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'notes', label: 'Notes', type: textType(200) },
+      ]),
+      v1.compiled,
+    );
+    await expire(harness, await prepare(harness, leftover));
+    const candidates = await Promise.all(
+      ['alpha', 'beta', 'gamma'].map((local) =>
+        stage(
+          harness,
+          withFields(ordinaryModuleV1(), [
+            { local, label: local, type: decimalType },
+          ]),
+          v1.compiled,
+        ),
+      ),
+    );
+    // Every prepare and the check take the one storage advisory lock in the
+    // same order as before; accounting adds reads, no lock. The first
+    // candidate is prepared twice at once (a retry).
+    const outcomes = await Promise.all([
+      ...candidates.map((candidate) => refusal(prepare(harness, candidate))),
+      refusal(prepare(harness, candidates[0]!)),
+      refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+    ]);
+    assert.deepEqual(outcomes, Array(5).fill('ACCEPTED'));
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
+    );
+    // Taking one of them live through the approved attempt beside the rest.
+    await goLiveThroughAttempt(harness, candidates[1]!);
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
+    );
+  });
+});
+
 test('one hundred abandoned changes cost the catalog check a bounded, measured amount', async () => {
   await withHarness('retired-generation-cost', async (harness) => {
     const v1 = await liveV1(harness);
@@ -600,7 +818,11 @@ test('one hundred abandoned changes cost the catalog check a bounded, measured a
       const staged = await stage(
         harness,
         withFields(ordinaryModuleV1(), [
-          { local: `extra_${index}`, label: `Extra ${index}`, type: textType(40) },
+          {
+            local: `extra_${index}`,
+            label: `Extra ${index}`,
+            type: textType(40),
+          },
         ]),
         v1.compiled,
       );
@@ -634,7 +856,9 @@ function projectionPayload<T>(compiled: CompileSuccess, familyId: string): T {
     (artifact) => artifact.contentHash === reference.artifactRoot,
   );
   assert.ok(manifest);
-  const decoded = JSON.parse(new TextDecoder().decode(manifest.canonicalBytes)) as {
+  const decoded = JSON.parse(
+    new TextDecoder().decode(manifest.canonicalBytes),
+  ) as {
     chunks: Array<{ contentHash: string }>;
   };
   const chunk = compiled.bundle.artifacts.find(
