@@ -10,12 +10,12 @@
       "replacement": "          cost: '5',\n",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
+          "name": "an owner alone builds and runs a purchase by clicking",
           "expected": "the receipt page did not show five units at the actual price"
         }
       ]
@@ -28,12 +28,12 @@
       "replacement": "",
       "test": {
         "files": ["test/postgres/owner-clicks-sale.test.ts"],
-        "namePattern": "an owner clicks through a sale"
+        "namePattern": "an owner alone builds and runs a sale"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-sale.test.ts",
-          "name": "an owner clicks through a sale in a browser",
+          "name": "an owner alone builds and runs a sale by clicking",
           "expected": "Take from stock did not post one shipment of 6 worth CAD 15"
         }
       ]
@@ -46,12 +46,12 @@
       "replacement": "<button type=\"submit\" disabled data-action-id=\"${escapeHtml(operation.operationId)}\"${next ?",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
+          "name": "an owner alone builds and runs a purchase by clicking",
           "expected": "\"Open\" is disabled"
         }
       ]
@@ -64,12 +64,12 @@
       "replacement": "            `Credit ${currency}`,\n            `Debit ${currency}`,\n",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
+          "name": "an owner alone builds and runs a purchase by clicking",
           "expected": "the preview headings changed: a value could be read under the wrong heading"
         }
       ]
@@ -77,17 +77,17 @@
     {
       "name": "purchase-click-request-beside-browser",
       "file": "test/postgres/owner-clicks-purchase.test.ts",
-      "claim": "A step sent beside the browser is caught whatever it declares: one signed-in request the test sends itself after the designs are live, with a browser's user agent (Chrome), is in the ERP listener's log and not in the owner's page's own log, and the purchase click-through fails on the one-for-one comparison.",
-      "original": "        await o.home();\n",
-      "replacement": "        await o.home();\n        await visit('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "claim": "A step sent beside the browser is caught whatever it declares: one signed-in request the test sends itself once the designs are live (the Node transport with the owner's own cookie and a browser's user agent) reaches the ERP listener and not the owner's page's own log, and the purchase fails on the one-for-one comparison.",
+      "original": "        clock.mark('designs');\n",
+      "replacement": "        clock.mark('designs');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
+          "name": "an owner alone builds and runs a purchase by clicking",
           "expected": "a request reached the ERP beside the browser"
         }
       ]
@@ -95,17 +95,17 @@
     {
       "name": "sale-click-location-beside-browser",
       "file": "test/postgres/owner-clicks-sale.test.ts",
-      "claim": "The first location is clicked and the request log covers it: one signed-in request the test sends itself (the Node transport with the owner's own cookie) while the owner clicks the Location form fails the sale click-through on that stretch's one-for-one comparison.",
-      "original": "          await clicks.watch();\n",
-      "replacement": "          await clicks.watch();\n          await (\n            await import('../helpers/staff-preview-client.js')\n          ).transport(\n            f,\n            (await page.context().cookies(f.realm.erpOrigin)).find(\n              (cookie) => cookie.name === '__Host-erp-session',\n            )!.value,\n          )('/');\n",
+      "claim": "The first location is clicked and the request log covers it: one signed-in request the test sends itself (the Node transport with the owner's own cookie) while the owner clicks the Location form fails the sale on the one-for-one comparison.",
+      "original": "        await o.watch();\n",
+      "replacement": "        await o.watch();\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/');\n",
       "test": {
         "files": ["test/postgres/owner-clicks-sale.test.ts"],
-        "namePattern": "an owner clicks through a sale"
+        "namePattern": "an owner alone builds and runs a sale"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-sale.test.ts",
-          "name": "an owner clicks through a sale in a browser",
+          "name": "an owner alone builds and runs a sale by clicking",
           "expected": "a request reached the ERP beside the browser"
         }
       ]
@@ -118,31 +118,31 @@
       "replacement": "  if (title && code && title !== code) return title;\n",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
+          "name": "an owner alone builds and runs a purchase by clicking",
           "expected": "the receipt page did not show five units at the actual price"
         }
       ]
     },
     {
       "name": "purchase-click-designs-counted",
-      "file": "test/helpers/staff-customer-credit.ts",
-      "claim": "The designs the test posts are a counted debt: when the supplier bill and payment designs are posted without being recorded, the scoreboard counts two designs instead of four and the purchase click-through fails.",
-      "original": "  session.debts?.record('designsPostedNotClicked');\n",
-      "replacement": "",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "OWNER-JOURNEYS-5 re-point (the posted designs are gone): the scoreboard is exact, so a retired step that returns fails the journey. Were the deployed ERP listener to record the test-hosted draft writer (fixtureHostsStaffDraftWriter) while it forwards the owner's requests, the purchase fails on its debts.",
+      "original": "            deployedErp.forward(req, res);\n",
+      "replacement": "            debts?.record('fixtureHostsStaffDraftWriter');\n            deployedErp.forward(req, res);\n",
       "test": {
         "files": ["test/postgres/owner-clicks-purchase.test.ts"],
-        "namePattern": "an owner clicks through a purchase"
+        "namePattern": "an owner alone builds and runs a purchase"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-purchase.test.ts",
-          "name": "an owner clicks through a purchase in a browser",
-          "expected": "the journey used a debt a different number of times"
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the journey used a different set of operator or service steps"
         }
       ]
     },
@@ -154,12 +154,12 @@
       "replacement": "'. Debit the accrued liability and credit inventory for goods received but not yet billed. This creates no supplier bill.' +",
       "test": {
         "files": ["test/postgres/owner-clicks-sale.test.ts"],
-        "namePattern": "an owner clicks through a sale"
+        "namePattern": "an owner alone builds and runs a sale"
       },
       "kills": [
         {
           "file": "test/postgres/owner-clicks-sale.test.ts",
-          "name": "an owner clicks through a sale in a browser",
+          "name": "an owner alone builds and runs a sale by clicking",
           "expected": "the receipt page did not say inventory is debited"
         }
       ]
