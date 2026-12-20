@@ -997,7 +997,7 @@ export async function loadSurfaceComposition(
     ?.history(view, { ...record, companyId: scope })
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
-  if (gateways.taskJournal) {
+  if (gateways.taskJournal && journalsCanExist(surface)) {
     const actions = new Set([
       ...composition.actions.map((action) => action.actionId),
       ...(surface.popupActions ?? []).map((popup) => popup.revision.actionId),
@@ -1037,6 +1037,35 @@ export async function loadSurfaceComposition(
       );
   }
   return data;
+}
+
+/**
+ * BATCH-249D: a Task journal is written only for a plan of two or more runs
+ * (TASKS-SURVIVE-3, M6): an action of two or more steps, or one over rows.
+ * A record page whose composition has none reads no journal.
+ */
+export function journalsCanExist(surface: CompiledSurfaceDefinition): boolean {
+  return (
+    surface.composition?.actions.some(
+      (action) => action.steps.length > 1 || Boolean(action.rows),
+    ) ?? false
+  );
+}
+
+/**
+ * BATCH-249D: the record's unfinished Tasks are read first in the page's read
+ * snapshot, while it still runs as the login role that may call the journal
+ * function: no role switch. The store answers later asks in the same snapshot
+ * from its memo, so a page reads them once. Failure is the later reader's.
+ */
+export async function readTaskJournalsFirst(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string | null,
+  gateways: Pick<CompositionGateways, 'taskJournal'>,
+): Promise<void> {
+  if (!gateways.taskJournal || !recordId || !journalsCanExist(surface)) return;
+  await gateways.taskJournal.onRecord(view, recordId).catch(() => undefined);
 }
 
 function resolveValue(
@@ -3431,6 +3460,12 @@ async function submitTaskStage(
     displayChoices = {};
     if (session) {
       try {
+        await readTaskJournalsFirst(
+          view,
+          surface,
+          session.data.record.recordId,
+          gateways,
+        );
         const result = await query(
           view,
           gateways,

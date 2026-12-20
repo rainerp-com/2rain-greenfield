@@ -6,7 +6,7 @@
  * a trusted transaction as the signed-in person; a staff session's handle is
  * verified inside the database before a private value is returned.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   trustedContextForRequestRuntimeView,
@@ -276,28 +276,37 @@ export function createTaskJournal(pool: Pool) {
       recordId: string,
     ): Promise<readonly TaskJournalStatus[]> {
       const context = trustedContextForRequestRuntimeView(view);
+      // BATCH-249D: asked once per read snapshot (its memo), so a page and a
+      // task step read the record's journals once; a write ends the snapshot,
+      // so a read after it is fresh.
+      const load = async (client: PoolClient) =>
+        (
+          await client.query<{
+            journal_id: string;
+            action_id: string;
+            task_label: string;
+            starter_name: string | null;
+            started_by_me: boolean;
+            started_at: Date;
+            release_id: string;
+            fence: string;
+            run_labels: string[];
+            next_run: number;
+            run_count: number;
+            uncertain: boolean;
+            started: boolean;
+            running: boolean;
+          }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
+        ).rows;
       const rows = await withTrustedRequestRead(
         pool,
         context,
-        async (client) =>
-          (
-            await client.query<{
-              journal_id: string;
-              action_id: string;
-              task_label: string;
-              starter_name: string | null;
-              started_by_me: boolean;
-              started_at: Date;
-              release_id: string;
-              fence: string;
-              run_labels: string[];
-              next_run: number;
-              run_count: number;
-              uncertain: boolean;
-              started: boolean;
-              running: boolean;
-            }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
-          ).rows,
+        (client, held) =>
+          held
+            ? held.memo(`task-journal-on-record:${recordId}`, () =>
+                load(client),
+              )
+            : load(client),
       );
       return rows.map((row) => ({
         journalId: row.journal_id,
