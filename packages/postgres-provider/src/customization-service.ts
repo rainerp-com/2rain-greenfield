@@ -575,6 +575,14 @@ export interface StaffPreviewConfirmation {
   readonly change: unknown;
 }
 
+/** STAFF-DRAFTS-1: what a staff screen's "Send for review" calls. */
+export type StaffReviewSubmit = (
+  patchId: string,
+  actor: TrustedRequestContext,
+  preview: StaffPreviewBase,
+  confirmed?: StaffPreviewConfirmation,
+) => Promise<unknown>;
+
 export interface StaffPreviewBase {
   /** The server snapshot that authorized a required line reference. */
   readonly policyEpoch?: string;

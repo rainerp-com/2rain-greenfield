@@ -14,6 +14,7 @@ import type {
   PostgresCustomizationService,
   StaffPreviewBase,
   StaffPreviewConfirmation,
+  StaffReviewSubmit,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
@@ -64,7 +65,7 @@ export function consumeStaffConfirmation(
  * never returned, so it cannot be reused or replayed.
  */
 export async function submitConfirmed(
-  submit: PostgresCustomizationService['prepareStaffReview'],
+  submit: StaffReviewSubmit,
   patchId: string,
   actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
   generation: StaffPreviewBase,
@@ -131,7 +132,7 @@ export function staffRefundDraft(
   drafts: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
   },
 ) {
   return async (

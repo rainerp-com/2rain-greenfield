@@ -8,6 +8,7 @@ import {
 import {
   assertActivationLineageKept,
   CustomizationServiceRefusal,
+  type StaffReviewRequestOutcome,
 } from '@north-star/postgres-provider/customization-service';
 import { ModuleStorageMaterializationError } from '../../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseApprovalService } from '@north-star/postgres-provider/release-approval-service';
@@ -268,6 +269,8 @@ export const ACTIVATION_NOTICE_AFTER = 5;
 export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
   reconcileServing(): Promise<void>;
+  /** STAFF-DRAFTS-1: prepare the reviews signed-in authors requested. */
+  prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
 }
 
 /**
@@ -656,7 +659,20 @@ export async function runStaffWorkerPass(
   const activations = await runApprovedActivations(worker, realm);
   if (activations.some((outcome) => outcome.status === 'SWAPPED_VERIFIED'))
     await worker.publisher.reconcileServing();
-  return { decisions, activations };
+  // STAFF-DRAFTS-1 (review R5): requested reviews last; each request is
+  // handled in its own try/catch inside, and nothing here ends the pass.
+  let reviews: StaffReviewRequestOutcome[] = [];
+  if (worker.publisher.prepareRequestedReviews)
+    try {
+      reviews = await worker.publisher.prepareRequestedReviews();
+    } catch (error) {
+      process.stderr.write(
+        'STAFF_REVIEW_REQUESTS_WAITING ' +
+          JSON.stringify(describeRefusal(error)) +
+          '\n',
+      );
+    }
+  return { decisions, activations, reviews };
 }
 
 export async function runDecisionVerifier(

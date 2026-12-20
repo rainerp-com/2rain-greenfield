@@ -15,7 +15,10 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { PostgresCustomizationService } from './customization-service.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewSubmit,
+} from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { submitConfirmedStaffChange } from './staff-refund-draft.js';
 import {
@@ -131,7 +134,7 @@ export function staffRoleDraft(
   drafts: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
     /** Review fix S1: required; the composer never previews uncounted. */
     readonly losses: PostgresCustomizationService['staffRoleHolderLosses'];
   },
