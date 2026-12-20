@@ -228,6 +228,7 @@ const suiteDefinitions = [
       'test/unit/reservation-place-figures.test.ts',
       'test/unit/reservation-source.test.ts',
       'test/unit/resolved-values.test.ts',
+      'test/unit/retired-plan-cache.test.ts',
       'test/unit/reverse-on-surface.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',

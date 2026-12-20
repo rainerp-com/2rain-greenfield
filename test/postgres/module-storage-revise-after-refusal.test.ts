@@ -38,6 +38,7 @@ import {
   withRoleOptions,
 } from '../helpers/module-storage-retire-harness.js';
 import { createRoleThroughGateway } from '../helpers/module-storage-gateway-write.js';
+import { clearRetiredStorageCache } from '../../packages/postgres-provider/src/module-storage-materializer.js';
 
 const tenantA = 'a1000000-0000-4000-8000-0000000000e1';
 const environmentA = 'a2000000-0000-4000-8000-0000000000e2';
@@ -227,23 +228,27 @@ test('a record type refused, then proposed again with more, fewer and changed fi
     const empty = await stage(harness, emptyModuleDefinition(), null);
     await goLive(harness, empty);
 
-    // The first design has a required Code and an optional Memo.
+    // The first design has a required Code, an optional Memo and a required
+    // Label.
     const first = await stage(
       harness,
       withFields(ordinaryModuleV1(), [
         { local: 'code', label: 'Code', type: textType(20), required: true },
         { local: 'memo', label: 'Memo', type: textType(80) },
+        { local: 'label', label: 'Label', type: textType(40), required: true },
       ]),
       empty.compiled,
     );
     await expire(harness, await prepare(harness, first));
 
-    // The approver asks for a phone number and a required region, and no
-    // Code; the author sends it again.
+    // The approver asks for a phone number and a required region, no Code,
+    // Memo required and Label optional (review F7: requiredness changes on
+    // kept fields); the author sends it again.
     const revised = await stage(
       harness,
       withFields(ordinaryModuleV1(), [
-        { local: 'memo', label: 'Memo', type: textType(80) },
+        { local: 'memo', label: 'Memo', type: textType(80), required: true },
+        { local: 'label', label: 'Label', type: textType(40) },
         { local: 'phone', label: 'Phone', type: textType(30) },
         {
           local: 'region',
@@ -263,6 +268,24 @@ test('a record type refused, then proposed again with more, fewer and changed fi
     assert.equal(
       await columnType(harness, table, columnOf(revised, 'phone')),
       'character varying',
+    );
+    const required = async (local: string) =>
+      (
+        await harness.admin.query<{ required: boolean }>(
+          `SELECT attnotnull AS required FROM pg_attribute
+            WHERE attrelid = $1::regclass AND attname = $2`,
+          [`north_star_module."${table}"`, columnOf(revised, local)],
+        )
+      ).rows[0]?.required;
+    assert.equal(
+      await required('memo'),
+      true,
+      'a kept field made required stayed optional',
+    );
+    assert.equal(
+      await required('label'),
+      false,
+      'a kept field made optional stayed required',
     );
     // The application writes a record with only the live release's columns:
     // the abandoned required Code does not block it.
@@ -423,5 +446,109 @@ test('a design another company staged and has not yet recorded is never converge
     // B's preparation row lands, B is approved and goes live, and B saves.
     await goLiveThroughAttempt(other, designB, stagedB);
     await insertAsApplication(other, masterTarget(designB));
+  });
+});
+
+// Review F6: the release a swap replaced was the pointer. Its own activation
+// may have left no history row (a pointer set by another path); the swap away
+// from it still proves it was live, so it is never read as inert.
+test('a release the history shows was swapped away from is never read as a refused change', async () => {
+  await withHarness('revise-was-live-from', async (harness) => {
+    const v1 = await liveV1(harness);
+    const wide = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'notes', label: 'Notes', type: textType(200) },
+      ]),
+      v1.compiled,
+    );
+    await prepare(harness, wide);
+    await goLive(harness, wide);
+    await goLive(harness, v1);
+    // Only the swap away from it remains (rules and foreign-key triggers do
+    // not fire in this session's replica role).
+    const client = await harness.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(
+        `DELETE FROM platform.release_activation_history WHERE to_release_id = $1`,
+        [wide.release],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    assert.match(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      new RegExp(
+        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
+        'u',
+      ),
+      'a release a swap replaced is never inert',
+    );
+  });
+});
+
+// Review F5 (L2): a retired plan this code can no longer read (a renderer or
+// payload bump, damaged bytes) refuses nothing but itself. Its own
+// generation recorded what it applied; those exact objects are not surplus
+// for other changes, and a change that names one of them is compared with it.
+test('an unreadable refused plan refuses nothing but a change that names what it left', async () => {
+  await withHarness('revise-unreadable', async (harness) => {
+    const v1 = await liveV1(harness);
+    const notes = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'notes', label: 'Notes', type: textType(200) },
+      ]),
+      v1.compiled,
+    );
+    await expire(harness, await prepare(harness, notes));
+    // Its release manifest is damaged, so its plan cannot be read.
+    await harness.admin.query(
+      `ALTER TABLE platform.release_artifact_blobs DISABLE RULE release_artifact_blobs_reject_update`,
+    );
+    await harness.admin.query(
+      `UPDATE platform.release_artifact_blobs AS blob
+          SET canonical_bytes = set_byte(blob.canonical_bytes,
+                octet_length(blob.canonical_bytes) - 2,
+                get_byte(blob.canonical_bytes, octet_length(blob.canonical_bytes) - 2) # 1)
+         FROM platform.tenant_releases AS release
+        WHERE release.release_id = $1 AND blob.content_hash = release.content_hash`,
+      [notes.release],
+    );
+    await harness.admin.query(
+      `ALTER TABLE platform.release_artifact_blobs ENABLE RULE release_artifact_blobs_reject_update`,
+    );
+    clearRetiredStorageCache();
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
+      "an unreadable refused plan's own leftovers refused the live check",
+    );
+    // Another change goes live beside it.
+    const phone = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'phone', label: 'Phone', type: textType(30) },
+      ]),
+      v1.compiled,
+    );
+    await goLiveThroughAttempt(harness, phone);
+    // A change that names its column with another type is refused.
+    const notesAsAmount = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'phone', label: 'Phone', type: textType(30) },
+        { local: 'notes', label: 'Notes', type: decimalType },
+      ]),
+      phone.compiled,
+    );
+    assert.notEqual(
+      await refusal(prepare(harness, notesAsAmount)),
+      'ACCEPTED',
+      'a change naming what an unreadable plan left was not compared with it',
+    );
   });
 });

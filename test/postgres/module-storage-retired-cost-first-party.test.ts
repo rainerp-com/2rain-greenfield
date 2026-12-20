@@ -14,6 +14,10 @@ import { provisionInventoryScope } from '../../packages/postgres-provider/src/co
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import {
+  clearRetiredStorageCache,
+  retiredStorageCacheSize,
+} from '../../packages/postgres-provider/src/module-storage-materializer.js';
 import { PostgresReleaseVerificationService } from '../../packages/postgres-provider/src/release-verification-service.js';
 import {
   type Harness,
@@ -125,6 +129,9 @@ test('abandoned changes on the first-party application cost each check a near-co
         );
       }
       const prepares: number[] = [];
+      // Review F4: the first prepare runs on an empty retired-plan cache, as
+      // the first one after every process restart does.
+      clearRetiredStorageCache();
       for (const candidate of candidates) {
         let generation = '';
         prepares.push(
@@ -150,11 +157,14 @@ test('abandoned changes on the first-party application cost each check a near-co
       const result = {
         abandoned: abandoned - 2,
         check: Math.min(...checks),
+        cold: prepares[0]!,
         label,
         prepare: Math.min(...prepares),
       };
+      const cache = retiredStorageCacheSize();
+      assert.ok(cache.entries <= cache.limit, JSON.stringify(cache));
       console.log(
-        `STORAGE-RETIRE-2 first-party cost (${label}): ${String(result.abandoned)} abandoned, prepare ${result.prepare.toFixed(0)} ms (storage lock held), live check ${result.check.toFixed(0)} ms`,
+        `STORAGE-RETIRE-2 first-party cost (${label}): ${String(result.abandoned)} abandoned, prepare ${result.prepare.toFixed(0)} ms warm, ${result.cold.toFixed(0)} ms cold (storage lock held), live check ${result.check.toFixed(0)} ms, ${String(cache.entries)} cached plans (bound ${String(cache.limit)})`,
       );
       return result;
     };
@@ -169,7 +179,12 @@ test('abandoned changes on the first-party application cost each check a near-co
       hundred.prepare < none.prepare * 3 + 2_000,
       JSON.stringify({ hundred, none, ten }),
     );
-    // The lock budget a writer can wait (5 s x 5 retries) is never in reach.
+    // Review F4: a typical-run guard only. The budget another writer can wait
+    // for the storage lock is about a quarter of a second (6 tries, 50 ms
+    // apart; platform-runtime module-storage-transition.ts): every
+    // millisecond a prepare holds the lock beyond that refuses a concurrent
+    // prepare or go-live with MIGRATION_LOCK_TIMEOUT ("send the change
+    // again"). The record states the measured numbers against that budget.
     assert.ok(hundred.prepare < 10_000, JSON.stringify(hundred));
   });
 });

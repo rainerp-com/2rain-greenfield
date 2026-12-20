@@ -4392,6 +4392,11 @@ async function verifyCatalogOnClient(
       )
       .digest(),
   );
+  const left = retired.unreadableObjects;
+  if (left) {
+    for (let index = drift.length - 1; index >= 0; index -= 1)
+      if (leftByUnreadablePlan(drift[index]!, left)) drift.splice(index, 1);
+  }
   if (
     (retired.unreadable?.length ?? 0) > 0 &&
     drift.some((entry) => entry.startsWith('surplus '))
@@ -4442,6 +4447,16 @@ interface RetiredStorage {
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
+  /**
+   * Review F5: what the unreadable plans' own generations recorded as
+   * APPLIED, by exact physical name: tables they created and the other
+   * objects they added. A surplus object so named is theirs; it refuses
+   * nothing but a change that names it (it is then expected and compared).
+   */
+  readonly unreadableObjects?: {
+    readonly names: ReadonlySet<string>;
+    readonly tables: ReadonlySet<string>;
+  };
 }
 
 interface InertCatalogCollection {
@@ -4504,6 +4519,8 @@ async function loadRetiredStorage(
   );
   const drift: string[] = [];
   const unreadable: string[] = [];
+  const unreadableTables = new Set<string>();
+  const unreadableNames = new Set<string>();
   const targets: StorageTargetPayloadV1[] = [];
   const settled: StorageTargetPayloadV1[] = [];
   const byScope = new Map<string, typeof generations.rows>();
@@ -4541,7 +4558,14 @@ async function loadRetiredStorage(
         ).rows.map((release) => release.release_id),
       );
       const loaded = new Map<string, string>();
+      // Review F8: another company's generation is never named.
+      const own =
+        tenantId === restoreContext.tenantId &&
+        environmentId === restoreContext.environmentId;
       for (const row of rows) {
+        const named = own
+          ? `retired generation ${row.generation_id}`
+          : 'a retired generation of another company';
         if (roots.has(row.target_release_id)) continue;
         if (everActive.has(row.target_release_id)) continue;
         const recordedRoot = Buffer.from(row.target_manifest_root).toString(
@@ -4566,15 +4590,33 @@ async function loadRetiredStorage(
           if (!(error instanceof ModuleStorageMaterializationError))
             throw error;
           unreadable.push(
-            `retired generation ${row.generation_id}, whose plan cannot be read (${error.code}; an operator restores a reader for it or, before the first tenant, re-baselines the lineage)`,
+            `${named}, whose plan cannot be read (${error.code}; an operator restores a reader for it or, before the first tenant, re-baselines the lineage)`,
           );
+          const applied = await client.query<{
+            kind: string;
+            name: string;
+          }>(
+            `SELECT element.element_kind AS kind,
+                    element.physical_object_name AS name
+               FROM north_star_internal.module_storage_element_applications AS application
+               JOIN north_star_internal.module_storage_elements AS element
+                 ON element.element_id = application.element_id
+              WHERE application.tenant_id = $1
+                AND application.environment_id = $2
+                AND application.generation_id = $3
+                AND application.application_state = 'APPLIED'`,
+            [tenantId, environmentId, row.generation_id],
+          );
+          for (const object of applied.rows) {
+            if (object.kind === 'createTable')
+              unreadableTables.add(object.name);
+            else unreadableNames.add(object.name);
+          }
           loaded.set(row.target_release_id, recordedRoot);
           continue;
         }
         if (storage.manifestRoot !== recordedRoot) {
-          drift.push(
-            `retired generation ${row.generation_id} does not match its stored plan`,
-          );
+          drift.push(`${named} does not match its stored plan`);
           continue;
         }
         if (seen === undefined) {
@@ -4585,6 +4627,7 @@ async function loadRetiredStorage(
       }
     }
   } finally {
+    retiredStorageCache.trim();
     await setMaterializerScope(client, restoreContext);
   }
   // Review M1 item 4: a generation that entered an attempt and then failed
@@ -4610,7 +4653,28 @@ async function loadRetiredStorage(
       `generation ${row.generation_id}, which entered go-live and did not finish (an operator retries that change's go-live or, before the first tenant, re-baselines the lineage)`,
     );
   }
-  return { drift, settled, targets, unreadable };
+  return {
+    drift,
+    settled,
+    targets,
+    unreadable,
+    unreadableObjects: { names: unreadableNames, tables: unreadableTables },
+  };
+}
+
+/** Review F5: a surplus entry for an object an unreadable plan's own
+ *  generation recorded, by exact physical name. */
+function leftByUnreadablePlan(
+  entry: string,
+  left: NonNullable<RetiredStorage['unreadableObjects']>,
+): boolean {
+  if (!entry.startsWith('surplus ')) return false;
+  for (const table of left.tables)
+    if (entry.endsWith(` ${table}`) || entry.includes(` ${table}.`))
+      return true;
+  for (const name of left.names)
+    if (entry.endsWith(`.${name}`) || entry.endsWith(` ${name}`)) return true;
+  return false;
 }
 
 /**
@@ -4622,7 +4686,63 @@ async function loadRetiredStorage(
  * recorded root changes misses the cache and is read (and refused) again.
  */
 const RETIRED_STORAGE_CACHE_LIMIT = 512;
-const retiredStorageCache = new Map<string, VerifiedReleaseStorage>();
+
+/**
+ * Review F4: least recently used, with a bound on its entries. A hit moves
+ * its entry to the newest end; nothing is evicted while one check walks the
+ * retired plans (they are walked in one stable order, so evicting mid-walk
+ * would miss on every lookup once there are more plans than the bound); the
+ * check trims the oldest entries back to the bound when it ends.
+ */
+export class RetiredPlanCache<V> {
+  readonly #entries = new Map<string, V>();
+  constructor(readonly limit: number) {}
+  get size(): number {
+    return this.#entries.size;
+  }
+  get(key: string): V | undefined {
+    const value = this.#entries.get(key);
+    if (value !== undefined) {
+      this.#entries.delete(key);
+      this.#entries.set(key, value);
+    }
+    return value;
+  }
+  set(key: string, value: V): void {
+    this.#entries.delete(key);
+    this.#entries.set(key, value);
+  }
+  trim(): void {
+    for (const key of this.#entries.keys()) {
+      if (this.#entries.size <= this.limit) return;
+      this.#entries.delete(key);
+    }
+  }
+  clear(): void {
+    this.#entries.clear();
+  }
+}
+
+const retiredStorageCache = new RetiredPlanCache<VerifiedReleaseStorage>(
+  RETIRED_STORAGE_CACHE_LIMIT,
+);
+
+/** The retired-plan cache as a restarted process has it (empty). The cost
+ *  test measures the first, uncached check with it. */
+export function clearRetiredStorageCache(): void {
+  retiredStorageCache.clear();
+}
+
+/** Entries held and the bound (review F4). */
+export function retiredStorageCacheSize(): {
+  readonly entries: number;
+  readonly limit: number;
+} {
+  return {
+    entries: retiredStorageCache.size,
+    limit: retiredStorageCache.limit,
+  };
+}
 
 async function loadRetiredReleaseStorage(
   client: PoolClient,
@@ -4640,12 +4760,8 @@ async function loadRetiredReleaseStorage(
     environmentId,
     releaseId,
   );
-  if (storage.manifestRoot === recordedRoot) {
-    if (retiredStorageCache.size >= RETIRED_STORAGE_CACHE_LIMIT) {
-      retiredStorageCache.delete(retiredStorageCache.keys().next().value!);
-    }
+  if (storage.manifestRoot === recordedRoot)
     retiredStorageCache.set(key, storage);
-  }
   return storage;
 }
 
