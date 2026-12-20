@@ -9,9 +9,7 @@
       "original": "    if (minutes === probe.offsetMinutes) continue;",
       "replacement": "    continue;",
       "test": {
-        "files": [
-          "test/unit/zone-data-guard.test.ts"
-        ],
+        "files": ["test/unit/zone-data-guard.test.ts"],
         "namePattern": "2025c-shaped data is refused with one plain operator sentence|readiness reports out-of-date zone data by name, with the operator sentence"
       },
       "kills": [
@@ -34,9 +32,7 @@
       "original": "      if (seconds === probe.offsetMinutes * 60) continue;",
       "replacement": "      continue;",
       "test": {
-        "files": [
-          "test/unit/zone-data-guard.test.ts"
-        ],
+        "files": ["test/unit/zone-data-guard.test.ts"],
         "namePattern": "2025c-shaped data is refused with one plain operator sentence"
       },
       "kills": [
@@ -54,9 +50,7 @@
       "original": "  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/zone-data-guard.test.ts"
-        ],
+        "files": ["test/unit/zone-data-guard.test.ts"],
         "namePattern": "every Node that CI or the product starts reads the vendored zone data"
       },
       "kills": [
@@ -74,9 +68,7 @@
       "original": "      instantMs: local - offsetSeconds * 1000,",
       "replacement": "      instantMs: local - (offsetSeconds - 3600) * 1000,",
       "test": {
-        "files": [
-          "test/unit/zone-data-guard.test.ts"
-        ],
+        "files": ["test/unit/zone-data-guard.test.ts"],
         "namePattern": "a booking typed in January 2027 resolves to the current offsets and reads back unchanged"
       },
       "kills": [
