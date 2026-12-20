@@ -111,7 +111,7 @@
       ]
     },
     {
-      "name": "H1-line-table-position",
+      "name": "h1-line-table-position",
       "claim": "Review H1: a record type's first line table is always <type>_lines whatever its label, so an incoming table is matched, added and referenced by its real identity. With the slug guess the existing first table's identity is wrong and a reference to the incoming first table silently lands on the existing type's first lines (stock or posting from another business's lines).",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "        entity: `${entity}_${parts.tables.length ? slug(m.label) : 'lines'}`,\n",
@@ -138,7 +138,7 @@
       ]
     },
     {
-      "name": "H2-compare-after-type-choices",
+      "name": "h2-compare-after-type-choices",
       "claim": "Review H2: a link is compared with the target it will really have after every type choice is applied. Comparing the raw target judges a link to the kept-both Job the same as the existing link to the other business's Job and silently drops it.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "      target: rewriteExact(ctx, link.target),\n",
@@ -160,7 +160,7 @@
       ]
     },
     {
-      "name": "H3-rule-change-asked",
+      "name": "h3-rule-change-asked",
       "claim": "Review H3 and owner ruling 2: a rule the existing type lacks (an approval taken off, a linked step, a lifecycle change) is an explicit question naming the change; nothing is applied by default. Without the question it is applied onto the first business's type as an 'added' part.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "    if (chosen?.kind !== 'add') {\n",
@@ -177,7 +177,7 @@
       ]
     },
     {
-      "name": "H4-report-names-targets",
+      "name": "h4-report-names-targets",
       "claim": "Review H4 and owner ruling 1: the report the approver sees names what each part became (the existing part's label and identity). Without it the approver reads only 'mapped' and cannot see that Net weight became Gross weight.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "      const onto =\n        p.outcome === 'leftOut'\n          ? ''\n",
@@ -194,7 +194,7 @@
       ]
     },
     {
-      "name": "M1-uncompared-member-refused",
+      "name": "m1-uncompared-member-refused",
       "claim": "Review M1 and owner ruling 4: a member the comparison does not understand (a list view, layout, stock or fill binding, choice list...) is refused by name and can only be left out. Without the refusal the owner's 'add' applies it onto the existing type uncompared.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "    if (!UNDERSTOOD_RULES.has(member.kind)) {\n",
@@ -211,7 +211,7 @@
       ]
     },
     {
-      "name": "M2-currency-label-followed",
+      "name": "m2-currency-label-followed",
       "claim": "Review M2: a stored currency named by label follows the mapping; reading a left-out field is refused. Without it an added money field silently reads the existing type's currency field of that label (wrong currency).",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "  if (to === null)\n    return `reads its currency from",
@@ -228,7 +228,7 @@
       ]
     },
     {
-      "name": "M4-required-field-asked",
+      "name": "m4-required-field-asked",
       "claim": "Review M4: a missing required field is an explicit question; added, it is optional. Without the question it is added as required onto the first business's type.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "        if (field.required && f.index !== 0) {\n",
@@ -245,7 +245,7 @@
       ]
     },
     {
-      "name": "M5-unknown-part-choice-refused",
+      "name": "m5-unknown-part-choice-refused",
       "claim": "Review M5: a part choice that names no incoming part (a misspelled leave-out) is refused. Without the check it is ignored and the part is silently mapped or added.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "    if (!names[c.part].some((n) => slug(n) === slug(c.name)))\n",
@@ -262,7 +262,7 @@
       ]
     },
     {
-      "name": "M5-two-fields-onto-one",
+      "name": "m5-two-fields-onto-one",
       "claim": "Review M5: two incoming fields never map onto one existing field. Without the check both become the same field and one business's values overwrite the other's meaning.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "      const prior = onto.get(t.id);\n      if (prior !== undefined) {\n        ask(name, [\n          `${prior} already maps onto ${t.label}: two incoming fields cannot become one; add one as new or leave it out`,\n",
@@ -279,7 +279,7 @@
       ]
     },
     {
-      "name": "M6-keep-both-exact-identities",
+      "name": "m6-keep-both-exact-identities",
       "claim": "Review M6: keep both maps every own field identity exactly. Without it a kept-both field whose identity starts with a longer existing type's local (Invoice 'Batch no' beside 'Invoice batch') silently stays on the existing type's field.",
       "file": "packages/customization/src/record-type-reuse.ts",
       "original": "    if (f.field) ctx.ids.set(f.id, `${ns}:field.${to}_${slug(f.label)}`);\n",
