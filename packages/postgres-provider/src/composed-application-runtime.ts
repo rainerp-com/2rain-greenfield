@@ -1240,7 +1240,9 @@ export async function provisionLocalDemoReleaseAuthorization(
       ),
     );
   };
-  const explicitOnly = withheldBy((factory) => factory.explicitRoleOnly === true);
+  const explicitOnly = withheldBy(
+    (factory) => factory.explicitRoleOnly === true,
+  );
   const ownerWithheld = withheldBy(
     (factory) =>
       factory.explicitRoleOnly === true &&

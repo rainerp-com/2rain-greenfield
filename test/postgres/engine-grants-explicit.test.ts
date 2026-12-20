@@ -401,9 +401,7 @@ test(
             closingBalance: '10.00',
             statementCsv: 'Date,Amount,Description\n2026-03-08,10.00,Deposit\n',
           };
-          const intercompanyActions = async (): Promise<
-            [string, string][]
-          > => [
+          const intercompanyActions = async (): Promise<[string, string][]> => [
             [
               'post',
               await task('bookkeeping_intercompany_post', a, {
@@ -436,10 +434,7 @@ test(
                 { depositId: '1', date: '2026-03-06', reason: 'Slip lost' },
               ],
               ['statement', statement],
-              [
-                'match',
-                { bankAccountId: 'B1000', pairs: '1=1', unmatch: '' },
-              ],
+              ['match', { bankAccountId: 'B1000', pairs: '1=1', unmatch: '' }],
               [
                 'line_post',
                 {
@@ -464,7 +459,9 @@ test(
             async () => {
               const admin = await adminRow();
               assert.deepEqual(
-                admin.filter(([permission]) => INTERCOMPANY.includes(permission)),
+                admin.filter(([permission]) =>
+                  INTERCOMPANY.includes(permission),
+                ),
                 [],
                 'Admin received intercompany authority through "all"',
               );
@@ -480,7 +477,11 @@ test(
                   refused(outcome),
                   `an Admin holder was not refused intercompany ${action}: ${outcome}`,
                 );
-              assert.deepEqual(await written(), before, 'a refused action wrote');
+              assert.deepEqual(
+                await written(),
+                before,
+                'a refused action wrote',
+              );
             },
           );
 
@@ -500,7 +501,11 @@ test(
                   refused(outcome),
                   `an Admin holder was not refused bank ${action}: ${outcome}`,
                 );
-              assert.deepEqual(await written(), before, 'a refused action wrote');
+              assert.deepEqual(
+                await written(),
+                before,
+                'a refused action wrote',
+              );
             },
           );
 
@@ -593,7 +598,11 @@ test(
               receipts: receipt,
               expectedTotal: '10.00',
             });
-            assert.equal(deposited, 'succeeded', 'the owner was refused a deposit');
+            assert.equal(
+              deposited,
+              'succeeded',
+              'the owner was refused a deposit',
+            );
             const after = await written();
             assert.equal(Number(after.deposits), Number(before.deposits) + 1);
             assert.equal(
@@ -641,7 +650,10 @@ test(
                 // Before 0200, "all" carried every one of them.
                 const all = await selected('all', client);
                 for (const permission of [...INTERCOMPANY, ...BANK])
-                  assert.ok(all.some(([p]) => p === permission), permission);
+                  assert.ok(
+                    all.some(([p]) => p === permission),
+                    permission,
+                  );
               } finally {
                 await client.query('ROLLBACK');
                 client.release();

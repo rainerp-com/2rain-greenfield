@@ -54,7 +54,13 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     row('ledger_intercompany_designate', 'journal_read', 'journal'),
     row('ledger_intercompany_post', 'intercompany_post', 'journal', '', true),
     row('ledger_intercompany_post', 'journal_read', 'journal', '', true),
-    row('ledger_intercompany_reverse', 'intercompany_post', 'journal', '', true),
+    row(
+      'ledger_intercompany_reverse',
+      'intercompany_post',
+      'journal',
+      '',
+      true,
+    ),
     // DEFERRED-REVENUE-1 (migration 0198).
     row('ledger_recognition_run', 'recognition_run', 'books'),
     row('ledger_recognition_reverse', 'recognition_run', 'books'),
