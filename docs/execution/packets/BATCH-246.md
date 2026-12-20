@@ -14,7 +14,7 @@ POSTING-RULES-1 is out. Its posting steps meet state and entry writers it never 
 - Operation reader rungs: `LINE_STOCK_HOLD` 136, `LINE_STOCK_TAKE_IN` 137, `STOCK_COST_OBJECT` 138. The query reader stays at 21.
 - The batch adds two releases to the recorded lineage over main (14 to 16): the 15th is the accepted fix branch's, which RELEASE-SIZE-1's equivalence test pins; the 16th is this batch's own. Both stay (L6).
 - The full-replay snapshot generator replays every prefix of the lineage, so its disk use grows faster than one install: sixteen releases filled the 1 GB volume (hosted run 50569954541). It now has 2 GB. This is room for a generator; the shared 1 GB preset and every test limit are unchanged. Follow-up: stop replaying every prefix (L8).
-- Three recorded values moved because the shipped application gained the stock reservation's two held-for fields, and for no other reason (L9): the two booking-slot chain digests and the composed stock-issue release root. Checked for the chains: with the previous authored application (a4c0c7efd) the same code still gives the old digests `aeac5278…` and `ee5b124d…`. The release root also depends on the compiler and was not separated that way.
+- Three recorded values moved because the shipped application changed in one place (L9), the stock reservation: two new optional fields, held-for record and line, and its sales order line now optional (CUSTOM-RESERVATION-SOURCE-1): the two booking-slot chain digests and the composed stock-issue release root. Checked for the chains: with the previous authored application (a4c0c7efd) the same code still gives the old digests `aeac5278…` and `ee5b124d…`. The release root also depends on the compiler and was not separated that way.
 - OWNER-SEAT-2 moved the approval body to `#approveOrStage`, so SANDBOXED-LOGIC-2's gate read an empty wrapper. The gate now reads the shared body and requires both entrances to go through it.
 
 ## Who accepted the late changes (L2)
@@ -32,7 +32,7 @@ Production code whose last delta no review file accepts at the merged commit. Th
 
 ## The same batch without posting rules
 
-246b was compared with 246 line by line, after taking out what merge 94f8c38d1 added and renumbering 0202 and 0203. Nine files still differ, all on purpose:
+The set of changed lines in each file was compared with 246, after taking out what merge 94f8c38d1 added and renumbering 0202 and 0203 on the 246 side. These files still differ, all on purpose:
 
 | File | Why |
 | --- | --- |
@@ -43,13 +43,18 @@ Production code whose last delta no review file accepts at the merged commit. Th
 | `test/postgres/staff-second-approver.test.ts` | M4: reads the release directory |
 | `test/postgres/line-stock-hold-window.test.ts` | L1 |
 | `test/architecture/logic-block-authority.test.ts` | the shared approval body |
+| `docs/architecture/posting-kernel-guarantees.md` | no change to the note: the deferred-revenue row keeps its 0198 correction, which sat inside the posting rules merge |
+| `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`, `test-lock-observability.test.ts` | shard 152 |
+| `fresh-tenant-full-replay-schema.snapshot.json` | hosted regeneration, not yet done on 246 |
+| `test/unit/compile-perf-combined.test.ts` | the field count, owed on 246 as well |
+| this record | new |
 
 ## Gates
 
-Hosted snapshots run 50572716326 on 9412a8ef1 passed: `db/schema.snapshot.json` came back byte-identical, and the full-replay snapshot gained the two held-for columns, which are now committed.
+Hosted snapshots run 50572716326 on 9412a8ef1 passed: `db/schema.snapshot.json` came back byte-identical, and the full-replay snapshot gained the two held-for columns and lost NOT NULL on the reservation's sales order line (all CUSTOM-RESERVATION-SOURCE-1); it is now committed. The message of commit 816ec676e names only the two new columns.
 
 `compile-perf-combined` pins the combined application's field count, now 433 (was 431): the same two held-for fields. Its 90 s cold compile does not finish on this laptop, on main c47003ed9 either (two runs each, run alone), so the hosted run decides it.
 
-Shard 132's two files, measured on a laptop with other work running: `staff-second-approver` 433 s and `builtin-links` 469 s, against estimates of 240 s each. The first now has its own shard 152; the second is alone on 132. Set both estimates from a hosted run.
+Shard 132's two files, measured on a laptop whose processor was throttled: `staff-second-approver` 433 s and `builtin-links` 469 s, against estimates of 240 s each. The first now has its own shard 152; the second is alone on 132. Set both estimates from a hosted run.
 
 Final preflight, files and controls runs wait for HOLD-WRITERS-1, which joins this batch. Local results are in the integrator's report.
