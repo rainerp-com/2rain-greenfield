@@ -103,7 +103,7 @@
     {
       "name": "publish-retry-1-h1-salt-after-any-leftover",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "claim": "Review H1: a recovery of another draft's leftovers that was killed part way is approved on the next try: the retry's probe tokens are salted whenever a leftover is found, so it never replays the cut recovery's idempotency keys with other records.",
+      "claim": "Review H1: a recovery of another draft's leftovers that was killed part way is completed on the next try: the retry's probe tokens are salted whenever a leftover is found, so it never replays the cut recovery's idempotency keys with other records (unsalted, every replayed archive conflicts: on a3db42d13 the retry was refused; with H2's second pass the conflict is logged and the abandoned draft's records stay live).",
       "original": "    if (findings.attempted || findings.leftovers.length)\n      hooks.beginRetryAttempt();\n",
       "replacement": "    if (own(findings.proven).length) hooks.beginRetryAttempt();\n",
       "test": {
@@ -114,7 +114,7 @@
         {
           "file": "test/postgres/verification-retry-3.test.ts",
           "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
-          "expected": "a change whose recovery of another draft's leftovers was killed is not approved on the next try"
+          "expected": "probe records were left live after the retry|a change whose recovery of another draft's leftovers was killed is not approved on the next try"
         }
       ]
     },
