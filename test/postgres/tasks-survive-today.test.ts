@@ -670,6 +670,16 @@ test(
             await B.kill();
             const lost = await confirming;
             assert.equal(lost.status, 0, 'the killed process answered');
+            // BATCH-249D: a journal boundary is one statement sent outside a
+            // transaction of its own; a statement the database already holds
+            // would still commit after its process died. The held statement's
+            // backend is ended too, so the cut lands exactly where it says:
+            // before the journal recorded it (an explicit transaction rolled
+            // back on the dead connection the same way before).
+            await holder.query(
+              `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+            );
             return { token: opened.token, cookie };
           } finally {
             await holder.query('SELECT pg_advisory_unlock(774411)');
@@ -884,13 +894,65 @@ test(
         await t.test(
           'e. the sweep erases a journal no step of which started, and never a half-done Task',
           async () => {
-            const unstarted = await draft('1');
+            // BATCH-249D: the opening and the first step's input are one
+            // statement; cut before it committed, nothing is left.
+            const cut = await draft('1');
             await killDuring(
-              unstarted,
+              cut,
               'platform.task_journal_steps',
               'INSERT',
               'NEW.run = 0',
             );
+            assert.equal(
+              await journalOf(cut),
+              undefined,
+              'a cut opening left a journal',
+            );
+            // A journal no step of which started (written before BATCH-249D,
+            // or by any later caller of the open function), made directly.
+            const unstarted = await draft('1');
+            {
+              const client = await fixture.pool.connect();
+              try {
+                // The person and release of this fixture's last confirmed write.
+                const seen = (
+                  await client.query<{
+                    tenant_id: string;
+                    environment_id: string;
+                    principal_id: string;
+                    release_id: string;
+                  }>(
+                    `SELECT tenant_id, environment_id, principal_id, release_id::text
+                       FROM platform.semantic_operation_receipts ORDER BY recorded_at DESC LIMIT 1`,
+                  )
+                ).rows[0];
+                assert.ok(seen, 'no receipt to take the identity from');
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE north_star_runtime');
+                await client.query(
+                  `SELECT set_config('north_star.tenant_id', $1, true),
+                          set_config('north_star.environment_id', $2, true),
+                          set_config('north_star.principal_id', $3, true)`,
+                  [seen.tenant_id, seen.environment_id, seen.principal_id],
+                );
+                await client.query(
+                  `SELECT platform.task_journal_open($1, NULL, NULL, $2, 0, 'unstarted', $3, $4, 'Counter sale',
+                     '["one","two"]'::jsonb, '{"keys":[]}'::jsonb)`,
+                  [
+                    `${randomUUID()}${randomUUID()}`,
+                    seen.release_id,
+                    action,
+                    unstarted,
+                  ],
+                );
+                await client.query('COMMIT');
+              } catch (error) {
+                await client.query('ROLLBACK').catch(() => undefined);
+                throw error;
+              } finally {
+                client.release();
+              }
+            }
             const half = await draft('1');
             const stock = await onHand();
             // Its first write committed; the journal never recorded it.
@@ -1406,8 +1468,11 @@ test(
               LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
               BEGIN PERFORM pg_advisory_xact_lock_shared(774414); RETURN NEW; END $$;
               GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
-              CREATE TRIGGER tasks_survive_hold BEFORE INSERT ON platform.task_journal_steps
+              CREATE TRIGGER tasks_survive_hold BEFORE UPDATE ON platform.task_journal_steps
                 FOR EACH ROW WHEN (NEW.run = 0) EXECUTE FUNCTION public.tasks_survive_hold();`);
+            // BATCH-249D: the opening and the first step's input commit in one
+            // statement; the measurement waits at the next boundary, where
+            // the first run is recorded done.
             const holder = await fixture.pool.connect();
             let confirming: Promise<{ status: number; html: string }>;
             let measured: { frame: number; runs: number } | undefined;

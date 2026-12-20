@@ -122,7 +122,51 @@ function refusal(error: unknown): TaskJournalRefusal {
   );
 }
 
+interface TaskJournalStatusRow {
+  journal_id: string;
+  action_id: string;
+  task_label: string;
+  starter_name: string | null;
+  started_by_me: boolean;
+  started_at: Date | string;
+  release_id: string;
+  fence: string | number;
+  run_labels: string[];
+  next_run: number;
+  run_count: number;
+  uncertain: boolean;
+  started: boolean;
+  running: boolean;
+}
+
+function journalStatus(row: TaskJournalStatusRow): TaskJournalStatus {
+  return {
+    journalId: row.journal_id,
+    actionId: row.action_id,
+    label: row.task_label,
+    starterName: row.starter_name,
+    startedByMe: row.started_by_me,
+    startedAt: new Date(row.started_at),
+    releaseId: row.release_id,
+    fence: Number(row.fence),
+    runLabels: row.run_labels,
+    nextRun: row.next_run,
+    runCount: row.run_count,
+    uncertain: row.uncertain,
+    started: row.started,
+    running: row.running,
+  };
+}
+
 export function createTaskJournal(pool: Pool) {
+  /**
+   * BATCH-249D: the record's unfinished Tasks as the statement that finished
+   * a Task returned them, for the rest of that one request (its page).
+   */
+  const answered = new WeakMap<
+    RequestRuntimeView,
+    { readonly recordId: string; readonly rows: readonly TaskJournalStatus[] }
+  >();
   const write = async <T>(
     view: RequestRuntimeView,
     sql: string,
@@ -191,8 +235,19 @@ export function createTaskJournal(pool: Pool) {
         throw refusal(error);
       }
       const stored = row?.value ?? null;
-      if (!finish && next && stored === null)
-        throw new TaskJournalRefusal('refused');
+      if (finish) {
+        const end = stored as {
+          readonly recordId?: unknown;
+          readonly journals?: unknown;
+        } | null;
+        if (typeof end?.recordId === 'string' && Array.isArray(end.journals))
+          answered.set(view, {
+            recordId: end.recordId,
+            rows: (end.journals as TaskJournalStatusRow[]).map(journalStatus),
+          });
+        return null;
+      }
+      if (next && stored === null) throw new TaskJournalRefusal('refused');
       return stored;
     },
     async claim(
@@ -281,28 +336,18 @@ export function createTaskJournal(pool: Pool) {
       view: RequestRuntimeView,
       recordId: string,
     ): Promise<readonly TaskJournalStatus[]> {
+      const known = answered.get(view);
+      if (known?.recordId === recordId) return known.rows;
       const context = trustedContextForRequestRuntimeView(view);
       // BATCH-249D: asked once per read snapshot (its memo), so a page and a
       // task step read the record's journals once; a write ends the snapshot,
       // so a read after it is fresh.
       const load = async (client: PoolClient) =>
         (
-          await client.query<{
-            journal_id: string;
-            action_id: string;
-            task_label: string;
-            starter_name: string | null;
-            started_by_me: boolean;
-            started_at: Date;
-            release_id: string;
-            fence: string;
-            run_labels: string[];
-            next_run: number;
-            run_count: number;
-            uncertain: boolean;
-            started: boolean;
-            running: boolean;
-          }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
+          await client.query<TaskJournalStatusRow>(
+            'SELECT * FROM platform.task_journal_on_record($1)',
+            [recordId],
+          )
         ).rows;
       const rows = await withTrustedRequestRead(
         pool,
@@ -314,22 +359,7 @@ export function createTaskJournal(pool: Pool) {
               )
             : load(client),
       );
-      return rows.map((row) => ({
-        journalId: row.journal_id,
-        actionId: row.action_id,
-        label: row.task_label,
-        starterName: row.starter_name,
-        startedByMe: row.started_by_me,
-        startedAt: row.started_at,
-        releaseId: row.release_id,
-        fence: Number(row.fence),
-        runLabels: row.run_labels,
-        nextRun: row.next_run,
-        runCount: row.run_count,
-        uncertain: row.uncertain,
-        started: row.started,
-        running: row.running,
-      }));
+      return rows.map(journalStatus);
     },
   });
 }

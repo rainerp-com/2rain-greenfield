@@ -161,11 +161,13 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_open(text, bytea, text, text, bi
 -- opening (at Confirm; the starter's name read here), the run that just
 -- committed and what it produced, then either the next run's exact input
 -- (returned as stored: a run written earlier keeps its first input) or the
--- end (the journal is erased). Each part keeps its own function's checks.
+-- end (the journal is erased; the record's other unfinished Tasks are
+-- returned as task_journal_on_record returns them, labels only, so the page
+-- drawn next does not ask again). Each part keeps its own function's checks.
 CREATE FUNCTION platform.task_journal_write(t uuid, e uuid, p uuid, handle bytea, foreground boolean, token text,
   opening jsonb, done_run integer, done_produced jsonb, next_run integer, next_input jsonb, finish boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE login record; BEGIN
+DECLARE login record; finished_record text; BEGIN
   SELECT r.rolsuper, r.rolbypassrls, r.rolcanlogin, r.rolcreatedb, r.rolcreaterole, r.rolinherit, r.rolreplication
     INTO login FROM pg_catalog.pg_roles r WHERE r.rolname = session_user;
   IF session_user::text <> 'north_star_runtime' OR login.rolcanlogin IS NOT TRUE OR login.rolsuper OR login.rolbypassrls
@@ -182,7 +184,13 @@ DECLARE login record; BEGIN
       (opening ->> 'fence')::bigint, opening ->> 'surfaceId', opening ->> 'actionId', opening ->> 'recordId',
       opening ->> 'label', opening -> 'runLabels', opening -> 'frame'); END IF;
   IF done_run IS NOT NULL THEN PERFORM platform.task_journal_done(token, handle, done_run, done_produced); END IF;
-  IF finish IS TRUE THEN PERFORM platform.task_journal_close(token, handle); RETURN NULL; END IF;
+  IF finish IS TRUE THEN
+    SELECT j.record_id INTO finished_record FROM platform.task_journals j
+     WHERE j.token_digest = north_star_internal.task_journal_owned(token, handle);
+    PERFORM platform.task_journal_close(token, handle);
+    IF finished_record IS NULL THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('recordId', finished_record, 'journals',
+      coalesce((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.started_at) FROM platform.task_journal_on_record(finished_record) o), '[]')); END IF;
   IF next_run IS NOT NULL THEN RETURN platform.task_journal_step(token, handle, next_run, next_input); END IF;
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION platform.task_journal_write(uuid, uuid, uuid, bytea, boolean, text, jsonb, integer, jsonb, integer, jsonb, boolean) FROM PUBLIC;
