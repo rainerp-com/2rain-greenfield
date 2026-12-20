@@ -22,6 +22,13 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   template: the field's label (of the record the person pressed on), the
  *   word issued or posted, and the fixed way to correct it. No value, no ID.
  *
+ * - POSTING-RULES-3 (review M-1): an owner's posting rule refused the step
+ *   or the write (`MODULE_POSTING_RULE_REFUSED`). posting-rule-step.ts
+ *   writes it from a fixed table (`postingRuleRefusalMessage`): it names
+ *   the record's own field labels, the rule's line or role, a closed
+ *   period's end and the fixed way to correct it, never a deposit, an asset
+ *   or another record.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -55,7 +62,7 @@ export function plainRefusalSentence(error: unknown): string | null {
     message === '' ||
     message.length > MAXIMUM_SENTENCE ||
     KEY.test(message) ||
-    !/[.!?]$/u.test(message)
+    !/[.!?]\)?$/u.test(message)
   )
     return null;
   if (
@@ -68,6 +75,11 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTED_VALUE_FROZEN'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_POSTING_RULE_REFUSED'
   )
     return message;
   return null;

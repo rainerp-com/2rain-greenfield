@@ -660,6 +660,9 @@ function scanForBypass(
     // imported only by it; same local-demo exception (batch 245).
     'apps/web/src/customize-formula.ts',
     'apps/web/src/customize-collect-form.ts',
+    // POSTING-RULES-3's posting rule form, imported only by
+    // customize-screen.ts; same local-demo exception (BATCH-249C).
+    'apps/web/src/customize-posting-rule.ts',
     // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
     // exception"): the assistant panel, local demo only, one panel on every
     // app page. It renders no surface and reads no business data itself.

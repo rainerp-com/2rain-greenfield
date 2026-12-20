@@ -368,6 +368,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'Set the counter role for one listed issuing type. Use only its offered roles. With line choice off, list only the default. With line choice on, choose at least two roles. For a lined invoice whose lines are earned over time (a subscription, a service term, a prepaid plan), set recognizeOverTime to endDate (each line gets a start and an end date) or periods (a start date and a number of months); for a lined credit note offered credit links, set creditsInvoiceRelationId to the offered link that names the invoice it credits; never compute schedules or amounts. Amounts, sides and taxes are calculated at issue. To record each line against the job, project or other record its lines link to, set costObjectLink to one listed line link for that type. Refuse a second posting, extra amounts or additional legs.',
   },
+  addPostingRule: {
+    input: member('addPostingRule'),
+    guidance:
+      'Make a listed record type post to the books when it takes a named step (a deposit kept, an internal transfer approved, any document no other posting covers). Name only listed IDs: the type, its post step and optional reverse step (transition IDs of its lifecycle), its required date and currency fields, optionally its line table relation. Each leg is a side, an account role (northstar.ledger:role.<name>, one of the listed rule roles; never an account, code or number) and an amount: a stored number field of the type (field), the sum of one line field (lineSum), a line field per line (scope line) or balance (at most one leg: what the others leave). Debits and credits must read the same amounts equally often, or use one balance leg. Never customer, supplier, retained earnings, clearing, rounding, inventory, cost of sales, tax or opening balance roles; for those return unsupported. A type that already has a rule takes replace true. No linked step, customer decision or capability may take its post or reverse step or move a record into or out of the posted state (the posting would be skipped); if the request needs one, return unsupported.',
+  },
+  endPostingRule: {
+    input: member('endPostingRule'),
+    guidance:
+      'End the posting rule of a listed record type: its post step stops posting, its reverse step still reverses what it posted.',
+  },
   declareCustomerLink: {
     input: CustomerLinkDrafterInput,
     guidance:

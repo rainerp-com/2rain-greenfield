@@ -139,6 +139,19 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'document posting reads its lines through it when it posts',
   },
+  // POSTING-RULES-1/2 (classified by BATCH-249C): an owner's posting rule
+  // reads its lines and its legs' dimension members when it posts; the posted
+  // record's lock and freeze hold both until its reverse step.
+  'postingRules[].lineRelationId': {
+    class: 'never',
+    reason:
+      'the posting kernel reads the rule lines through it when it posts (posting-rule.ts, platform.posting_rule_step)',
+  },
+  'postingRules[].legs[].dimensionRelationId': {
+    class: 'never',
+    reason:
+      'a leg posts its dimension member on the journal line; the lock and freeze hold it (posted-amounts.ts postingRuleReadIds)',
+  },
   // W5, X5 document generation and gathering: the back link is written by
   // the system on the generated record. A gathering (`bill`) target is not in
   // the language yet; its keys stay unclassified until its lander adds them.

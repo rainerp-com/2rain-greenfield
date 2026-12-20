@@ -5,7 +5,7 @@
     {
       "name": "jp1-line-keeps-link",
       "claim": "A fresh posted line stores its dimension link.",
-      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END",
       "replacement": "ELSE NULL::uuid END",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "jp1-reversal-keeps-link",
       "claim": "A reversal line stores the original line's dimension link.",
-      "file": "db/migrations/0155_open_item_carry_in.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "jp1-report-ties",
       "claim": "Only this record's own posted lines are read into its figures (renamed from 'report ties' by the JOB-PROFITABILITY-2 review fix; the tie to the ledger has its own controls in JOB-PROFITABILITY-2).",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members IS NOT NULL\n        AND r.role_class IN ('income','expense')",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "jp1-company",
       "claim": "Only the entry company's lines reach the record.",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "replacement": "WHERE (l.tenant_id,l.environment_id)=(t,e) AND s.members @> member\n        AND r.role_class IN ('income','expense')",
       "test": {

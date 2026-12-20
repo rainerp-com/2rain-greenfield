@@ -1,4 +1,12 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import {
+  linkedMoveBypassesRule,
+  PostingRuleRefusal,
+  postingRuleRefusalMessage,
+  postingRuleWriteOf,
+  postRuleStep,
+  requirePostingRuleUnlocked,
+} from './posting-rule-step.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -115,6 +123,7 @@ import type {
 } from '../../canonical-model/src/filtered-aggregates.js';
 import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import {
+  catalogPostingRules,
   frozenValueIds,
   isPostedState,
   postedAmountRules,
@@ -2780,6 +2789,43 @@ export class PostgresModuleRuntimeInterpreter
             );
           }
           await raised?.afterCreates?.(client);
+          // POSTING-RULES-1: after the module-role scope has closed, in the
+          // same transaction: a step an approved posting rule names posts
+          // through the kernel, and every other write to a type a rule posts
+          // (or to its lines) meets the kernel's posted-record guard
+          // (orchestrator ruling 2). Release verification arranges records
+          // only.
+          const ruleStep =
+            request.definition.effect.kind === 'transitionStateEffect'
+              ? request.definition.effect.transition.targetId
+              : null;
+          const ruleWrite =
+            currentEntity.legalEntity &&
+            this.#documentNumbers !== 'verificationSentinel'
+              ? postingRuleWriteOf(
+                  request.view.projections.query.payload,
+                  currentEntity.entityId,
+                  ruleStep,
+                )
+              : null;
+          if (ruleWrite)
+            await postRuleStep(
+              client,
+              request.view.release.releaseId,
+              currentEntity.entityId,
+              ruleStep,
+              parsedInput.recordId,
+              ruleWrite,
+            ).catch((error: unknown) => {
+              throw error instanceof PostingRuleRefusal
+                ? failure(
+                    'MODULE_POSTING_RULE_REFUSED',
+                    error.message,
+                    request.definition.operationId,
+                    { reason: error.reason },
+                  )
+                : error;
+            });
           // LINKED-STEP S1 (A3): after the module-role scope has closed, in
           // the same transaction: A's UPDATE, its occurrence, then the steps.
           // Note §7: A's change document carries each step's outcome (handed
@@ -2910,6 +2956,30 @@ export class PostgresModuleRuntimeInterpreter
                         'PROGRESS_SOURCE_CHANGED',
                         'The stored source disagrees with its accepted revision.',
                       );
+                    // POSTING-RULES-1 (third review R1): the guard above ran
+                    // before this deferred write, so the kernel's held-entry
+                    // check runs again on the row as written, in this same
+                    // transaction, outside the module role (the shared
+                    // preparation's lock already refused a record standing
+                    // posted under an active rule).
+                    if (ruleWrite)
+                      await postRuleStep(
+                        connection,
+                        request.view.release.releaseId,
+                        currentEntity.entityId,
+                        null,
+                        parsedInput.recordId,
+                        'edit',
+                      ).catch((error: unknown) => {
+                        throw error instanceof PostingRuleRefusal
+                          ? failure(
+                              'MODULE_POSTING_RULE_REFUSED',
+                              error.message,
+                              request.definition.operationId,
+                              { reason: error.reason },
+                            )
+                          : error;
+                      });
                   } else {
                     const sql =
                       progress.action === 'apply'
@@ -3230,6 +3300,28 @@ export class PostgresModuleRuntimeInterpreter
       storage,
       request.definition.effect.entity.targetId,
     );
+    // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
+    // would skip a posting rule; this is its run-time backstop, so a caller
+    // added tomorrow cannot move a ruled record past the kernel unseen.
+    const linkedEffect = request.definition.effect;
+    if (
+      linkedEffect.kind === 'transitionStateEffect' &&
+      linkedMoveBypassesRule(
+        request.view.projections.query.payload,
+        entity.entityId,
+        {
+          transitionId: linkedEffect.transition.targetId,
+          fromStateId: linkedEffect.fromStateId,
+          toStateId: linkedEffect.toStateId,
+        },
+      )
+    )
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        postingRuleRefusalMessage('postingRule.linkedStep'),
+        request.definition.operationId,
+        { reason: 'postingRule.linkedStep' },
+      );
     assertOperationSystemInputStorageContract(
       request.definition,
       entity,
@@ -4970,7 +5062,7 @@ async function deriveStoredDecimals(
   // UNIVERSAL-CALCULATIONS-2 (d): a posted or issued document (or a line of
   // one) never has a stored amount recalculated; a write that would change
   // one is refused by name after the write's own checks.
-  const posted = await documentIsPosted(
+  const postedBy = await postedRuleOf(
     client,
     storage,
     entity,
@@ -4978,6 +5070,7 @@ async function deriveStoredDecimals(
     prior,
     postedRulesFor(view, entity.entityId),
   );
+  const posted = postedBy !== undefined;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -5105,6 +5198,12 @@ async function deriveStoredDecimals(
     // UNIVERSAL-CALCULATIONS-2 fix (S4): refused at once, by name, before
     // the write's own checks: the platform's rule answers, whatever guard
     // an owner (or the compiler) also put on the write.
+    if (postedBy?.postingRule)
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        POSTING_RULE_FORMULA_SENTENCE,
+        field.fieldId,
+      );
     if (posted)
       throw failure(
         'MODULE_POSTED_AMOUNT_FROZEN',
@@ -5460,10 +5559,37 @@ async function documentIsPosted(
   prior: RawRecord | null,
   rules: readonly PostedAmountRule[],
 ): Promise<boolean> {
+  return (
+    (await postedRuleOf(client, storage, entity, input, prior, rules)) !==
+    undefined
+  );
+}
+
+/**
+ * POSTING-RULES-3 (review M-3 ruling): a stored formula of a record its
+ * posting rule holds stays as it was posted; the refusal speaks of the
+ * posting rule, not of a posted or issued document.
+ */
+const POSTING_RULE_FORMULA_SENTENCE =
+  'This record is posted. Take its reverse step before changing it. (Its posting rule keeps its stored formulas as they were when it posted.)';
+
+/** The first rule under which the record or its document is posted or issued. */
+async function postedRuleOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+  rules: readonly PostedAmountRule[],
+): Promise<PostedAmountRule | undefined> {
   for (const rule of rules) {
     if (rule.relationId === null) {
-      if (prior && isPostedState(rule, prior.values[rule.stateFieldId]))
-        return true;
+      if (
+        prior &&
+        isPostedState(rule, prior.values[rule.stateFieldId]) &&
+        (await endedRuleHolds(client, rule, entity, prior.recordId, null))
+      )
+        return rule;
       continue;
     }
     const relation = storage.relations.find(
@@ -5530,11 +5656,46 @@ async function documentIsPosted(
     const row = found.rows[0];
     if (
       row &&
-      isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId])
+      isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId]) &&
+      (await endedRuleHolds(client, rule, document, documentId, company))
     )
-      return true;
+      return rule;
   }
-  return false;
+  return undefined;
+}
+
+/**
+ * BATCH-249C (POSTING-RULES-3 M-3 ruling): an ended posting rule holds a
+ * record standing in its posted state only while the kernel says the rule
+ * holds an un-mirrored entry for it (`posting_rule_holds`, the kernel's own
+ * definition of held, a boolean and nothing else). A record that took the
+ * step after the rule ended, or whose posting was reversed, is not held; a
+ * record that really posted stays held until its reverse step. Every other
+ * rule answers true here without a round trip.
+ */
+async function endedRuleHolds(
+  client: PoolClient,
+  rule: PostedAmountRule,
+  document: StorageEntity,
+  recordId: string,
+  company: string | null,
+): Promise<boolean> {
+  if (rule.postingRule !== true || rule.retired !== true) return true;
+  if (rule.ruleId === undefined || !document.legalEntity) return false;
+  // The stored row's company when the caller has not read it (the header).
+  const found = await client.query<QueryResultRow>(
+    company === null
+      ? `SELECT north_star_internal.posting_rule_holds(${quoted(document.legalEntity.column)}, $2, $1, $3) AS holds
+           FROM north_star_module.${quoted(document.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(document.recordIdentity.column)} = $1`
+      : 'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
+    company === null
+      ? [recordId, document.entityId, rule.ruleId]
+      : [recordId, document.entityId, rule.ruleId, company],
+  );
+  return found.rows[0]?.holds === true;
 }
 
 /**
@@ -5594,11 +5755,26 @@ async function refuseFrozenValueWrite(
       frozen.has(column.canonicalFieldId),
     )?.canonicalFieldId;
   if (!subject) return;
-  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
-    return;
+  const postedBy = await postedRuleOf(
+    client,
+    storage,
+    entity,
+    input,
+    prior,
+    rules,
+  );
+  if (!postedBy) return;
   // Review L1: the field's label from the pinned definition, whatever
   // record type it is on (not only the types a calculation is used on).
   const label = frozenFieldLabel(storage, subject);
+  // POSTING-RULES-2 (review M1): a record an owner's posting rule holds is
+  // unlocked by its reverse step (the posted-record lock's own sentence).
+  if (postedBy.postingRule)
+    throw failure(
+      'MODULE_POSTING_RULE_REFUSED',
+      `This record is posted. Take its reverse step before changing it. (“${label}” is read by its posting rule.)`,
+      subject,
+    );
   const issued = rules.some((rule) => rule.draft !== undefined);
   throw failure(
     'MODULE_POSTED_VALUE_FROZEN',
@@ -5628,11 +5804,20 @@ function frozenValuesFor(
   // Review L2: once per release (its catalog, parsed once per content) and
   // calculation version (the pinned definition's digest); a target without
   // a digest (built by hand) falls back to the definition object.
+  // POSTING-RULES-2: and per query catalog, whose posting rules change
+  // without the operation catalog.
   const versionKey: object | string = pinned.definitionDigest ?? definition;
-  let byDefinition = frozenByCatalog.get(catalog);
+  const ruled = pinnedPostingRules(view);
+  let byQuery = frozenByCatalog.get(catalog);
+  if (!byQuery) {
+    byQuery = new Map();
+    frozenByCatalog.set(catalog, byQuery);
+  }
+  let byDefinition = byQuery.get(ruled.key);
   if (!byDefinition) {
+    if (byQuery.size >= 32) byQuery.clear();
     byDefinition = new Map();
-    frozenByCatalog.set(catalog, byDefinition);
+    byQuery.set(ruled.key, byDefinition);
   }
   const known = byDefinition.get(versionKey);
   if (known) return known;
@@ -5645,6 +5830,7 @@ function frozenValuesFor(
         sets: use.sets ?? [],
       })),
     ),
+    ruled.rules,
   );
   if (byDefinition.size >= 32) byDefinition.clear();
   byDefinition.set(versionKey, frozen);
@@ -5654,7 +5840,31 @@ function frozenValuesFor(
 const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
 const frozenByCatalog = new WeakMap<
   object,
-  Map<object | string, ReadonlySet<string>>
+  Map<string, Map<object | string, ReadonlySet<string>>>
+>();
+/**
+ * POSTING-RULES-2: the pinned query catalog's posting rules and their
+ * content key (the rules change without the operation catalog; the payload
+ * object is not stable per release, so the key is the rules' own text).
+ */
+function pinnedPostingRules(view: SemanticOperationExecutionRequest['view']): {
+  readonly rules: readonly Record<string, unknown>[];
+  readonly key: string;
+} {
+  const payload: unknown = view.projections.query.payload;
+  if (typeof payload !== 'object' || payload === null)
+    return { rules: [], key: '[]' };
+  let known = postingRulesByPayload.get(payload);
+  if (!known) {
+    const rules = catalogPostingRules(payload);
+    known = { rules, key: JSON.stringify(rules) };
+    postingRulesByPayload.set(payload, known);
+  }
+  return known;
+}
+const postingRulesByPayload = new WeakMap<
+  object,
+  { readonly rules: readonly Record<string, unknown>[]; readonly key: string }
 >();
 /** Review L2: how many times the frozen set was computed (tests read it). */
 export const frozenValueComputations = { count: 0 };
@@ -5703,21 +5913,30 @@ function postedRulesFor(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  let byEntity = postedRulesByCatalog.get(catalog);
+  const ruled = pinnedPostingRules(view);
+  let byQuery = postedRulesByCatalog.get(catalog);
+  if (!byQuery) {
+    byQuery = new Map();
+    postedRulesByCatalog.set(catalog, byQuery);
+  }
+  let byEntity = byQuery.get(ruled.key);
   if (!byEntity) {
+    if (byQuery.size >= 32) byQuery.clear();
     byEntity = new Map();
-    postedRulesByCatalog.set(catalog, byEntity);
+    byQuery.set(ruled.key, byEntity);
   }
   let rules = byEntity.get(entityId);
   if (!rules) {
-    rules = postedAmountRules(catalog, entityId);
+    // POSTING-RULES-2 (review M1): an owner's posting rules hold their
+    // records as a posted document holds its own.
+    rules = postedAmountRules(catalog, entityId, ruled.rules);
     byEntity.set(entityId, rules);
   }
   return rules;
 }
 const postedRulesByCatalog = new WeakMap<
   object,
-  Map<string, readonly PostedAmountRule[]>
+  Map<string, Map<string, readonly PostedAmountRule[]>>
 >();
 
 /**
@@ -5932,7 +6151,23 @@ async function keepIssuedCalculatedValues(
   if (!stale.length) return;
   if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
     return;
-  for (const fieldId of stale) delete added[fieldId];
+  // POSTING-RULES-2 (POSTED-FREEZE-1 review M-b): a calculation whose
+  // frozen value is kept keeps EVERY value it sets, so a record never shows
+  // two versions of one calculation; a value it shares with another
+  // calculation keeps that one whole too.
+  const dropped = new Set(stale);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { use } of bound)
+      if ((use.sets ?? []).some((set) => dropped.has(set.fieldId)))
+        for (const set of use.sets ?? [])
+          if (!dropped.has(set.fieldId)) {
+            dropped.add(set.fieldId);
+            grew = true;
+          }
+  }
+  for (const fieldId of dropped) delete added[fieldId];
 }
 
 /**
@@ -6039,7 +6274,7 @@ async function rederiveAfterLogicBlocks(
   // CALCULATIONS-JOINT-1 (M4a): a posted or issued document's stored amounts
   // are never recalculated, from a block's value either.
   const postedRules = postedRulesFor(view, entity.entityId);
-  const frozen = await documentIsPosted(
+  const frozenBy = await postedRuleOf(
     client,
     storage,
     entity,
@@ -6047,6 +6282,7 @@ async function rederiveAfterLogicBlocks(
     prior,
     postedRules,
   );
+  const frozen = frozenBy !== undefined;
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   const changed = new Set(setFieldIds);
   const classifications = new Map<string, 'PUBLIC' | 'INTERNAL'>();
@@ -6083,6 +6319,12 @@ async function rederiveAfterLogicBlocks(
       delete patch[field.fieldId];
       continue;
     }
+    if (frozenBy?.postingRule)
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        POSTING_RULE_FORMULA_SENTENCE,
+        field.fieldId,
+      );
     if (frozen)
       throw failure(
         'MODULE_POSTED_AMOUNT_FROZEN',
@@ -6731,7 +6973,73 @@ async function readRecordCompany(
   return owner;
 }
 
+/**
+ * The shared mutation preparation: every field write of a record prepares
+ * here before it is written (the press's create, update, move, set link,
+ * archive and restore; line fill; template and raised lines; progress source
+ * writes; the lines a header edit re-derives). POSTING-RULES-1 (orchestrator
+ * rulings, third round): the posted-record lock is enforced here, on the
+ * prepared input (the row as it will be written), so no writer can pass a
+ * posted record without meeting it. Release verification arranges records
+ * only.
+ */
 async function prepareMutationOnClient(
+  grant: QuantityGrant,
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  authorizedValidationReads: ReadonlySet<string>,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  authorizeAggregate?: AggregateReadAuthorizer,
+): Promise<MutationPreparation> {
+  const prepared = await prepareMutationBody(
+    grant,
+    client,
+    request,
+    storage,
+    entity,
+    input,
+    verifying,
+    authorizedValidationReads,
+    writeInvariants,
+    authorizeAggregate,
+  );
+  if (!verifying && entity.legalEntity) {
+    const { effect } = request.definition;
+    await requirePostingRuleUnlocked(
+      client,
+      request.view.projections.query.payload,
+      storage,
+      entity,
+      {
+        effectKind: effect.kind,
+        transitionId:
+          effect.kind === 'transitionStateEffect'
+            ? effect.transition.targetId
+            : null,
+        recordId: prepared.input.recordId,
+        patch: prepared.input.patch,
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet,
+      },
+    ).catch((error: unknown) => {
+      throw error instanceof PostingRuleRefusal
+        ? failure(
+            'MODULE_POSTING_RULE_REFUSED',
+            error.message,
+            request.definition.operationId,
+            { reason: error.reason },
+          )
+        : error;
+    });
+  }
+  return prepared;
+}
+
+async function prepareMutationBody(
   grant: QuantityGrant,
   client: PoolClient,
   request: SemanticOperationExecutionRequest,

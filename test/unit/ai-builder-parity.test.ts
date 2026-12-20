@@ -541,6 +541,16 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       };
     }),
   },
+  // POSTING-RULES-3: "When <record> posts to the books" and its end draft
+  // the member itself, the drafter's own input (batch-246 review L5 closed).
+  'screen addPostingRule': {
+    kind: 'addPostingRule',
+    status: { member: true },
+  },
+  'screen endPostingRule': {
+    kind: 'endPostingRule',
+    status: { member: true },
+  },
   'screen addLinkedStep': {
     kind: 'addLinkedStep',
     status: { via: 'draftLinkedStep' },

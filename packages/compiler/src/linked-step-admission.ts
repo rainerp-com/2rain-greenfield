@@ -4,6 +4,10 @@ import {
 } from '../../canonical-model/src/linked-step.js';
 import { lineTransitionGuards } from '../../canonical-model/src/line-rows.js';
 import { compiledApprovalBindings } from '../../canonical-model/src/move-approval.js';
+import {
+  customerDecisionBypassesRule,
+  POSTING_RULE_LINKED_STEP_REFUSAL,
+} from '../../canonical-model/src/posting-rule.js';
 import type { StorageTargetPayloadV1 } from './storage.js';
 
 /**
@@ -100,6 +104,18 @@ function linkedMoveProblem(
         subject: operationId,
         rule: 'A move that also books, posts, stages or moves stock cannot be a linked step.',
       };
+    // POSTING-RULES-2 (batch-246 review H1): the step runs B's move without
+    // the posting kernel, so it may not take a posting rule's post or reverse
+    // step on B's type nor move B into or out of the rule's posted state. The
+    // package compiles whole, so a rule added after the step is refused too.
+    if (
+      customerDecisionBypassesRule(
+        full as unknown as Parameters<typeof customerDecisionBypassesRule>[0],
+        ends.targetEntityId,
+        [target],
+      ) !== undefined
+    )
+      return { subject: operationId, rule: POSTING_RULE_LINKED_STEP_REFUSAL };
     // linkableMove: no parent states (a line move checks its header's state).
     if (
       lineTransitionGuards(

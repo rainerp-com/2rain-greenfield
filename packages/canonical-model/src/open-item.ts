@@ -794,10 +794,7 @@ export function bindOpenItems(
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);
     seenRules.add(rule.id);
-    if (
-      v6.operations.some((op) => op.documentPosting?.header.entity === type) ||
-      siblings.postingRules?.some((other) => other.sourceTypeId === type)
-    )
+    if (v6.operations.some((op) => op.documentPosting?.header.entity === type))
       return reject(
         'An open item posting owns all posting for its record type.',
       );

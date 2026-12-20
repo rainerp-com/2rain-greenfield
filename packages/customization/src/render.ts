@@ -13,7 +13,14 @@ import {
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
-import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
+import type {
+  DocumentGenerationDeclaration,
+  PostingRuleDeclaration,
+} from '@north-star/canonical-model';
+import {
+  postingRuleLegRows,
+  postingRuleSentence,
+} from '@north-star/canonical-model';
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
@@ -178,6 +185,8 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** POSTING-RULES-1: posting rules (addPostingRule, endPostingRule). */
+  readonly postingRules?: readonly PostingRuleDeclaration[] | undefined;
   /** P2P-1: match rules (declareDocumentMatch). */
   readonly documentMatches?: readonly {
     readonly entityId: string;
@@ -736,6 +745,52 @@ export function renderReleaseDiff(input: {
       lines.push(
         `A credit note whose "${relationLabel(to, recognition.creditsRelationId)}" names a deferred invoice reduces that invoice's revenue still to be recognized, spread over its remaining months, at the next recognition run.`,
       );
+  }
+  // POSTING-RULES-1: the approver reads every leg (side, role, amount) and
+  // both steps before a money rule goes live; a cash role has its own line.
+  for (const rule of to.postingRules ?? []) {
+    const prior = from.postingRules?.find((old) => old.ruleId === rule.ruleId);
+    if (prior && JSON.stringify(prior) === JSON.stringify(rule)) continue;
+    const type = entityLabel(to, rule.sourceTypeId);
+    if (rule.retired) {
+      lines.push(
+        `Ends the posting rule of ${type}: “${transitionLabel(rule.postStepId)}” no longer posts.${rule.reverseStepId ? ` “${transitionLabel(rule.reverseStepId)}” still reverses what it posted.` : ''}`,
+      );
+      continue;
+    }
+    const legs = postingRuleLegRows(rule.legs, (id) => fieldLabel(to, id));
+    // POSTING-RULES-3: the same sentence the Customize form previews.
+    lines.push(
+      postingRuleSentence(
+        {
+          postStep: transitionLabel(rule.postStepId),
+          reverseStep:
+            rule.reverseStepId === undefined
+              ? undefined
+              : transitionLabel(rule.reverseStepId),
+          legs: rule.legs,
+        },
+        (id) =>
+          to.relations?.some((r) => r.relationId === id)
+            ? relationLabel(to, id)
+            : fieldLabel(to, id),
+      ),
+    );
+    lines.push(
+      `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
+      ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),
+      rule.reverseStepId
+        ? `“${transitionLabel(rule.reverseStepId)}” posts the exact mirror of what it posted, dated as the original (refused while that period is closed).`
+        : 'No step reverses it.',
+      // Orchestrator ruling 2: the approver hears that a posted record is locked.
+      rule.reverseStepId
+        ? `While posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step but “${transitionLabel(rule.reverseStepId)}”.`
+        : `Once posted, a ${type} cannot be changed where the rule reads it, archived, or moved by any step.`,
+      // Orchestrator ruling (third round): the lock starts at the post step
+      // even when nothing was posted.
+      `A ${type} that has taken “${transitionLabel(rule.postStepId)}” is held this way even when it posted nothing.`,
+      ...(legs.cashNotice ? [legs.cashNotice] : []),
+    );
   }
   for (const rule of from.openItemPostings ?? [])
     if (!to.openItemPostings?.some((next) => next.id === rule.id))

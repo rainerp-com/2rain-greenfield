@@ -296,6 +296,8 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'openItemApplications[].sourceRelationId',
     'openItemApplications[].targetRelationId',
     'operations[].documentPosting.lines.relation',
+    'postingRules[].lineRelationId',
+    'postingRules[].legs[].dimensionRelationId',
     'documentGenerations[].target.backLinkRelationId',
     'documentGenerations[].target.lines.fromRelationId',
     'documentGenerations[].target.lines.toRelationId',

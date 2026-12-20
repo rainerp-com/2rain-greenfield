@@ -225,6 +225,7 @@ interface CustomizationStatus {
 }
 interface CustomizationTargets {
   readonly guardMoves?: ServiceTargets['guardMoves'];
+  readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly bookingStates?: ServiceTargets['bookingStates'];
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
@@ -416,6 +417,12 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  endPostingRulePreview,
+  postingRuleForms,
+  postingRulePreview,
+  postingRuleSubmission,
+} from './customize-posting-rule.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
@@ -911,6 +918,54 @@ export async function renderCustomizeScreen(
             )
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
+          );
+        }
+        // POSTING-RULES-3: "When <record> posts to the books" and its end,
+        // drafted as the member itself through the assistant's own path.
+        if (
+          submission.kind === 'addPostingRule' ||
+          submission.kind === 'endPostingRule'
+        ) {
+          const target = ((await loadTargets()).postingRuleForms ?? []).find(
+            (t) => t.entityId === submission.entity,
+          );
+          const refused = (field: string, message: string) =>
+            page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted', 'Not drafted')}<p data-customize-refusal="postingRule.form" data-posting-rule-field="${escapeHtml(field)}">${escapeHtml(message)}</p><p>Nothing was recorded.</p>${backLink()}`,
+              'data-customize-result="refused"',
+              422,
+            );
+          if (!target)
+            return refused(
+              'entity',
+              'Choose a record type the books can post from the list.',
+            );
+          if (submission.kind === 'endPostingRule') {
+            if (!target.hasRule)
+              return refused(
+                'entity',
+                `${target.label} has no posting rule to end.`,
+              );
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'endPostingRule',
+                  schemaVersion: 'v6',
+                  entity: target.entityId,
+                },
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+              `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(endPostingRulePreview(target))}</p></section>`,
+            );
+          }
+          const member = postingRuleSubmission(target, submission);
+          if ('field' in member) return refused(member.field, member.message);
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(postingRulePreview(target, member))}</p></section>`,
           );
         }
         // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
@@ -1827,6 +1882,7 @@ function overviewGroups(
       content:
         validationSelector(targets) +
         linkedStepForms(targets.linkedSteps ?? []) +
+        postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
     {
@@ -3364,6 +3420,10 @@ function describe(patch: PatchSummary): string {
       return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
+    case 'addPostingRule':
+      return 'Posting rule: a named step posts to the books (its debit and credit lines are listed in the change)';
+    case 'endPostingRule':
+      return 'Ends a posting rule (its reverse step still reverses what it posted)';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':

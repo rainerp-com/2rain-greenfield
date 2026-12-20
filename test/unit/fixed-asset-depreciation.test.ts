@@ -170,11 +170,36 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // takes (0191 fixed_asset_account requires role.fixed_asset); asserted
     // below, as stock mirrors are by touching only stock-owned accounts.
     'bank.depositVoid',
+    // BANK-RECONCILIATION-1: a statement-line post's reversal mirrors a post
+    // whose counter account is bank fees, other expense or other income
+    // (0199 bank_apply_line_post), never a fixed-asset-role account.
+    'bank.postReversal',
+    // FIXED-ASSETS-1: the register's own rules, refused by rule id in
+    // fixed_asset_entry_stands.
+    'fixedAsset.depreciationReversal',
     'openItem.carryInVoid',
     'openItem.void',
+    // INTERCOMPANY-REVERSAL-ASSET-1 (joined by BATCH-249C): an intercompany
+    // step's reversal, known to both register functions through
+    // intercompany_entry_undone / intercompany_reversed_entry (0212).
+    'intercompany.reversal',
+    // POSTING-RULES-2 (batch-246 review H2): a posting rule's reverse, known
+    // to fixed_asset_entry_stands and fixed_asset_source_guard through
+    // posting_rule_entry_undone / posting_rule_reversed_entry (0211).
+    'postingRule.reverse',
+    // DEFERRED-REVENUE-1: mirrors a recognition entry (deferred revenue to
+    // revenue roles only), never a fixed-asset-role debit.
+    'recognition.reverse',
     'stock.receiptMirror',
     'stock.shipmentMirror',
+    // STOCK-ACCOUNTING: stock-owned accounts only, as the stock mirrors.
+    'stockAccounting.heldReversal',
+    'stockAccounting.partialReversal',
   ];
+  // Nothing found by the widened census is left unknown to the register
+  // (POSTING-RULES-2 found `intercompany.reversal`; INTERCOMPANY-REVERSAL-
+  // ASSET-1 taught it).
+  const unguarded: string[] = [];
   const found = new Set<string>();
   for (const file of readdirSync('db/migrations').filter((name) =>
     name.endsWith('.sql'),
@@ -183,10 +208,10 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       join('db/migrations', file),
       'utf8',
     ).matchAll(
-      /'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror)|void|mirror))'/gu,
+      /'([a-z][A-Za-z]*\.(?:[a-z][A-Za-z]*(?:Void|Mirror|Reverse|Reversal)|void|mirror|reverse|reversal))'/gu,
     ))
       found.add(match[1]!);
-  assert.deepEqual([...found].sort(), known);
+  assert.deepEqual([...found].sort(), [...known, ...unguarded].sort());
   const stands = readFileSync(
     'db/migrations/0191_fixed_asset_register.sql',
     'utf8',
@@ -194,6 +219,42 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   for (const code of known.filter((c) => c.startsWith('openItem.')))
     assert.ok(stands.includes(`'${code}'`), code);
   assert.ok(stands.includes("LIKE 'stock.%'"));
+  // The rule mirror and the intercompany reversal: the latest definitions of
+  // both register functions.
+  const ruled = readFileSync(
+    'db/migrations/0212_intercompany_reversal_asset.sql',
+    'utf8',
+  );
+  assert.ok(
+    ruled.includes('OR north_star_internal.posting_rule_entry_undone(x)') &&
+      ruled.includes(
+        'CREATE OR REPLACE FUNCTION north_star_internal.fixed_asset_entry_stands',
+      ),
+    'fixed_asset_entry_stands does not know the rule mirror',
+  );
+  assert.ok(
+    ruled.includes('OR x.entry_id = ruled\n') &&
+      ruled.includes("'postingRule.reverse', 'intercompany.reversal') THEN"),
+    'fixed_asset_source_guard does not know the rule mirror',
+  );
+  assert.ok(
+    ruled.includes('OR north_star_internal.intercompany_entry_undone(x)') &&
+      ruled.includes('OR x.entry_id = stepped)'),
+    'the register functions do not know the intercompany reversal',
+  );
+  // No later migration re-creates either function without these clauses.
+  for (const file of readdirSync('db/migrations').filter(
+    (name) =>
+      name.endsWith('.sql') && name > '0212_intercompany_reversal_asset.sql',
+  )) {
+    const later = readFileSync(join('db/migrations', file), 'utf8');
+    assert.ok(
+      !/FUNCTION north_star_internal\.fixed_asset_(entry_stands|source_guard)\b/u.test(
+        later,
+      ),
+      `${file} re-creates a register function after 0212`,
+    );
+  }
   assert.ok(
     stands.includes("ARRAY['northstar.ledger:role.fixed_asset']"),
     'a cost line must be on a fixed-asset-role account',
