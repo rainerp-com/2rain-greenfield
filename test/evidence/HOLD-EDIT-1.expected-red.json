@@ -325,6 +325,23 @@
           "expected": "Missing expected exception"
         }
       ]
+    },
+    {
+      "name": "hold-edit-memory-written-postgres",
+      "claim": "Review H2 on PostgreSQL: after \"Submit holds\" is published, the binding remembers that a record may stand at Requested holding nothing, so a second change \"Start leaves\" is refused while a record still stands there. The mutant never writes the memory; the second change is drafted, and once published the record at Requested would take at Parts used with nothing held.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "        ...(remembered && { inFlight: lineStockInFlightOf(all) }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-edit.test.ts",
+          "name": "review H2: a second publish that would let the record still at Requested take with nothing held is refused, naming it",
+          "expected": "to be strictly unequal to:"
+        }
+      ]
     }
   ]
 }
