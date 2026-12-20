@@ -80,7 +80,7 @@
     },
     {
       "name": "icra-race-register-lock",
-      "claim": "A registration racing the reversal of its step waits on the reversal's source lock, so both never commit.",
+      "claim": "The registration takes the same source lock, in either order of the race, so a registration and the reversal of its step never both commit.",
       "file": "db/migrations/0206_fixed_asset_gateway.sql",
       "original": "  PERFORM north_star_internal.fixed_asset_source_lock((terms->>'sourceEntryId')::uuid);",
       "replacement": "  NULL;",
@@ -88,6 +88,11 @@
         "files": ["test/postgres/intercompany-reversal-asset.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/intercompany-reversal-asset.test.ts",
+          "name": "race: a registration that commits first refuses the reversal waiting on it",
+          "expected": "the reversal committed over a registered asset"
+        },
         {
           "file": "test/postgres/intercompany-reversal-asset.test.ts",
           "name": "race: a reversal that commits first refuses the registration waiting on it",
