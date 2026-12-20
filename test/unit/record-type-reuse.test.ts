@@ -537,7 +537,13 @@ const reportOf = (r: unknown) =>
   (
     r as {
       report: {
-        parts: { part: string; name: string; outcome: string; to?: string }[];
+        parts: {
+          part: string;
+          name: string;
+          outcome: string;
+          to?: string;
+          reasons?: string[];
+        }[];
       }[];
     }
   ).report[0]!.parts;
@@ -708,7 +714,7 @@ test('H2: two types both shared: a link renamed through the other choice is the 
   );
   assert.equal(resolved.status, 'resolved', JSON.stringify(resolved));
   const invoiceReport = (
-    resolved as {
+    resolved as unknown as {
       report: {
         incoming: string;
         parts: { part: string; outcome: string }[];
@@ -874,7 +880,7 @@ test('H4: the report names what each part became, is recorded with the change, a
     'invalid',
   );
   const lines = describeReuseReport(
-    (resolved as { report: ReuseReport[] }).report,
+    (resolved as unknown as { report: ReuseReport[] }).report,
   );
   assert.equal(
     lines[0]!.heading,
@@ -893,7 +899,7 @@ test('H4: the report names what each part became, is recorded with the change, a
         status: 'drafted',
         patchId: 'p1',
         renderedDiff: 'diff',
-        reuse: (resolved as { report: ReuseReport[] }).report,
+        reuse: (resolved as unknown as { report: ReuseReport[] }).report,
       }),
     targets: () => Promise.resolve({}),
   } as unknown as CustomizeScreenService;

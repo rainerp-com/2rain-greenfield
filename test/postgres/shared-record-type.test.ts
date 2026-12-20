@@ -139,7 +139,7 @@ test(
           );
           assert.match(
             (states as { message: string }).message,
-            /rule declareLifecycle \(differs from the existing Invoice's declareLifecycle/u,
+            /rule declareLifecycle \(differs from Invoice's declareLifecycle/u,
           );
           const unit = await service.draft(
             { ...businessB(['Draft', 'Open'], 'lb'), reuse: useExisting },
@@ -148,7 +148,7 @@ test(
           assert.equal(unit.status, 'refused');
           assert.match(
             (unit as { message: string }).message,
-            /field Weight \(unit differ: quantity in lb here, quantity in kg on Invoice/u,
+            /field Weight \(unit differs: quantity, in lb, scale 2 here, quantity, in kg, scale 2 on Invoice/u,
           );
 
           // The owner sees what "use existing" would do, then chooses it.
@@ -178,7 +178,41 @@ test(
           // An ordinary draft: its preview names only the additions.
           assert.match(b.renderedDiff, /Notes/u);
           assert.doesNotMatch(b.renderedDiff, /Sent/u);
-          await service.approve(b.patchId);
+          // Review H4 / owner ruling 3: the report is stored with the change
+          // and bound to the approval: the review text names each target;
+          // the status list, a reload (a second approver) and the approval
+          // all carry the same report.
+          assert.match(
+            b.renderedDiff,
+            /Sharing a record type\nIncoming Invoice uses the existing record type Invoice \(northstar\.app:entity\.custom_invoice\)/u,
+          );
+          assert.match(
+            b.renderedDiff,
+            /- field Weight: already there as Weight \(northstar\.app:field\.custom_invoice_weight\)/u,
+          );
+          const listed = (await service.status()).patches.find(
+            (p) => p.patchId === b.patchId,
+          );
+          assert.deepEqual(listed?.reuse, b.reuse);
+          assert.match(
+            listed?.displayLabel ?? '',
+            /^Shares Invoice as Invoice/u,
+          );
+          const reloaded = await service.reviewChange(b.patchId);
+          assert.equal(reloaded.renderedDiff, b.renderedDiff);
+          assert.deepEqual(reloaded.reuse, b.reuse);
+          // A report sent with a change is refused: only the check makes one.
+          const forged = await service.draft(
+            {
+              kind: 'changeSet',
+              patches: [named('Forged')],
+              reuseReport: b.reuse,
+            },
+            'visualBuilder',
+          );
+          assert.equal(forged.status, 'refused');
+          const approved = await service.approve(b.patchId);
+          assert.equal(approved.renderedDiff, b.renderedDiff);
           await service.activate(b.patchId);
 
           // Records saved before the merge are unchanged and readable.
@@ -249,6 +283,64 @@ test(
           assert.deepEqual(
             invoices.map((r) => r.recordId).sort(),
             [first.recordId, second.recordId].sort(),
+          );
+
+          // Keep both: a third setup's Invoice becomes its own record type
+          // under another name; every own identity follows it; the shared
+          // Invoice and its records are untouched.
+          const c = await service.draft(
+            {
+              kind: 'changeSet',
+              patches: [
+                invoice([
+                  ...invoiceFields('lb'),
+                  { label: 'Batch no', type: 'text' },
+                ]),
+                lifecycle(['Draft', 'Sent']),
+                named('Delivery'),
+                {
+                  kind: 'addLink',
+                  entity: ent('delivery'),
+                  label: 'Invoice',
+                  target: ent('invoice'),
+                },
+              ],
+              reuse: [
+                {
+                  incoming: 'Invoice',
+                  use: { kind: 'keepBoth', label: 'Freight invoice' },
+                },
+              ],
+            },
+            'visualBuilder',
+          );
+          assert.ok(c.status === 'drafted', JSON.stringify(c));
+          assert.match(
+            c.renderedDiff,
+            /Incoming Invoice is kept as a separate record type named Freight invoice/u,
+          );
+          await service.approve(c.patchId);
+          await service.activate(c.patchId);
+          const freight = await world.create('custom_freight_invoice', {
+            name: 'FI-1',
+            currency: 'CAD',
+            weight: '12.50',
+            batch_no: 'B7',
+          });
+          const delivery = await world.create(
+            'custom_delivery',
+            { name: 'D1' },
+            { invoice: freight.recordId },
+          );
+          assert.match(
+            await detail('custom_delivery', delivery.recordId),
+            /FI-1/u,
+            "the kept type's link follows it",
+          );
+          assert.deepEqual(
+            (await world.read('custom_invoice', first.recordId)).values,
+            after.values,
+            'the shared Invoice is untouched by keep both',
           );
         } finally {
           await opened.close();
