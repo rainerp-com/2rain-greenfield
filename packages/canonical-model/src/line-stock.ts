@@ -169,6 +169,8 @@ interface LifecycleMove {
   readonly to: string | undefined;
   /** The move needs a staff approval. */
   readonly approval: boolean;
+  /** MOVE-KIND-1: the owner declared that the move cancels the record. */
+  readonly cancels: boolean;
 }
 
 /** Every active move of `machine`'s record, with its two states. */
@@ -191,10 +193,31 @@ function lifecycleMoves(
             from: target(t.fromState),
             to: target(t.toState),
             approval: t.approval !== undefined,
+            cancels: t.meaning === 'cancels',
           },
         ]
       : [];
   });
+}
+
+/**
+ * MOVE-KIND-1: every active move of `machine`'s record whose transition the
+ * owner declared as cancelling the record (`meaning: 'cancels'`), sorted.
+ * Never read from a label. Each is a release move of a hold, whether or not
+ * its step has a way back (apply puts it there, compile requires it), and a
+ * declined request for one never releases (`lineStockDeclineMoves`).
+ */
+export function lineStockCancellingMoves(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+): string[] {
+  return [
+    ...new Set(
+      lifecycleMoves(machine, operations)
+        .filter((m) => m.cancels)
+        .map((m) => m.id),
+    ),
+  ].sort();
 }
 
 /**
@@ -408,6 +431,8 @@ export function lineStockApprovedMoves(
  * is the hold released. A declared release never is one (its approval is not
  * what the hold waits for), nor is a move that reaches a take step only by
  * coming back through the step it left: a declined Cancel keeps the hold.
+ * MOVE-KIND-1: nor is a move declared as cancelling the record, even when
+ * its step leads on (Cancelled -> Reopen) to a take step.
  */
 export function lineStockDeclineMoves(
   machine: unknown,
@@ -434,7 +459,11 @@ export function lineStockDeclineMoves(
     ...new Set(
       moves
         .filter(
-          (m) => m.approval && !releaseMoves.includes(m.id) && leadsToTake(m),
+          (m) =>
+            m.approval &&
+            !m.cancels &&
+            !releaseMoves.includes(m.id) &&
+            leadsToTake(m),
         )
         .map((m) => m.id),
     ),
@@ -615,6 +644,14 @@ export function hasLineStockLimit(value: unknown): boolean {
 export const LINE_STOCK_SECOND_HOLD = 'lineStock.secondHold';
 export const LINE_STOCK_SECOND_HOLD_ALTERNATIVE =
   'hold stock for one lines table of a record type only; leave out the hold on its other lines tables';
+
+/**
+ * MOVE-KIND-1: a hold whose release moves leave out a move declared as
+ * cancelling the record. The reason code and the words compile says.
+ */
+export const LINE_STOCK_CANCEL_KEEPS = 'lineStock.cancelKeepsHold';
+export const LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE =
+  'list every move that cancels the record among the moves that release the hold';
 
 /**
  * The declaration check (design §6, the rules compile, activation and load
@@ -914,6 +951,14 @@ export function lineStockDeclarationProblem(
         );
       };
       const all = [...placeMoves, ...releaseMoves];
+      // MOVE-KIND-1: a move declared as cancelling the record releases the
+      // hold, whether or not its step has a way back.
+      if (
+        lineStockCancellingMoves(machine, operations).some(
+          (m) => !releaseMoves.includes(m),
+        )
+      )
+        return fail(LINE_STOCK_CANCEL_KEEPS);
       // Rule B(iii): every move into a state no move leaves is declared as
       // a release; none holds.
       const ending = lineStockEndingMoves(machine, operations);

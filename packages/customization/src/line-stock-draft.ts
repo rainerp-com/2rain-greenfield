@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   lineStockApprovalGate,
+  lineStockCancellingMoves,
   lineStockEndingMoves,
 } from '../../canonical-model/src/line-stock.js';
 import {
@@ -78,6 +79,12 @@ export interface LineStockTarget {
     readonly ends: boolean;
     /** APPROVAL-COMPOSES-1: the move runs only after the approval. */
     readonly approved: boolean;
+    /**
+     * MOVE-KIND-1: the owner declared that the move cancels the record. It
+     * always releases the hold (apply adds it to the releases) and cannot
+     * hold.
+     */
+    readonly cancels: boolean;
   })[];
   /** APPROVAL-COMPOSES-1: the record's lifecycle has an approval. */
   readonly approval: boolean;
@@ -204,6 +211,10 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       ]),
     );
     const ending = lineStockEndingMoves(machine, rows(source, 'operations'));
+    const cancelling = lineStockCancellingMoves(
+      machine,
+      rows(source, 'operations'),
+    );
     const moves = rows(source, 'operations')
       .filter(active)
       .flatMap((o) => {
@@ -216,6 +227,7 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
                 label: String(o.label ?? o.operationId),
                 toStart: to === targetOf(machine?.initialState),
                 ends: ending.includes(String(o.operationId)),
+                cancels: cancelling.includes(String(o.operationId)),
               },
             ]
           : [];
@@ -370,7 +382,9 @@ export function draftLineStock(
           target.linesLabel,
         ),
       );
-    const holding = target.moves.filter((m) => !m.toStart && !m.ends);
+    const holding = target.moves.filter(
+      (m) => !m.toStart && !m.ends && !m.cancels,
+    );
     if (!choice.hold.on.every((m) => holding.some((c) => c.id === m)))
       throw new Error(
         holding.length
@@ -459,9 +473,11 @@ export function lineStockSentence(target: LineStockTarget): string {
 
 /**
  * The sentence for a chosen hold (CUSTOM-RESERVATION-SOURCE-1). It lists
- * both declared lists by label (APPROVAL-COMPOSES-1 review round 4, rule A)
- * and nothing else: no move holds or releases unless named here, except a
- * declined approval and the approved move after it (rule C).
+ * both declared lists by label (APPROVAL-COMPOSES-1 review round 4, rule A),
+ * the moves declared as cancelling the record among the releases
+ * (MOVE-KIND-1), and nothing else: no move holds or releases unless named
+ * here, except a declined approval and the approved move after it (rule C).
+ * MOVE-KIND-1: every sentence is what the runtime does.
  */
 export function lineStockHoldSentence(
   target: LineStockTarget,
@@ -474,10 +490,18 @@ export function lineStockHoldSentence(
 ): string {
   const label = (id: string) =>
     target.moves.find((m) => m.id === id)?.label ?? id;
-  const release = (hold.releaseOn ?? []).map(label);
+  const cancelling = target.moves.filter((m) => m.cancels).map((m) => m.id);
+  const releases = [
+    ...(hold.releaseOn ?? []),
+    ...cancelling.filter((m) => !(hold.releaseOn ?? []).includes(m)),
+  ];
+  const release = releases.map(label);
   // Rule B(i) covers the chosen take steps; with none, the card says so.
   const take = takeIn.length
     ? ''
     : ' Take works at every step, so it can also take stock before anything is held.';
-  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. ${release.length ? `It is released at ${release.join(', ')}` : 'No move releases it'}, and a confirmed slip takes what it holds; until then the stock stays held. No other move holds or releases it; the record keeps its stock through any move not named here, even one that cancels it; a move that holds tops up only what is missing, and is refused in plain words when the stock is short. What is put back while the record still holds is held for it again while it still needs it.${take}${target.approval ? ' A declined approval of a move on toward a step where Take works releases this record’s hold while it waits for that approval; declining a move that releases the hold, such as a Cancel, keeps it; the next approved move holds again only for that record, and only if nothing else has held or released since.' : ''}`;
+  const cancels = cancelling.length
+    ? ` ${cancelling.map(label).join(', ')} ${cancelling.length === 1 ? 'cancels' : 'cancel'} the record, so ${cancelling.length === 1 ? 'it releases' : 'each releases'} the stock even when a later move can reopen it.`
+    : ' A move releases only if it is named here; mark a move as cancelling the record and it always releases.';
+  return `Stock for the open lines is held at ${hold.on.map(label).join(', ')}, and nobody else can use it. ${release.length ? `It is released at ${release.join(', ')}` : 'No move releases it'}; a confirmed slip uses up what it takes from the hold, and the rest stays held.${cancels} A move that holds tops up only what is missing, and is refused in plain words when the stock is short. Something put back is held for the record again only while it is at a step it reaches holding on every way in, and only as much as its open lines still need.${take}${target.approval ? ' A declined approval releases this record’s hold only for a move on toward a step where Take works, and only while the record waits at a step before the approval; declining a move that releases the hold, such as one that cancels the record, keeps it. After such a decline, the next approved move holds again for that record only, and only if no other move has held or released since.' : ''}`;
 }

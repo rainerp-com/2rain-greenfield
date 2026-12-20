@@ -42,6 +42,10 @@ import {
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  looksLikeCancellation,
+} from './apply/move-meaning.js';
 import { lineFillSentences } from './line-fill.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -1671,6 +1675,7 @@ export function renderReleaseDiff(input: {
   }
 
   lines.push(...linkedStepSentences(from, to));
+  lines.push(...moveMeaningSentences(from, to));
 
   for (const change of added('fieldDefinition')) {
     const field = to.fields.find((entry) => entry.fieldId === change.subjectId);
@@ -2381,6 +2386,82 @@ function viewerOperandLabel(value: string): string | undefined {
     : value === CONTEXT_OPERAND_IDS.currentRecord
       ? "the person looking (the signed-in person's linked record)"
       : undefined;
+}
+
+/**
+ * MOVE-KIND-1: what the approver reads about what moves mean. Each action
+ * the change marks as cancelling the record (new, or an existing one), each
+ * one it unmarks, the hold release that follows, and a suggestion for each
+ * new or touched action whose label reads like a cancellation but is not
+ * marked (the suggestion never marks it).
+ */
+function moveMeaningSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const entityLabel = (entityId: string) =>
+    String(
+      to.entities.find((entity) => entity.entityId === entityId)?.label ??
+        entityId,
+    );
+  const transitionsOf = (definition: DiffDefinition) => {
+    const found = new Map<string, { machine: Json; transition: Json }>();
+    for (const machine of (definition.stateMachines ?? []) as Json[])
+      for (const transition of (machine.transitions ?? []) as Json[])
+        found.set(String(transition.transitionId), { machine, transition });
+    return found;
+  };
+  const before = transitionsOf(from);
+  const lines: string[] = [];
+  for (const [id, { machine, transition }] of transitionsOf(to)) {
+    const was = before.get(id)?.transition;
+    const cancels = transition.meaning === 'cancels';
+    const wasCancels = was?.meaning === 'cancels';
+    const label = String(transition.label);
+    const record = entityLabel(String((machine.entity as Json).targetId));
+    if (cancels && !wasCancels)
+      lines.push(
+        `${label} ${was ? 'now cancels' : 'cancels'} the ${record}. ${MOVE_KIND_SENTENCES.cancels}`,
+      );
+    else if (!cancels && wasCancels)
+      lines.push(
+        `${label} no longer cancels the ${record}. Where it releases held stock today, it still does.`,
+      );
+    else if (!cancels && was === undefined && looksLikeCancellation(label))
+      lines.push(MOVE_KIND_SENTENCES.suggest(label));
+  }
+  // The holds the change re-declares: a release move it adds.
+  const releasesOf = (definition: DiffDefinition) => {
+    const found = new Map<string, readonly string[]>();
+    for (const op of (definition.operations ?? []) as Json[]) {
+      const hold = ((op.lineStock as Json | undefined)?.host as
+        | Json
+        | undefined)?.hold as Json | undefined;
+      if (hold)
+        found.set(
+          String(op.operationId),
+          (hold.releaseMoves as string[] | undefined) ?? [],
+        );
+    }
+    return found;
+  };
+  const was = releasesOf(from);
+  const opLabel = (operationId: string) =>
+    String(
+      ((to.operations ?? []) as Json[]).find(
+        (op) => op.operationId === operationId,
+      )?.label ?? operationId,
+    );
+  for (const [take, releases] of releasesOf(to)) {
+    const prior = was.get(take);
+    if (prior === undefined) continue;
+    const added = releases.filter((m) => !prior.includes(m));
+    if (added.length)
+      lines.push(
+        `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move; declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
+      );
+  }
+  return lines;
 }
 
 /** The draft operation that alone writes a minted slip or return type. */

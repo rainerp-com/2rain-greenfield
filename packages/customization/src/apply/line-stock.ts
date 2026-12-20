@@ -16,15 +16,16 @@ import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
   lineStockApprovalGate,
+  lineStockCancellingMoves,
   lineStockEndingMoves,
-  lineStockApprovedMoves,
-  lineStockBindings,
-  lineStockDeclineMoves,
-  lineStockHoldingStates,
   lineStockLeaveMoves,
   lineStockUnheldTakePath,
-  lineStockWaitingStates,
 } from '../../../canonical-model/src/line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  derivedHold,
+  releasesWithCancels,
+} from './move-meaning.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
@@ -124,8 +125,7 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
   holdEnding: (record: string, moves: readonly string[]) =>
     `${moves.join(', ')} ${moves.length === 1 ? 'ends' : 'end'} the ${record}: no move leaves that step. Name ${moves.length === 1 ? 'it' : 'each'} as a move that releases the hold.`,
   // Rule B(i): the way, by move labels, that reaches a take step unheld.
-  holdUnheldTake: (step: string, way: readonly string[]) =>
-    `${way.length ? `On the way ${way.join(' → ')}` : 'From the start'}, the record reaches ${step}, where Take works, with nothing held. Name a move on that way, after its last release, as a move that holds stock, or stop releasing on it.`,
+  holdUnheldTake: MOVE_KIND_SENTENCES.unheldTake,
   // APPROVAL-COMPOSES-1 (review round 5, ruling 1).
   secondHold: (record: string, held: string, lines: string) =>
     `${record} already holds stock for its ${held}. For now a record type holds stock for one lines table only, so ${lines} cannot hold stock too; leave the hold out for ${lines}.`,
@@ -287,7 +287,9 @@ export function declareLineStock(
   }
   // ---- CUSTOM-RESERVATION-SOURCE-1: the hold moves are the record's own.
   // APPROVAL-COMPOSES-1 (review round 4, rule A): both lists are exactly
-  // what the owner declared; nothing is added to either.
+  // what the owner declared; nothing is guessed into either. MOVE-KIND-1:
+  // the moves the owner declared as cancelling the record join the releases
+  // (a stored fact, never a label).
   if (patch.hold) {
     const held = heldLinesLabel(authored, patch.recordType, patch.lines);
     if (held !== undefined)
@@ -302,17 +304,35 @@ export function declareLineStock(
     const moves = recordMoves(authored, machine);
     const releaseOn = patch.hold.releaseOn ?? [];
     const all = [...patch.hold.on, ...releaseOn];
+    // MOVE-KIND-1: a move the owner declared as cancelling the record
+    // releases; it cannot hold.
+    const cancelling = lineStockCancellingMoves(
+      machine,
+      list(authored, 'operations'),
+    );
+    const holdsAndCancels = patch.hold.on.find((m) => cancelling.includes(m));
+    if (holdsAndCancels !== undefined)
+      return invalid(
+        MOVE_KIND_SENTENCES.holdsAndCancels(
+          moveLabelOf(authored, holdsAndCancels),
+        ),
+      );
     if (
       new Set(all).size !== all.length ||
       all.some((m) => !moves.has(m)) ||
       patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
     )
       return invalid(LINE_STOCK_SENTENCES.holdMoves);
-    // Rule B(iii): every move that ends the record releases, by name.
+    // Rule B(iii): every move that ends the record releases, by name (a
+    // cancelling move releases by its meaning).
     const unreleased = lineStockEndingMoves(
       machine,
       list(authored, 'operations'),
-    ).filter((m) => !(releaseOn as readonly string[]).includes(m));
+    ).filter(
+      (m) =>
+        !(releaseOn as readonly string[]).includes(m) &&
+        !cancelling.includes(m),
+    );
     if (unreleased.length)
       return invalid(
         LINE_STOCK_SENTENCES.holdEnding(
@@ -333,7 +353,11 @@ export function declareLineStock(
       machine,
       list(authored, 'operations'),
       patch.hold.on,
-      patch.hold.releaseOn ?? [],
+      releasesWithCancels(
+        machine,
+        list(authored, 'operations'),
+        patch.hold.releaseOn ?? [],
+      ),
       takeStates,
     );
     if (unheld)
@@ -402,12 +426,21 @@ export function heldLinesLabel(
   recordType: string,
   lines: string,
 ): string | undefined {
-  const other = lineStockBindings(authored).find(
-    ({ binding: { host } }) =>
-      host.hold !== undefined &&
-      host.entity === recordType &&
-      host.lines !== lines,
-  )?.binding.host.lineEntity;
+  // Read the stored hosts as they are, without parsing the whole binding:
+  // the Customize catalog calls this for every lines table, and a binding
+  // that does not parse is compile's to refuse, not the catalog's to throw.
+  const other = list(authored as Json, 'operations')
+    .filter((o) => o.lifecycle !== 'retired')
+    .map((o) => (o.lineStock as Json | undefined)?.host as Json | undefined)
+    .find(
+      (host) =>
+        host !== undefined &&
+        host !== null &&
+        typeof host === 'object' &&
+        Object.hasOwn(host, 'hold') &&
+        host.entity === recordType &&
+        host.lines !== lines,
+    )?.lineEntity;
   return other === undefined
     ? undefined
     : String(
@@ -1117,7 +1150,8 @@ function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
 
 /**
  * CUSTOM-RESERVATION-SOURCE-1: the hold block. APPROVAL-COMPOSES-1 (review
- * round 4): the declared moves exactly (rule A), and the facts the runtime
+ * round 4): the declared moves exactly (rule A; MOVE-KIND-1: plus every
+ * move declared as cancelling the record, as a release), and the facts the runtime
  * reads, derived from them by the same functions compile re-derives them
  * with: the states that hold on every way in (put-back), the steps where a
  * declined approval releases, and the approved moves that hold again only
@@ -1131,43 +1165,15 @@ function holdBinding(
     (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
   );
   const operations = list(work, 'operations');
-  const placeMoves = [...patch.hold.on];
-  const releaseMoves = [...(patch.hold.releaseOn ?? [])];
-  const takeStates =
-    patch.take.when === 'button' ? (patch.take.inStates ?? []) : [];
-  const waitingStates = lineStockWaitingStates(
-    machine,
-    operations,
-    placeMoves,
-    releaseMoves,
-    takeStates,
-  );
-  const approvedMoves = lineStockApprovedMoves(
-    machine,
-    operations,
-    placeMoves,
-    releaseMoves,
-  );
-  const declineMoves = lineStockDeclineMoves(
-    machine,
-    operations,
-    releaseMoves,
-    takeStates,
-  );
   return {
-    hold: {
-      placeMoves,
-      releaseMoves,
-      holdingStates: lineStockHoldingStates(
-        machine,
-        operations,
-        placeMoves,
-        releaseMoves,
-      ),
-      ...(waitingStates.length && { waitingStates }),
-      ...(approvedMoves.length && { approvedMoves }),
-      ...(declineMoves.length && { declineMoves }),
-    },
+    hold: derivedHold(
+      machine,
+      operations,
+      [...patch.hold.on],
+      // MOVE-KIND-1: every move declared as cancelling the record releases.
+      releasesWithCancels(machine, operations, patch.hold.releaseOn ?? []),
+      patch.take.when === 'button' ? (patch.take.inStates ?? []) : [],
+    ),
   };
 }
 

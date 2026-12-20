@@ -748,6 +748,9 @@ const stateDefinition = z.strictObject({
 const authoredStateDefinition = stateDefinition.extend({
   terminal: z.boolean().optional(),
 });
+/** MOVE-KIND-1: the declared meanings a lifecycle move can carry. */
+export const TRANSITION_MEANINGS = ['cancels'] as const;
+export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -770,6 +773,11 @@ const transitionDefinition = z.strictObject({
     .min(1)
     .max(1)
     .optional(),
+  // MOVE-KIND-1: what the move means, declared by the owner, never read from
+  // its label. `cancels`: the record's work will not go ahead. Absent stays
+  // absent, so every existing transition keeps its bytes; more kinds join
+  // the enum later.
+  meaning: z.enum(TRANSITION_MEANINGS).optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,

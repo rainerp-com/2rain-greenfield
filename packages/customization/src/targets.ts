@@ -34,6 +34,7 @@ import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
 import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
+import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
 import {
   ratePlanBindingTargets,
   type RatePlanBindingTargets,
@@ -171,6 +172,8 @@ export interface CustomizationTargets {
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
+  /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
+  readonly moveKinds?: readonly MoveKindTarget[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -1573,6 +1576,7 @@ function formOffers(definition: unknown): {
     [],
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
+  const moveKinds = safe('move meaning', () => moveKindTargets(definition), []);
   const ratePlanBindings = safe(
     'rate plan binding',
     () => ratePlanBindingTargets(definition),
@@ -1603,6 +1607,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),
+    ...(moveKinds.length ? { moveKinds } : {}),
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),

@@ -50,6 +50,8 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_CANCEL_KEEPS,
+  LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
   LINE_STOCK_SECOND_HOLD,
   LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
 } from '../../canonical-model/src/line-stock.js';
@@ -3119,6 +3121,9 @@ function verifyCompleteness(
       rule: documentPostingProblem?.reason ?? 'catalog',
       ...(documentPostingProblem?.reason === LINE_STOCK_SECOND_HOLD && {
         acceptedAlternative: LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+      }),
+      ...(documentPostingProblem?.reason === LINE_STOCK_CANCEL_KEEPS && {
+        acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
       }),
     });
   }

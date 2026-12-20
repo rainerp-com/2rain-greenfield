@@ -5,6 +5,7 @@
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
+import { MOVE_KIND_SENTENCES, rederiveHoldsForMeanings } from './move-meaning.js';
 import { countLifecycleLines } from './progress.js';
 import { ownerBookingsIds } from '../booking-slot.js';
 import { joinItemFlowStates } from './item-flow.js';
@@ -59,6 +60,17 @@ export function extendLifecycle(
       'extending a lifecycle that does not exist',
       'Declare a lifecycle on this record type first.',
     );
+  if (patch.meanings) {
+    if (patch.states.length + patch.transitions.length > 0)
+      return unsupported(
+        'saying what actions mean while adding states or actions',
+        MOVE_KIND_SENTENCES.alone,
+      );
+    const said = declareMeanings(authored, machine, patch.meanings);
+    if (said) return said;
+    const held = rederiveHoldsForMeanings(authored, patch.entity);
+    return held ? refusal('CUSTOMIZE_LINE_STOCK_INVALID', held) : null;
+  }
   if (
     patch.transitions.length > 0 &&
     lineStockMintedEntities(authored).has(patch.entity)
@@ -171,6 +183,7 @@ export function extendLifecycle(
       ),
       kind: 'transitionDefinition',
       label: transition.label,
+      ...(transition.cancels && { meaning: 'cancels' }),
       orderKey: (transitionOrder += 10),
       permission: reference('permissionReference', permissionId),
       schemaVersion: version,
@@ -270,6 +283,48 @@ export function extendLifecycle(
   }
   return null;
 }
+
+/**
+ * MOVE-KIND-1: say (or take back) that existing actions cancel the record.
+ * The action is named by its label; the transition gains or loses
+ * `meaning: 'cancels'` and nothing else about it changes.
+ */
+function declareMeanings(
+  authored: Json,
+  machine: Json,
+  meanings: readonly { action: string; cancels: boolean }[],
+): Outcome | null {
+  if (lineStockMintedEntities(authored).has(String(targetOf(machine.entity))))
+    return refusal(
+      'CUSTOMIZE_LINE_STOCK_INVALID',
+      'Parts slips are made ready only by Take.',
+    );
+  const seen = new Set<string>();
+  for (const { action, cancels } of meanings) {
+    if (seen.has(slug(action)))
+      return refusal(
+        'CUSTOMIZE_DUPLICATE_LABEL',
+        MOVE_KIND_SENTENCES.twice(action),
+      );
+    seen.add(slug(action));
+    const transition = (machine.transitions as Json[]).find(
+      (t) => slug(String(t.label)) === slug(action),
+    );
+    if (!transition)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        MOVE_KIND_SENTENCES.noAction(action),
+      );
+    if (cancels) transition.meaning = 'cancels';
+    else delete transition.meaning;
+  }
+  return null;
+}
+
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Json).targetId as string | undefined)
+    : undefined;
 
 /** The first id among `ids` the definition already declares anywhere. */
 function lifecycleIdCollision(
@@ -503,6 +558,8 @@ export function declareLifecycle(
       fromState: stateRef(slug(transition.from)),
       kind: 'transitionDefinition',
       label: transition.label,
+      // MOVE-KIND-1: only the owner's tick says a move cancels.
+      ...(transition.cancels && { meaning: 'cancels' }),
       orderKey: (index + 1) * 10,
       permission: reference(
         'permissionReference',
