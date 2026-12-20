@@ -16,6 +16,7 @@ import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
@@ -386,8 +387,8 @@ test('the owner names a second approver, who approves a platform upgrade the own
         const authored = JSON.parse(
           await readFile('apps/web/release/app.authored.json', 'utf8'),
         ) as Record<string, unknown>;
-        const compiled: unknown = JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        const compiled: unknown = readCompiledRelease(
+          'apps/web/release/app.compiled',
         );
         const next = platformLabelVariant(
           'Upgraded stock code',
