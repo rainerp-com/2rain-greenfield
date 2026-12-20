@@ -276,15 +276,9 @@ function extendLifecycleShape(
   );
   if (joined) return joined;
   // Review M1: a new action ticked as cancelling joins every hold's release
-  // moves, derived again as the meanings path does, so apply and compile
-  // agree.
-  if (
-    !patch.stock &&
-    patch.transitions.some((transition) => transition.cancels)
-  ) {
-    const held = rederiveHoldsForMeanings(authored, patch.entity);
-    if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
-  }
+  // moves. HOLD-EDIT-1: `redeclareLineStock` (after this function, for every
+  // record type that takes stock) derives the hold again with every
+  // cancelling move among its releases, so apply and compile agree.
   if (lineHeader) {
     lineLifecycleSurface(
       authored,
