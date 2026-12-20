@@ -426,11 +426,11 @@
       "original": "    OR platform.contact_decision_slip_waits(t,e,platform.document_app(t,e,g.release_id),storage,g.entity_id,operation,g.company_id,g.record_id) THEN\n",
       "replacement": "    THEN\n",
       "test": {
-        "files": ["test/postgres/hold-edit.test.ts"]
+        "files": ["test/postgres/hold-edit-customer-decide.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/hold-edit.test.ts",
+          "file": "test/postgres/hold-edit-customer-decide.test.ts",
           "name": "HOLD-EDIT-1 ruling 3b: after a take-step edit strands a waiting slip, the customer decision is refused, nothing moves, staff read why, and it works once the slip is discarded",
           "expected": "a customer decision moved a record out of the take steps while its slip waits"
         }

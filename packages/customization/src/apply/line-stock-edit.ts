@@ -122,7 +122,7 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     step: string,
     way: readonly string[],
   ) =>
-    `A ${record} already at ${start} may hold nothing there under the rule in force today or an earlier one, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is.`,
+    `A ${record} already at ${start} may hold nothing there under the rule in force today or an earlier one, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is. New ${record} records are not the problem; only one already standing at ${start} is.`,
   /** The card: what publishing does to records in flight. */
   inFlightCard:
     'Nothing is held or released when this change is published: a record keeps what it holds until its next move, and that move follows the new rule. A request waiting for an approval follows the rule in force when it is decided: an approval asked for or given before the publish no longer lets its move run, so the move is approved again and then follows the new rule.',
