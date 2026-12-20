@@ -867,3 +867,117 @@ test('review 5: the record page shows a clocked total with the open-clock note, 
     await restore();
   }
 });
+
+// BATCH-250A (LABOUR-COST-1 review M4): a workflow's own identity (its
+// automation principal) holds what its current-policy memberships grant,
+// intersected with the approver's pinned grants and limited to the calls its
+// definition declares (workflow-gateway.ts dispatch). An update of an
+// owner-built record returns the record, so the operation gateway also asks
+// for the record's read: a workflow identity that holds only the update is
+// refused at the live policy, and with the read the same call passes it.
+test('review M4: a workflow that only updates an owner-built record needs the record read', async () => {
+  const { w } = await world();
+  const j = await job(w, 'JOB-M4', '1');
+  const gateway = new PostgresWorkflowGateway(w.runtimePool, [], null);
+  const view = await gateway.loadView({
+    tenantId: w.tenant,
+    environmentId: w.environment,
+    principalId: w.ben.principal,
+  });
+  const approverGrants = (
+    await w.admin.query<{
+      permission_id: string;
+      resource_id: string;
+      legal_entity_id: string | null;
+      role_id: string;
+    }>(
+      `SELECT g.permission_id,g.resource_id,m.legal_entity_id,m.role_id
+     FROM platform.current_policy_permission_grants g
+     JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+       AND g.revoked_at IS NULL AND m.revoked_at IS NULL`,
+      [w.tenant, w.environment, w.ben.principal],
+    )
+  ).rows;
+  const UPDATE = `${NS}:operation.${JOB}_update`;
+  const automation = randomUUID();
+  const role = randomUUID();
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
+    [w.tenant, w.environment, role, `m4-workflow-${role.slice(0, 8)}`],
+  );
+  const grant = (action: string) =>
+    w.admin.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [
+        w.tenant,
+        w.environment,
+        role,
+        `${NS}:permission.${JOB}_${action}`,
+        `${NS}:entity.${JOB}`,
+      ],
+    );
+  await grant('update');
+  await w.admin.query(
+    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+     VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
+    [w.tenant, w.environment, automation, role, COMPANY],
+  );
+  const pin: WorkflowRunPin = {
+    tenant_id: w.tenant,
+    environment_id: w.environment,
+    trigger_principal_id: w.ben.principal,
+    legal_entity_id: COMPANY,
+    trigger_record_id: j,
+    record_type: null,
+    event_id: randomUUID(),
+    kind: null,
+    from_state: null,
+    to_state: null,
+    fact_id: null,
+    subject_id: null,
+    run_id: randomUUID(),
+    instance_id: randomUUID(),
+    pointer_id: view.pointer.pointerId,
+    release_id: view.release.releaseId,
+    release_root: view.release.contentHash,
+    initial_fence: String(view.pointer.fence),
+    execution_fence: String(view.pointer.fence),
+    automation_principal_id: automation,
+    approver_id: w.ben.principal,
+    grants: { queries: [], operations: [UPDATE] },
+    unattended_operations: {},
+    approver_grants: approverGrants.map((g) => [
+      g.permission_id,
+      g.resource_id,
+      g.legal_entity_id,
+      g.role_id,
+    ]),
+  };
+  const call = {
+    kind: 'operation' as const,
+    id: UPDATE,
+    input: {
+      recordId: j,
+      expectedRevision: 1,
+      patch: { [JOB_PLAN]: '2' },
+    },
+  };
+  const outcome = () =>
+    gateway.dispatch(pin, call, randomUUID()).then(
+      () => 'succeeded',
+      (error: unknown) => String((error as Error).message),
+    );
+  assert.equal(
+    await outcome(),
+    'current-policy-refused',
+    'a workflow identity that may update but not read the record ran the update',
+  );
+  await grant('read');
+  assert.notEqual(
+    await outcome(),
+    'current-policy-refused',
+    'a workflow identity holding the update and the read was refused',
+  );
+});

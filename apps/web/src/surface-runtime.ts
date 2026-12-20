@@ -7568,7 +7568,7 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    <pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>
+    ${plan.valuesHidden ? `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(APPROVAL_READ_REQUIRED_SENTENCE)}</p>` : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(
@@ -7576,7 +7576,7 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
             `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
         )
         .join('')}
-      <button name="action" value="approve">Approve</button>
+      ${plan.valuesHidden ? '' : '<button name="action" value="approve">Approve</button>'}
       <button name="action" value="decline">Decline</button>
     </form>
   </article>`;

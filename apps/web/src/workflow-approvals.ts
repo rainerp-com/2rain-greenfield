@@ -15,6 +15,8 @@ export interface ApprovalPlan extends ApprovalSelection {
   readonly operationId: string;
   readonly summary: string;
   readonly input: unknown;
+  /** BATCH-250A: the operator may not read the record; no inputs, no Approve. */
+  readonly valuesHidden?: true;
 }
 
 export interface WorkflowApprovalsService {

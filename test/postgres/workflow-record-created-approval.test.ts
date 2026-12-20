@@ -12,6 +12,7 @@ import {
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { PostgresWorkflowWorker } from '../../packages/postgres-provider/src/workflow-worker.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
@@ -462,6 +463,63 @@ test(
             assert.deepEqual(await worklist(), [
               { run_id: waiting, company_id: otherCompany },
             ]);
+            // BATCH-250A (LABOUR-COST-1 trace, workflow approval tasks): an
+            // approver who may not read the record the step writes sees the
+            // step, not its exact inputs, and cannot approve it; holding the
+            // read again, both come back.
+            const worker = new PostgresWorkflowWorker(
+              workerPool,
+              runtimePool,
+              INVENTORY_WRITE_INVARIANTS,
+            );
+            const followRead = local('permission.custom_follow_up_read');
+            const readGrant = (revoke: boolean) =>
+              pool.query(
+                `UPDATE platform.current_policy_permission_grants g
+                    SET revoked_at = CASE WHEN $4 THEN clock_timestamp() ELSE NULL END
+                   FROM platform.current_policy_memberships m
+                  WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+                    AND (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+                    AND g.permission_id = $5`,
+                [
+                  tenantId,
+                  environmentId,
+                  operator.principalId,
+                  revoke,
+                  followRead,
+                ],
+              );
+            const listed = async () =>
+              (await worker.worklist(operator)).approvals.find(
+                (entry) => entry.runId === waiting,
+              );
+            assert.ok((await readGrant(true)).rowCount! > 0);
+            try {
+              const hiddenStep = await listed();
+              assert.ok(hiddenStep, 'the step left the worklist');
+              assert.equal(
+                hiddenStep.input,
+                null,
+                'an approver who may not read the record saw the workflow step inputs',
+              );
+              assert.equal(
+                await worker.decide(
+                  operator,
+                  {
+                    runId: waiting,
+                    cursor: 0,
+                    fence: plan.fence,
+                    digest: plan.plan_digest,
+                  },
+                  'APPROVED',
+                ),
+                false,
+                'an approver who may not read the record approved the workflow step',
+              );
+            } finally {
+              await readGrant(false);
+            }
+            assert.notEqual((await listed())?.input, null);
             assert.equal(
               await decide(waiting, plan.fence, plan.plan_digest, 'APPROVED'),
               true,
