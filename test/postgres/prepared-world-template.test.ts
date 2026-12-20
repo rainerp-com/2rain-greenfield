@@ -123,6 +123,13 @@ test('the first world over an application installs in place; later worlds are cl
   const afterSecond = await preparedDatabases(first.databaseUrl);
   const third = await worlds.fresh('prepared-third', application());
   try {
+    // Review M1: the first world runs on the runtime that installed the release.
+    assert.equal(first.installedInPlace, true, 'the first world was cloned');
+    assert.equal(first.preparedFrom, undefined);
+    assert.ok(second.preparedFrom, 'the second world was not prepared');
+    assert.equal(second.installedInPlace, undefined);
+    assert.equal(third.preparedFrom, second.preparedFrom);
+    // After the flags, so CI-SPEED-2's first-world control keeps its message.
     assert.deepEqual(
       afterFirst,
       [],
@@ -134,12 +141,6 @@ test('the first world over an application installs in place; later worlds are cl
       afterSecond,
       'the third world made another template',
     );
-    // Review M1: the first world runs on the runtime that installed the release.
-    assert.equal(first.installedInPlace, true, 'the first world was cloned');
-    assert.equal(first.preparedFrom, undefined);
-    assert.ok(second.preparedFrom, 'the second world was not prepared');
-    assert.equal(second.installedInPlace, undefined);
-    assert.equal(third.preparedFrom, second.preparedFrom);
     assert.equal(
       new Set([first, second, third].map((world) => world.databaseName)).size,
       3,
