@@ -54,6 +54,23 @@
       ]
     },
     {
+      "name": "publish-speed-connection-reset-role",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "claim": "A pooled connection returns as the trusted runtime login even when the request left a session-level role: the RESET ROLE half of the merged cleanup is what removes it (RESET ALL does not reset the role).",
+      "original": "    await client.query('RESET ROLE; RESET ALL');",
+      "replacement": "    await client.query('RESET ALL');",
+      "test": {
+        "files": ["test/postgres/publish-speed-envelope.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-speed-envelope.test.ts",
+          "name": "one reused connection: a session setting never reaches the next borrower, and module DML runs as the module role",
+          "expected": "a session-level role survived the connection's return to the pool"
+        }
+      ]
+    },
+    {
       "name": "publish-speed-archive-restrict-one-statement",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A record with a live dependent on any restricting relation is not archived: the one-statement dependents check is what refuses it, and without it release verification's archive-restriction probe refuses the release.",

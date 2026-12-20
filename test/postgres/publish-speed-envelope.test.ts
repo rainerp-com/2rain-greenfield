@@ -6,8 +6,9 @@
  * statement together with the role read it is checked by. On one reused
  * pooled connection:
  *
- * - a session-level setting made inside a request transaction does not reach
- *   the next borrower (a crossed tenant boundary would otherwise be silent);
+ * - a session-level setting or role made inside a request transaction does
+ *   not reach the next borrower (a crossed tenant boundary would otherwise be
+ *   silent);
  * - DML inside `withModuleRuntimeRole` runs as the least-privilege module role
  *   and the trusted runtime login is restored before evidence writes.
  */
@@ -70,6 +71,9 @@ test('one reused connection: a session setting never reaches the next borrower, 
           const { rows } = await client.query<{ role: string }>(
             'SELECT current_user AS role',
           );
+          // Session level (not LOCAL): survives COMMIT; only the cleanup's
+          // RESET ROLE removes it (RESET ALL does not reset the role).
+          await client.query('SET ROLE north_star_module_runtime');
           return { inside, after: rows[0]!.role };
         },
       );
@@ -87,6 +91,11 @@ test('one reused connection: a session setting never reaches the next borrower, 
         }>(
           `SELECT nullif(current_setting('north_star.publish_speed_probe', true), '') AS probe,
                   current_user AS role`,
+        );
+        assert.equal(
+          rows[0]!.role,
+          'north_star_runtime',
+          "a session-level role survived the connection's return to the pool",
         );
         assert.deepEqual(
           rows[0],
