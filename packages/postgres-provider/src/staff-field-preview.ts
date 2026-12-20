@@ -204,6 +204,29 @@ export async function activationWaits(
   }));
 }
 
+/**
+ * OWNER-SEAT-3 (review fix 3): a drafted platform upgrade of the live release
+ * the staff worker could not put up for a decision, with the plain sentence
+ * it recorded, until it is staged or the live release changes.
+ */
+export async function upgradeStagingRefusals(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  liveReleaseId: string,
+): Promise<readonly { reason: string; failures: number; staging: true }[]> {
+  const { rows } = await client.query<{ reason: string }>(
+    `SELECT refusal.diagnostic->>'message' AS reason
+       FROM platform.customization_upgrade_refusals AS refusal
+      WHERE refusal.tenant_id = $1 AND refusal.environment_id = $2
+        AND refusal.source_release_id = $3 AND NOT refusal.resolved
+        AND refusal.diagnostic->>'staging' = 'true'
+      ORDER BY refusal.recorded_at DESC
+      LIMIT 2`,
+    [context.tenantId, context.environmentId, liveReleaseId],
+  );
+  return rows.map(({ reason }) => ({ reason, failures: 0, staging: true }));
+}
+
 /** OWNER-ACTIVATION-3: the owner's go-live setting, as the screen shows it. */
 export type StaffActivationSettings = {
   readonly upgrades: 'automatic' | 'hold';
@@ -374,6 +397,11 @@ export function staffFieldPreview(
           givenUp: [
             ...(await activationGiveUps(client, context, view.pointer.fence)),
             ...(await activationWaits(client, context, view.pointer.fence)),
+            ...(await upgradeStagingRefusals(
+              client,
+              context,
+              view.release.releaseId,
+            )),
           ],
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,

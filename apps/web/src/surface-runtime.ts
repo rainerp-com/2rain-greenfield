@@ -493,6 +493,8 @@ export interface SurfaceRuntimeGateways {
           readonly failures: number;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -524,6 +526,8 @@ export interface SurfaceRuntimeGateways {
           readonly failures: number;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;

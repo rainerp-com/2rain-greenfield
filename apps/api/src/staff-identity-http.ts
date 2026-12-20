@@ -154,7 +154,6 @@ form.addEventListener('submit',async event=>{
       return;
     }
     if(action==='choices'){await showChoices('');return;}
-        pick.textContent=choice.kind+' · '+choice.label;
     if(action==='review'||action==='decision'){
       const selected=form.elements.kind.selectedOptions[0];
       const choice={kind:fields.kind,outcome:selected?.dataset.outcome,company:fields.company?.trim()||null,
@@ -454,8 +453,7 @@ export function identityHandler(
               flow,
               input.token,
               input.credential as
-                | AuthenticationResponseJSON
-                | RegistrationResponseJSON,
+                AuthenticationResponseJSON | RegistrationResponseJSON,
               identity,
             ),
           );
@@ -534,8 +532,7 @@ export function identityHandler(
         const result = await identity.finish(
           flow,
           input.credential as
-            | AuthenticationResponseJSON
-            | RegistrationResponseJSON,
+            AuthenticationResponseJSON | RegistrationResponseJSON,
           previous,
         );
         if ('identity' in result && result.identity) {

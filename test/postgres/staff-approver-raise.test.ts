@@ -560,7 +560,13 @@ test('the owner raises a design reviewer to full approver from a list; a refused
               [tenantId, environmentId, candidate],
             )
           ).rows[0]!.n;
-        const customizeShows = async () => (await visit('/?customize=')).html;
+        // The owner's Customize page (the builder), where approved changes
+        // that are waiting are shown too.
+        const customizeShows = async () => {
+          const page = await visit(builder);
+          assert.equal(page.status, 200);
+          return page.html;
+        };
         type Staging = { status: string; code?: string; held?: boolean };
 
         // Review fix 7: the storage login is fully checked before staging. A
@@ -592,6 +598,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
             'ALTER ROLE north_star_module_materializer LOGIN NOCREATEDB',
           );
         }
+        assert.equal(
+          await generations(),
+          0,
+          'a storage login that fails its check prepared storage',
+        );
         assert.deepEqual(
           loginStaged.map((row) => row.code),
           [
@@ -601,7 +612,6 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'a storage login that fails its check was used to stage: ' +
             JSON.stringify(loginStaged),
         );
-        assert.equal(await generations(), 0);
         assert.match(
           await customizeShows(),
           /could not be put up for a decision, because the staff worker&#39;s storage login could not log in or did not pass its check/u,
@@ -647,7 +657,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         assert.match(
           await customizeShows(),
-          /Platform upgrade refused<\/h2><p>Your current release is still live\.<\/p><p>CUSTOMIZE_TARGET_NOT_FOUND · This platform upgrade could not be put up for a decision, because admission refused this candidate in the test\. Your current release stays live\. The staff worker tries again only after the live application changes or the worker restarts\.<\/p>/u,
+          /A platform upgrade is not ready for a decision<\/h2><p>This platform upgrade could not be put up for a decision, because admission refused this candidate in the test\. Your current release stays live\. The staff worker tries again only after the live application changes or the worker restarts\.<\/p>/u,
           'a refused staging is not shown to the owner on Customize',
         );
         assert.deepEqual(await staged(), []);
@@ -709,14 +719,14 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         type Choice = { kind: string; target: string; label: string };
         const firstPage = (await pending(ownerPage, origin)) as Choice[];
-        await ownerPage
-          .getByText(/^More than 50 people match\. Type part of a name/u)
-          .waitFor();
         const more = firstPage.find((row) => row.kind === 'more');
         assert.ok(
           more,
           'more than 50 people match, and the list does not say so',
         );
+        await ownerPage
+          .getByText(/^More than 50 people match\. Type part of a name/u)
+          .waitFor();
         const secondPage = (await ownerCall('/choices', { after: more.target }))
           .body as Choice[];
         const everyone = [...firstPage, ...secondPage]
@@ -840,13 +850,17 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const before = await allPreparations();
         const olderStaged: Staging[] = [];
         assert.deepEqual(await review.activations({ staged: olderStaged }), []);
+        assert.equal(
+          await allPreparations(),
+          before,
+          'an older release worker staged a downgrade',
+        );
         assert.deepEqual(
           olderStaged.map((row) => row.code),
           ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
-          'an older release worker staged a downgrade: ' +
+          'the older release worker did not refuse the downgrade: ' +
             JSON.stringify(olderStaged),
         );
-        assert.equal(await allPreparations(), before);
       } finally {
         await verifier.end();
         await browser.close();
