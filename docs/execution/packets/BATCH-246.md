@@ -1,10 +1,12 @@
 # BATCH-246 — integration batch 246b
 
-Branch `claude/batch-246b`, from `e857b2421` on `claude/batch-246` (which stays as it was). Base a4c0c7efd, over origin/main c47003ed9. CI tier: full.
+Status: BUILT (full CI green; rides the merge queue)
+CI tier: full https://github.com/arpabove/arp/actions/runs/50591194552
+Branch `claude/batch-246b`, from `e857b2421` on `claude/batch-246` (which stays as it was). Base a4c0c7efd, over origin/main c47003ed9.
 
 ## What is in it
 
-RELEASE-SIZE-1, MOVE-KIND-1 (with APPROVAL-COMPOSES-1 and CUSTOM-RESERVATION-SOURCE-1), OWNER-SEAT-2, ENGINE-GRANTS-EXPLICIT-1, PUBLISH-SPEED-1, COST-OBJECT-SOURCES-1, OWNER-JOURNEYS-2, CALCULATIONS-JOINT-1 (8f650d126), HOLD-WRITERS-1 (a92e8d253 exactly; its later f7dacdf2d is left out, HOLD-EDIT-1 carries it).
+RELEASE-SIZE-1, MOVE-KIND-1 (with APPROVAL-COMPOSES-1 and CUSTOM-RESERVATION-SOURCE-1), OWNER-SEAT-2, ENGINE-GRANTS-EXPLICIT-1, PUBLISH-SPEED-1, COST-OBJECT-SOURCES-1, OWNER-JOURNEYS-2, CALCULATIONS-JOINT-1 (8f650d126), HOLD-WRITERS-1 (a92e8d253 exactly; its later f7dacdf2d is left out, HOLD-EDIT-1 carries it), SECRET-SCAN-PARTS-1.
 
 POSTING-RULES-1 is out. Its posting steps meet state and entry writers it never saw: linked moves, bank deposits, fixed assets (integration read H1, H2, M1). 246b was built forward, with no revert, so a later merge of that lane brings everything back. Its lane head fe1cb256d is an ancestor of no other merged lane. ACCOUNTING-WIRING-1 is not in either.
 
@@ -52,16 +54,13 @@ The set of changed lines in each file was compared with 246, after taking out wh
 ## Gates
 
 Hosted snapshots run 50572716326 on 9412a8ef1 passed: `db/schema.snapshot.json` came back byte-identical, and the full-replay snapshot gained the two held-for columns and lost NOT NULL on the reservation's sales order line (all CUSTOM-RESERVATION-SOURCE-1); it is now committed. The message of commit 816ec676e names only the two new columns.
-
-`compile-perf-combined` pins the combined application's field count, now 433 (was 431): the same two held-for fields. Its 90 s cold compile does not finish on this laptop, on main c47003ed9 either (two runs each, run alone), so the hosted run decides it.
+`compile-perf-combined` pins the field count, now 433 (was 431), for the same two fields.
 
 Early CI run 50582763592 on d772dd70d: three real failures, all answered on the batch. The composed browser runner could not load the release reader (7bbf143ff). The composed application test expected 14 reservation scenarios; the plan now derives 16, main's plus the two new optional fields (e616c9099). The secret scan ran over its time limit; SECRET-SCAN-PARTS-1 (e8ef5418f), now merged, runs the range in four parts.
 
 Shard estimates are the hosted times of that run, for the files this batch adds or moves; the two hold-writers files are from run 50586290495. The old estimates were laptop numbers and six shards were really over the 480 s budget. So `document-from-source` moves to 152, `bank-reconciliation` to 136, `ledger-record-profitability` to 141, `staff-supplier-confirm-negatives` to 145, `entered-units-posting` and `logic-block-rederive` to the new 154, `rated-sources` to the new 155. No limit changed.
 
 **Open: two files are over the 1100 s single-file ceiling in their only hosted run.** `resource-allocation` took 1156 s (tag 240 s) and `staff-published-assignment` 1145 s (tag 840 s; 471 s on main, its third test is 648 s). Their tags are NOT corrected, because the true numbers fail the budget test and the limit stays. Each now runs alone in its shard (135, 107), inside the 30-minute job limit. Both should be split along their top-level tests.
-
-The other drift is main's: untouched files took 0.94 times main's own run 50561084364 at the median, yet many of main's tags are far below either run. Re-measuring those is separate work.
 
 ### Controls for the next hosted run (55)
 
@@ -76,4 +75,6 @@ The other drift is main's: untouched files took 0.94 times main's own run 505610
 
 Three were corrected on the batch. `hold-writers-decide-leave-take-step`: the first assertion now gives the declared reason. `hold-writers-decide-stock-sql`: its mutant also drops the leave clause, so the B1 case is a declared second kill. `ledger-close-lock`: a writer that never waits is the lost lock itself (see ACCOUNTING-1.md).
 
-The final preflight, controls and full CI runs are the orchestrator's to start, on the pushed SHA.
+A fourth, `hold-identity-locks`, was red for an undeclared reason in run 50590267057: without the locks both sides kept the last units, which is the claimed fault itself. Which symptom shows depends on timing, so the entry now names both.
+
+Results on 656114d50: preflight 50589880667 green; controls 50589883540 (12) green; controls 50590267057 (23). Its full run 50589877962 found one red, the state-writer census, which did not list 0203's re-declared customer decision definer; 8e8f0bb07 adds it (test only). Full run on 8e8f0bb07: 50591194552. Independent Critical read of 656114d50: accepted, nothing blocking.
