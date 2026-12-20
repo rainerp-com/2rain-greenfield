@@ -1,6 +1,7 @@
 # POSTING-RULES-1 — Declarative posting rules by account role for owner-built documents
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/POSTING-RULES-1` from `claude/batch-240` at `3071170a5`. Critical (money). Migration 0184, query reader 22 (integration renumbers). Merge: only after the owner approves the rulings below.
 
 ## What exists now (fourth fix round, review of 075443fe)
