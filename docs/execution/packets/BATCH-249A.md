@@ -3,7 +3,7 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 
-Branch `packet/BATCH-249A` from `origin/packet/BATCH-248B` `2c7bc45e3`, with `origin/packet/BATCH-248A` merged (`cf8b59c44`, later `e1297c042`) and 248B's later tip (`10261284b`). HOLD-EDIT-1 merged in `98adfeadc`. No migration (0203 is identical on both sides), no permission or grant, no new Customize kind, no AI exception.
+Branch `packet/BATCH-249A` from `origin/packet/BATCH-248B` `2c7bc45e3`, with `origin/packet/BATCH-248A` merged (`cf8b59c44`, later `e1297c042`) and 248B's later tips (`10261284b`, `0e2588a7d`). HOLD-EDIT-1 merged in `98adfeadc`. No migration (0203 is identical on both sides), no permission or grant, no new Customize kind, no AI exception.
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** HOLD-EDIT-1 lets an owner change how an existing record type holds stock through `extendLifecycle.stock` (one widened kind; the AI drafter drafts the same member). Batch 248 holds CANCEL-EFFECTS-1, PUBLISH-SET-1 and SHARED-RECORD-TYPE-1, which touch the same functions.
@@ -31,9 +31,9 @@ Branch `packet/BATCH-249A` from `origin/packet/BATCH-248B` `2c7bc45e3`, with `or
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
 - Typecheck green; ESLint + Prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK (4550 entries, 401 manifests).
 - `test:compiler` 235/235 (+1 skipped); `test:integration` 465/465 (+2 skipped); unit 147/147 in 9 files (hold-edit, hold-writers, move-kind, cancel-effects, reader-rung-registry, publish-set-review, publish-set, approval-composes, ai-builder-parity).
-- `test/architecture` (all, at `fc9592053`): 387/396. 6 are the sandbox (no `docker ps`, root user: 73–75, 277, 342, 354); 2 are batch 248's (122, 168: press law PRESS013 on `fixed-asset-review.ts`/`ledger-capability-executor.ts`, FIXED-ASSETS-WIRING-1, untouched here); 1 (205) was HOLD-EDIT-1's and is fixed (preflight 11/11 after). Final-tree re-run: see the last commit.
+- `test/architecture` (all, at `fc9592053`): 387/396. 6 are the sandbox (no `docker ps`, root user: 73–75, 277, 342, 354); 2 are batch 248's (122, 168: press law PRESS013 on `fixed-asset-review.ts`/`ledger-capability-executor.ts`, FIXED-ASSETS-WIRING-1, untouched here); 1 (205) was HOLD-EDIT-1's and is fixed (preflight 11/11 after). Final tree `65325f046`: 388/396, the same 6 + 2.
 - PostgreSQL at `887bb9cd7` (no product code changed after): `hold-edit-customer-decide` 1/1 (506 s, with the M1 case), `hold-edit` 6/6 (430 s).
-- Controls red and restored: BATCH-249A 2/2; HOLD-EDIT-1 unit 15/15 on the final production code; HOLD-EDIT-1 PostgreSQL 2: see the last commit.
+- Controls red and restored at `65325f046`: BATCH-249A 2/2; HOLD-EDIT-1 17/17 (15 unit on the final production code, `hold-edit-memory-written-postgres` and `hold-edit-decide-slip-waits` on PostgreSQL). `expected-red validate` and `regen-shared --check` re-run there: OK.
 
 ## To run on GitHub
 Shards **171**, **172**; `test:compiler`, `test:integration`, `test:architecture`; unit job; controls `BATCH-249A.expected-red.json` (2) and `HOLD-EDIT-1.expected-red.json` (17).
