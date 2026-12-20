@@ -17,6 +17,7 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import { OPERATION_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
 import {
   applyCustomizationPatches,
+  DRAFTER_KINDS,
   compileInSandbox,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
@@ -579,4 +580,14 @@ test('the Builder form drafts the same priced receipt in any unit and it replays
     'compiled',
     JSON.stringify(compiled).slice(0, 2000),
   );
+});
+
+test('the drafter is told of both entered units and cancelling moves on declareLifecycle', () => {
+  const { guidance } = DRAFTER_KINDS.declareLifecycle;
+  assert.match(guidance, /enteredUnits lets each line be entered in any unit/u);
+  assert.match(
+    guidance,
+    /receiveStock\.unit and unitCost must then be optional fields/u,
+  );
+  assert.match(guidance, /cancels:true/u);
 });

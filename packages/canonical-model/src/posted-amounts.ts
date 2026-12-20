@@ -6,15 +6,30 @@
  * no stored formula on a posted document -- or on a line of one -- is ever
  * written again, whatever an owner's guard says.
  *
- * Read from the pinned operation catalog: a document posting's header is
- * posted in `state.to`; an open item is issued in every state but `draft`;
- * their lines (`lines.relation` / `lines.relationId`) follow their header.
+ * Read from the pinned operation catalog, in the shapes the compiler emits
+ * (each block is parsed by its own schema, so a shape drift is refused, not
+ * silently skipped):
+ * - a document posting (`DocumentPostingBinding`): its header is posted in
+ *   `state.to`. That is every posted state: the compiler (document posting
+ *   rule 5, `postedReachable`) refuses any declared transition that reaches
+ *   or leaves `to`, so no later state exists;
+ * - an open item (`OpenItemOperationBinding`): every item binding it names
+ *   (`item` of issue / void / carry-in, `source` and `target` of apply and
+ *   unapply, the legs of issue-with-apply and target issue) is issued in
+ *   every state but its `draft`.
+ * Their lines (`lines.relation` / `lines.relationId`) follow their header.
  */
+import { DocumentPostingBinding } from './document-posting-schema.js';
+import {
+  OpenItemOperationBinding,
+  type OpenItemTypeBinding,
+} from './open-item.js';
+
 export interface PostedAmountRule {
   /** Null: the record itself; otherwise the line's link to its document. */
   readonly relationId: string | null;
   readonly stateFieldId: string;
-  /** Posted in exactly this state (a document posting). */
+  /** Posted in exactly this state (a document posting's terminal state). */
   readonly posted?: string;
   /** Issued in every state but this one (an open item). */
   readonly draft?: string;
@@ -22,8 +37,16 @@ export interface PostedAmountRule {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const text = (value: unknown): string | null =>
-  typeof value === 'string' && value ? value : null;
+
+/** Every item binding an open-item operation binding names. */
+export function openItemTypesOf(
+  binding: OpenItemOperationBinding,
+): readonly OpenItemTypeBinding[] {
+  if ('issue' in binding && 'apply' in binding)
+    return [binding.issue.item, binding.apply.source, binding.apply.target];
+  if ('item' in binding) return [binding.item];
+  return [binding.source, binding.target];
+}
 
 /**
  * The rules for `entityId`: its own posted states, and for each document
@@ -50,32 +73,32 @@ export function postedAmountRules(
   };
   for (const op of catalog) {
     if (!isRecord(op)) continue;
-    const posting = op.documentPosting;
-    if (isRecord(posting) && isRecord(posting.state)) {
-      const field = text(posting.state.field);
-      const to = text(posting.state.to);
-      const header = isRecord(posting.header)
-        ? text(posting.header.entity)
-        : null;
-      const relation = isRecord(posting.lines)
-        ? text(posting.lines.relation)
-        : null;
-      if (field && to && header === entityId)
+    if (op.documentPosting !== undefined) {
+      const posting = DocumentPostingBinding.parse(op.documentPosting);
+      const { field, to } = posting.state;
+      if (posting.header.entity === entityId)
         add({ relationId: null, stateFieldId: field, posted: to });
-      if (field && to && relation)
-        add({ relationId: relation, stateFieldId: field, posted: to });
+      if ('lines' in posting)
+        add({
+          relationId: posting.lines.relation,
+          stateFieldId: field,
+          posted: to,
+        });
     }
-    const item = op.openItem;
-    if (isRecord(item) && isRecord(item.states)) {
-      const field = text(item.stateFieldId);
-      const draft = text(item.states.draft);
-      if (!field || !draft) continue;
-      if (text(item.entityId) === entityId)
-        add({ relationId: null, stateFieldId: field, draft });
-      const lines = isRecord(item.lines) ? item.lines : null;
-      if (lines && text(lines.entityId) === entityId && text(lines.relationId))
-        add({ relationId: text(lines.relationId), stateFieldId: field, draft });
-    }
+    if (op.openItem !== undefined)
+      for (const item of openItemTypesOf(
+        OpenItemOperationBinding.parse(op.openItem),
+      )) {
+        const draft = item.states.draft;
+        if (item.entityId === entityId)
+          add({ relationId: null, stateFieldId: item.stateFieldId, draft });
+        if (item.lines?.entityId === entityId)
+          add({
+            relationId: item.lines.relationId,
+            stateFieldId: item.stateFieldId,
+            draft,
+          });
+      }
   }
   return rules;
 }

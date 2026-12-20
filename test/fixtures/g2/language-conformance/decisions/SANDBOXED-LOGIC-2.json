@@ -1,0 +1,17 @@
+{
+  "packet": "SANDBOXED-LOGIC-2",
+  "rationale": {
+    "unobserved": "A logic block's uses (where an approved block computes a field, a default or a guard on an owner-built record) and its drafting-stamped compiled program are opt-in tenant members saved through Customize (saveLogicBlock); the first-party release declares none. test/unit/logic-block-use.test.ts covers every use option (input and set decimals, minimum, maximum, always and whenEmpty, guards) and the compiled program's approval check; test/postgres/logic-block-record.test.ts drafts, approves and activates blocks with uses and computes a real record with them. An optional input (owner ruling 1: null when its field is empty, with a required null example) is opt-in on the same member; test/unit/logic-block-review-fixes.test.ts and test/postgres/logic-block-targets.test.ts cover it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].compiled.$presence",
+    "authoredLanguage:$.logicBlocks[].inputs[].optional",
+    "authoredLanguage:$.logicBlocks[].inputs[].optional.$presence",
+    "authoredLanguage:$.logicBlocks[].uses.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].inputs[].decimals.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].sets[].decimals.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].sets[].maximum.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].sets[].minimum.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].sets[].when"
+  ]
+}

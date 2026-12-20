@@ -1,4 +1,4 @@
-// postgres-suite: postgres-140 (estimate 420 s)
+// postgres-suite: postgres-153 (estimate 420 s)
 /**
  * PUBLISH-SPEED-3-CLEANUP on PostgreSQL: release verification archives its
  * probe records in dependency order on three workers, and that changes no

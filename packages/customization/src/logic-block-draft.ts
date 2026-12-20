@@ -10,7 +10,7 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
  * SANDBOXED-LOGIC-1: the Customize form for a calculation, as plain text the
  * owner can read and edit, converted to and from the one `saveLogicBlock`
  * member the AI drafter also emits. Ports are one per line,
- * `key | type | Label`, with a list's columns indented under it; examples are
+ * `key | type | Label` (`type?` for an optional input, null when empty), with a list's columns indented under it; examples are
  * one per line, `Label | {inputs} | {expected outputs}`.
  */
 export interface LogicBlockForm {
@@ -21,11 +21,18 @@ export interface LogicBlockForm {
   readonly outputs: string;
   readonly body: string;
   readonly examples: string;
+  /**
+   * SANDBOXED-LOGIC-2: where the platform uses it, as JSON (empty: nowhere
+   * yet). Each use names the record type, which field each input reads, the
+   * fields it sets (always, or only when left empty) and its yes-or-no
+   * guards.
+   */
+  readonly uses: string;
 }
 
 function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
   return ports.flatMap((port) => [
-    `${indent}${port.key} | ${port.type} | ${port.label}`,
+    `${indent}${port.key} | ${port.type}${port.type !== 'rows' && port.optional ? '?' : ''} | ${port.label}`,
     ...(port.type === 'rows' ? portLines(port.columns, '  ') : []),
   ]);
 }
@@ -44,6 +51,7 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
           `${label} | ${canonicalize(input)} | ${canonicalize(output)}`,
       )
       .join('\n'),
+    uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
   };
 }
 
@@ -52,7 +60,11 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
   for (const [index, raw] of text.split(/\r?\n/u).entries()) {
     if (!raw.trim()) continue;
     const parts = raw.split('|').map((part) => part.trim());
-    const [key, type, label] = parts;
+    const [key, written, label] = parts;
+    // SANDBOXED-LOGIC-2 (owner ruling 1): `integer?` is an optional input,
+    // null when its field is empty.
+    const optional = written?.endsWith('?') ?? false;
+    const type = optional ? written!.slice(0, -1) : written;
     if (parts.length !== 3 || !key || !type || !label)
       throw new Error(
         `${side} line ${String(index + 1)}: write key | type | Label.`,
@@ -68,11 +80,17 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
         key,
         label,
         type: type as never,
+        ...(optional ? { optional: true as const } : {}),
       });
     } else if (type === 'rows') {
       ports.push({ key, label, type: 'rows', columns: [] });
     } else if ((LOGIC_BLOCK_SCALAR_TYPES as readonly string[]).includes(type)) {
-      ports.push({ key, label, type: type as never });
+      ports.push({
+        key,
+        label,
+        type: type as never,
+        ...(optional ? { optional: true as const } : {}),
+      });
     } else {
       throw new Error(
         `${side} line ${String(index + 1)}: the type is one of ${LOGIC_BLOCK_SCALAR_TYPES.join(', ')} or rows.`,
@@ -109,6 +127,15 @@ function parseExamples(text: string) {
     });
 }
 
+function parseUses(text: string): { uses?: unknown } {
+  if (!text.trim()) return {};
+  try {
+    return { uses: JSON.parse(text) as unknown };
+  } catch {
+    throw new Error('Where it is used: write a JSON list of uses.');
+  }
+}
+
 /** The member, or a sentence the form shows the owner. */
 export function logicBlockFromForm(
   form: Readonly<Partial<Record<keyof LogicBlockForm, string>>>,
@@ -124,6 +151,7 @@ export function logicBlockFromForm(
       outputs: parsePorts(form.outputs ?? '', 'Outputs'),
       body: form.body ?? '',
       examples: parseExamples(form.examples ?? ''),
+      ...parseUses(form.uses ?? ''),
     });
     if (!parsed.success)
       return parsed.error.issues

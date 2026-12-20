@@ -933,6 +933,10 @@ export function salesModuleDefinition(
           20,
         ),
         ownership: 'reference',
+        // CUSTOM-RESERVATION-SOURCE-1: a hold an owner-built record places
+        // names its own line instead (held_for_line); the reserve engine
+        // still refuses a reservation without an order line.
+        required: false,
       },
       {
         ...relation(
@@ -1088,6 +1092,10 @@ function fulfillmentFields(ids: SalesIds): Array<Record<string, unknown>> {
     ['reservation', 'quantity', 'Quantity', decimal()],
     ['reservation', 'unit_id', 'Base unit', text(32)],
     ['reservation', 'reason', 'Release reason', text(1000), true],
+    // CUSTOM-RESERVATION-SOURCE-1: the owner-built record and line a hold
+    // is for. Written only by the hold engine, never with an order line.
+    ['reservation', 'held_for_record', 'Held for record', text(80), true],
+    ['reservation', 'held_for_line', 'Held for line', text(80), true],
     [
       'reservation_balance',
       'remaining_quantity',
@@ -1560,6 +1568,8 @@ function selectedFieldsForEntity(
       'quantity',
       'unit_id',
       'reason',
+      'held_for_record',
+      'held_for_line',
     ],
     reservation_balance: ['remaining_quantity', 'unit_id'],
     shipment: [

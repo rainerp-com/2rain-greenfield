@@ -251,3 +251,30 @@ export function measuredLineFillFixture(
   });
   return { authored, bindings };
 }
+
+/**
+ * CALCULATIONS-JOINT-1: the fields of a quantity entry on an owner-built type
+ * (its record or its line table, by `local` ID part), and the entry itself,
+ * converted to one fixed base unit (no owner record names the base).
+ */
+export const fixedEntryFields = () => [
+  decimal(visits[0]!, 9),
+  decimal(visits[1]!, 9),
+  text(visits[2]!),
+  text(visits[3]!),
+  ...evidenceFields.map((label) => text(label)),
+];
+export function fixedEntry(
+  authored: Authored,
+  local: string,
+  code: string,
+): QuantityEntry {
+  const entry = group(local, visits);
+  delete entry.owner;
+  delete entry.conversion.ownerRelationId;
+  entry.fixed = {
+    unitId: authored.capabilityRequirements[0].capabilityId,
+    code,
+  };
+  return entry;
+}

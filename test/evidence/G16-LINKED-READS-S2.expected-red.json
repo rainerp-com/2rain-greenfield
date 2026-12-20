@@ -70,7 +70,7 @@
       "name": "header-write-whole-or-nothing",
       "claim": "One line refusing (here an overflow) refuses the header edit whole; a per-line skip would commit the header with that line stale and the rest moved (C2, I2).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  refuseDerivedOverflow(\n    derived.overflow,\n    derived.zoneMismatch,\n    derived.frozen ?? null,\n  );\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
+      "original": "  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "replacement": "  if (derived.overflow) return [];\n  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
@@ -121,8 +121,8 @@
       "name": "header-derived-before-lines",
       "claim": "Lines are re-derived from the header patch after the header derived its own values, so a line reading header H2 = f(H1) gets the new H2 when H1 is edited (amendment 5).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                        input.recordId,\n                        input.patch,\n                        verifier,",
-      "replacement": "                        input.recordId,\n                        entered.patch,\n                        verifier,",
+      "original": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        preparation.input.patch,\n                        verifier,",
+      "replacement": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        entered.patch,\n                        verifier,",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -588,6 +588,41 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 3, item 1: a progress cap never reads its header through another value of its line",
           "expected": "a progress cap reading its header through another value compiled"
+        }
+      ]
+    },
+    {
+      "name": "parent-relation-only-header-branch",
+      "claim": "UNIVERSAL-CALCULATIONS-2 re-review (C), replacing the dead header-branch conjunct: the header is decided first and only by the line table's parent relation (ownership parentScopedChild); a reference link is never taken as the header (no header lock, no re-derive fan-out from the linked record, no bypass of the link's own refusals).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      relation?.ownership === 'parentScopedChild' &&",
+      "replacement": "      relation !== undefined &&",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations-2.test.ts",
+          "test/unit/g16-linked-reads-s2.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "L3: a formula never reads a link that already has a set-later operation (either order)",
+          "expected": "a formula read a link that can be changed after create"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence",
+          "expected": "a header read applied alone was accepted without the compile sentence"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 C4: a path through any link but the parent is refused at apply with the compile sentence",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) a path through a link to a field of another record type is refused by name",
+          "expected": "Hours is not a field of the record this link points to"
         }
       ]
     }

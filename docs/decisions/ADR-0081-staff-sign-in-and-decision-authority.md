@@ -417,8 +417,9 @@ tenant owner") also seats them, in the same transaction. "No operator" begins af
   person drafted, and is refused: any platform release (`release` decisions and any release
   approval of a preparation without customization patches); any upgrade to a new platform
   release, of any company, customized or not (a `customize` decision or release approval of a
-  preparation that has a `customization_upgrades` row, patches or not; the owner, a full approver,
-  approves it: the runtime prepares it, so the owner is not its maker); and workflow retry and
+  preparation that has a `customization_upgrades` row, patches or not; the runtime, not the owner,
+  is its maker, but the owner is refused it too when they authored a patch it replays: a second
+  full approver the owner names approves it, amendment 2026-12-19); and workflow retry and
   cancel (`retry` decisions and `workflow_apply_remedy`). The decision's terms say so in plain
   words. The owner can never name themself, an automation principal or an AI employee. Approving
   one's own design stays impossible (0092 maker check, release approval maker-checker). The maker
@@ -442,3 +443,34 @@ Rejected: dropping the self-assign refusal; a reviewer flag on published roles (
 the canonical language); granting at company creation. Everything stays inside one tenant and
 environment; an owner of one tenant holds no row or eligibility in another (eligibility itself is
 per tenant: the owner of a second environment of the same tenant is a tenant-wide approver).
+
+## Amendment 2026-12-19 — the owner names a second full approver (accepted)
+
+**Status: accepted. Owner ruling delegated to the orchestrator, 2026-12-19 (packet OWNER-SEAT-2).**
+
+Correction to the amendment above: the owner is not an upgrade's maker (the runtime prepares it),
+but the decision's terms list the author of every customization patch the upgrade replays onto
+the new platform release (0163/0195 `staff_release_terms`), and the maker check (0092
+`staff_release_target`, also 0055 `staff_decision_terms`) refuses any author. An owner who drafted
+the company's designs is therefore refused the next platform upgrade, and a design reviewer is
+barred from upgrades. Only the authority layer and the release-approval insert trigger pass the
+owner; the decision path does not.
+
+- **The owner names a second full approver** with a fresh passkey decision of kind `approver`
+  (`appoint` or `remove`): a signed-in (active) person of the same tenant and environment, never
+  the owner themself, an automation principal or an AI employee. Only a staff owner may decide it.
+  It reuses the `reviewer` authority, terms reader and consume step (migration 0200). The consume
+  writes a release approver eligibility event whose id is the decision's proof; event and proof
+  are the audit rows of appoint and remove. `staff_design_review_only` marks only `reviewer`
+  proofs, so this eligibility is full: platform releases, upgrades, designs, workflow retry and
+  cancel. A design reviewer may be raised to a full approver; `remove` ends either.
+- **The maker check is unchanged.** Nobody approves a change they made or a replayed patch they
+  authored, the second approver included; the maker of an AI draft is its requester.
+- **Company.** Release approval and eligibility are per tenant (the company install): one
+  appointment covers that tenant's environments' releases and reaches no other tenant.
+- **Staging an upgrade for a staff decision.** `prepareUpgradeReview` writes the upgrade's
+  preparation with every check `approve` runs and no approval; the activation worker makes an
+  approved upgrade live under the owner's go-live setting. Nothing in production calls it yet.
+
+Rejected: loosening the maker check for the owner or for upgrades; letting replayed patches stop
+counting as authored; an operator-created second approver at each platform release.

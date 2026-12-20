@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "RELEASE-SIZE-1",
+  "entries": [
+    {
+      "name": "release-part-altered",
+      "file": "apps/web/scripts/compiled-release-files.ts",
+      "claim": "A release file whose bytes changed after it was recorded is never loaded.",
+      "original": "  if (sha256(bytes) !== reference.sha256) {",
+      "replacement": "  if (sha256(bytes) === '') {",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: an altered part is refused"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: an altered part is refused",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "release-part-missing",
+      "file": "apps/web/scripts/compiled-release-files.ts",
+      "claim": "A lineage with a recorded release file missing is never loaded as a shorter lineage.",
+      "original": "    refuse(\n      directory,\n      `part ${missing.join(', ')} is missing; restore it from git`,\n    );",
+      "replacement": "    Object.assign(index, {\n      applications: index.applications.filter((part) =>\n        present.has(partFile(part)),\n      ),\n    });",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: a missing part is refused"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: a missing part is refused",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "release-part-unlisted",
+      "file": "apps/web/scripts/compiled-release-files.ts",
+      "claim": "A file the index does not list is never carried silently beside the release.",
+      "original": "  if (unlisted.length > 0) {",
+      "replacement": "  if (unlisted.length < 0) {",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: a file the index does not list is refused"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: a file the index does not list is refused",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "release-check-removes-leftover",
+      "file": "apps/web/scripts/compile-app-release.ts",
+      "claim": "Only the build removes a leftover release file: --check never removes it and never passes over it.",
+      "original": "if (!checkOnly && !preTenantRebaseline && existsSync(outputPath)) {",
+      "replacement": "if (!preTenantRebaseline && existsSync(outputPath)) {",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers",
+          "expected": "--check must refuse a leftover release file"
+        }
+      ]
+    },
+    {
+      "name": "release-lineage-keeps-main",
+      "file": "apps/web/scripts/release-lineage-base.ts",
+      "claim": "A tree that lost or moved a release recorded at its base is refused by CI and preflight.",
+      "original": "  if (at === -1) return undefined;",
+      "replacement": "  if (at !== -2) return undefined;",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: the recorded lineage must begin with the base lineage, in order"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: the recorded lineage must begin with the base lineage, in order",
+          "expected": "a lineage that lost or moved a recorded release was accepted"
+        }
+      ]
+    },
+    {
+      "name": "release-build-keeps-mains-file",
+      "file": "apps/web/scripts/compiled-release-files.ts",
+      "claim": "The build never removes a release file origin/main records.",
+      "original": "  if (mains.length > 0) {",
+      "replacement": "  if (mains.length < 0) {",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: after a merge that leaves a release file behind, --check refuses and removes nothing, and the build recovers",
+          "expected": "the build must refuse to remove a release main records"
+        }
+      ]
+    },
+    {
+      "name": "release-lineage-old-rebaseline",
+      "file": "apps/web/scripts/release-lineage-base.ts",
+      "claim": "A declared re-baseline the base already records excuses nothing.",
+      "original": "    if (release === undefined || recorded.has(rootIn(release))) continue;",
+      "replacement": "    if (release === undefined) continue;",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: a declared re-baseline main already has does not excuse releases lost later"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: a declared re-baseline main already has does not excuse releases lost later",
+          "expected": "a re-baseline main already has excused a lost release"
+        }
+      ]
+    }
+  ]
+}

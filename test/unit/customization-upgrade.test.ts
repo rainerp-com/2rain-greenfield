@@ -71,12 +71,13 @@ import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const base: Base = JSON.parse(readFileSync(file, 'utf8'));
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   file,

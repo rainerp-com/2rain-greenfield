@@ -27,6 +27,7 @@ import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import { field } from '../helpers/staff-preview-client.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-REFUND-DRAFT-1: a customer credit refund through the staff draft
 // workflow. The provider rebuilds the refund from the active release for the
@@ -585,8 +586,8 @@ test('a signed-in author drafts a listed customer refund in plain English, and a
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',

@@ -51,6 +51,10 @@ import {
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  looksLikeCancellation,
+} from './apply/move-meaning.js';
 import { lineFillSentences } from './line-fill.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -1069,7 +1073,14 @@ export function renderReleaseDiff(input: {
         `Removes workflow “${workflow.workflowId}” from future receipt events.`,
       );
   }
-  lines.push(...logicBlockReviewLines(from.logicBlocks, to.logicBlocks));
+  lines.push(
+    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
+      const label: unknown =
+        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+        to.entities.find(({ entityId }) => entityId === id)?.label;
+      return typeof label === 'string' ? label : undefined;
+    }),
+  );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
     if (
@@ -1784,6 +1795,7 @@ export function renderReleaseDiff(input: {
   }
 
   lines.push(...linkedStepSentences(from, to));
+  lines.push(...moveMeaningSentences(from, to));
 
   for (const change of added('fieldDefinition')) {
     const field = to.fields.find((entry) => entry.fieldId === change.subjectId);
@@ -2496,6 +2508,82 @@ function viewerOperandLabel(value: string): string | undefined {
       : undefined;
 }
 
+/**
+ * MOVE-KIND-1: what the approver reads about what moves mean. Each action
+ * the change marks as cancelling the record (new, or an existing one), each
+ * one it unmarks, the hold release that follows, and a suggestion for each
+ * new or touched action whose label reads like a cancellation but is not
+ * marked (the suggestion never marks it).
+ */
+function moveMeaningSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const entityLabel = (entityId: string) =>
+    String(
+      to.entities.find((entity) => entity.entityId === entityId)?.label ??
+        entityId,
+    );
+  const transitionsOf = (definition: DiffDefinition) => {
+    const found = new Map<string, { machine: Json; transition: Json }>();
+    for (const machine of (definition.stateMachines ?? []) as Json[])
+      for (const transition of (machine.transitions ?? []) as Json[])
+        found.set(String(transition.transitionId), { machine, transition });
+    return found;
+  };
+  const before = transitionsOf(from);
+  const lines: string[] = [];
+  for (const [id, { machine, transition }] of transitionsOf(to)) {
+    const was = before.get(id)?.transition;
+    const cancels = transition.meaning === 'cancels';
+    const wasCancels = was?.meaning === 'cancels';
+    const label = String(transition.label);
+    const record = entityLabel(String((machine.entity as Json).targetId));
+    if (cancels && !wasCancels)
+      lines.push(
+        `${label} ${was ? 'now cancels' : 'cancels'} the ${record}. ${MOVE_KIND_SENTENCES.cancels} ${MOVE_KIND_SENTENCES.keepsRelease}`,
+      );
+    else if (!cancels && wasCancels)
+      lines.push(
+        `${label} no longer cancels the ${record}. Where it releases held stock today, it still does.`,
+      );
+    else if (!cancels && was === undefined && looksLikeCancellation(label))
+      lines.push(MOVE_KIND_SENTENCES.suggest(label));
+  }
+  // The holds the change re-declares: a release move it adds.
+  const releasesOf = (definition: DiffDefinition) => {
+    const found = new Map<string, readonly string[]>();
+    for (const op of (definition.operations ?? []) as Json[]) {
+      const hold = (
+        (op.lineStock as Json | undefined)?.host as Json | undefined
+      )?.hold as Json | undefined;
+      if (hold)
+        found.set(
+          String(op.operationId),
+          (hold.releaseMoves as string[] | undefined) ?? [],
+        );
+    }
+    return found;
+  };
+  const was = releasesOf(from);
+  const opLabel = (operationId: string) =>
+    String(
+      ((to.operations ?? []) as Json[]).find(
+        (op) => op.operationId === operationId,
+      )?.label ?? operationId,
+    );
+  for (const [take, releases] of releasesOf(to)) {
+    const prior = was.get(take);
+    if (prior === undefined) continue;
+    const added = releases.filter((m) => !prior.includes(m));
+    if (added.length)
+      lines.push(
+        `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move, and a record already in the step ${added.length === 1 ? 'this move leads' : 'these moves lead'} to keeps what it holds until it moves again (nothing is released when this change is published); declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
+      );
+  }
+  return lines;
+}
+
 /** The draft operation that alone writes a minted slip or return type. */
 /**
  * LINKED-STEP S1 (note §2): the sentence the approver reads for each step put
@@ -2742,6 +2830,11 @@ function lineStockSentences(
       `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    // COST-OBJECT-SOURCES-1
+    if (block.costObjectLink !== undefined)
+      out.push(
+        `When stock accounting is on, each confirmed slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting a slip back reverses the cost on the same ${host}. Without stock accounting nothing is posted and the ${host}'s profit says part costs are not included.`,
+      );
   }
   return out;
 }

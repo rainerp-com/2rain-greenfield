@@ -28,7 +28,11 @@ import {
 } from './open-item.js';
 import {
   hasLineStock,
+  hasLineStockHold,
+  hasLineStockTakeIn,
   hasLineStockLimit,
+  LINE_STOCK_HOLD_OPERATION_READER,
+  LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -68,6 +72,7 @@ import {
 import {
   declaresHeaderReads,
   declaresLinkReads,
+  declaresStoredTotalReads,
   LINK_READ_OPERATION_READER,
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
@@ -107,7 +112,9 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
+  declaresStockCostObject,
   documentPostingCatalogTerms,
+  STOCK_COST_OBJECT_OPERATION_READER,
   type DocumentPostingEngine,
 } from './document-posting.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
@@ -195,6 +202,10 @@ export function postingOperationReaderFloors(
     declared.push(QUANTITY_PRICE_OPERATION_READER);
   if (hasLineStockLimit(revision))
     declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
+  if (hasLineStockHold(revision))
+    declared.push(LINE_STOCK_HOLD_OPERATION_READER);
+  if (hasLineStockTakeIn(revision))
+    declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -225,7 +236,9 @@ export function postingOperationReaderFloors(
     declared.push(CALCULATION_OPERATION_READER);
   // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
   // that reads a record its record links to.
-  if (declaresLinkReads(revision)) declared.push(LINK_READ_OPERATION_READER);
+  // Ruling 3: or a stored formula over a total of its record's lines.
+  if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
+    declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
@@ -261,6 +274,10 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
+  // issue's cost without the record it names.
+  if (declaresStockCostObject(revision))
+    declared.push(STOCK_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

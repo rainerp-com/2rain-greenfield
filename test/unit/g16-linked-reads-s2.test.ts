@@ -20,6 +20,7 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import {
   bindLineTotals,
   evaluateDerivedField,
+  pathOperandKey,
   parseCompiledDerivedFields,
   parseCompiledHeaderDependents,
 } from '../../packages/canonical-model/src/line-totals.js';
@@ -362,18 +363,27 @@ test('G16-S2 amendment 6: a role that reads the lines but not the header refuses
   assert.equal(applyRefusal(member, both), null);
 });
 
-test('G16-S2 amendment 9: an empty header field leaves the value absent; the header value is read by its own field ID', () => {
+test('G16-S2 amendment 9: an empty header field leaves the value absent; the header value is read by its link and field ID', () => {
   const field = {
     expression: times(f(QUANTITY_PER), headerPath(QUANTITY)) as never,
     precision: 18,
     scale: 2,
   };
   assert.deepEqual(
-    evaluateDerivedField(field, { [QUANTITY_PER]: '2.5', [QUANTITY]: '4' }),
+    evaluateDerivedField(field, {
+      [QUANTITY_PER]: '2.5',
+      [pathOperandKey(PARENT, QUANTITY)]: '4',
+    }),
     { kind: 'value', value: '10', coefficient: 1000n },
   );
   assert.deepEqual(
-    evaluateDerivedField(field, { [QUANTITY_PER]: '2.5', [QUANTITY]: null }),
+    evaluateDerivedField(field, {
+      [QUANTITY_PER]: '2.5',
+      [pathOperandKey(PARENT, QUANTITY)]: null,
+      // UNIVERSAL-CALCULATIONS-2 fix (S1): a line field of the same ID is
+      // never read as the header's.
+      [QUANTITY]: '4',
+    }),
     { kind: 'absent' },
   );
 });
