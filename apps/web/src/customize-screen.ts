@@ -508,7 +508,11 @@ export interface CustomizeScreenService {
   rollback(
     expectedReleaseId: string,
     expectedFence: string,
-    actor?: TrustedRequestContext,
+    /**
+     * BATCH-250A fix (review trap 7): always passed (the signed-in person),
+     * so a later merge cannot silently check the server's identity instead.
+     */
+    actor: TrustedRequestContext | undefined,
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;

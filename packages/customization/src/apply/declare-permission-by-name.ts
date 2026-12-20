@@ -13,6 +13,14 @@ export const BY_NAME_SENTENCE =
   'People with full roles will not see it, add it, change it or archive it until it is given to them by name.';
 
 /**
+ * BATCH-250A fix (review N1-b): the mark covers the record type, its lines
+ * and its stock slips; a record type that copies values from it (a linked or
+ * generated document, a credit or refund document) is its own record type.
+ */
+export const BY_NAME_COPIES_SENTENCE =
+  'Other record types that copy values from it, such as linked documents or credit and refund documents, are separate: people with full roles keep them unless you give them by name too.';
+
+/**
  * BATCH-250A (LABOUR-COST-1 review M1): what a rollback does to access, said
  * truly on the result page. A rollback ends in a verified activation, so
  * people given a full role while the change was live are narrowed to the
@@ -57,8 +65,11 @@ function stockTypesOf(
     return typeof entity === 'string' ? entity : null;
   };
   const found: string[] = [];
+  // BATCH-250A fix (review N1-a, ruling): a retired stock link keeps its
+  // slip types in the family. The slips it wrote keep their marks and still
+  // say which items left stock for a marked record, so their view may not be
+  // unmarked on its own.
   for (const operation of operations) {
-    if (operation.lifecycle === 'retired') continue;
     const binding = operation.lineStock as Json | undefined;
     const host = binding?.host as Json | undefined;
     if (typeof host?.entity !== 'string' || !family.has(host.entity)) continue;

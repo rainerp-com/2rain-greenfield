@@ -8,6 +8,10 @@ import {
 
 import { openCustomizeService } from '../src/composition-root.js';
 
+/** BATCH-250A fix (review M1-a): where a mark's rollback is made instead. */
+const CLI_ROLLBACK_BY_NAME_SENTENCE =
+  'The command line acts as the server itself, not as a person, so it cannot roll back a change that would give a permission back to every full role. Roll it back from the Customize screen, signed in as someone who holds that permission, such as the owner.';
+
 /**
  * `corepack pnpm customize <command>` -- the command-line channel of tenant
  * customization (the advanced declarative editor of plan §5.6) against the
@@ -118,7 +122,22 @@ try {
       `Recovered live release ${recovered.releaseRoot.slice(0, 12)}. Its activation is verified and inventory scopes are reconciled.\n`,
     );
   } else if (command === 'rollback') {
-    const rolledBack = await opened.service.rollback();
+    // BATCH-250A fix (review M1-a, ruling: left as built, fails closed): the
+    // command line passes no person, so a rollback that would give a
+    // permission back to every full role is checked against the server's own
+    // identity and refused; it is made from the Customize screen instead.
+    const rolledBack = await opened.service
+      .rollback()
+      .catch((error: unknown) => {
+        if (
+          (error as { code?: unknown } | null)?.code ===
+          'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'
+        )
+          throw new Error(
+            `${(error as Error).message} ${CLI_ROLLBACK_BY_NAME_SENTENCE}`,
+          );
+        throw error;
+      });
     process.stdout.write(
       `Rolled back to release ${rolledBack.releaseRoot.slice(0, 12)}. The change is hidden; every record entered under it is kept.\n`,
     );

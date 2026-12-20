@@ -814,7 +814,7 @@ async function selectBootRelease(
     if (tenantServing && options.releaseSelection?.kind === 'rollback') {
       refuseReverseTransition(
         'ROLLBACK_TARGET_NOT_IMMEDIATE_PREDECESSOR',
-        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback',
+        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback (a change that gives a permission back to every full role is rolled back from the Customize screen by someone who holds it)',
       );
     }
     const activeLineageIndex = tenantServing

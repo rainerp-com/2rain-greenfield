@@ -1,4 +1,7 @@
-import { BY_NAME_SENTENCE } from './apply/declare-permission-by-name.js';
+import {
+  BY_NAME_COPIES_SENTENCE,
+  BY_NAME_SENTENCE,
+} from './apply/declare-permission-by-name.js';
 import {
   bookingDetailIds,
   bookingWindowIds,
@@ -3399,7 +3402,7 @@ function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
         full.length
           ? `Everyone who holds a role with all permissions (${quoted(full)}) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them.`
           : 'No published role has all permissions, so nobody loses them.'
-      } ${keep.length ? `Roles that name them keep what they name: ${keep.join('; ')}.` : 'No role names them yet.'} The owner keeps them and can give them by name.`,
+      } ${keep.length ? `Roles that name them keep what they name: ${keep.join('; ')}.` : 'No role names them yet.'} The owner keeps them and can give them by name. ${BY_NAME_COPIES_SENTENCE}`,
     );
   }
   if (added.length)

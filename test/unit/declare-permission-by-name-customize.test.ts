@@ -320,6 +320,13 @@ test('the review card lists what the mark covers, names the roles that lose it, 
     /People with full roles will not see it, add it, change it or archive it until it is given to them by name\. Everyone who holds a role with all permissions \(“Admin”\) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them\. Roles that name them keep what they name: “Pay clerk” keeps “Example read”\./u,
     marked,
   );
+  // BATCH-250A fix (review N1-b): the card says what the mark does not take.
+  assert.ok(
+    marked.includes(
+      'The owner keeps them and can give them by name. Other record types that copy values from it, such as linked documents or credit and refund documents, are separate: people with full roles keep them unless you give them by name too.',
+    ),
+    marked,
+  );
   const unmarked = card(after, before);
   assert.match(
     unmarked,
@@ -660,5 +667,58 @@ test('review F1 ruling: the roles page names an existing role that may add a rec
       ]),
     ).length,
     0,
+  );
+});
+
+// BATCH-250A fix (review N1-a, ruling): a retired stock link keeps its slip
+// and return types in the marked record type's family, so the slips already
+// written stay marked and the slip's view cannot be unmarked on its own.
+test('review N1-a: a retired stock link keeps its slip types in the family', () => {
+  const RO_READ = 'northstar.app:permission.custom_repair_order_read';
+  const marked = fixture.applyChain([
+    fixture.hostChange(),
+    fixture.lineStockMember(),
+    { kind: 'declarePermissionByName', permission: RO_READ, mark: 'byName' },
+  ]);
+  assert.equal(marked.status, 'applied');
+  const retired = structuredClone((marked as { authored: Json }).authored);
+  const links = (retired.operations as Json[]).filter((o) => o.lineStock);
+  assert.ok(links.length > 0, 'the fixture has no stock link');
+  for (const link of links) link.lifecycle = 'retired';
+  const binding = links[0]!.lineStock as Json;
+  const slipHeader = String(
+    (
+      (
+        (retired.operations as Json[]).find(
+          (o) => o.operationId === (binding.slip as Json).issueOperation,
+        )!.documentPosting as Json
+      ).header as Json
+    ).entity,
+  );
+  const offer = byNameOffers(retired).find((o) => o.permissionId === RO_READ)!;
+  assert.ok(
+    offer.covers.some((label) => label.startsWith('Take ')),
+    'the card no longer lists the slip permissions of a retired stock link',
+  );
+  const slipRead = (retired.permissions as Json[]).find(
+    (p) =>
+      p.action === 'read' &&
+      p.lifecycle !== 'retired' &&
+      String((p.resource as Json).targetId) === slipHeader,
+  )!;
+  const unmarkSlip = fixture.applyChain(
+    [
+      {
+        kind: 'declarePermissionByName',
+        permission: slipRead.permissionId,
+        mark: 'all',
+      },
+    ],
+    retired as never,
+  );
+  assert.equal(
+    unmarkSlip.status,
+    'refused',
+    'the slip view of a retired stock link was unmarked on its own while its record stays marked',
   );
 });

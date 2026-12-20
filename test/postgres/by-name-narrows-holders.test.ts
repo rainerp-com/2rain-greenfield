@@ -771,6 +771,54 @@ test(
             'SEMANTIC_QUERY_POLICY_DENIED',
             'the rollback gave an existing Admin holder the read',
           );
+
+          // BATCH-250A fix (review F1, ruling): the draft step asks a role
+          // written by the change being drafted for the view of what it may
+          // change; a role with the view goes live, and a later unrelated
+          // change drafts and goes live on top of it (the recorded chain is
+          // replayed on every draft and at go-live).
+          const clerk = (applicationPermissions: string[]) => ({
+            kind: 'saveStaffRole',
+            role: {
+              roleKey: 'pay-note-clerk',
+              label: 'Pay note clerk',
+              applicationPermissions,
+            },
+          });
+          const UPDATE = `${NS}:permission.custom_pay_note_update`;
+          const asked = await service.draft(
+            clerk([UPDATE]) as Parameters<typeof service.draft>[0],
+            'declarativeEditor',
+            undefined,
+            await contextFor(managerId),
+          );
+          assert.equal(
+            (asked as { status?: string }).status,
+            'refused',
+            `a role drafted now that may change a pay note but not view it was made: ${JSON.stringify(asked).slice(0, 300)}`,
+          );
+          assert.match(
+            (asked as { message: string }).message,
+            /A role that may “[^”]+” must also view the record it changes: add “[^”]+” \(northstar\.app:permission\.custom_pay_note_read\)\./u,
+          );
+          for (const change of [
+            clerk([UPDATE, READ]),
+            {
+              kind: 'addField',
+              entity: payNote,
+              field: { label: 'Clerk note', type: 'text' },
+            },
+          ]) {
+            const drafted = await draftAndApprove(
+              change,
+              await contextFor(managerId),
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            assert.equal(
+              (await service.activate(drafted.patchId)).status,
+              'activated',
+            );
+          }
         } finally {
           await opened.close();
           await app.close();
