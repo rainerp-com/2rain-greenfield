@@ -315,6 +315,13 @@ export async function inviteNamedReviewer(
       );
       probed = true;
     }
+    // BATCH-248B: the journeys now reach this approval at the allowance's
+    // edge (from-blank-purchase measured 31 requests), so fifteen minutes pass
+    // before each reviewer confirmation. The allowance itself is unchanged.
+    await pool.query(
+      "UPDATE platform.staff_attempts SET window_start=window_start-interval '15 minutes' WHERE tenant_id=$1 AND environment_id=$2",
+      [tenantId, environmentId],
+    );
     const { proof } = await confirm(page, origin, target);
     const live = async () =>
       (
