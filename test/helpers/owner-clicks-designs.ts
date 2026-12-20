@@ -306,7 +306,7 @@ export const OWN_APPROVAL_HELP =
   'Invite the person on Staff first, then name them a reviewer here on Decisions.';
 /** What the request line says once the design is live. */
 export const LIVE_OWN =
-  'Live: approved by you, its author, as the owner and the only person who could approve changes, and made live by the staff worker.';
+  'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.';
 export const LIVE_REVIEWED =
   'Live: approved and made live by the staff worker.';
 

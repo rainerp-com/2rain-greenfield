@@ -4069,9 +4069,11 @@ export class PostgresCustomizationService {
             label: staffReviewLabel(row.patch_kind, row.payload),
             status: live ? 'LIVE' : status.status,
             refusalCode: status.refusalCode,
+            // BATCH-250B: once live, an own approval still says so in the
+            // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
             sentence: live
               ? status.ownApproved
-                ? 'Live: approved by you, its author, as the owner and the only person who could approve changes, and made live by the staff worker.'
+                ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
                 : 'Live: approved and made live by the staff worker.'
               : staffReviewRequestSentence(status),
           });
