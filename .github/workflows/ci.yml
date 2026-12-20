@@ -38,6 +38,9 @@ concurrency:
 
 env:
   CI: '1'
+  # TIME-ZONE-DATA-1: the pinned Node reads current IANA zone data from the
+  # vendored, hash-checked ICU files (zone-data/README.md), not its built-in 2025c.
+  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu
   # Downloads from a retried run can see artifacts from earlier attempts.
   # Scope the artifact names as well as the run ID inside each report.
   REACHABILITY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}

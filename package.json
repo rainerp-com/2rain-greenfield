@@ -26,7 +26,7 @@
     "agent": "corepack pnpm --filter @north-star/api agent",
     "agent:eval": "node scripts/run-with-test-lock.mjs exclusive -- node --import tsx test/agent/eval-harness.ts",
     "dev": "corepack pnpm --filter @north-star/api dev",
-    "start": "node scripts/start-production.mjs",
+    "start": "ICU_TIMEZONE_FILES_DIR=zone-data/icu node scripts/start-production.mjs",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "guard:lower-baseline": "node --import tsx packages/dev-tooling/src/lower-first-party-baseline.ts",
