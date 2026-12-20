@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "hold-edit-drops-unnamed-hold",
-      "claim": "An edit is move by move: a move it does not name keeps what it does, so a hold is never dropped by default. With Take at every step no other rule refuses a dropped hold; the mutant keeps only the hold moves the edit names, and the hold vanishes without a word.",
+      "claim": "An edit is move by move: a move it does not name keeps what it does, so a hold is never dropped by default. The mutant keeps only the hold moves the edit names: every edit that names none loses its hold, and is refused (a release with nothing held, rule B(i), or the hold-removal rule) instead of applied with the hold kept.",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
       "original": "    const holds = place.length > 0;\n",
       "replacement": "    if (edit) place = place.filter((m) => said.has(m));\n    const holds = place.length > 0;\n",
@@ -24,8 +24,8 @@
         },
         {
           "file": "test/unit/hold-edit.test.ts",
-          "name": "with Take at every step no rule refuses a dropped hold, and an edit naming other moves still keeps it",
-          "expected": "Expected values to be strictly deep-equal:"
+          "name": "with Take at every step no rule B refuses a dropped hold, and an edit naming other moves still keeps it",
+          "expected": "Removing the hold from a record type is not available yet"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
@@ -40,7 +40,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "records in flight: a change that lets a record already past the old hold reach Take with nothing held is refused, naming the way",
-          "expected": "Expected values to be strictly equal:"
+          "expected": "\\+ 'On the way Parts used, the record reaches Parts used"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
@@ -51,12 +51,52 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "with an approval, a new hold before it must be named, in the same change",
           "expected": "On the way Parts used, the record reaches Parts used, where Take works"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "take steps change by label, and their leave moves are derived again",
+          "expected": "Removing the hold from a record type is not available yet"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "names that are not there, and a release with nothing held, are refused in plain words",
+          "expected": "\\+ 'A Repair order may hold stock now"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: \"Submit holds, Start leaves\" sent as two members of one draft is refused as the single change is, and compile agrees",
+          "expected": "\\+ 'On the way Parts used, the record reaches Parts used"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: the same two changes published one after the other are refused at the second, by apply and by compile",
+          "expected": "On the way Parts used, the record reaches Parts used, where Take works"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
+          "expected": "\\+ 'A Repair order may hold stock now"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives",
+          "expected": "\\+ 'A move can release held stock only when another move holds it"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review M1 (owner ruling 5): a stale form never reverts another change: what was shown is posted, an untouched answer is not sent, a changed one is refused",
+          "expected": "Removing the hold from a record type is not available yet"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review L2, L3, L6: the card speaks of moves only with a hold, says \"every step\", and keeps steps and moves apart",
+          "expected": "Removing the hold from a record type is not available yet"
         }
       ]
     },
     {
       "name": "hold-edit-in-flight-unheld-take",
-      "claim": "A change to a hold is checked again from every step a record can stand at under the rule in force: a record that passed the old hold move holding nothing must not reach a take step with nothing held under the new rule. The mutant skips that check; moving the hold from Start to Submit is admitted, and a record already at Requested would take unheld.",
+      "claim": "A change to a hold is checked again from every step a record may stand at: the steps the rule before the change reaches (with a declined approval) and the steps the binding remembers from earlier changes. The mutant skips that check; moving the hold from Start to Submit (in one member, in two members of one draft, or in two publishes) and a new unapproved way from a waiting step are admitted, and a record already standing there would take with nothing held.",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
       "original": "        if (flight)\n",
       "replacement": "        if (flight && Date.now() < 0)\n",
@@ -67,6 +107,21 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "records in flight: a change that lets a record already past the old hold reach Take with nothing held is refused, naming the way",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: \"Submit holds, Start leaves\" sent as two members of one draft is refused as the single change is, and compile agrees",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: the same two changes published one after the other are refused at the second, by apply and by compile",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
           "expected": "\\+ 'applied'"
         }
       ]
@@ -123,13 +178,13 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "every attribute the edit does not derive is kept, and dropping one is refused by name",
-          "expected": "Expected values to be strictly deep-equal:"
+          "expected": "\\+ null"
         }
       ]
     },
     {
       "name": "hold-edit-hold-removed",
-      "claim": "Review H1 (owner ruling 2): an edit that leaves an existing hold with no hold move is refused by name, in apply and so in compile: records may hold stock under it, and with no hold binding no move would ever release it again. The mutant admits the edit; the hold vanishes and stock stays reserved for ever.",
+      "claim": "Review H1 (owner ruling 2): an edit that leaves an existing hold with no hold move is refused by name, in apply and so in compile: records may hold stock under it, and with no hold binding no move would ever release it again. The mutant admits the edit; the hold vanishes and stock stays reserved for ever. (In the attribute case the loss check is a second guard: there the hold carries another setting's attribute.)",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
       "original": "    if (oldHold && !holds)\n",
       "replacement": "    if (oldHold && !holds && Date.now() < 0)\n",
@@ -140,17 +195,17 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "a hold is never dropped by default: a move not named keeps what it does",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "with Take at every step no rule B refuses a dropped hold, and an edit naming other moves still keeps it",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "every attribute the edit does not derive is kept, and dropping one is refused by name",
-          "expected": "x"
+          "expected": "\\+ 'This change would drop hold\\.futureFact"
         }
       ]
     },
@@ -167,44 +222,22 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "an edit derives the binding a fresh declaration with the same answers derives",
-          "expected": "x"
+          "expected": "\\+ undefined"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: \"Submit holds, Start leaves\" sent as two members of one draft is refused as the single change is, and compile agrees",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: the same two changes published one after the other are refused at the second, by apply and by compile",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         },
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
-          "expected": "x"
-        }
-      ]
-    },
-    {
-      "name": "hold-edit-memory-read",
-      "claim": "Review H2: the in-flight check starts from the steps the binding remembers as well as those the rule before the change reaches. The mutant ignores the memory; the second change is admitted.",
-      "file": "packages/customization/src/apply/line-stock-edit.ts",
-      "original": "          lineStockStepsOf(priorHold.inFlight),\n",
-      "replacement": "          [],\n",
-      "test": {
-        "files": ["test/unit/hold-edit.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/hold-edit.test.ts",
-          "name": "review H2: \"Submit holds, Start leaves\" sent as two members of one draft is refused as the single change is, and compile agrees",
-          "expected": "x"
-        },
-        {
-          "file": "test/unit/hold-edit.test.ts",
-          "name": "review H2: the same two changes published one after the other are refused at the second, by apply and by compile",
-          "expected": "x"
+          "expected": "reading 'declined'"
         }
       ]
     },
@@ -221,7 +254,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -238,7 +271,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: the same two changes published one after the other are refused at the second, by apply and by compile",
-          "expected": "x"
+          "expected": "- 'lineStock\\.holdInFlight'"
         }
       ]
     },
@@ -255,7 +288,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives",
-          "expected": "x"
+          "expected": "\\+ 'applied'"
         }
       ]
     },
@@ -272,7 +305,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review M1 (owner ruling 5): a stale form never reverts another change: what was shown is posted, an untouched answer is not sent, a changed one is refused",
-          "expected": "x"
+          "expected": "Missing expected exception"
         }
       ]
     },
@@ -289,7 +322,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "review M1 (owner ruling 5): a stale form never reverts another change: what was shown is posted, an untouched answer is not sent, a changed one is refused",
-          "expected": "x"
+          "expected": "Missing expected exception"
         }
       ]
     }
