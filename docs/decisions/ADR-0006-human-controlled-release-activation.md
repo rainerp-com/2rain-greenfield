@@ -120,5 +120,7 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0205):
   `sole-owner`, the number of people who could approve: 1, who drafted it) and
   the release approval row carries `staff_own_approval`, written only by the
   `zzz_staff_own_approval` trigger, which refuses any other own approval. The
-  Customize history shows it; `self_approved` still means what it says.
+  author's request history on the drafting screen says so ("Approved by you,
+  its author: ... nobody else checked it"); `self_approved` still means what
+  it says.
 - **Follow-up, not built:** platform upgrades for a tenant with one person.

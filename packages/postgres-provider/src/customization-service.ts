@@ -509,6 +509,8 @@ export interface StaffReviewRequestStatus {
    * answer, `staff_sole_owner`).
    */
   readonly selfApprovable?: boolean;
+  /** SOLE-OWNER-APPROVAL-1: approved by its author as the sole owner. */
+  readonly ownApproved?: boolean;
 }
 
 /**
@@ -564,7 +566,9 @@ export function staffReviewRequestSentence(
           ? 'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.'
           : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
     case 'APPROVED':
-      return 'Approved. The staff worker makes it live.';
+      return status.ownApproved
+        ? 'Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it. The staff worker makes it live.'
+        : 'Approved. The staff worker makes it live.';
     case 'WITHDRAWN':
       return 'Withdrawn.' + again;
     case 'EXPIRED':
@@ -831,14 +835,6 @@ export interface PatchRecord {
 }
 
 export type PatchState = 'live' | 'approved' | 'drafted' | 'stale';
-
-/** SOLE-OWNER-APPROVAL-1: why an author's own approval was allowed. */
-export interface OwnApprovalRecord {
-  readonly reason: 'sole-owner';
-  /** How many people could approve changes then (the owner alone: 1). */
-  readonly approvers: number;
-  readonly draftedBy: 'author' | 'assistant';
-}
 
 export interface UpgradeRecord {
   readonly compilerAcknowledgement?: AcknowledgementInput | null;
@@ -1128,14 +1124,7 @@ export interface CustomizationStatus {
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
   readonly activeChain: readonly PatchRecord[];
-  readonly patches: readonly (PatchRecord & {
-    readonly state: PatchState;
-    /**
-     * SOLE-OWNER-APPROVAL-1: the change was approved by its own author, the
-     * sole owner, as the release approval records it for ever.
-     */
-    readonly ownApproval?: OwnApprovalRecord;
-  })[];
+  readonly patches: readonly (PatchRecord & { readonly state: PatchState })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
   })[];
@@ -2126,39 +2115,6 @@ export class PostgresCustomizationService {
           ],
         ),
     );
-    // SOLE-OWNER-APPROVAL-1: the release history's own approvals, by change.
-    const ownApprovals = new Map<string, OwnApprovalRecord>(
-      (
-        await withTrustedRequestTransaction(
-          this.connection.runtimePool,
-          context,
-          (client) =>
-            client.query<{
-              patch: string;
-              own: { approvers: number; draftedBy: string };
-            }>(
-              `SELECT DISTINCT ON (prep.staff_review_patch_id)
-                      prep.staff_review_patch_id::text AS patch, a.staff_own_approval AS own
-                 FROM platform.release_approvals a
-                 JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
-                WHERE a.tenant_id = $1 AND a.environment_id = $2
-                  AND a.staff_own_approval IS NOT NULL AND prep.staff_review_patch_id IS NOT NULL
-                ORDER BY prep.staff_review_patch_id, a.decided_at DESC`,
-              [context.tenantId, context.environmentId],
-            ),
-        )
-      ).rows.map((row) => [
-        row.patch,
-        Object.freeze({
-          reason: 'sole-owner' as const,
-          approvers: Number(row.own.approvers),
-          draftedBy:
-            row.own.draftedBy === 'assistant'
-              ? ('assistant' as const)
-              : ('author' as const),
-        }),
-      ]),
-    );
     const state = (record: PatchRecord): PatchState =>
       active.chain.some((applied) => applied.patchId === record.patchId)
         ? 'live'
@@ -2208,14 +2164,9 @@ export class PostgresCustomizationService {
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
-        (await this.#patches(context)).map((record) => {
-          const own = ownApprovals.get(record.patchId);
-          return Object.freeze({
-            ...record,
-            state: state(record),
-            ...(own ? { ownApproval: own } : {}),
-          });
-        }),
+        (await this.#patches(context)).map((record) =>
+          Object.freeze({ ...record, state: state(record) }),
+        ),
       ),
     });
   }
@@ -3674,6 +3625,7 @@ export class PostgresCustomizationService {
           refusal_code: StaffReviewRefusalCode | null;
           reviewer_available: boolean;
           self_approvable: boolean;
+          own_approved: boolean;
         }>(client, actor, 'staff_review_request_status', [patchId]),
     ).catch(() => null);
     const row = rows?.[0];
@@ -3683,6 +3635,7 @@ export class PostgresCustomizationService {
           refusalCode: row.refusal_code,
           reviewerAvailable: row.reviewer_available,
           selfApprovable: row.self_approvable === true,
+          ownApproved: row.own_approved === true,
         }
       : null;
   }
@@ -3720,6 +3673,7 @@ export class PostgresCustomizationService {
               refusal_code: StaffReviewRefusalCode | null;
               reviewer_available: boolean;
               self_approvable: boolean;
+              own_approved: boolean;
             }>(client, actor, 'staff_review_request_status', [row.patch_id])) ??
             [];
           if (!found) continue;
@@ -3728,6 +3682,7 @@ export class PostgresCustomizationService {
             refusalCode: found.refusal_code,
             reviewerAvailable: found.reviewer_available,
             selfApprovable: found.self_approvable === true,
+            ownApproved: found.own_approved === true,
           };
           lines.push({
             patchId: row.patch_id,

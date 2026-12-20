@@ -208,12 +208,14 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
   RETURN facts || jsonb_build_object('verifierAction',verifier_action); END $$;
 
 -- 0203's status read, answering rule 7 with the same function: whether
--- another person could approve this request's design now, and whether its
--- author may approve it themself. The return type grows by one column, so the
--- function is re-created with its 0203 grant, unchanged.
+-- another person could approve this request's design now, whether its author
+-- may approve it themself, and whether it was approved as their own. The
+-- return type grows by two columns, so the function is re-created with its
+-- 0203 grant, unchanged.
 DROP FUNCTION platform.staff_review_request_status(uuid,uuid,bytea,uuid);
 CREATE FUNCTION platform.staff_review_request_status(t uuid,e uuid,handle bytea,requested uuid)
-RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,self_approvable boolean)
+RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,self_approvable boolean,
+  own_approved boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.staff_sessions; BEGIN
   s := north_star_internal.staff_review_session(t,e,handle,false);
@@ -224,7 +226,11 @@ DECLARE s platform.staff_sessions; BEGIN
       ELSE r.status END,
     r.refusal_code,r.requested_at,
     north_star_internal.staff_design_approvers(t,e,s.principal_id,r.preparation_id) > 0,
-    north_star_internal.staff_sole_owner(t,e,s.principal_id,r.preparation_id) IS NOT NULL
+    north_star_internal.staff_sole_owner(t,e,s.principal_id,r.preparation_id) IS NOT NULL,
+    -- The release history: this request's design was approved as the sole
+    -- owner's own (the approval row's record, rule 6).
+    EXISTS (SELECT FROM platform.release_approvals a
+      WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,r.preparation_id) AND a.staff_own_approval IS NOT NULL)
   FROM platform.staff_customize_review_requests r
   WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
   ORDER BY r.requested_at DESC,r.request_id LIMIT 1; END $$;

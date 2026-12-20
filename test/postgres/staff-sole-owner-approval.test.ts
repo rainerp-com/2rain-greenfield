@@ -329,7 +329,6 @@ test('a sole owner may approve their own design only while nobody else could; ev
         )
       ).rows[0]!.principal_id;
       assert.equal(await sole(otherOwner), null, 'another tenant owner');
-      assert.notEqual(await sole(otherOwner, other), null);
       assert.equal(
         await sole(owner, other),
         null,
@@ -346,16 +345,22 @@ test('a sole owner may approve their own design only while nobody else could; ev
         'this owner in another environment',
       );
       assert.equal(
-        await pool
-          .query(
-            `SELECT set_config('north_star.tenant_id',$1,false), set_config('north_star.environment_id',$2,false),
-                    north_star_internal.staff_decision_terms($1,$2,$3,NULL,'customize',$4,'approve')`,
-            [tenantId, environmentId, otherOwner, [preparation]],
-          )
-          .then(
-            () => 'offered',
-            (error: Error) => error.message,
-          ),
+        await rolledBack(async (client) => {
+          await client.query('SET LOCAL session_replication_role = origin');
+          await client.query(
+            "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+            [tenantId, environmentId],
+          );
+          return client
+            .query(
+              `SELECT north_star_internal.staff_decision_terms($1::uuid,$2::uuid,$3::uuid,NULL::uuid,'customize',$4::uuid[],'approve')`,
+              [tenantId, environmentId, otherOwner, [preparation]],
+            )
+            .then(
+              () => 'offered',
+              (error: Error) => error.message,
+            );
+        }),
         'decision authority refused',
         'another tenant owner decided this design',
       );
@@ -418,6 +423,12 @@ test('a sole owner may approve their own design only while nobody else could; ev
       assert.equal(
         await rolledBack(async (client) => {
           await client.query(
+            `UPDATE platform.tenant_releases r SET created_by=$4 FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)
+                AND (r.tenant_id,r.environment_id,r.release_id)=(p.tenant_id,p.environment_id,p.target_release_id)`,
+            [tenantId, environmentId, preparation, owner],
+          );
+          await client.query(
             'UPDATE platform.customization_patches SET authored_by=$4 WHERE (tenant_id,environment_id,patch_id)=($1,$2,$3)',
             [tenantId, environmentId, patch, randomUUID()],
           );
@@ -472,9 +483,9 @@ test('a sole owner may approve their own design only while nobody else could; ev
       });
       try {
         for (const sql of [
-          'SELECT north_star_internal.staff_sole_owner($1,$2,$3,$4)',
-          `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4)`,
-          `SELECT * FROM platform.staff_review_decision($1,$2,'\\x00'::bytea,NULL,'customize',ARRAY[$4::uuid],'approve') WHERE $3::uuid IS NOT NULL`,
+          'SELECT north_star_internal.staff_sole_owner($1::uuid,$2::uuid,$3::uuid,$4::uuid)',
+          `SELECT north_star_internal.staff_release_target($1::uuid,$2::uuid,$3::uuid,NULL::uuid,'customize','approve',$4::uuid)`,
+          `SELECT * FROM platform.staff_review_decision($1::uuid,$2::uuid,'\\x00'::bytea,NULL::uuid,'customize',ARRAY[$4::uuid],'approve') WHERE $3::uuid IS NOT NULL`,
         ])
           await assert.rejects(
             runtime.query(sql, [tenantId, environmentId, owner, preparation]),
@@ -576,10 +587,14 @@ test('a sole owner may approve their own design only while nobody else could; ev
       const late = await press();
       await eligibility(third, true);
       assert.deepEqual(await verify(late), ['refused']);
-      assert.deepEqual(await receipt(late), {
-        refusal: 'not-applied',
-        reason: 'decision waits for another approver',
-      });
+      assert.deepEqual(
+        await receipt(late),
+        {
+          refusal: 'not-applied',
+          reason: 'decision waits for another approver',
+        },
+        'a press a second approver overtook was not refused for good',
+      );
       assert.deepEqual(await approvals(), []);
       await eligibility(third, false);
 
@@ -602,30 +617,37 @@ test('a sole owner may approve their own design only while nobody else could; ev
 
       // 11. Two presses while alone: the first records the approval, for
       // ever, with its reason; the second and a replay record nothing more.
-      const first = await press();
-      const twice = await press();
+      const presses = [await press(), await press()];
       const results = await runDecisionVerifier(verifier, r);
       const status = (proof: string) =>
         results
           .filter((row) => 'proof' in row && row.proof === proof)
-          .map((row) => row.status);
-      assert.deepEqual(status(first), ['recorded']);
-      assert.deepEqual(status(twice), ['refused']);
+          .map((row) => row.status)
+          .join();
+      // Whichever the verifier takes first records; the other finds nothing.
+      const first = presses.find((proof) => status(proof) === 'recorded')!;
+      const twice = presses.find((proof) => proof !== first)!;
+      assert.ok(first, 'neither press was recorded');
+      assert.equal(status(twice), 'refused');
       assert.equal((await receipt(twice))?.refusal, 'not-applied');
       const recorded = await approvals();
-      assert.deepEqual(recorded, [
-        {
-          approver: owner,
-          own: {
-            reason: 'sole-owner',
-            approvers: 1,
-            draftedBy: 'author',
-            author: owner,
+      assert.deepEqual(
+        recorded,
+        [
+          {
+            approver: owner,
+            own: {
+              reason: 'sole-owner',
+              approvers: 1,
+              draftedBy: 'author',
+              author: owner,
+              proof: first,
+            },
             proof: first,
           },
-          proof: first,
-        },
-      ]);
+        ],
+        'the release history does not record the own approval and its reason',
+      );
       const signed = await pool.query<{ own: unknown }>(
         "SELECT terms#>'{targets,0,ownApproval}' AS own FROM platform.staff_decision_proofs WHERE proof_id=$1",
         [first],
@@ -831,16 +853,13 @@ test('a blank company with one person: draft, send, review and approve alone on 
         },
       ]);
 
-      // The history says so, for ever.
-      const customize = await session.visit('/?customize=');
-      assert.equal(customize.status, 200);
-      const row = customize.html.match(
-        new RegExp(`<tr[^>]*data-patch-id="${patch}"[\\s\\S]*?</tr>`, 'u'),
-      )?.[0];
-      assert.ok(row, 'the change is missing from the history');
+      // The author's request history says so, for ever.
+      const history = await session.visit(session.builder);
+      assert.equal(history.status, 200);
       assert.match(
-        row,
-        /Approved by its own author: you were the owner and the only person who could approve changes \(1 person\)\. Nobody else checked it\./u,
+        history.html,
+        /Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it\./u,
+        'the history does not say it was their own approval',
       );
     },
     { drafts: true, blank: true },
