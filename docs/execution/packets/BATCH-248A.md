@@ -1,7 +1,7 @@
 # BATCH-248A — staff approval packet (r2 fixes) with HARDEN-1 and STORAGE-RETIRE-1 on batch 247
 
 Status: BUILT (lane gates green except two PostgreSQL suites already red on the batch tip; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Branch `packet/BATCH-248A` from `origin/claude/batch-247` (`cac1fd58e`). Tier: Critical (approvals, grants, migrations, materializer). No workflow dispatched, no PR. Stops: none.
 
 ## Merges (one merge commit each, by meaning)

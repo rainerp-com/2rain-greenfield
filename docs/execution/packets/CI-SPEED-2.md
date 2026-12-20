@@ -1,7 +1,7 @@
 # CI-SPEED-2 — The faster test setup on batch 247, a committed shard packer, and the review's fixes
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Critical read owed: `.github/workflows/ci.yml` changed (generated matrix + the build step's shard); no workflow dispatched.
 Branch `packet/CI-SPEED-2` from `claude/batch-247` at `21f7f0947`, merging `packet/CI-SPEED-1` at `48568b33f`. No migration, no grant, no product code.
 

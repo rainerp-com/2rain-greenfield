@@ -1,7 +1,7 @@
 # CI-SPEED-1 — Same PostgreSQL proof with less repeated work, and shards packed by measured hosted time
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Critical read owed: `.github/workflows/ci.yml` changed; no workflow was dispatched.
 Branch `packet/CI-SPEED-1` from `claude/batch-246b` at `8e8f0bb07`. No migration, no grant, no product code.
 

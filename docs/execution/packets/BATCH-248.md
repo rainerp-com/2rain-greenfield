@@ -1,7 +1,7 @@
 # BATCH-248 — integration batch 248
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Branch `packet/BATCH-248` from `packet/BATCH-247` (`80fd6713b`). No migration of its own (0207-0209 arrive from 248A/248B, no duplicate numbers); no grant or permission added or widened; no workflow dispatched.
 
 ## What is in it (one merge commit each, in this order)
@@ -45,13 +45,13 @@ BATCH-248A, BATCH-248B, CI-SPEED-1, CI-SPEED-2, CODE-SCAN-CLEAN-1 (added), HARDE
 - test/architecture (all of it): 390/396. The 6 reds are sandbox-only and red on base `80fd6713b` too (same 6, run there): 3 container-guard tests (`docker ps` fails, no Docker), 1 lock-deadline test (same guard), 2 "cannot record its lease" tests (root can write the read-only lease file).
 - PostgreSQL (PostgreSQL 16, fake-docker): prepared-world-template 7/7 (185 s), document-templates 10/10 with 0 skipped after `pnpm build` (221 s), staff-published-assignment-part-3 1/1 (400 s), staff-owner-activation 1/1 (96 s), staff-supplier-confirm-negatives 1/1 (157 s), staff-second-approver 1/1 (289 s; 248B's late commit).
 
-## First full PR run (50622630170, the run cited above): red, and what each red was
+## First full PR run (50622630170): red, and what each red was
 127 jobs green, 10 red, 59 cancelled by the run's own stop after ten reds. The head that adds this section runs in full again.
 - Product defect, fixed: the decisions page asks for `/receipt` by itself 35 s and 95 s after each confirmation (OWNER-SEAT-3) and spent the 30 per 15 minutes a person decides with, so an owner approving a few designs was refused (shards 2, 10, 64). Receipts now have an allowance of their own, same size. Control `batch-248-receipts-own-allowance`, red and restored on GitHub (50623780968, with `builder-pending-competing`); from-blank sale and purchase and staff-approver-raise green there (50623776989).
 - Tests behind the product, updated: the stock review names records, not ids (UI-GAPS-1; shards 60, 87, 89); a posted receipt line's edit is refused as `MODULE_POSTED_VALUE_FROZEN` (POSTED-FREEZE-1), not by the older precondition.
 - `db/schema.snapshot.json`: only the order of the two `attest_booking_approval` overloads (the lane's locale); regenerated with the pinned image, `check:schema` PASS, 209 migrations (shards 1, 5, 82). Quality: trailing blanks in two documents.
 
-## Second full PR run (50626026152): two reds, both tests
+## Second full PR run (50626026152, the run cited above): 190 jobs green, two reds, both tests (the reachability and gate jobs red only by them)
 - `staff-signin` counts the staff tables: 16 -> 18 (`staff_customize_review_requests`, `staff_worker_evidence_witness`); their TRUNCATE refusals are asserted.
 - `module-storage-retired-generation`, five contenders at once: one gave the storage lock up after about 250 ms, as `MODULE_STORAGE_MIGRATION_LOCK` declares, and the test expected none to. A contender now asks again (at most five times); each must still be accepted and any other refusal is final. The lock rule is unchanged.
 

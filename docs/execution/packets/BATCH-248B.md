@@ -1,7 +1,7 @@
 # BATCH-248B — integration batch on top of 248A
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Branch `packet/BATCH-248B` from `origin/packet/BATCH-248A` at `7d5fecbbd`. No workflow dispatched (hosted runners scarce): sandbox PostgreSQL 16 is the evidence. Node 22.23.5 (the image's; the 22.22.2 pin was not available).
 
 ## What is in it (one merge commit each)
