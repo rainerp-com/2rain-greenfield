@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "STORAGE-RETIRE-1",
+  "entries": [
+    {
+      "name": "retired-inert-shape-exact",
+      "claim": "The check gets no weaker: an object a retired plan names is accepted only in the exact shape that plan gives it, so an inert column whose type moved is still refused. The mutant accepts any object whose name a retired plan claims; the retyped inert column passes.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "      !expectedByKey.has(key) &&\n      !inert?.accepted.get(key)?.has(canonicalize(actualValue))\n",
+      "replacement": "      !expectedByKey.has(key) &&\n      !inert?.accepted.has(key)\n",
+      "test": {
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-retired-generation.test.ts",
+          "name": "a field staged for a change that never went live blocks no other storage change",
+          "expected": "surplus managed column"
+        }
+      ]
+    },
+    {
+      "name": "retired-never-was-live",
+      "claim": "Nothing that may have been live is reinterpreted as inert: a target that any generation took into an attempt is never accounted from its retired siblings. The mutant drops the sibling clause; the retired sibling accounts the column and the check passes.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "             AND NOT (sibling.state = ANY($1::text[]))\n",
+      "replacement": "             AND NOT (sibling.state = ANY($1::text[])) AND false\n",
+      "test": {
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-retired-generation.test.ts",
+          "name": "a field staged for a change that never went live blocks no other storage change",
+          "expected": "surplus managed column"
+        }
+      ]
+    },
+    {
+      "name": "retired-stored-plan-root",
+      "claim": "The expected shape comes only from the stored, digest-bound plan the generation recorded: a generation whose recorded manifest root does not name its plan is refused. The mutant skips the root comparison; the plan is used anyway.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        if (storage.manifestRoot !== recordedRoot) {\n",
+      "replacement": "        if (storage.manifestRoot !== recordedRoot && Date.now() < 0) {\n",
+      "test": {
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-retired-generation.test.ts",
+          "name": "a field staged for a change that never went live blocks no other storage change",
+          "expected": "does not match its stored plan"
+        }
+      ]
+    },
+    {
+      "name": "retired-collision-never-accepted",
+      "claim": "A release is never prepared over an inert column of another type: a name an accounted root claims with another shape is a collision, refused before anything is staged. The mutant accepts the retired shape for the claimed name; the text field is prepared over a numeric column.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        else if (claimed !== shape) add(conflicting, label, key, shape);\n",
+      "replacement": "        else if (claimed !== shape) add(accepted, label, key, shape);\n",
+      "test": {
+        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-retired-generation.test.ts",
+          "name": "a field staged for a change that never went live blocks no other storage change",
+          "expected": "INERT_STORAGE_CONFLICT"
+        }
+      ]
+    }
+  ]
+}

@@ -38,12 +38,11 @@ const ns = 'northstar.app:';
 //  2. A platform upgrade that adds storage, drafted while a field waits for a
 //     decision, is refused without staging (the competing plan check); the
 //     waiting field is approved and goes live.
-//  3. The residual that packet STORAGE-RETIRE-1 takes over: a refusal that
-//     lands only after staging (here the author signs out while the worker
-//     stages) still leaves its column, and a different field is refused
-//     STORAGE_REFUSED until the same change is sent again (or a DBA drops the
-//     column, or the lineage is reset). STORAGE-RETIRE-1 turns that step's
-//     STORAGE_REFUSED into PREPARED.
+//  3. The residual STORAGE-RETIRE-1 took over: a refusal that lands only
+//     after staging (here the author signs out while the worker stages)
+//     still leaves its column; the storage checker accounts for it, so a
+//     different field is prepared and goes live, and the raced field drafted
+//     again reuses the inert column (BATCH-248A; was STORAGE_REFUSED).
 //  4. Until then the ERP's default (STAFF_ERP_DRAFTING=no-storage) does not
 //     send a change that adds storage for review, with a sentence for the
 //     author; a staff role is sent.
@@ -257,9 +256,9 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       );
       await goesLive(waiting.patchId);
 
-      // 3. STORAGE-RETIRE-1's case (not fixed here; ruling 3). A refusal
-      // that can only land after staging: the author signs out while the
-      // worker stages. The column stays, so a different field is refused.
+      // 3. STORAGE-RETIRE-1's case (ruling 3). A refusal that can only land
+      // after staging: the author signs out while the worker stages. The
+      // column stays, and since STORAGE-RETIRE-1 it no longer blocks.
       const raced = await drafted(
         field('Raced location note', 'entity.location'),
       );
@@ -291,15 +290,26 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       await signInAgain();
       const blocked = await drafted(field('Blocked item note', 'entity.item'));
       await request(blocked.patchId);
+      // BATCH-248A: with STORAGE-RETIRE-1 merged the storage checker accounts
+      // for the expired generation's column, so the different field is
+      // prepared and goes live; the raced field, drafted again on the new
+      // base, reuses its inert column and goes live too.
       assert.deepEqual(
         await pass(),
-        ['STORAGE_REFUSED'],
-        'STORAGE-RETIRE-1 takes this case over: once the storage checker accounts for this company’s expired generations, this field is PREPARED',
+        ['PREPARED'],
+        'an expired generation’s column still blocks a different storage change (STORAGE-RETIRE-1)',
       );
-      // The hand recovery while the base stands: the author sends the
-      // refused change again (no redraft); its plan names the column.
-      await request(raced.patchId);
-      assert.deepEqual(await pass(), ['PREPARED']);
+      await goesLive(blocked.patchId);
+      const racedAgain = await drafted(
+        field('Raced location note', 'entity.location'),
+      );
+      await request(racedAgain.patchId);
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        'the raced field did not reuse its inert column',
+      );
+      await goesLive(racedAgain.patchId);
 
       // 4. Orchestrator ruling 4: the ERP drafting service as staff-main
       // opens it by default.
