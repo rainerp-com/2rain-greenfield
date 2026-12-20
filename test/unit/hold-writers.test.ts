@@ -26,14 +26,17 @@ import {
 } from '../../packages/compiler/src/documents.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
+import { lineStockHoldMoveFeedsLines } from '../../packages/postgres-provider/src/line-stock-guard.js';
 import { refusalForMoveCode } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import {
   NS,
   applyChain,
   ent,
+  fld,
   hostChange,
   lineStockMember,
   op,
+  rel,
   type Authored,
 } from '../helpers/line-stock-fixture.js';
 
@@ -282,4 +285,92 @@ test("a calculation that reads the record's step refuses the decision; one that 
 test('review L1: a linked hold move refused for stock is the step’s rule, with its sentence', () => {
   assert.equal(refusalForMoveCode('LINE_STOCK_HOLD_REFUSED'), 'rule');
   assert.equal(refusalForMoveCode('LINE_STOCK_SLIP_WAITING'), 'rule');
+});
+
+test('review B2: a hold move that sets a value a chain of line values feeds into the held quantity is seen', () => {
+  const holding = applied([
+    hostChange(),
+    lineStockMember({ noun: 'parts' }, hold),
+  ]);
+  const UNITS = fld('repair_order_units');
+  const FACTOR = fld('repair_order_lines_factor');
+  const QTY = fld('repair_order_lines_qty');
+  const lineEdit = (derivedFields: unknown[]) =>
+    Object.freeze({
+      operations: [
+        ...(holding.operations as unknown[]),
+        {
+          lifecycle: 'active',
+          effect: {
+            kind: 'updateRecordEffect',
+            entity: { targetId: ent('repair_order_lines') },
+          },
+          inputContract: { derivedFields },
+        },
+      ],
+    });
+  const factor = {
+    fieldId: FACTOR,
+    expression: {
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: { kind: 'field', fieldId: fld('repair_order_lines_price') },
+      right: {
+        kind: 'path',
+        relationIds: [rel('repair_order_lines_parent')],
+        fieldId: UNITS,
+      },
+    },
+  };
+  const write = { operationId: PLACE, entityId: ENTITY };
+  // Qty = Factor; Factor = Price x the order's Units.
+  const chained = lineEdit([
+    factor,
+    { fieldId: QTY, expression: { kind: 'field', fieldId: FACTOR } },
+  ]);
+  assert.equal(
+    lineStockHoldMoveFeedsLines(
+      chained,
+      write,
+      { [UNITS]: '3' },
+      { [UNITS]: '0' },
+    ),
+    true,
+    'the hold move held the chained lines before their quantities',
+  );
+  // The same Units again is no change; another move is not a hold move.
+  assert.equal(
+    lineStockHoldMoveFeedsLines(
+      chained,
+      write,
+      { [UNITS]: '3.00' },
+      { [UNITS]: '3' },
+    ),
+    false,
+  );
+  assert.equal(
+    lineStockHoldMoveFeedsLines(
+      chained,
+      { operationId: move('done'), entityId: ENTITY },
+      { [UNITS]: '3' },
+      { [UNITS]: '0' },
+    ),
+    false,
+  );
+  // A chain that does not reach the held quantity holds as before.
+  assert.equal(
+    lineStockHoldMoveFeedsLines(
+      lineEdit([
+        factor,
+        {
+          fieldId: fld('repair_order_lines_note'),
+          expression: { kind: 'field', fieldId: FACTOR },
+        },
+      ]),
+      write,
+      { [UNITS]: '3' },
+      { [UNITS]: '0' },
+    ),
+    false,
+  );
 });
