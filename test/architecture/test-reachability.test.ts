@@ -74,6 +74,7 @@ const rootScriptCiAllowlist = {
   'test:postgres': 'developer aggregate for the general CI PostgreSQL shards',
   'test:postgres:inventory': 'developer aggregate for all inventory shards',
   'test:unit': 'developer aggregate for every CI unit suite',
+  'test:unit:core': 'developer aggregate for the CI unit parts (CI-SPEED-4)',
   test: 'developer aggregate for running the CI test commands locally',
 } as const;
 const nodeSelectionArguments =
@@ -573,7 +574,11 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
         ),
       );
       assert.deepEqual(
-        [...job.matchAll(/test:unit:[^\s'"]+/gu)].map(([m]) => m),
+        [
+          ...job.matchAll(
+            /test:unit:(?:core:\$\{\{ matrix\.part \}\}|[^\s'"]+)/gu,
+          ),
+        ].map(([m]) => m),
         ['test:unit:core:${{ matrix.part }}'],
         'a unit part step names a fixed part',
       );
@@ -1054,8 +1059,8 @@ test('the Playwright producers run every browser spec in exactly one job and rep
     /A Playwright reachability producer id is required/u,
   );
   assert.throws(
-    () => getPlaywrightReachabilityProducer('unit'),
-    /Not a Playwright reachability producer: unit/u,
+    () => getPlaywrightReachabilityProducer('unit-1'),
+    /Not a Playwright reachability producer: unit-1/u,
   );
 });
 
