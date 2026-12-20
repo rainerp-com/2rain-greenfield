@@ -51,6 +51,7 @@ import {
 } from '../helpers/postgres.js';
 
 const NS = 'northstar.app';
+type Row = Record<string, unknown>;
 const op = (local: string) => `${NS}:operation.custom_${local}`;
 const state = (local: string) => `${NS}:state.custom_repair_order_${local}`;
 const RESERVATION = `${NS}:entity.reservation`;
@@ -439,26 +440,26 @@ test(
       const field = (local: string) => `${NS}:field.custom_${local}`;
       // The repair order, a customer to approve it, a Revised step, and
       // "Lines take stock" with Take at Open, Parts used and Revised.
-      await f.live(hostChange());
-      await f.live({
-        kind: 'changeSet',
-        patches: [
-          {
-            kind: 'addLink',
-            entity: ORDER,
-            target: `${NS}:entity.party`,
-            label: 'Approver',
-            recipientScope: 'tenantShared',
-            required: false,
-          },
-          {
-            kind: 'extendLifecycle',
-            entity: ORDER,
-            states: [{ label: 'Revised', role: 'inProgress' }],
-            transitions: [{ label: 'Revise', from: 'Open', to: 'Revised' }],
-          },
-        ],
+      // Created in one change set, as Customize does for a new record type.
+      const host = hostChange() as { kind: string; patches: Row[] };
+      const lifecycle = host.patches.find(
+        (p) => p.kind === 'declareLifecycle',
+      )! as { states: Row[]; transitions: Row[] };
+      lifecycle.states.push({ label: 'Revised', role: 'inProgress' });
+      lifecycle.transitions.push({
+        label: 'Revise',
+        from: 'Open',
+        to: 'Revised',
       });
+      host.patches.push({
+        kind: 'addLink',
+        entity: ORDER,
+        target: `${NS}:entity.party`,
+        label: 'Approver',
+        recipientScope: 'tenantShared',
+        required: false,
+      });
+      await f.live(host);
       await f.live(
         lineStockMember(
           { noun: 'parts' },
