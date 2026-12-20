@@ -115,11 +115,7 @@ DECLARE s platform.staff_sessions; k platform.customization_patches; live platfo
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.staff-review-requests:'||t::text,0));
   SELECT * INTO k FROM platform.customization_patches WHERE (tenant_id,environment_id,patch_id)=(t,e,requested);
   IF NOT FOUND THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
-  IF k.authored_by IS DISTINCT FROM s.principal_id THEN
-    IF EXISTS (SELECT FROM platform.customization_patches o WHERE (o.tenant_id,o.environment_id,o.resulting_release_id)
-      =(t,e,k.resulting_release_id) AND o.authored_by<>s.principal_id) THEN
-      RAISE EXCEPTION 'STAFF_REVIEW_DRAFTED_BY_ANOTHER'; END IF;
-    RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
+  IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;
   IF EXISTS (SELECT FROM platform.customization_patches o WHERE (o.tenant_id,o.environment_id,o.resulting_release_id)
       =(t,e,k.resulting_release_id) AND o.patch_id<>k.patch_id) THEN
     RAISE EXCEPTION 'STAFF_REVIEW_DRAFTED_BY_ANOTHER'; END IF;

@@ -1641,10 +1641,9 @@ export async function withReleaseScopeLock<T>(
         `${Math.max(1, Math.floor(options.lockTimeoutMilliseconds))}ms`,
       ]);
       try {
-        await client.query(
-          'SELECT pg_advisory_lock(hashtextextended($1, 0))',
-          [key],
-        );
+        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+          key,
+        ]);
       } finally {
         await client.query('RESET lock_timeout');
       }
@@ -2662,7 +2661,10 @@ export async function insertModuleReleasePreparation(
     storage_domain_id: 'north_star_module',
     schema_generation: prepared.generationNumber,
     compiler_facts_version: COMPILER_TRANSITION_FACTS_VERSION,
-    compiler_facts_digest: digest('module-compiler-facts', compiled.releaseRoot),
+    compiler_facts_digest: digest(
+      'module-compiler-facts',
+      compiled.releaseRoot,
+    ),
     compiler_transition_class: 'REVERSIBLE',
     compiler_static_compatibility: 'SATISFIED',
     compiler_exact_pair: true,

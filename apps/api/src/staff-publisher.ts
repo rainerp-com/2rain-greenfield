@@ -55,7 +55,7 @@ export async function openStaffPublisher(
       CustomizationServiceOptions,
       | 'activationKernel'
       | 'afterSwapBeforeScope'
-      | 'afterReviewGenerationRecorded'
+      | 'afterReviewStorageStaged'
       | 'releaseLockTimeoutMilliseconds'
     >;
   } = {},

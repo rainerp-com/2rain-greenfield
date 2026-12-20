@@ -158,7 +158,10 @@ export interface BrowserStaffFixture {
      */
     prepare: (
       ...args: Parameters<StaffDrafting['requestStaffReview']>
-    ) => Promise<{ readonly status: 'prepared'; readonly preparationId: string }>;
+    ) => Promise<{
+      readonly status: 'prepared';
+      readonly preparationId: string;
+    }>;
     /** STAFF-DRAFTS-1: the ERP's own drafting service, on its runtime login. */
     drafting: StaffDrafting;
     /** STAFF-DRAFTS-1: one run of the worker's request step alone. */

@@ -94,6 +94,11 @@ and activation are confined to the verifier and the worker.
 
 ## 2. Design: draft any kind, preview it, send it for independent approval
 
+**Already ruled (O1, owner 2026-12-18):** nobody approves their own change. SQL refuses a
+decision by the release maker or the patch author (`0092:22-27`), so a company of one can draft
+and send for review, but nothing is approved until the owner names a reviewer (OWNER-SEAT flow).
+The submit screen says so in plain words.
+
 The goal is the same for every option. A signed-in person who holds `customize_author`
 (environment-wide, `0040:38-41`) drafts any kind. They see the server's rendered diff and
 submit it, and the change appears on Decisions for a *different* person. The worker makes the
@@ -243,3 +248,48 @@ builds against the fixture writer and integrates after P1. P5 integrates after P
    end-to-end test. A family that does not reproduce stays out.
 6. **May AI employees draft Customize changes?** Recommend **no**: only the person's own
    session drafts. This widens nothing.
+
+## 6. Corrections after the independent review (as built in STAFF-DRAFTS-1, vertical A)
+
+The review (verdict REVISE at `9afe94553`) kept option B and corrected it; where this section and
+§2-§4 differ, this section is what was built. Record: `docs/execution/packets/STAFF-DRAFTS-1.md`.
+
+- **R1, the inserter.** The worker's runtime login cannot be told apart from `erp`'s, so the
+  narrowing is not "runtime only". In pilot, runtime loses INSERT on both
+  `release_activation_preparations` and `transition_preparation_receipts` (0058's store-writer body,
+  replaced in migration 0200). The only way a staff review becomes visible to reviewers is
+  `platform.staff_insert_review_preparation`, SECURITY DEFINER, EXECUTE to the verifier login only;
+  the worker builds the two rows and hands them over. This is security-critical: before it, the
+  runtime login could insert a preparation with `staff_review_patch_id` NULL and any
+  `reviewed_diff`, and Decisions showed that text first (approval re-renders the diff and refuses a
+  mismatch, `release-approval-service.ts:259-290`, but only after the reviewer read the forgery).
+  The worker's claim, mark, generation and admission functions are verifier-only too.
+- **R2, re-admission.** `#admitChange` holds every draft-time refusal and runs on each draft. The
+  worker re-admits the stored patch: allow-listed kind and channel, stored kind equals parsed kind,
+  canonical bytes equal the digest, re-recording and re-pinning change nothing, change-set replay
+  matchers, delegation for a role. Change sets carry server-assigned IDs, so their ID checks are the
+  replay matchers. The channel and the screen confirmation stay an honest-`erp` check (residual).
+- **R3, at preparation time, inside the inserting transaction:** claim current and younger than
+  15 minutes, author account active (FOR SHARE), the requesting session family not revoked (idle
+  expiry alone does not cancel, ruling 3), `customize_author` held now under the epoch lock, the
+  patch the author's and alone on its candidate, no upgrade on it, live pointer equal to the
+  request's base, rows naming exactly that base, candidate and staged generation, role delegation.
+- **R4.** No runtime grant on the request table; the author reads through
+  `staff_review_request_status`. Refusals are a closed code set (CHECK). NOTIFY on
+  `northstar_staff_review_requests` with an empty payload; the worker keeps its poll and takes at
+  most one early pass every 3 s.
+- **R5.** Requests run last in a pass, each in its own try/catch; three attempts then
+  `REFUSED(INTERNAL)`; caps 3 open per author, 10 per tenant; 2 per pass. The generation id is
+  recorded before staging; the next pass expires an orphan (nothing retired one before). Both
+  sides take the release-scope lock with a timeout (ERP 10 s, worker 30 s) and wait, never hang.
+  The worker does compile and sandbox-run stored patches next to the installer login; that is
+  acceptable because compiles run in a forked child with a closed environment and logic and
+  workflows in QuickJS with an empty environment.
+- **R6.** Activation re-checks approval, preparation, receipt, admission and storage joins but
+  does not re-run semantic verification, so the worker admits a candidate itself and records it;
+  a candidate the runtime login admitted first is refused `NOT_REPRODUCIBLE`, and the SQL inserter
+  requires a worker admission.
+- **Withdraw** (REQUESTED or prepared-but-undecided) is built; a withdrawn review leaves Decisions
+  (the 0195 terms gained one predicate). Working set, rebase on stale, owner withdraw and the
+  generic screen are vertical B, as is R8 (SQL allow-list walking change sets).
+

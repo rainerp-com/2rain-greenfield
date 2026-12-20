@@ -406,10 +406,11 @@ export interface CustomizationServiceOptions {
    */
   readonly releaseLockTimeoutMilliseconds?: number;
   /**
-   * Test seam (review R5 control): runs after the worker recorded a review's
-   * storage generation and before it stages it. Never set by `staff worker`.
+   * Test seam (review R5 control): runs after the worker staged a review's
+   * storage and before it inserts the preparation (a cut there leaves an
+   * orphan the next pass retires). Never set by `staff worker`.
    */
-  readonly afterReviewGenerationRecorded?: () => Promise<void>;
+  readonly afterReviewStorageStaged?: () => Promise<void>;
   /**
    * Test seam: the activation kernel a swap runs through (default: the
    * PostgreSQL kernel over the runtime pool). A test cuts it between the
@@ -455,7 +456,8 @@ export const STAFF_REVIEW_REFUSAL_CODES = Object.freeze([
   'POSTING_CONFLICT',
   'INTERNAL',
 ] as const);
-export type StaffReviewRefusalCode = (typeof STAFF_REVIEW_REFUSAL_CODES)[number];
+export type StaffReviewRefusalCode =
+  (typeof STAFF_REVIEW_REFUSAL_CODES)[number];
 
 /** STAFF-DRAFTS-1 (ruling 4): mirrors of the migration's named limits. */
 export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;
@@ -958,7 +960,8 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
     // Unverified pointer, waiting swap: the next pass tries again.
     return null;
   }
-  if (error instanceof ModuleStorageMaterializationError) return 'STORAGE_REFUSED';
+  if (error instanceof ModuleStorageMaterializationError)
+    return 'STORAGE_REFUSED';
   return null;
 }
 
@@ -989,8 +992,7 @@ export class PostgresCustomizationService {
 
   constructor(
     private readonly connection:
-      | CustomizationConnection
-      | StaffDraftingConnection,
+      CustomizationConnection | StaffDraftingConnection,
     private readonly options: CustomizationServiceOptions,
   ) {
     this.#tip = parseCompiledApplication(
@@ -3235,21 +3237,32 @@ export class PostgresCustomizationService {
       // honest ERP's check (review R2: a compromised ERP is a stated residual).
       const parsed = parseCustomizationPatch(confirmed.change);
       if (parsed.status !== 'parsed') throw unavailable();
-      const parent = await this.#loadRelease(actor, preview.releaseId as MintedUuid);
-      const candidate = await this.#loadRelease(actor, record.resultingReleaseId);
+      const parent = await this.#loadRelease(
+        actor,
+        preview.releaseId as MintedUuid,
+      );
+      const candidate = await this.#loadRelease(
+        actor,
+        record.resultingReleaseId,
+      );
       const pinned = pinCompiledPostings(
         preparePatchForRecording(
           parsed.patch,
-          parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
         ),
-        parseNormalizedApplicationPackageJson(candidate.normalizedDefinitionBytes),
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
       );
       const [stored] = await this.#readPatches(actor, [record]);
       const bytes = pinned && canonicalize(pinned);
       if (
         !bytes ||
         bytes !== canonicalize(stored) ||
-        createHash('sha256').update(bytes).digest('hex') !== record.payloadDigest
+        createHash('sha256').update(bytes).digest('hex') !==
+          record.payloadDigest
       )
         throw unavailable();
     }
@@ -3344,19 +3357,25 @@ export class PostgresCustomizationService {
       sql: string,
       values: readonly unknown[],
     ) =>
-      withActivationVerifierTransaction(verifier, system, async (client) =>
-        (await client.query<R>(sql, [tenantId, environmentId, ...values]))
-          .rows,
+      withActivationVerifierTransaction(
+        verifier,
+        system,
+        async (client) =>
+          (await client.query<R>(sql, [tenantId, environmentId, ...values]))
+            .rows,
       );
     for (const orphan of await call<{
       request_id: string;
       generation_id: string;
-    }>('SELECT * FROM platform.staff_review_generations_to_release($1,$2)', [])) {
+    }>(
+      'SELECT * FROM platform.staff_review_generations_to_release($1,$2)',
+      [],
+    )) {
       await this.#retireGeneration(orphan.generation_id);
-      await call('SELECT platform.staff_review_generation_released($1,$2,$3,$4)', [
-        orphan.request_id,
-        orphan.generation_id,
-      ]);
+      await call(
+        'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',
+        [orphan.request_id, orphan.generation_id],
+      );
     }
     const claimed = await call<{
       request_id: string;
@@ -3382,7 +3401,9 @@ export class PostgresCustomizationService {
       try {
         const result = await this.#prepareRequest(request, call);
         outcomes.push(
-          result === 'PREPARED' || result === 'EXPIRED' || result === 'UNCLAIMED'
+          result === 'PREPARED' ||
+            result === 'EXPIRED' ||
+            result === 'UNCLAIMED'
             ? { request: request.request_id, status: result }
             : {
                 request: request.request_id,
@@ -3397,7 +3418,11 @@ export class PostgresCustomizationService {
           outcomes.push({
             request: request.request_id,
             status:
-              marked === 'REQUESTED' ? 'RETRY' : marked ? 'REFUSED' : 'UNCLAIMED',
+              marked === 'REQUESTED'
+                ? 'RETRY'
+                : marked
+                  ? 'REFUSED'
+                  : 'UNCLAIMED',
             ...(marked && marked !== 'REQUESTED' && { code: marked }),
           });
         } catch {
@@ -3557,7 +3582,8 @@ export class PostgresCustomizationService {
             AND (g.state<>'PREPARED' OR g.expires_at > clock_timestamp()) LIMIT 1`,
         [context.tenantId, context.environmentId, active.releaseId],
       );
-      if (!withoutStorage && competing.rowCount) return 'ANOTHER_REVIEW_PENDING';
+      if (!withoutStorage && competing.rowCount)
+        return 'ANOTHER_REVIEW_PENDING';
       try {
         await assertStoredComputationsOnEmptyTables(
           full.adminPool,
@@ -3588,16 +3614,21 @@ export class PostgresCustomizationService {
           [request.request_id, request.claim_token, generationId],
         );
         if (!recorded?.recorded) return 'UNCLAIMED';
-        await this.options.afterReviewGenerationRecorded?.();
         try {
           prepared = (
-            await this.#prepareStorage(context, identity, preparationId, generationId)
+            await this.#prepareStorage(
+              context,
+              identity,
+              preparationId,
+              generationId,
+            )
           ).prepared;
         } catch (error) {
           if (error instanceof ModuleStorageMaterializationError)
             return 'STORAGE_REFUSED';
           throw error;
         }
+        await this.options.afterReviewStorageStaged?.();
       }
       await ensureReleaseAdmitted(
         pool,
@@ -3656,10 +3687,16 @@ export class PostgresCustomizationService {
         ],
       );
       const outcome = inserted?.outcome;
-      if (outcome === 'PREPARED' || outcome === 'EXPIRED' || outcome === 'UNCLAIMED')
+      if (
+        outcome === 'PREPARED' ||
+        outcome === 'EXPIRED' ||
+        outcome === 'UNCLAIMED'
+      )
         return outcome;
       if (
-        (STAFF_REVIEW_REFUSAL_CODES as readonly string[]).includes(outcome ?? '')
+        (STAFF_REVIEW_REFUSAL_CODES as readonly string[]).includes(
+          outcome ?? '',
+        )
       )
         return outcome as StaffReviewRefusalCode;
       throw new Error('the review preparation returned no outcome');

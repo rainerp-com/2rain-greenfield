@@ -232,8 +232,7 @@ async function main() {
       const { STAFF_REVIEW_REQUEST_CHANNEL } =
         await import('@north-star/postgres-provider/customization-service');
       let hinted = () => {};
-      const listener =
-        mode === 'worker' ? await verifier.connect() : undefined;
+      const listener = mode === 'worker' ? await verifier.connect() : undefined;
       if (listener) {
         listener.on('notification', (message) => {
           if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
