@@ -68,6 +68,11 @@
           "file": "test/unit/record-type-reuse.test.ts",
           "name": "M1: a member the comparison does not understand is refused by name, cannot be applied, and can be left out",
           "expected": "does not list every incoming part"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "F1 (BATCH-247A): a rule later taken off the existing type is not reported as already there",
+          "expected": "does not list every incoming part"
         }
       ]
     },

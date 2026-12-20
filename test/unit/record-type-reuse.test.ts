@@ -915,10 +915,11 @@ test('F1 (BATCH-247A): a rule later taken off the existing type is not reported 
     [withNotes(), approvalLifecycle(), approval('Issue')],
     [useInvoice()],
   );
-  assert.equal(kept.status, 'resolved', JSON.stringify(kept));
   assert.equal(
-    reportOf(kept).find((p) => p.name === 'requireApproval "Issue"')?.outcome,
+    kept.status === 'resolved' &&
+      reportOf(kept).find((p) => p.name === 'requireApproval "Issue"')?.outcome,
     'same',
+    'a rule still in force on the existing type is not reported as already there',
   );
 });
 
