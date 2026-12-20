@@ -67,9 +67,9 @@
     {
       "name": "publish-retry-1-two-starts-wait",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "claim": "Two processes starting on one database at once never verify one release twice at the same time: the release-scope lock makes one wait, and it then finds the release admitted.",
-      "original": "    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [\n",
-      "replacement": "    await client.query('SELECT hashtextextended($1, 0)', [\n",
+      "claim": "Two processes starting on one database at once never verify one release twice at the same time: the release-scope lock makes one wait, and it then finds the release admitted. Re-pointed at the merge with batch 248B: the lock taken without a lock timeout (start-up takes it so), the other branch being the staff worker's and the ERP drafting lock's.",
+      "original": "    } else\n      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [\n",
+      "replacement": "    } else\n      await client.query('SELECT hashtextextended($1, 0)', [\n",
       "test": {
         "files": ["test/postgres/verification-retry-2.test.ts"],
         "namePattern": "two processes starting on one database"
