@@ -38,10 +38,15 @@ const SANDBOX = {
   wallClockLimitMilliseconds: 120_000,
 } as const;
 
-const composed = composeBusinesses(createChainApplier());
-const members = composed.chain.flatMap((change) =>
-  change.kind === 'changeSet' ? [...change.patches] : [change],
-);
+// Composed once, on first use, so a focused test that needs no business
+// (the refusal tests) does not compose one.
+let memo: ReturnType<typeof composeBusinesses> | undefined;
+const composedBusiness = () =>
+  (memo ??= composeBusinesses(createChainApplier()));
+const membersOf = () =>
+  composedBusiness().chain.flatMap((change) =>
+    change.kind === 'changeSet' ? [...change.patches] : [change],
+  );
 const set = (patches: readonly unknown[]) =>
   CustomizationPatchSchema.parse({ kind: 'changeSet', patches });
 const field = (label: string, entity = 'northstar.app:entity.party') => ({
@@ -143,17 +148,20 @@ test('members a set cannot hold, and malformed members, are named', () => {
 });
 
 const PREFIX = 40; // the first 40 members hold record types, stages, approval, open items and a ledger posting
-const prefix = set(members.slice(0, PREFIX));
-const withPreview = compileCustomizationCandidate({
-  acknowledgement,
-  base,
-  chain: [prefix],
-  parent: tip,
-  sandbox: SANDBOX,
-  changeSetPreview: true,
-});
+let previewMemo: ReturnType<typeof compileCustomizationCandidate> | undefined;
+const previewed = () =>
+  (previewMemo ??= compileCustomizationCandidate({
+    acknowledgement,
+    base,
+    chain: [set(membersOf().slice(0, PREFIX))],
+    parent: tip,
+    sandbox: SANDBOX,
+    changeSetPreview: true,
+  }));
 
 test('the preview: one section per member in order, never cut, and the release is unchanged', () => {
+  const members = membersOf();
+  const withPreview = previewed();
   assert.equal(withPreview.status, 'compiled');
   const candidate = withPreview as Extract<
     typeof withPreview,
@@ -184,7 +192,7 @@ test('the preview: one section per member in order, never cut, and the release i
   const plain = compileCustomizationCandidate({
     acknowledgement,
     base,
-    chain: [prefix],
+    chain: [set(members.slice(0, PREFIX))],
     parent: tip,
     sandbox: SANDBOX,
   });
@@ -201,6 +209,8 @@ test('the preview: one section per member in order, never cut, and the release i
 });
 
 test('every permission and posting effect of every member is listed first', () => {
+  const members = membersOf();
+  const withPreview = previewed();
   const preview = (
     withPreview as unknown as {
       changeSet: NonNullable<
@@ -247,6 +257,8 @@ test('every permission and posting effect of every member is listed first', () =
 });
 
 test('a failing scenario names its entity, its operation and the members that touch it', () => {
+  const members = membersOf();
+  const withPreview = previewed();
   const preview = (
     withPreview as unknown as {
       changeSet: {
@@ -284,6 +296,8 @@ test('a failing scenario names its entity, its operation and the members that to
 });
 
 test('editing one member and drafting again keeps the others', () => {
+  const members = membersOf();
+  const withPreview = previewed();
   const edited = members
     .slice(0, PREFIX)
     .map((m, i) =>
@@ -318,6 +332,8 @@ test('editing one member and drafting again keeps the others', () => {
 });
 
 test('the combined business: three sets, the same application as the fifteen-step chain', () => {
+  const composed = composedBusiness();
+  const members = membersOf();
   const fifteen = publishBatches(composed.chain);
   const sets = publishSets(composed.chain);
   assert.equal(fifteen.length, 15);

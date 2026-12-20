@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SET-1",
+  "entries": [
+    {
+      "name": "publish-set-refused-member-skipped",
+      "claim": "A set with one refused member is refused whole; no member of it can be drafted, approved or go live.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      if (outcome)\n        return Object.freeze({\n          ...outcome,",
+      "replacement": "      if (outcome && change.kind !== 'changeSet')\n        return Object.freeze({\n          ...outcome,",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "a set with a refused member applies"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-permission-effect-hidden",
+      "claim": "Every member's permission effect is listed at the top of the set preview.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "        section.effects.map((effect) =>",
+      "replacement": "        section.effects.filter((e) => e !== 'permission').map((effect) =>",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "every permission and posting effect of every member is listed first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "every permission and posting effect of every member is listed first",
+          "expected": "permission effect missing for change"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-posting-effect-hidden",
+      "claim": "Every member's posting effect is listed at the top of the set preview.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "        section.effects.map((effect) =>",
+      "replacement": "        section.effects.filter((e) => e !== 'posting').map((effect) =>",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "every permission and posting effect of every member is listed first"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "every permission and posting effect of every member is listed first",
+          "expected": "posting effect missing for change"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-refusal-wrong-index",
+      "claim": "A refusal inside a set names the member that was refused, by its index.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    memberIndex: position,",
+      "replacement": "    memberIndex: position + 1,",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "the refusal names the wrong member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-refusal-wrong-title",
+      "claim": "A refusal inside a set names the member that was refused, by its plain title.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    memberTitle: changeMemberTitle(change.patches[position]!),",
+      "replacement": "    memberTitle: changeMemberTitle(change.patches[position + 1] ?? change.patches[position]!),",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "the refusal names the wrong member"
+        }
+      ]
+    }
+  ]
+}

@@ -301,12 +301,12 @@ export function applyCustomizationPatches(
  */
 function memberOf(
   change: CustomizationPatch,
-  memberIndex: number,
+  position: number,
 ): { readonly memberIndex?: number; readonly memberTitle?: string } {
   if (change.kind !== 'changeSet') return {};
   return {
-    memberIndex,
-    memberTitle: changeMemberTitle(change.patches[memberIndex]!),
+    memberIndex: position,
+    memberTitle: changeMemberTitle(change.patches[position]!),
   };
 }
 
