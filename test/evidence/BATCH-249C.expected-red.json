@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a rule mirror that debits a fixed asset was registered (review L-2)"
+          "expected": "a rule mirror that debits a fixed asset was registered \\(review L-2\\)"
         }
       ]
     }

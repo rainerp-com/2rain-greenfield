@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed purchase was registered as an asset (H2 scenario C)"
+          "expected": "a reversed purchase was registered as an asset \\(H2 scenario C\\)"
         }
       ]
     },
@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a capitalized purchase was cancelled (H2 scenario C)"
+          "expected": "a capitalized purchase was cancelled \\(H2 scenario C\\)"
         }
       ]
     },
