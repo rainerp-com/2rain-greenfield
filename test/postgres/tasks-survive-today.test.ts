@@ -626,6 +626,7 @@ test(
           table: string,
           event: 'INSERT' | 'UPDATE',
           when: string,
+          endHeldStatement = true,
         ) => {
           await fixture.pool.query(`
             CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
@@ -676,10 +677,11 @@ test(
             // backend is ended too, so the cut lands exactly where it says:
             // before the journal recorded it (an explicit transaction rolled
             // back on the dead connection the same way before).
-            await holder.query(
-              `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-                WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
-            );
+            if (endHeldStatement)
+              await holder.query(
+                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                  WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+              );
             return { token: opened.token, cookie };
           } finally {
             await holder.query('SELECT pg_advisory_unlock(774411)');
@@ -1658,6 +1660,42 @@ test(
                 'a typed value reached a server process output',
               );
             }
+          },
+        );
+
+        await t.test(
+          'k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            // Held inside the statement that records run 1 done with run 2's
+            // input; the process is killed and the statement let go.
+            const { cookie } = await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 1 AND OLD.committed_at IS NULL',
+              false,
+            );
+            const journal = await journalOf(order);
+            assert.ok(journal, 'no journal after the kill');
+            const committed = journal.next_run === 2 && journal.steps === 3;
+            const rolledBack = journal.next_run === 1 && journal.steps === 2;
+            assert.ok(
+              committed || rolledBack,
+              `the journal is neither before nor after the boundary: next ${String(journal.next_run)}, steps ${String(journal.steps)}`,
+            );
+            await finishFromRecord(order, cookie);
+            assert.deepEqual(
+              await books(order),
+              sold('1'),
+              'the books do not hold exactly one sale',
+            );
+            assert.equal(await onHand(), stock - units('1'));
+            assert.equal(await journalOf(order), undefined);
+            t.diagnostic(
+              `the held boundary ${committed ? 'committed after its process died' : 'rolled back with its process'}: finished, one sale`,
+            );
           },
         );
       } finally {
