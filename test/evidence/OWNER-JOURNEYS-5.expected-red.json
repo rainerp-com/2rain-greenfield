@@ -59,7 +59,7 @@
     {
       "name": "change-title-record-type-first",
       "file": "packages/postgres-provider/src/change-title.ts",
-      "claim": "A design is named by the record type it creates whatever order its members come in: were the title to take the first titled member instead, the unit test fails.",
+      "claim": "A design is named by the record type it creates whatever order its members come in: were the title not to single out the created record type, it reads \"… and 2 more changes\" and the unit test fails.",
       "original": "    const created = members.find((member) => member.kind === 'addRecordType');",
       "replacement": "    const created = members.find((member) => member.kind === 'none');",
       "test": {
@@ -70,7 +70,7 @@
         {
           "file": "test/unit/change-title.test.ts",
           "name": "a design is named by its record type and \"new record type\"",
-          "expected": "Allocate funds: new lines and 2 more changes"
+          "expected": "Outgoing funds: new record type and 2 more changes"
         }
       ]
     }
