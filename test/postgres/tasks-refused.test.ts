@@ -676,6 +676,14 @@ test(
                   null,
                   'the killed process answered',
                 );
+                // BATCH-249F (join with 249D): a journal boundary is one
+                // statement outside a transaction of its own, which the
+                // database would still commit after its process died; its
+                // backend is ended too, as tasks-survive-today's helper does.
+                await holder.query(
+                  `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                    WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+                );
               } finally {
                 await holder.query('SELECT pg_advisory_unlock(774491)');
                 holder.release();
@@ -996,6 +1004,12 @@ test(
                 await confirming,
                 null,
                 'the killed process answered',
+              );
+              // As in ruling 4: the held boundary statement dies with its
+              // process, so A never records "done".
+              await holder.query(
+                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                  WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
               );
             } finally {
               await holder.query('SELECT pg_advisory_unlock_all()');

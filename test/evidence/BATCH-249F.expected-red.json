@@ -14,6 +14,11 @@
       "kills": [
         {
           "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 (BATCH-249F): attempt A holds its stock posting open; Finish on a second server times out on the stock lock; A commits and dies before recording it: never refused, a new Task stays blocked, stock moves once",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
           "name": "R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only",
           "expected": "a second attempt over an unknown one was recorded"
         }
