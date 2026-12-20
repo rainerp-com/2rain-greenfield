@@ -261,8 +261,8 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/posted-freeze.test.ts',
     'test/unit/ui-gaps-1.test.ts',
-    'test/unit/task-dismiss-edit.test.ts',
     'test/unit/hold-edit.test.ts',
+    'test/unit/task-dismiss-edit.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -485,6 +485,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-168', 'postgres', 'test:postgres:168'),
   postgresSuiteProducer('postgres-169', 'postgres', 'test:postgres:169'),
   postgresSuiteProducer('postgres-170', 'postgres', 'test:postgres:170'),
+  postgresSuiteProducer('postgres-171', 'postgres', 'test:postgres:171'),
+  postgresSuiteProducer('postgres-172', 'postgres', 'test:postgres:172'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
