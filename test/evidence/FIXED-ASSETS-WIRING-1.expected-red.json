@@ -40,8 +40,8 @@
       "name": "fa-wiring-company-account",
       "claim": "An account code resolves only in the company doing the step: another company's account is never chosen.",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, btrim(coalesce(code, '')));",
-      "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), btrim(coalesce(code, '')));",
+      "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.accountUnknown: %', coalesce(code, ''); END IF;",
+      "replacement": "  IF NOT FOUND THEN SELECT a.account_id INTO hit FROM platform.ledger_accounts a WHERE a.account_code = btrim(coalesce(code, '')) ORDER BY a.company_id LIMIT 1; END IF;",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
@@ -57,8 +57,8 @@
       "name": "fa-wiring-company-asset",
       "claim": "An asset number resolves only in the company doing the step: another company's asset is never disposed of.",
       "file": "db/migrations/0201_fixed_asset_gateway.sql",
-      "original": "    WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_number)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, number::integer);",
-      "replacement": "    WHERE (n.tenant_id, n.environment_id, n.asset_number)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), number::integer);",
+      "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.assetUnknown: %', number; END IF;",
+      "replacement": "  IF NOT FOUND THEN SELECT n.asset_id INTO hit FROM platform.fixed_asset_numbers n WHERE n.asset_number = number::integer ORDER BY n.company_id LIMIT 1; END IF;",
       "test": {
         "files": ["test/postgres/fixed-assets-product.test.ts"]
       },
