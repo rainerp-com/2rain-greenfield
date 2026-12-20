@@ -41,9 +41,9 @@
     {
       "name": "supplier-confirm-other-author",
       "claim": "A confirmed AI-channel patch is admitted only for its own author.",
-      "file": "db/migrations/0200_staff_review_requests.sql",
-      "original": "  IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;\n",
-      "replacement": "",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        reusedRow.authored_by !== context.principalId\n",
+      "replacement": "        false\n",
       "test": {
         "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
         "namePattern": "admits only the author"
