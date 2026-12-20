@@ -80,7 +80,12 @@ function world(t: TestContext) {
   const previous = commit('code', () =>
     write('src/a.ts', 'export const a = 2;\n'),
   );
-  return { dir, raw, write, commit, merge, base, previous };
+  // What the commit API answers for a commit that exists in this repository.
+  const answerFor = (sha: string): CommitAnswer => ({
+    parents: raw('rev-list', '--parents', '-n', '1', sha).split(' ').slice(1),
+    tree: raw('rev-parse', `${sha}^{tree}`),
+  });
+  return { dir, raw, write, commit, merge, answerFor, base, previous };
 }
 
 type Job = { name: string; conclusion: string };
@@ -111,28 +116,42 @@ const fullRun = (merge: string, headSha: string, changes: object = {}) => ({
   ...changes,
 });
 
-// Recorded answers: run listings by head SHA, merge commits by SHA and the
-// jobs of attempt 1. Anything else is an error, as an HTTP failure would be.
+// Recorded answers: run listings by head SHA (in pages of 100), merge commits
+// by SHA (parents and tree) and the jobs of attempt 1. Anything else is an
+// error, as an HTTP failure would be.
+type CommitAnswer = { parents: string[]; tree: string };
 function recorded({
   runs = {},
   commits = {},
   jobs = {},
 }: {
   runs?: Record<string, object[]>;
-  commits?: Record<string, string[] | 'gone'>;
+  commits?: Record<string, CommitAnswer | 'gone'>;
   jobs?: Record<number, object[]>;
 }) {
   return async (path: string) => {
     let match =
-      /^actions\/workflows\/ci\.yml\/runs\?head_sha=([0-9a-f]{40})&event=workflow_dispatch&status=completed&per_page=100$/u.exec(
+      /^actions\/workflows\/ci\.yml\/runs\?head_sha=([0-9a-f]{40})&event=workflow_dispatch&status=completed&per_page=100&page=([1-9]\d*)$/u.exec(
         path,
       );
-    if (match) return { workflow_runs: runs[match[1]!] ?? [] };
+    if (match) {
+      const page = Number(match[2]);
+      return {
+        workflow_runs: (runs[match[1]!] ?? []).slice(
+          (page - 1) * 100,
+          page * 100,
+        ),
+      };
+    }
     match = /^git\/commits\/([0-9a-f]{40})$/u.exec(path);
     if (match) {
-      const parents = commits[match[1]!];
-      if (!parents || parents === 'gone') throw new Error('HTTP 404');
-      return { sha: match[1], parents: parents.map((sha) => ({ sha })) };
+      const answer = commits[match[1]!];
+      if (!answer || answer === 'gone') throw new Error('HTTP 404');
+      return {
+        sha: match[1],
+        tree: { sha: answer.tree },
+        parents: answer.parents.map((sha) => ({ sha })),
+      };
     }
     match =
       /^actions\/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100&page=1$/u.exec(
@@ -155,6 +174,7 @@ async function decideAt(
     fork = false,
     plan = { tier: 'full', promote: 'true' },
     inputs,
+    gitWrap = (git) => git,
   }: {
     head: string;
     base?: string;
@@ -164,6 +184,7 @@ async function decideAt(
     fork?: boolean;
     plan?: { tier: string; promote: string };
     inputs?: object;
+    gitWrap?: (git: Git) => Git;
   },
 ) {
   const { decide, runGit } = await load();
@@ -182,7 +203,7 @@ async function decideAt(
       },
     },
     plan,
-    git: runGit(w.dir),
+    git: gitWrap(runGit(w.dir)),
     get,
   });
 }
@@ -197,7 +218,7 @@ function sourceFor(w: ReturnType<typeof world>, runChanges: object = {}) {
     run,
     answers: {
       runs: { [w.previous]: [run] },
-      commits: { [mergePrev]: [w.base, w.previous] },
+      commits: { [mergePrev]: w.answerFor(mergePrev) },
       jobs: { 41: jobsFor(mergePrev) },
     },
   };
@@ -367,6 +388,47 @@ test('a spoofed title from another branch or another ci.yml never reuses', async
     }),
   });
   assert.equal(listed.reuse, false, 'spoofed head reused');
+  // The same, from a branch commit that keeps this ci.yml: only the binding
+  // of the run's head to P or the base refuses it.
+  w.raw('checkout', '-q', '-b', 'spoof-same', w.base);
+  const sameWorkflow = w.commit('spoof code', () =>
+    w.write('src/c.ts', 'export const c = 1;\n'),
+  );
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const sameListed = await decideAt(w, {
+    head,
+    get: recorded({
+      ...answers,
+      runs: { [w.previous]: [{ ...run, head_sha: sameWorkflow }] },
+    }),
+  });
+  assert.equal(
+    sameListed.reuse,
+    false,
+    'spoofed head with the same ci.yml reused',
+  );
+  // A run listed under P whose merge commit joins the base and another head
+  // with the same content: only the second-parent binding refuses it.
+  w.raw('checkout', '-q', '-b', 'twin', w.base);
+  const twin = w.commit('twin code', () =>
+    w.write('src/a.ts', 'export const a = 2;\n'),
+  );
+  assert.notEqual(twin, w.previous);
+  const twinMerge = w.merge(w.base, twin);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const twinDecision = await decideAt(w, {
+    head,
+    get: recorded({
+      runs: { [w.previous]: [fullRun(twinMerge, w.previous)] },
+      commits: { [twinMerge]: w.answerFor(twinMerge) },
+      jobs: { 41: jobsFor(twinMerge) },
+    }),
+  });
+  assert.equal(
+    twinDecision.reuse,
+    false,
+    'merge commit of another head reused',
+  );
   // The packet changed ci.yml, so a dispatch from the base ran another
   // workflow, even though its title and merge parents match.
   w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.previous);
@@ -380,7 +442,7 @@ test('a spoofed title from another branch or another ci.yml never reuses', async
     head: h2,
     get: recorded({
       runs: { [w.base]: [fullRun(m2, w.base)] },
-      commits: { [m2]: [w.base, p2] },
+      commits: { [m2]: w.answerFor(m2) },
       jobs: { 41: jobsFor(m2) },
     }),
   });
@@ -484,6 +546,122 @@ test('an unreadable merge commit or any lookup error runs normally', async (t) =
   assert.match(listingDown.reason ?? '', /HTTP 502/u);
 });
 
+test('a source whose merge commit does not hold the real merge of base and P never reuses', async (t) => {
+  const w = world(t);
+  const { answers, run } = sourceFor(w);
+  const head = recordEdit(w);
+  // Parents exactly [base, P], but the tree is the base's (P's change gutted).
+  const crafted = w.raw(
+    'commit-tree',
+    `${w.base}^{tree}`,
+    '-p',
+    w.base,
+    '-p',
+    w.previous,
+    '-m',
+    'crafted',
+  );
+  const decision = await decideAt(w, {
+    head,
+    get: recorded({
+      runs: {
+        [w.previous]: [{ ...run, display_title: `CI full · ${crafted}` }],
+      },
+      commits: { [crafted]: w.answerFor(crafted) },
+      jobs: { 41: jobsFor(crafted) },
+    }),
+  });
+  assert.equal(decision.reuse, false, 'crafted merge commit reused');
+  assert.match(decision.reason ?? '', /not the merge of base/u);
+  // A tree the API does not give is unreadable: run normally.
+  const noTree = await decideAt(w, {
+    head,
+    get: async (path: string) => {
+      const answer = (await recorded(answers)(path)) as { tree?: object };
+      if (path.startsWith('git/commits/')) delete answer.tree;
+      return answer;
+    },
+  });
+  assert.equal(noTree.reuse, false, 'merge commit without a tree reused');
+  assert.match(noTree.reason ?? '', /unreadable merge commit/u);
+  // A merge-tree that fails (an old git, a conflict, a missing object) is a
+  // doubt: run normally.
+  const failing = await decideAt(w, {
+    head,
+    get: recorded(answers),
+    gitWrap:
+      (git) =>
+      (...args) => {
+        if (args[0] === 'merge-tree') throw new Error('merge-tree failed');
+        return git(...args);
+      },
+  });
+  assert.equal(failing.reuse, false, 'failed merge-tree reused');
+  assert.match(failing.reason ?? '', /merge-tree failed/u);
+});
+
+test('a red run of the same code on a later page of the listing still refuses', async (t) => {
+  const w = world(t);
+  const { answers, mergePrev, run } = sourceFor(w);
+  const head = recordEdit(w);
+  // 100 unrelated dispatches of the base fill page 1; the red one is on page 2.
+  const filler = Array.from({ length: 100 }, (_, i) => ({
+    ...run,
+    id: 1000 + i,
+    head_sha: w.base,
+    display_title: `CI quick · ${mergePrev}`,
+  }));
+  const red = { ...fullRun(mergePrev, w.base), id: 42, conclusion: 'failure' };
+  const later = await decideAt(w, {
+    head,
+    get: recorded({
+      ...answers,
+      runs: { ...answers.runs, [w.base]: [...filler, red] },
+    }),
+  });
+  assert.equal(later.reuse, false, 'red run on a later page outvoted');
+  // More pages than the limit is a doubt: run normally.
+  const endless = Array.from({ length: 1000 }, (_, i) => ({
+    ...filler[0]!,
+    id: 5000 + i,
+  }));
+  const tooMany = await decideAt(w, {
+    head,
+    get: recorded({ ...answers, runs: { ...answers.runs, [w.base]: endless } }),
+  });
+  assert.equal(tooMany.reuse, false, 'endless listing reused');
+  assert.match(tooMany.reason ?? '', /more than 10 pages/u);
+});
+
+test('an unreadable event file runs normally instead of failing the job', async (t) => {
+  const w = world(t);
+  const { decide, runGit } = await load();
+  const garbage = join(w.dir, 'event.json');
+  writeFileSync(garbage, '{ not json');
+  for (const [label, path] of [
+    ['missing', join(w.dir, 'no-such-event.json')],
+    ['garbage', garbage],
+  ] as const) {
+    const decision = await decide({
+      env: {
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_REF: 'refs/pull/7/merge',
+        GITHUB_REPOSITORY: REPO,
+        GITHUB_EVENT_PATH: path,
+      },
+      plan: { tier: 'full', promote: 'true' },
+      git: runGit(w.dir),
+      get: recorded({}),
+    }).catch((error: Error) => ({ reuse: 'threw', reason: error.message }));
+    assert.equal(
+      decision.reuse,
+      false,
+      `${label}: unreadable event file failed the job`,
+    );
+    assert.match(decision.reason ?? '', /event file unreadable/u);
+  }
+});
+
 test('reuse only downgrades to quick with no files, and the record readers still run', async () => {
   const { reuseOutputs } = await loadShared();
   assert.equal(
@@ -536,12 +714,12 @@ const QUICK_JOBS = new Set([
   'architecture',
   'security',
 ]);
+// test/integration/ and test/agent/ are NOT quick: node-suites runs them only
+// on a full tier, so they are scanned like every other full-only file.
 const QUICK_DIRECTORIES = [
   'test/unit/',
   'test/architecture/',
   'test/compiler/',
-  'test/integration/',
-  'test/agent/',
 ];
 // Record readers; each runs only in quick jobs and no full-only file imports it.
 // Developer entry points that call them; no CI workflow runs these.
@@ -556,6 +734,20 @@ const RECORD_READERS = [
 ];
 const READS_RECORDS =
   /execution['"`]?\s*[,/\\+]\s*['"`]?packets|['"`]packets['"`]/u;
+// A reader that walks all of docs/ or docs/execution/ reaches the records too.
+const WALKS_DOCS =
+  /['"`]docs(?:\/execution)?\/?['"`]|['"`]docs['"`]\s*,\s*['"`]execution['"`]\s*\)/u;
+const importsModule = (code: string, path: string) => {
+  const stem = path
+    .split('/')
+    .pop()!
+    .replace(/\.[cm]?[jt]sx?$/u, '')
+    .replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(
+    `['"\`][^'"\`]*/${stem}(?:\\.[cm]?[jt]sx?)?['"\`]`,
+    'u',
+  ).test(code);
+};
 
 function codeOf(path: string) {
   const text = readFileSync(path, 'utf8');
@@ -590,7 +782,7 @@ test('no full-only test reads packet records', () => {
       .filter((producer) => !QUICK_JOBS.has(producer.ciJob))
       .flatMap((producer) => [...producer.argv]),
   );
-  const files = execFileSync(
+  const tracked = execFileSync(
     'git',
     [
       'ls-files',
@@ -606,13 +798,31 @@ test('no full-only test reads packet records', () => {
     { encoding: 'utf8' },
   )
     .split('\0')
-    .filter((path) => /\.(?:[cm]?[jt]sx?|sh)$/u.test(path))
-    .filter(
-      (path) =>
-        !QUICK_DIRECTORIES.some((directory) => path.startsWith(directory)) ||
-        fullOnlyArgv.has(path),
-    );
+    .filter((path) => /\.(?:[cm]?[jt]sx?|sh)$/u.test(path));
+  const isQuick = (path: string) =>
+    QUICK_DIRECTORIES.some((directory) => path.startsWith(directory)) &&
+    !fullOnlyArgv.has(path);
+  const files = tracked.filter((path) => !isQuick(path));
   assert.ok(files.length > 500, `scope too small: ${files.length}`);
+  assert.ok(
+    files.some((path) => path.startsWith('test/integration/')) &&
+      files.some((path) => path.startsWith('test/agent/')),
+    'integration and agent tests are full-only and must be scanned',
+  );
+  // Record readers that live in the quick directories (for example
+  // test/architecture/record-claim-fidelity.ts): a full-only file must not
+  // import them either.
+  const quickReaders = tracked.filter((path) => {
+    // Test files are entry points that producers name, not modules to import.
+    if (!isQuick(path) || /\.sh$|\.test\.[cm]?[jt]sx?$/u.test(path))
+      return false;
+    const code = codeOf(path);
+    return READS_RECORDS.test(code) || WALKS_DOCS.test(code);
+  });
+  assert.ok(
+    quickReaders.includes('test/architecture/record-claim-fidelity.ts'),
+    'the quick reader scan finds record-claim-fidelity.ts',
+  );
   const offenders: string[] = [];
   for (const path of files) {
     const code = codeOf(path);
@@ -620,9 +830,13 @@ test('no full-only test reads packet records', () => {
       continue;
     if (READS_RECORDS.test(code))
       offenders.push(`${path} reads docs/execution/packets`);
+    if (WALKS_DOCS.test(code)) offenders.push(`${path} walks docs/`);
     for (const reader of RECORD_READERS)
       if (code.includes(reader.split('/').pop()!))
         offenders.push(`${path} imports ${reader}`);
+    for (const reader of quickReaders)
+      if (importsModule(code, reader))
+        offenders.push(`${path} imports the quick record reader ${reader}`);
   }
   assert.deepEqual(offenders, []);
   for (const workflow of ['ci.yml', 'evidence.yml', 'main-evidence.yml'])

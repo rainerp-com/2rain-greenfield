@@ -145,6 +145,209 @@
           "expected": "lookup error reused"
         }
       ]
+    },
+    {
+      "name": "ci-speed-3-same-workflow",
+      "claim": "Condition 3 (F4): a source dispatched from a commit whose ci.yml differs from this run's never lends its result.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "        return { reuse: false, reason: `run ${run.id} used another ci.yml` };\n",
+      "replacement": "        void 0;\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a spoofed title from another branch or another ci.yml never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a spoofed title from another branch or another ci.yml never reuses",
+          "expected": "run with another ci.yml reused"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-run-head-bound",
+      "claim": "Condition 3 (F4): the source run's head must be P or the base; a run listed under P from another branch commit (same ci.yml) never qualifies.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "![candidate, baseSha].includes(run.head_sha)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a spoofed title from another branch or another ci.yml never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a spoofed title from another branch or another ci.yml never reuses",
+          "expected": "spoofed head with the same ci.yml reused"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-second-parent",
+      "claim": "Condition 3 (F4): the source merge commit's second parent must be P itself, not another head with the same content.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "        parents[1] === candidate\n",
+      "replacement": "        true\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a spoofed title from another branch or another ci.yml never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a spoofed title from another branch or another ci.yml never reuses",
+          "expected": "merge commit of another head reused"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-not-outvoted",
+      "claim": "Condition 4 (F4): a red full run of the same code on the same base is never outvoted by a green one.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "for (const { run, mergeSha, tree } of bound) {",
+      "replacement": "for (const { run, mergeSha, tree } of bound.slice(0, 1)) {",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a cancelled, failed, quick, reused or partly skipped source never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a cancelled, failed, quick, reused or partly skipped source never reuses",
+          "expected": "red run outvoted"
+        },
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a red run of the same code on a later page of the listing still refuses",
+          "expected": "red run on a later page outvoted"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-merge-tree",
+      "claim": "Condition 3 (F2): the source merge commit must hold the real merge of base and P (local git merge-tree), not only name them as parents.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "      if (tree !== expectedTree)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a source whose merge commit does not hold the real merge of base and P never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a source whose merge commit does not hold the real merge of base and P never reuses",
+          "expected": "crafted merge commit reused"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-every-page",
+      "claim": "Condition 4 (F3): every page of the dispatch listing is read, so a red run beyond the first 100 still refuses.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "      if (result.workflow_runs.length < 100) return runs;\n",
+      "replacement": "      return runs;\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a red run of the same code on a later page of the listing still refuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a red run of the same code on a later page of the listing still refuses",
+          "expected": "red run on a later page outvoted"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-event-file",
+      "claim": "Condition 7 (F5): an unreadable event file runs the normal CI instead of failing the select job.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "  } catch (error) {\n    return {\n      reuse: false,\n      reason: `event file unreadable",
+      "replacement": "  } catch (error) {\n    throw error;\n    return {\n      reuse: false,\n      reason: `event file unreadable",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "an unreadable event file runs normally instead of failing the job"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "an unreadable event file runs normally instead of failing the job",
+          "expected": "missing: unreadable event file failed the job"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-guard-integration",
+      "claim": "Condition 6 (F1): an integration test (full-only: node-suites runs it only on a full tier) that reads packet records is caught.",
+      "file": "test/integration/workflow-host.test.ts",
+      "original": "import { Pool } from 'pg';\n",
+      "replacement": "import { Pool } from 'pg';\nvoid 'docs/execution/packets/LANE-1.md';\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "no full-only test reads packet records"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "no full-only test reads packet records",
+          "expected": "workflow-host.test.ts reads docs/execution/packets"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-guard-agent",
+      "claim": "Condition 6 (F1): an agent test module (full-only) that reads packet records is caught.",
+      "file": "test/agent/tasks.ts",
+      "original": "import type { AgentWorld } from './agent-world.js';\n",
+      "replacement": "import type { AgentWorld } from './agent-world.js';\nvoid ['docs', 'execution', 'packets'];\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "no full-only test reads packet records"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "no full-only test reads packet records",
+          "expected": "tasks.ts reads docs/execution/packets"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-guard-docs-walk",
+      "claim": "Condition 6 (F1a): a full-only file that walks all of docs/execution/ is caught.",
+      "file": "test/postgres/learn-guide.test.ts",
+      "original": "import pg from 'pg';\n",
+      "replacement": "import pg from 'pg';\nvoid 'docs/execution/';\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "no full-only test reads packet records"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "no full-only test reads packet records",
+          "expected": "learn-guide.test.ts walks docs/"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-guard-quick-import",
+      "claim": "Condition 6 (F1b): a full-only file that imports a record reader living in test/architecture is caught.",
+      "file": "test/postgres/learn-guide.test.ts",
+      "original": "import pg from 'pg';\n",
+      "replacement": "import pg from 'pg';\nimport '../architecture/record-claim-fidelity.js';\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "no full-only test reads packet records"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "no full-only test reads packet records",
+          "expected": "imports the quick record reader test/architecture/record-claim-fidelity.ts"
+        }
+      ]
     }
   ]
 }

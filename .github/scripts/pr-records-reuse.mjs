@@ -22,6 +22,8 @@ const RECORD = /^docs\/execution\/packets\/[^/]+\.md$/u;
 const RAW = /^:(?:000000|100644) 100644 [0-9a-f]{40} [0-9a-f]{40} ([AM])$/u;
 const WALK_LIMIT = 50;
 const COMMIT_LOOKUP_LIMIT = 30;
+// Every page of a dispatch listing is read; a longer listing is a doubt.
+const LISTING_PAGE_LIMIT = 10;
 // The only jobs a successful full dispatch skips (promotion and the fail-fast
 // canceller). A reused run skips the full-only jobs, so it can never qualify.
 const SKIPPED_IN_FULL = new Set([
@@ -155,26 +157,44 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
   const candidates = candidateHeads(git, head);
   if (!candidates.length)
     return { reuse: false, reason: 'the newest commit is not records-only' };
-  const listed = async (sha) =>
-    (
-      await get(
-        `actions/workflows/ci.yml/runs?head_sha=${sha}&event=workflow_dispatch&status=completed&per_page=100`,
-      )
-    ).workflow_runs ?? [];
+  // Every page, so a red run of the same code on a later page still refuses.
+  const listed = async (sha) => {
+    const runs = [];
+    for (let page = 1; ; page++) {
+      if (page > LISTING_PAGE_LIMIT)
+        throw new Error(`more than ${LISTING_PAGE_LIMIT} pages of runs`);
+      const result = await get(
+        `actions/workflows/ci.yml/runs?head_sha=${sha}&event=workflow_dispatch&status=completed&per_page=100&page=${page}`,
+      );
+      if (!Array.isArray(result?.workflow_runs))
+        throw new Error('unreadable run listing');
+      runs.push(...result.workflow_runs);
+      if (result.workflow_runs.length < 100) return runs;
+    }
+  };
   const fromBase = await listed(baseSha);
-  const parentsOf = new Map();
-  const mergeParents = async (mergeSha) => {
-    if (!parentsOf.has(mergeSha)) {
-      if (parentsOf.size >= COMMIT_LOOKUP_LIMIT)
+  const commits = new Map();
+  const mergeCommit = async (mergeSha) => {
+    if (!commits.has(mergeSha)) {
+      if (commits.size >= COMMIT_LOOKUP_LIMIT)
         throw new Error('too many candidate runs to bind');
       const commit = await get(`git/commits/${mergeSha}`);
       const parents = commit?.parents?.map((parent) => parent?.sha);
-      if (commit?.sha !== mergeSha || !Array.isArray(parents))
+      const tree = commit?.tree?.sha;
+      if (
+        commit?.sha !== mergeSha ||
+        !Array.isArray(parents) ||
+        !SHA.test(tree ?? '')
+      )
         throw new Error(`unreadable merge commit ${mergeSha}`);
-      parentsOf.set(mergeSha, parents);
+      commits.set(mergeSha, { parents, tree });
     }
-    return parentsOf.get(mergeSha);
+    return commits.get(mergeSha);
   };
+  // F2: the tested merge commit must hold the real merge of base and P, not
+  // only name them as parents. Any conflict or git error throws (run normally).
+  const mergedTree = (candidate) =>
+    git('merge-tree', '--write-tree', baseSha, candidate).trim();
   for (const candidate of candidates) {
     const bound = [];
     for (const run of [...(await listed(candidate)), ...fromBase]) {
@@ -186,17 +206,23 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
       )
         continue;
       // Condition 3: the tested merge commit joins exactly this base and P.
-      const parents = await mergeParents(mergeSha);
+      const { parents, tree } = await mergeCommit(mergeSha);
       if (
         parents.length === 2 &&
         parents[0] === baseSha &&
         parents[1] === candidate
       )
-        bound.push({ run, mergeSha });
+        bound.push({ run, mergeSha, tree });
     }
     if (!bound.length) continue;
     // A red, cancelled or partial full run of the same code is not outvoted.
-    for (const { run, mergeSha } of bound) {
+    const expectedTree = mergedTree(candidate);
+    for (const { run, mergeSha, tree } of bound) {
+      if (tree !== expectedTree)
+        return {
+          reuse: false,
+          reason: `run ${run.id} tested a tree that is not the merge of base and ${candidate}`,
+        };
       // The source used this workflow file, so a dispatch from a branch
       // carrying another ci.yml cannot lend its title.
       if (
@@ -234,8 +260,19 @@ export async function lookupPrReuse({ git, get, head, baseSha }) {
   };
 }
 
-// Condition 7: whatever goes wrong, the answer is "run normally".
-export async function decide({ env, event, plan, git, get }) {
+// Condition 7: whatever goes wrong, the answer is "run normally". Without an
+// `event`, the event file is read here, so an unreadable one runs normally too.
+export async function decide({ env, event: given, plan, git, get }) {
+  let event;
+  try {
+    event =
+      given ?? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH ?? '', 'utf8'));
+  } catch (error) {
+    return {
+      reuse: false,
+      reason: `event file unreadable (${error.message})`,
+    };
+  }
   const refused = eligibleEvent({
     eventName: env.GITHUB_EVENT_NAME,
     ref: env.GITHUB_REF,
@@ -264,10 +301,8 @@ export async function decide({ env, event, plan, git, get }) {
 }
 
 async function main() {
-  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const decision = await decide({
     env: process.env,
-    event,
     plan: { tier: process.env.PLAN_TIER, promote: process.env.PLAN_PROMOTE },
     git: runGit(process.cwd()),
     get: repositoryGet(),
