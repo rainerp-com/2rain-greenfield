@@ -1001,6 +1001,13 @@ export function staffFieldPreview(
                   signature(outcome.patchId).toString('hex'),
               );
             }
+            // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
+            // on the page; nothing was saved.
+            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
+              return Object.freeze({
+                status: 'notSent' as const,
+                message: outcome.message,
+              });
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
               : ('refused' as const);

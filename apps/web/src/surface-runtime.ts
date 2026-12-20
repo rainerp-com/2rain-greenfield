@@ -368,7 +368,9 @@ type FieldDraftOutcome =
   | 'refused'
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
   // Review r2 R4: storage reviews are off for this change; say so instead.
-  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+  // FIELD-ID-CHOICE-1 (review F4): nothing was saved; the page says why.
+  | { readonly status: 'notSent'; readonly message: string };
 // Review r2 R4: a refused "Send for review" shows its sentence on the page.
 type FieldReviewOutcome =
   | 'submitted'
@@ -2605,7 +2607,12 @@ async function renderSurfaceRuntimeWithDataInContext(
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
     if (typeof result === 'object' && result.status === 'notSent') {
       // Review r2 R4: nothing was sent; the author reads why on this page.
-      if (reads.preview.review === undefined)
+      // FIELD-ID-CHOICE-1 (review F4): a save refused with the label-key
+      // sentence (nothing saved) is shown the same way.
+      if (
+        reads.preview.review === undefined &&
+        reads.preview.save === undefined
+      )
         return renderApplicationDiagnostic(403, {
           code: 'OPERATION_PERMISSION_DENIED',
         });
