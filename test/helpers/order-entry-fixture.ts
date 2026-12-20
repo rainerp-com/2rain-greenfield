@@ -77,8 +77,9 @@ export async function withOrderEntryFixture(
         await closeFixtureApp(app, 'order-entry');
       }
     },
-    postgresOptions ??
-      (purchaseOrdersRequireApproval ? LINEAGE_INSTALL_VOLUME : undefined),
+    // Every caller installs the whole release lineage, so every caller gets the
+    // lineage volume (batch 247: the default 256 MB filled, sqlstate 53100).
+    { ...LINEAGE_INSTALL_VOLUME, ...postgresOptions },
   );
 }
 async function seed(

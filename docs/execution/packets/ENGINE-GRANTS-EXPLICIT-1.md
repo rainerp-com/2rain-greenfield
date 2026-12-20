@@ -1,7 +1,7 @@
 # ENGINE-GRANTS-EXPLICIT-1 — Admin's "all" carries no intercompany or bank authority
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/ENGINE-GRANTS-EXPLICIT-1` from `claude/fix-245` at `b8c587ad3`. Tier: Critical (grants). Migration 0201 (provisional; integration renumbers). Stops: none.
 
 ## Today, gap, slice (≤ 20 lines)

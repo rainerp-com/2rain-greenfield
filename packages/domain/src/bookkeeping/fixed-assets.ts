@@ -1,3 +1,9 @@
+import {
+  FIXED_ASSET_CAPABILITY_IDS,
+  FIXED_ASSET_STEPS,
+  type FixedAssetStep,
+} from '../../../canonical-model/src/fixed-asset-capabilities.js';
+
 /**
  * FIXED-ASSETS-WIRING-1: the fixed-asset register (FIXED-ASSETS-1, migration
  * `fixed_asset_register`) reached from the company page. Four
@@ -14,23 +20,6 @@
  * register Task also takes back an asset put in service by mistake
  * (withdrawal, owner ruling C), as the run Task also reverses a month.
  */
-export const FIXED_ASSET_STEPS = [
-  'accounts',
-  'register',
-  'run',
-  'dispose',
-] as const;
-export type FixedAssetStep = (typeof FIXED_ASSET_STEPS)[number];
-
-export const FIXED_ASSET_CAPABILITY_IDS: Readonly<
-  Record<FixedAssetStep, string>
-> = Object.freeze({
-  accounts: 'northstar.ledger:capability.ledger_fixed_asset_accounts',
-  register: 'northstar.ledger:capability.ledger_fixed_asset_register',
-  run: 'northstar.ledger:capability.ledger_fixed_asset_run',
-  dispose: 'northstar.ledger:capability.ledger_fixed_asset_dispose',
-});
-
 const PERMISSION_OF: Readonly<
   Record<FixedAssetStep, 'configure' | 'depreciate' | 'dispose'>
 > = Object.freeze({
@@ -45,34 +34,6 @@ const LABELS: Readonly<Record<FixedAssetStep, string>> = Object.freeze({
   register: 'Put asset in service',
   run: 'Depreciate fixed assets',
   dispose: 'Dispose of asset',
-});
-
-/** The argument keys of each step, in input order. */
-export const FIXED_ASSET_ARGUMENTS: Readonly<
-  Record<FixedAssetStep, readonly string[]>
-> = Object.freeze({
-  accounts: [
-    'accumulatedAccountCode',
-    'expenseAccountCode',
-    'disposalAccountCode',
-  ],
-  register: [
-    'description',
-    'entryNumber',
-    'lineNumber',
-    'inService',
-    'lifeMonths',
-    'residual',
-    'withdrawAssetNumber',
-  ],
-  run: ['month', 'digest', 'reverseAssetNumber'],
-  dispose: [
-    'assetNumber',
-    'date',
-    'proceeds',
-    'proceedsAccountCode',
-    'expectedGain',
-  ],
 });
 
 export function bookkeepingFixedAssetIds(namespace: string) {

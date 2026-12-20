@@ -227,8 +227,11 @@ export function archiveInDependencyOrder<
       else ready.push(successor);
     }
   };
+  // The groups nothing precedes, by the plan and not by `waiting`: finishing an
+  // empty group here may already have started a later one, and a second start
+  // would release its successors while its records are still live.
   plan.groups.forEach((_, group) => {
-    if (waiting[group] !== 0) return;
+    if (plan.predecessors[group] !== 0) return;
     if (queues[group]!.length === 0) finish(group);
     else ready.push(group);
   });

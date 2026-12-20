@@ -1051,10 +1051,38 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .sort();
   assert.deepEqual(files, [
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
+  // PUBLISH-SPEED-3-CLEANUP: release verification asks, inside the database,
+  // whether a probe record's last change is its archive. Only that one fixed
+  // field is compared, and only the record's type and id come back.
+  const verification = readFileSync(files[1]!, 'utf8');
+  const probe = verification.slice(
+    verification.indexOf('async #refuseLiveProbeRecords('),
+    verification.indexOf('#candidatePolicy('),
+  );
+  assert.equal(
+    verification.split('trust_business_change_documents').length,
+    probe.split('trust_business_change_documents').length,
+    'release verification reads change documents outside its probe check',
+  );
+  assert.match(
+    probe,
+    /client\.query<\{ record_type: string; record_id: string \}>/u,
+  );
+  assert.match(
+    probe,
+    /SELECT record_type, record_id FROM last\s+WHERE NOT changes @> '\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb/u,
+    'release verification returns more than a probe record’s type and id',
+  );
+  assert.deepEqual(
+    probe.match(/\bchanges\b/gu),
+    ['changes', 'changes'],
+    'release verification reads a change document’s values elsewhere',
+  );
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1069,7 +1097,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(2)) {
+  for (const file of files.slice(3)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

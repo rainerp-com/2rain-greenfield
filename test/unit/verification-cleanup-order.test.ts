@@ -178,6 +178,86 @@ test('three workers: every record once, children before parents, one group never
   }
 });
 
+test('entity types without probe records never start a later group early or twice', async () => {
+  // Batch 247 (supplier bills): a0 has no record and sorts before b, its
+  // parent. Finishing a0 made b ready, and the start-up pass then started b
+  // again, so b's parent c was released while a record of b was still live.
+  const run = async (
+    edges: readonly (readonly [string, string])[],
+    created: readonly Rec[],
+    workers: number,
+    label: string,
+  ) => {
+    const live = new Set(created);
+    const started: Rec[] = [];
+    await archiveInDependencyOrder(
+      created,
+      cleanupPlan(
+        created.map((record) => record.entityId),
+        edges.map(([from, to]) => rel(from, to)),
+      ),
+      workers,
+      async (record) => {
+        assert.ok(
+          !started.includes(record),
+          `${label}: ${record.id} was archived twice`,
+        );
+        started.push(record);
+        for (const [from, to] of edges)
+          if (to === record.entityId)
+            assert.ok(
+              ![...live].some((other) => other.entityId === from),
+              `${label}: ${record.id} was archived before its live child of ${from}`,
+            );
+        await new Promise((resolve) => setImmediate(resolve));
+        live.delete(record);
+      },
+    );
+    assert.equal(live.size, 0, `${label}: a record was left live`);
+  };
+  const rec = (entityId: string, i: number): Rec => ({
+    entityId,
+    id: `${entityId}#${String(i)}`,
+  });
+  await run(
+    [
+      ['a0', 'b'],
+      ['b', 'c'],
+    ],
+    [rec('c', 0), rec('b', 1), rec('b', 2)],
+    3,
+    'the supplier-bill shape',
+  );
+  // Seeded layouts: ten types in shuffled names, about half without records.
+  let seed = 247;
+  const random = (bound: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % bound;
+  };
+  for (let layout = 0; layout < 500; layout++) {
+    const names = [...'abcdefghij'];
+    for (let i = names.length - 1; i > 0; i--) {
+      const j = random(i + 1);
+      [names[i], names[j]] = [names[j]!, names[i]!];
+    }
+    // names[i] may only point at an earlier name, so there is no cycle and
+    // creating in this order creates every parent before its children.
+    const edges: [string, string][] = [];
+    for (let i = 1; i < names.length; i++)
+      for (let j = 0; j < i; j++)
+        if (random(4) === 0) edges.push([names[i]!, names[j]!]);
+    const created = names.flatMap((name, i) =>
+      random(2) === 0
+        ? []
+        : Array.from({ length: 1 + random(3) }, (_, n) =>
+            rec(name, i * 10 + n),
+          ),
+    );
+    for (const workers of [1, 3])
+      await run(edges, created, workers, `layout ${String(layout)}`);
+  }
+});
+
 test('serial plan: exactly the serial cleanup, every record newest first', async () => {
   const order: string[] = [];
   await archiveInDependencyOrder(
