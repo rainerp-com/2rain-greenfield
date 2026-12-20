@@ -50,7 +50,15 @@ const exactly = (value: string) =>
 const text = (value: string | null | undefined) =>
   (value ?? '').replace(/\s+/gu, ' ').trim();
 
-export function ownerClicks(page: Page, origin: string) {
+export function ownerClicks(
+  page: Page,
+  origin: string,
+  /**
+   * OWNER-JOURNEYS-5: the identity service's origin (Decisions), which the
+   * owner's page may also open; its requests are not ERP requests.
+   */
+  identityOrigin?: string,
+) {
   const problems: string[] = [];
   const main = page.locator('main').first();
   let watching = false;
@@ -123,6 +131,7 @@ export function ownerClicks(page: Page, origin: string) {
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
     if (url.protocol === 'data:') return;
+    if (url.origin === identityOrigin) return;
     if (url.origin !== origin)
       problems.push('request to another origin: ' + request.url());
     else sent.push(request.method() + ' ' + url.pathname + url.search);
@@ -289,6 +298,12 @@ export function ownerClicks(page: Page, origin: string) {
       await navigation(() => page.goto(origin + '/'));
     },
 
+    /** OWNER-JOURNEYS-5: open the same page again (the browser's reload). */
+    async reload() {
+      note('reload');
+      await navigation(() => page.reload());
+    },
+
     /**
      * A sidebar entry by its visible name. A collapsed group that holds it
      * is opened first by clicking the group's heading, as a person does.
@@ -325,6 +340,20 @@ export function ownerClicks(page: Page, origin: string) {
       await navigation(() => link.click());
     },
 
+    /** OWNER-JOURNEYS-5: whether the sidebar shows an entry named `name`. */
+    async hasSidebarEntry(name: string) {
+      await settled();
+      return (
+        (await page
+          .getByRole('navigation', { name: 'Release navigation' })
+          .locator('a')
+          .filter({
+            hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
+          })
+          .count()) > 0
+      );
+    },
+
     /** Press the one button or link in the main region named `name`. */
     async press(name: string) {
       note('press ' + name);
@@ -356,6 +385,46 @@ export function ownerClicks(page: Page, origin: string) {
         '"' + name + '"',
       );
       await navigation(() => control.click());
+    },
+
+    /**
+     * OWNER-JOURNEYS-5: the form a person recognises by its submit button
+     * (`button`), to find a field among several forms with the same labels.
+     */
+    form(button: string): Locator {
+      return main.locator('form').filter({
+        has: page.locator('button').filter({ hasText: exactly(button) }),
+      });
+    },
+
+    /** OWNER-JOURNEYS-5: open the folded section whose heading is `summary`. */
+    async reveal(summary: string, within: Locator = main) {
+      note('reveal ' + summary);
+      await settled();
+      const heading = await one(
+        within.locator('summary').filter({ hasText: exactly(summary) }),
+        'section "' + summary + '"',
+      );
+      if (
+        !(await heading.evaluate(
+          (element) => (element.parentElement as HTMLDetailsElement).open,
+        ))
+      )
+        await heading.click();
+    },
+
+    /** OWNER-JOURNEYS-5: tick the box a person finds by its label. */
+    async tick(label: string, within: Locator = main) {
+      note('tick ' + label);
+      await settled();
+      const box = await one(
+        within
+          .locator('label')
+          .filter({ hasText: exactly(label) })
+          .locator('input[type=checkbox]'),
+        'box "' + label + '"',
+      );
+      await box.check();
     },
 
     /** The link on a list or page whose visible text is `name`. */
@@ -398,9 +467,16 @@ export function ownerClicks(page: Page, origin: string) {
       assert.ok(await field.isEditable(), label + ' is read-only');
       if (
         await field.evaluate((element) => element instanceof HTMLSelectElement)
-      )
+      ) {
+        const offered = (await field.locator('option').allInnerTexts()).map(
+          text,
+        );
+        assert.ok(
+          offered.includes(value),
+          label + ' offers no "' + value + '": ' + JSON.stringify(offered),
+        );
         await field.selectOption({ label: value });
-      else {
+      } else {
         // A long closed list is a box with the browser's own suggestion
         // list, which Playwright cannot click. Picking the suggestion whose
         // words are `value` puts that suggestion's value in the box; so does
