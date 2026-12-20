@@ -50,6 +50,8 @@ import {
 } from '../helpers/module-storage-retire-harness.js';
 
 const ns = FIXTURE_IDS.namespace;
+const notCompiled = () =>
+  Promise.reject(new Error('a field never needs a compile under a number'));
 const parent = FIXTURE_IDS.entityIds.parent;
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 
@@ -60,6 +62,22 @@ function withAdded(identity: string, label: string, type: FieldType) {
     { local: 'unused', label, type },
   ]) as { fields: Array<Record<string, unknown>> };
   definition.fields.at(-1)!.fieldId = addedFieldId(ns, parent, identity);
+  return definition as unknown as Record<string, unknown>;
+}
+
+/** v1 plus several optional fields as `addField` names them. */
+function withAddedAll(added: readonly [string, string, FieldType][]) {
+  const definition = withFields(
+    ordinaryModuleV1(),
+    added.map(([identity, label, type]) => ({ local: identity, label, type })),
+  ) as { fields: Array<Record<string, unknown>> };
+  added.forEach(([identity], i) => {
+    definition.fields.at(i - added.length)!.fieldId = addedFieldId(
+      ns,
+      parent,
+      identity,
+    );
+  });
   return definition as unknown as Record<string, unknown>;
 }
 
@@ -194,6 +212,7 @@ test("one company's abandoned label on a shared record type does not refuse anot
         { package: { namespace: ns } },
         { compiled: asSent.compiled },
         { compiled: liveA.compiled },
+        notCompiled,
       );
     const chosen = await choose();
     assert.equal(chosen.status, 'keyed', JSON.stringify(chosen));
@@ -259,25 +278,77 @@ test('a record type abandoned with another shape goes live again under a numbere
       await refusal(prepare(harness, asSent)),
       /^INERT_STORAGE_CONFLICT: /u,
     );
-    const chosen = await chooseLabelKeysFromCatalog(
-      harness.runtime,
+    const addVehicle = (plateType: object) =>
       parsed({
         kind: 'addRecordType',
         label: 'Vehicle',
         fields: [
           { label: 'Name', type: 'text' },
-          { label: 'Plate', type: 'decimal', scale: 2 },
+          { label: 'Plate', ...plateType },
         ],
-      }),
-      { package: { namespace: ns } },
-      { compiled: asSent.compiled },
-      { compiled: empty.compiled },
+      });
+    let compiles = 0;
+    const choose = async (asStaged: CompileSuccess, plate: FieldType) =>
+      chooseLabelKeysFromCatalog(
+        harness.runtime,
+        addVehicle(
+          plate === decimalType
+            ? { type: 'decimal', scale: 2 }
+            : { type: 'text' },
+        ),
+        { package: { namespace: ns } },
+        { compiled: asStaged },
+        { compiled: empty.compiled },
+        async (keyed) => {
+          compiles += 1;
+          const key = (keyed as { key: string }).key;
+          return {
+            compiled: (
+              await stage(
+                harness,
+                vehicle(`custom_${key}`, plate),
+                empty.compiled,
+              )
+            ).compiled,
+          };
+        },
+      );
+    // Review F1: the same shape against the real catalog (Name and Plate
+    // are text: varchar(n) compiled, character varying(n) in the catalog)
+    // keeps its identity.
+    const sameShape = await stage(
+      harness,
+      vehicle('custom_vehicle', textType(20)),
+      empty.compiled,
     );
+    assert.deepEqual(
+      await choose(sameShape.compiled, textType(20)),
+      { status: 'unchanged' },
+      'a record type of the same shape keeps its identity',
+    );
+    const chosen = await choose(asSent.compiled, decimalType);
     assert.equal(chosen.status, 'keyed', JSON.stringify(chosen));
     assert.equal(
       (chosen as { change: { key?: string } }).change.key,
       'vehicle_2',
     );
+    assert.equal(compiles, 0, 'no numbered table exists: nothing compiled');
+
+    // Review F2: vehicle_2 is prepared and abandoned too; sent again, its
+    // table (same shape, compiled under that number) is taken, not skipped.
+    const numberedAbandoned = await stage(
+      harness,
+      vehicle('custom_vehicle_2', decimalType),
+      empty.compiled,
+    );
+    await expire(harness, await prepare(harness, numberedAbandoned));
+    const again = await choose(asSent.compiled, decimalType);
+    assert.equal(
+      (again as { change: { key?: string } }).change.key,
+      'vehicle_2',
+      'a numbered table of the same shape is taken: a lapse uses up no number',
+    );
+    assert.equal(compiles, 1, 'one compile under the number, to compare');
 
     // The numbered record type goes live and holds an exact decimal.
     const keyed = await stage(
@@ -297,5 +368,110 @@ test('a record type abandoned with another shape goes live again under a numbere
     );
     // The abandoned table is untouched: never retyped, dropped or renamed.
     assert.equal(await columnType(harness, table, plate), 'character varying');
+  });
+});
+
+test('a second company adding a field of the same shape shares its identity, unnumbered or numbered', async () => {
+  await withHarness('field-id-choice-same-shape', async (harness) => {
+    const other = harness.otherCompany!;
+    const liveA = await liveV1(harness);
+    const liveB = await liveV1(other);
+    const choose = (label: string, type: object, staged: CompileSuccess) =>
+      chooseLabelKeysFromCatalog(
+        harness.runtime,
+        parsed({ kind: 'addField', entity: parent, field: { label, ...type } }),
+        { package: { namespace: ns } },
+        { compiled: staged },
+        { compiled: liveA.compiled },
+        notCompiled,
+      );
+
+    // Review F2: B's "Amount" as text is abandoned and B's amount_2
+    // (decimal) is live; A's decimal "Amount" shares amount_2.
+    const amountB = await abandon(other, liveB, 'amount', textType(30));
+    const numberedB = await stage(
+      other,
+      withAdded('amount_2', 'Amount', decimalType),
+      liveB.compiled,
+    );
+    await prepare(other, numberedB);
+    await goLive(other, numberedB);
+    const asSent = await stage(
+      harness,
+      withAdded('amount', 'Amount', decimalType),
+      liveA.compiled,
+    );
+    const chosen = await choose(
+      'Amount',
+      { type: 'decimal', scale: 2 },
+      asSent.compiled,
+    );
+    assert.equal(
+      (chosen as { change: { key?: string } }).change.key,
+      'amount_2',
+      'a numbered column of the same type is shared with the other company',
+    );
+    const keyed = await stage(
+      harness,
+      withAdded('amount_2', 'Amount', decimalType),
+      liveA.compiled,
+    );
+    await prepare(harness, keyed);
+    await goLive(harness, keyed);
+    assert.equal(
+      await holds(
+        harness,
+        masterTarget(keyed),
+        addedFieldId(ns, parent, 'amount_2'),
+      ),
+      '12.50',
+    );
+    const table = masterTarget(amountB).physicalTableName;
+    assert.equal(
+      await columnType(
+        harness,
+        table,
+        physicalNameFor('column', addedFieldId(ns, parent, 'amount_3')),
+      ),
+      undefined,
+      'no third column',
+    );
+
+    // Review F1: B has "Notes" (text) live; A adds "Notes" (text): the
+    // compiled varchar(240) and the catalog's character varying(240) are one
+    // type, so A shares the identity (unnumbered). (A shared table's search
+    // key follows one company's text fields in this harness, so A's
+    // preparation is not part of this test.)
+    const notesB = await stage(
+      other,
+      withAddedAll([
+        ['amount_2', 'Amount', decimalType],
+        ['notes', 'Notes', textType(240)],
+      ]),
+      numberedB.compiled,
+    );
+    await prepare(other, notesB);
+    await goLive(other, notesB);
+    const notesA = await stage(
+      harness,
+      withAddedAll([
+        ['amount_2', 'Amount', decimalType],
+        ['notes', 'Notes', textType(240)],
+      ]),
+      keyed.compiled,
+    );
+    assert.equal(
+      await columnType(
+        harness,
+        table,
+        physicalNameFor('column', addedFieldId(ns, parent, 'notes')),
+      ),
+      'character varying',
+    );
+    assert.deepEqual(
+      await choose('Notes', { type: 'text' }, notesA.compiled),
+      { status: 'unchanged' },
+      'a text field of the same shape is shared, never numbered',
+    );
   });
 });

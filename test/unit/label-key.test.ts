@@ -18,6 +18,8 @@ import {
   type LabelKeyInput,
 } from '../../packages/customization/src/index.js';
 
+import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
+
 const ns = 'northstar.app';
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -280,13 +282,13 @@ test('a column the live release holds is never re-keyed', () => {
   );
 });
 
-test('nothing that exists physically is chosen: a numbered identity also taken is skipped', () => {
+test('nothing of another type is chosen: a numbered identity taken by another type is skipped', () => {
   const second = `${amountId}_2`;
   const outcome = chooseLabelKeys(
     input(decimalAmount, {
       [table]: {
         [column(amountId)]: 'text',
-        [column(second)]: 'numeric(18,2)',
+        [column(second)]: 'character varying(240)',
       },
     }),
   );
@@ -294,7 +296,7 @@ test('nothing that exists physically is chosen: a numbered identity also taken i
   assert.equal(
     (outcome as { change: { key?: string } }).change.key,
     'amount_3',
-    'a column that exists, of any type, is never chosen as a fresh identity',
+    'a numbered column of another type is never chosen as an identity',
   );
   const declared = chooseLabelKeys(
     input(
@@ -310,6 +312,30 @@ test('nothing that exists physically is chosen: a numbered identity also taken i
   );
 });
 
+// Review F2: a numbered column of the same type is the same identity, as the
+// unnumbered one is: a lapse and a redraft, a replay after prepare and a
+// second company all get the same number.
+test('a numbered column of the same type is taken, as the unnumbered one is', () => {
+  const physical = {
+    [table]: {
+      [column(amountId)]: 'text',
+      [column(`${amountId}_2`)]: 'numeric(18,2)',
+    },
+  };
+  const outcome = chooseLabelKeys(input(decimalAmount, physical));
+  assert.equal(outcome.status, 'keyed');
+  assert.equal(
+    (outcome as { change: { key?: string } }).change.key,
+    'amount_2',
+    'a numbered column of the same type is shared, never skipped',
+  );
+  assert.deepEqual(
+    chooseLabelKeys(input(decimalAmount, physical)),
+    outcome,
+    'the same catalog gives the same number again (replay after prepare)',
+  );
+});
+
 test('when every number is taken the owner is asked for another name', () => {
   const columns: Record<string, string> = { [column(amountId)]: 'text' };
   for (let n = 2; n <= 99; n += 1) columns[column(`${amountId}_${n}`)] = 'text';
@@ -322,7 +348,7 @@ test('when every number is taken the owner is asked for another name', () => {
   );
 });
 
-test('a record type whose table is taken by another shape gets a numbered identity; other members are unchanged', () => {
+test('a record type whose table is taken by another shape gets a numbered identity', () => {
   const vehicleId = `${ns}:entity.custom_vehicle`;
   const plateId = `${ns}:field.custom_vehicle_plate`;
   const vehicle = {
@@ -344,16 +370,9 @@ test('a record type whose table is taken by another shape gets a numbered identi
       { label: 'Plate', type: 'number' },
     ],
   };
-  const set = {
-    kind: 'changeSet',
-    patches: [
-      addVehicle,
-      { ...decimalAmount, field: { ...decimalAmount.field, label: 'Price' } },
-    ],
-  };
   const keyed = chooseLabelKeys(
     input(
-      set,
+      addVehicle,
       { [vehicle.physicalTableName]: { [column(plateId)]: 'text' } },
       { candidate: [candidateAsset, vehicle] as never },
     ),
@@ -361,15 +380,12 @@ test('a record type whose table is taken by another shape gets a numbered identi
   assert.equal(keyed.status, 'keyed');
   assert.equal(
     canonicalize((keyed as { change: CustomizationPatch }).change as never),
-    canonicalize({
-      ...set,
-      patches: [{ ...addVehicle, key: 'vehicle_2' }, set.patches[1]],
-    }),
+    canonicalize({ ...addVehicle, key: 'vehicle_2' }),
   );
   assert.deepEqual(
     chooseLabelKeys(
       input(
-        set,
+        addVehicle,
         { [vehicle.physicalTableName]: { [column(plateId)]: 'bigint' } },
         { candidate: [candidateAsset, vehicle] as never },
       ),
@@ -377,20 +393,151 @@ test('a record type whose table is taken by another shape gets a numbered identi
     { status: 'unchanged' },
     'a never-live table of the same shape keeps its identity (it is converged)',
   );
-  const third = chooseLabelKeys(
-    input(
-      set,
+  // A numbered table that exists is compared with the record type compiled
+  // under that number (review F2).
+  const secondId = `${vehicleId}_2`;
+  const secondPlate = `${ns}:field.custom_vehicle_2_plate`;
+  const secondTable = physicalNameFor('table', secondId);
+  const physical = (secondType: string) => ({
+    [vehicle.physicalTableName]: { [column(plateId)]: 'text' },
+    [secondTable]: { tenant_id: 'uuid', [column(secondPlate)]: secondType },
+  });
+  const compiledSecond = {
+    entityId: secondId,
+    physicalTableName: secondTable,
+    columns: [
       {
-        [vehicle.physicalTableName]: { [column(plateId)]: 'text' },
-        [physicalNameFor('table', `${vehicleId}_2`)]: { tenant_id: 'uuid' },
+        canonicalFieldId: secondPlate,
+        physicalName: column(secondPlate),
+        postgresqlType: 'bigint',
       },
-      { candidate: [candidateAsset, vehicle] as never },
-    ),
+    ],
+  };
+  const ask = chooseLabelKeys(
+    input(addVehicle, physical('text'), {
+      candidate: [candidateAsset, vehicle] as never,
+    }),
+  );
+  assert.equal(ask.status, 'compile', 'an existing numbered table is compiled');
+  assert.equal(
+    canonicalize((ask as { change: CustomizationPatch }).change as never),
+    canonicalize({ ...addVehicle, key: 'vehicle_2' }),
+  );
+  assert.equal((ask as { entityId: string }).entityId, secondId);
+  const third = chooseLabelKeys(
+    input(addVehicle, physical('text'), {
+      candidate: [candidateAsset, vehicle] as never,
+      numbered: new Map([[secondId, compiledSecond]]) as never,
+    }),
   );
   assert.equal(
-    (third as { change: { patches: { key?: string }[] } }).change.patches[0]!
-      .key,
+    (third as { change: { key?: string } }).change.key,
     'vehicle_3',
-    'a table that exists is never chosen as a fresh identity',
+    'a numbered table with a column of another type is never chosen',
+  );
+  const shared = chooseLabelKeys(
+    input(addVehicle, physical('bigint'), {
+      candidate: [candidateAsset, vehicle] as never,
+      numbered: new Map([[secondId, compiledSecond]]) as never,
+    }),
+  );
+  assert.equal(
+    (shared as { change: { key?: string } }).change.key,
+    'vehicle_2',
+    'a numbered table of the same shape is taken, as the unnumbered one is',
+  );
+});
+
+// Review F4: a member that needs a fresh identity in a change whose other
+// members name it by its label's identity is refused with one sentence.
+test('a keyed member with other members in the same change asks for two steps', () => {
+  const vehicleId = `${ns}:entity.custom_vehicle`;
+  const plateId = `${ns}:field.custom_vehicle_plate`;
+  const vehicle = {
+    entityId: vehicleId,
+    physicalTableName: physicalNameFor('table', vehicleId),
+    columns: [
+      {
+        canonicalFieldId: plateId,
+        physicalName: column(plateId),
+        postgresqlType: 'bigint',
+      },
+    ],
+  };
+  const addVehicle = {
+    kind: 'addRecordType',
+    label: 'Vehicle',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'Plate', type: 'number' },
+    ],
+  };
+  const taken = { [vehicle.physicalTableName]: { [column(plateId)]: 'text' } };
+  const withSet = (...others: unknown[]) =>
+    chooseLabelKeys(
+      input({ kind: 'changeSet', patches: [addVehicle, ...others] }, taken, {
+        candidate: [candidateAsset, vehicle] as never,
+      }),
+    );
+  for (const [what, other] of [
+    [
+      'a field on the record type (shared by another member)',
+      {
+        kind: 'addField',
+        entity: vehicleId,
+        field: { label: 'Colour', type: 'text' },
+      },
+    ],
+    ['another field elsewhere', decimalAmount],
+  ] as const)
+    assert.deepEqual(
+      withSet(other),
+      { status: 'twoSteps', label: 'Vehicle' },
+      what,
+    );
+  // A keyed field in a set is refused the same way.
+  assert.deepEqual(
+    chooseLabelKeys(
+      input(
+        {
+          kind: 'changeSet',
+          patches: [
+            decimalAmount,
+            { ...decimalAmount, field: { label: 'Price', type: 'text' } },
+          ],
+        },
+        { [table]: { [column(amountId)]: 'text' } },
+      ),
+    ),
+    { status: 'twoSteps', label: 'Amount' },
+  );
+  // Nothing to key: a set is unchanged, whatever its size.
+  assert.deepEqual(
+    chooseLabelKeys(
+      input(
+        { kind: 'changeSet', patches: [addVehicle, decimalAmount] },
+        {},
+        {
+          candidate: [candidateAsset, vehicle] as never,
+        },
+      ),
+    ),
+    { status: 'unchanged' },
+  );
+});
+
+// Review F4: a priced record type with a key builds its line table and price
+// rule on the key, as every other record type does.
+test('a keyed priced record type builds its line table on the key', () => {
+  const authored = applied({ ...pricedVisitPatch(), key: 'site_visit_2' });
+  const entities = list(authored, 'entities').map((e) => String(e.entityId));
+  assert.ok(entities.includes(`${ns}:entity.custom_site_visit_2`));
+  assert.ok(
+    entities.includes(`${ns}:entity.custom_site_visit_2_lines`),
+    'the line table follows the key',
+  );
+  assert.ok(
+    !JSON.stringify(authored).includes('custom_site_visit_lines'),
+    'nothing is built on the unkeyed identity',
   );
 });

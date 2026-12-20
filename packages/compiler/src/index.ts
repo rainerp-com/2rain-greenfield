@@ -121,6 +121,7 @@ export {
   type UntrustedDefinitionSandboxAttestation,
 } from './protocol.js';
 export {
+  DATE_TIME_COMPONENT_POSTGRESQL_TYPES,
   MODULE_RLS_GRANT_TEMPLATE,
   POSTGRESQL_FIELD_TYPE_TABLE,
   STORAGE_COMPATIBILITY_MATRIX,

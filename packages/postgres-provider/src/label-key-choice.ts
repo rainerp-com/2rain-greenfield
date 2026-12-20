@@ -18,6 +18,7 @@ import {
   type LabelKeyOutcome,
 } from '@north-star/customization';
 
+import { catalogType } from './module-storage-materializer.js';
 import { projectionBinding } from './serving-gateways.js';
 
 interface CompiledRelease {
@@ -33,15 +34,42 @@ function storageEntities(
   ).entities;
 }
 
-export async function chooseLabelKeysFromCatalog(
+/** Review F1: the compiled plan's column types in the catalog's spelling,
+ *  through the materializer's own normaliser (never a second table). */
+export function catalogEntities(
+  entities: StorageTargetPayloadV1['entities'],
+): StorageTargetPayloadV1['entities'] {
+  return entities.map((entity) => ({
+    ...entity,
+    columns: entity.columns.map((column) => ({
+      ...column,
+      postgresqlType: catalogType(column.postgresqlType),
+    })),
+  }));
+}
+
+export type LabelKeyChoice<Refusal> =
+  | LabelKeyOutcome
+  | { readonly status: 'notCompiled'; readonly refusal: Refusal };
+
+/**
+ * The rule over the managed schema's catalog. `compileUnder` compiles the
+ * change with a record type under a numbered key whose table exists, so that
+ * table is compared with what that number compiles to (review F2); it is
+ * called only when such a table exists, at most once per number tried.
+ */
+export async function chooseLabelKeysFromCatalog<Refusal>(
   pool: pg.Pool,
   change: CustomizationPatch,
   normalized: { readonly package: { readonly namespace: string } },
   candidate: CompiledRelease,
   live: CompiledRelease,
-): Promise<LabelKeyOutcome> {
+  compileUnder: (
+    keyed: CustomizationPatch,
+  ) => Promise<CompiledRelease | { readonly refusal: Refusal }>,
+): Promise<LabelKeyChoice<Refusal>> {
   const namespace = normalized.package.namespace;
-  const entities = storageEntities(candidate);
+  const entities = catalogEntities(storageEntities(candidate));
   const tables = labelKeyTables(change, namespace, entities);
   if (tables.length === 0) return { status: 'unchanged' };
   const { rows } = await pool.query<{
@@ -73,15 +101,35 @@ export async function chooseLabelKeysFromCatalog(
     readonly entities?: readonly { readonly entityId: string }[];
     readonly fields?: readonly { readonly fieldId: string }[];
   };
-  return chooseLabelKeys({
+  const numbered = new Map<
+    string,
+    StorageTargetPayloadV1['entities'][number]
+  >();
+  const input = {
     change,
     namespace,
     candidate: entities,
-    live: storageEntities(live),
+    live: catalogEntities(storageEntities(live)),
     declaredIds: new Set([
       ...(definition.entities ?? []).map((entity) => entity.entityId),
       ...(definition.fields ?? []).map((field) => field.fieldId),
     ]),
     physical,
-  });
+    numbered,
+  };
+  for (;;) {
+    const outcome = chooseLabelKeys(input);
+    if (outcome.status !== 'compile') return outcome;
+    const compiled = await compileUnder(outcome.change);
+    if ('refusal' in compiled)
+      return { status: 'notCompiled', refusal: compiled.refusal };
+    const entity = catalogEntities(storageEntities(compiled)).find(
+      (e) => e.entityId === outcome.entityId,
+    );
+    if (!entity)
+      throw new Error(
+        `the change compiled under ${outcome.entityId} has no such record type`,
+      );
+    numbered.set(entity.entityId, entity);
+  }
 }

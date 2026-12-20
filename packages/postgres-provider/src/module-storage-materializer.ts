@@ -6798,7 +6798,10 @@ function managedMaterializerProjectionPolicyName(
     .slice(0, 32)}`;
 }
 
-function catalogType(postgresqlType: string): string {
+/** The compiled plan's type in PostgreSQL's catalog spelling (`format_type`).
+ * FIELD-ID-CHOICE-1 (review F1): the one normaliser; the label-key rule
+ * compares with it too. */
+export function catalogType(postgresqlType: string): string {
   return postgresqlType.replace(/^varchar\(/, 'character varying(');
 }
 

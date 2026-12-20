@@ -610,6 +610,16 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   });
 
 /** The status line's sentence for one request (ruling 4). */
+/**
+ * FIELD-ID-CHOICE-1 (review F4): a field or record type whose label was used
+ * before with another type needs a new internal name, and the other parts of
+ * the same change still name it by its label. One plain sentence, shown
+ * before any part's own.
+ */
+export function labelKeyTwoStepsSentence(label: string): string {
+  return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
+}
+
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
@@ -3185,7 +3195,19 @@ export class PostgresCustomizationService {
         live: reproduced.candidate,
       };
     };
-    let prepared = await prepare(parsed.patch);
+    // Review F2: a change compiled once is not compiled again (the record
+    // type compiled under a number to compare is the one then stored).
+    let last: {
+      readonly bytes: string;
+      readonly outcome: Awaited<ReturnType<typeof prepare>>;
+    } | null = null;
+    const prepareOnce = async (input: CustomizationPatch) => {
+      const bytes = JSON.stringify(input);
+      if (last?.bytes !== bytes)
+        last = { bytes, outcome: await prepare(input) };
+      return last.outcome;
+    };
+    let prepared = await prepareOnce(parsed.patch);
     if (prepared.status !== 'prepared') return prepared;
     const keys = await chooseLabelKeysFromCatalog(
       this.connection.runtimePool,
@@ -3193,7 +3215,21 @@ export class PostgresCustomizationService {
       prepared.normalized,
       prepared.candidate,
       prepared.live,
+      async (keyed) => {
+        const under = await prepareOnce(keyed);
+        return under.status === 'prepared'
+          ? under.candidate
+          : { refusal: under };
+      },
     );
+    if (keys.status === 'notCompiled') return keys.refusal;
+    // Review F4: the one plain sentence, before any member's own.
+    if (keys.status === 'twoSteps')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        message: labelKeyTwoStepsSentence(keys.label),
+      };
     if (keys.status === 'exhausted')
       return {
         status: 'refused',
@@ -3201,7 +3237,7 @@ export class PostgresCustomizationService {
         message: `"${keys.label}" has been used too many times with other types; choose another name.`,
       };
     if (keys.status === 'keyed') {
-      prepared = await prepare(keys.change);
+      prepared = await prepareOnce(keys.change);
       if (prepared.status !== 'prepared') return prepared;
     }
     const { workflowReview, change, provisional, step, candidate, normalized } =
