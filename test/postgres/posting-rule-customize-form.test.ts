@@ -21,6 +21,11 @@ import {
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
+  JOB_TICKET,
+  endedTotalPatches,
+  endedTotalRule,
+} from '../helpers/posting-rule-fixture.js';
+import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
@@ -82,7 +87,7 @@ function formOf(html: string, entityId: string) {
 test(
   'POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses',
   { timeout: 900_000 },
-  async () => {
+  async (t) => {
     await withEphemeralPostgres(
       'posting-rule-form',
       async ({ connection, pool }) => {
@@ -143,6 +148,10 @@ test(
                     { label: 'Restore', from: 'Forfeited', to: 'Held' },
                   ],
                 },
+                // Review R2: a Job ticket whose rule (in force) reads the
+                // stored Total of its lines.
+                ...endedTotalPatches,
+                endedTotalRule()[0],
               ],
             } as never,
             'declarativeEditor',
@@ -186,6 +195,8 @@ test(
           for (const [code, kind] of [
             ['2300', 'other_current_liability'],
             ['4900', 'other_income'],
+            ['2100', 'accrued_liability'],
+            ['6100', 'expense'],
           ] as const) {
             const id = randomUUID();
             await trusted(
@@ -197,6 +208,138 @@ test(
               [tenant, environment, COMPANY, role(kind), id],
             );
           }
+
+          // Review R2 (BATCH-249C fix): a ticket that really posted under its
+          // rule keeps the stored Total its rule read against a line move,
+          // while the rule is in force (freeze by state) and after it ended
+          // (the line branch asks posting_rule_holds), until its reverse step.
+          await t.test(
+            'a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)',
+            async () => {
+              const ticketField = (local: string) =>
+                `${ns}field.custom_job_ticket_${local}`;
+              const tried = (operation: string, body: object) =>
+                world.invoke(operation, body).then(
+                  (r) =>
+                    r.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(r),
+                  (error: unknown) =>
+                    `${String((error as { code?: string }).code ?? '')} ${String((error as Error).message)}`,
+                );
+              const ticket = randomUUID();
+              assert.equal(
+                await tried('custom_job_ticket_create', {
+                  recordId: ticket,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [ticketField('name')]: 'Ticket',
+                    [ticketField('currency')]: 'CAD',
+                    [ticketField('ticket_date')]: '2026-12-12',
+                  },
+                  relations: {},
+                }),
+                'succeeded',
+              );
+              const lines: string[] = [];
+              for (const [index, amount] of ['10', '20'].entries()) {
+                const line = randomUUID();
+                lines.push(line);
+                assert.equal(
+                  await tried('custom_job_ticket_lines_create', {
+                    recordId: line,
+                    legalEntityId: COMPANY,
+                    values: {
+                      [ticketField('lines_line_number')]: String(index + 1),
+                      [ticketField('lines_amount')]: amount,
+                    },
+                    relations: {
+                      [`${ns}relation.custom_job_ticket_lines_parent`]: ticket,
+                    },
+                  }),
+                  'succeeded',
+                );
+              }
+              const ticketRow = () => world.read('custom_job_ticket', ticket);
+              const total = async () =>
+                String((await ticketRow()).values[ticketField('total')]);
+              const ticketStep = async (action: string) =>
+                tried(`custom_job_ticket_action_${action}`, {
+                  recordId: ticket,
+                  expectedRevision: (await ticketRow()).revision,
+                });
+              const adjust = async () =>
+                tried('custom_job_ticket_lines_action_adjust', {
+                  recordId: lines[0]!,
+                  expectedRevision: (
+                    await world.read('custom_job_ticket_lines', lines[0]!)
+                  ).revision,
+                  arguments: { [ticketField('lines_amount')]: '15' },
+                });
+              const ticketJournal = async () =>
+                (
+                  await pool.query<{ reason: string; amount: string }>(
+                    `SELECT x.reason_code AS reason,
+                            (SELECT sum(l.amount)::text FROM platform.ledger_lines l
+                              WHERE (l.tenant_id,l.environment_id,l.entry_id)=(x.tenant_id,x.environment_id,x.entry_id) AND l.side='D') AS amount
+                       FROM platform.ledger_entries x
+                      WHERE (x.tenant_id,x.environment_id,x.record_id)=($1,$2,$3)
+                      ORDER BY x.entry_number`,
+                    [tenant, environment, ticket],
+                  )
+                ).rows.map((row) => [row.reason, row.amount]);
+              assert.equal(await total(), '30.00');
+              assert.equal(await ticketStep('post'), 'succeeded');
+              assert.deepEqual(await ticketJournal(), [
+                ['postingRule.post', '3000'],
+              ]);
+              const inForce = await adjust();
+              assert.match(
+                inForce,
+                /This record is posted\. Take its reverse step before changing it\./u,
+                `a line move rewrote the stored total of a ticket posted under its rule in force: ${inForce}`,
+              );
+              assert.equal(await total(), '30.00');
+              // The owner ends the ticket's rule (published).
+              const endTicket = await service.draft(
+                {
+                  kind: 'endPostingRule',
+                  schemaVersion: 'v6',
+                  entity: JOB_TICKET,
+                } as never,
+                'declarativeEditor',
+              );
+              assert.ok(
+                endTicket.status === 'drafted',
+                JSON.stringify(endTicket),
+              );
+              await service.approve(endTicket.patchId);
+              assert.equal(
+                (await service.activate(endTicket.patchId)).status,
+                'activated',
+              );
+              const afterEnd = await adjust();
+              assert.match(
+                afterEnd,
+                /This record is posted\. Take its reverse step before changing it\./u,
+                `a line move rewrote the stored total of a ticket posted under a rule ended later (review R2): ${afterEnd}`,
+              );
+              assert.equal(await total(), '30.00');
+              assert.deepEqual(await ticketJournal(), [
+                ['postingRule.post', '3000'],
+              ]);
+              // Its reverse step mirrors what it posted; then the move goes through.
+              assert.equal(await ticketStep('undo'), 'succeeded');
+              assert.deepEqual(await ticketJournal(), [
+                ['postingRule.post', '3000'],
+                ['postingRule.reverse', '3000'],
+              ]);
+              assert.equal(
+                await adjust(),
+                'succeeded',
+                'a reversed ticket stayed held',
+              );
+              assert.equal(await total(), '35.00');
+            },
+          );
 
           // The owner opens Customize and fills the form.
           const screen = await renderCustomizeScreen(
@@ -586,6 +729,101 @@ test(
           ]);
           // Reversed, it is free again.
           assert.equal(await edit({ [field('kept')]: '90' }), 'succeeded');
+
+          // BATCH-249C (review R1, R3): after the end the same place adds a
+          // rule again. It keeps the ended rule's two steps (said before
+          // sending; another step is refused by the form and by the service
+          // the API and the assistant draft through); with the same steps it
+          // is drafted without replace, published, and the next step posts.
+          const againScreen = await renderCustomizeScreen(
+            service,
+            '/?customize',
+            null,
+          );
+          assert.doesNotMatch(
+            againScreen.html,
+            /End the posting rule of Deposit/u,
+          );
+          assert.match(
+            againScreen.html,
+            /<p data-posting-rule-ended>Deposit&#39;s posting rule was ended: records that took “Forfeit” since then posted nothing and are not posted later\.<\/p>/u,
+          );
+          assert.match(
+            againScreen.html,
+            /<p data-posting-rule-keeps-steps>A new rule keeps the step that posts \(“Forfeit”\) and the step that reverses \(“Restore”\)/u,
+          );
+          const again = formOf(againScreen.html, DEPOSIT);
+          const againChoices = { ...choices, ...again.hidden };
+          const movedStep = await renderCustomizeScreen(
+            service,
+            '/?customize',
+            {
+              ...againChoices,
+              postStep: again.pick('postStep', 'Return'),
+            },
+          );
+          assert.equal(movedStep.statusCode, 422);
+          assert.match(
+            movedStep.html,
+            /data-posting-rule-field="postStep">A new rule keeps the step that posts/u,
+          );
+          const movedByService = await service.draft(
+            {
+              kind: 'addPostingRule',
+              schemaVersion: 'v6',
+              entity: DEPOSIT,
+              postStep: again.pick('postStep', 'Return'),
+              reverseStep: again.pick('reverseStep', 'Restore'),
+              dateField: field('received_on'),
+              currencyField: field('currency'),
+              legs: [
+                {
+                  legId: 'line1',
+                  side: 'debit',
+                  roleId: role('other_current_liability'),
+                  scope: 'header',
+                  amount: { kind: 'field', fieldId: field('kept') },
+                },
+                {
+                  legId: 'line2',
+                  side: 'credit',
+                  roleId: role('other_income'),
+                  scope: 'header',
+                  amount: { kind: 'field', fieldId: field('kept') },
+                },
+              ],
+            } as never,
+            'declarativeEditor',
+          );
+          assert.equal(
+            movedByService.status,
+            'refused',
+            `a rule over an ended one moved its step through the service: ${JSON.stringify(movedByService)}`,
+          );
+          const readded = await renderCustomizeScreen(
+            service,
+            '/?customize',
+            againChoices,
+          );
+          assert.match(
+            readded.html,
+            /data-customize-result="drafted"/u,
+            `the form could not add a rule again after its end (review R1): ${readded.html}`,
+          );
+          const readdedId = /data-patch-id="([^"]+)"/u.exec(readded.html)![1]!;
+          await service.approve(readdedId);
+          assert.equal((await service.activate(readdedId)).status, 'activated');
+          assert.match(
+            (await renderCustomizeScreen(service, '/?customize', null)).html,
+            /End the posting rule of Deposit/u,
+          );
+          const afterAgain = await another('150');
+          assert.equal(await afterAgain.step('forfeit'), 'succeeded');
+          assert.deepEqual(
+            await afterAgain.journal(),
+            ['postingRule.post'],
+            'a rule added again after its end did not post',
+          );
         } finally {
           await opened.close();
           await app.close();

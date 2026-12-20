@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import {
   normalizeApplicationPackage,
@@ -896,6 +898,14 @@ test('a member replaces or ends a rule through the same path; an ended rule stil
     'refused',
     'a replacement dropped the reverse step of posted records',
   );
+  // BATCH-249C: review R3's step check would refuse this too; the L6
+  // refusal answers first and says why.
+  assert.ok(stranded.status === 'refused');
+  assert.match(
+    stranded.message,
+    /a replacement keeps one, so every record it posted can still be reversed/u,
+    'a replacement dropped the reverse step of posted records',
+  );
   assert.equal(next.ruleId, ruleOf(authored, DEPOSIT).ruleId);
   const ended = customization.applyCustomizationPatches(authored, [
     customization.CustomizationPatchSchema.parse({
@@ -1526,4 +1536,210 @@ test('every write to a ruled type or its lines reaches the kernel (orchestrator 
     'a line write skipped the posted-record guard',
   );
   assert.equal(postingRuleWriteOf(queries, CUSTOMER, null), null);
+});
+
+/** BATCH-249C: apply members in order; the refusal message or the authored. */
+function applied(authored: Authored, members: readonly unknown[]) {
+  return customization.applyCustomizationPatches(
+    authored,
+    members.map((m) => customization.CustomizationPatchSchema.parse(m)),
+  );
+}
+const END_DEPOSIT = {
+  kind: 'endPostingRule',
+  schemaVersion: 'v6',
+  entity: DEPOSIT,
+} as const;
+const KEEPS_STEPS =
+  'A new rule keeps the step that posts (“Forfeit”) and the step that reverses (“Restore”), as the rule before it: records that rule posted stay where its step left them until its reverse step. Accounts, amounts, dates and dimensions may change.';
+
+test('after its end, a rule is added again with the same steps and no replace (BATCH-249C, review R1)', () => {
+  const { authored } = customized([forfeitMember]);
+  const again = applied(authored, [END_DEPOSIT, forfeitMember]);
+  assert.ok(
+    again.status === 'applied',
+    `a rule could not be added after its end: ${JSON.stringify(again)}`,
+  );
+  const rule = ruleOf(again.authored as Authored, DEPOSIT);
+  assert.equal(
+    rule.version,
+    3,
+    'the ended rule was not kept in the definition',
+  );
+  assert.equal(rule.retired, undefined, 'the new rule was added as ended');
+  assert.equal(rule.postStepId, step('deposit_forfeit'));
+  // The new rule is in force: it is ended again, and replacing it needs replace.
+  assert.equal(
+    applied(again.authored as Authored, [forfeitMember]).status,
+    'refused',
+  );
+  assert.equal(
+    applied(again.authored as Authored, [END_DEPOSIT]).status,
+    'applied',
+  );
+  // An ended rule may be replaced with `replace` as well.
+  assert.equal(
+    applied(authored, [END_DEPOSIT, { ...forfeitMember, replace: true }])
+      .status,
+    'applied',
+  );
+});
+
+test('a rule over one in force or ended keeps its post and reverse steps, on every road (BATCH-249C, review R3)', () => {
+  const { authored } = customized([forfeitMember]);
+  const refusedWith = (members: readonly unknown[], why: string) => {
+    const result = applied(authored, members);
+    assert.ok(result.status === 'refused', `${why}: ${JSON.stringify(result)}`);
+    assert.equal(result.message, `${DEPOSIT} — ${KEEPS_STEPS}`, why);
+  };
+  // In force, replaced: another post step, another reverse step, none.
+  refusedWith(
+    [{ ...forfeitMember, replace: true, postStep: step('deposit_return') }],
+    'a replacement moved the step that posts',
+  );
+  refusedWith(
+    [{ ...forfeitMember, replace: true, reverseStep: step('deposit_recheck') }],
+    'a replacement moved the step that reverses',
+  );
+  // Ended, then added again in one draft (a change set) or in two.
+  refusedWith(
+    [
+      {
+        kind: 'changeSet',
+        patches: [
+          END_DEPOSIT,
+          { ...forfeitMember, postStep: step('deposit_return') },
+        ],
+      },
+    ],
+    'ending the rule and adding another in the same draft moved its step',
+  );
+  refusedWith(
+    [END_DEPOSIT, { ...forfeitMember, reverseStep: step('deposit_recheck') }],
+    'a rule added after the end moved the step that reverses',
+  );
+  // A rule with no reverse step is followed by none.
+  const bare: Record<string, unknown> = { ...forfeitMember };
+  delete bare.reverseStep;
+  const noReverse = customized([bare]).authored;
+  const added = applied(noReverse, [{ ...forfeitMember, replace: true }]);
+  assert.ok(added.status === 'refused', 'a reverse step was added to a rule');
+  assert.match(
+    added.message,
+    /and no step that reverses, as the rule before it/u,
+  );
+  // Accounts, amounts and dates may change.
+  const changed = applied(authored, [
+    END_DEPOSIT,
+    {
+      ...forfeitMember,
+      legs: [
+        {
+          ...forfeitMember.legs[0],
+          roleId: role('other_current_asset'),
+          amount: { kind: 'field', fieldId: deposit('amount') },
+        },
+        {
+          ...forfeitMember.legs[1],
+          amount: { kind: 'field', fieldId: deposit('amount') },
+        },
+      ],
+    },
+  ]);
+  assert.ok(changed.status === 'applied', JSON.stringify(changed));
+});
+
+test('no member renames or removes the step or state a rule names, or removes the rule (BATCH-249C, review R3)', () => {
+  const { authored } = customized([forfeitMember]);
+  // The lifecycle grows add-only: it is not declared again, and no new state
+  // or action takes an existing name (so none takes an existing ID).
+  assert.match(
+    JSON.stringify(
+      applied(authored, [
+        {
+          kind: 'declareLifecycle',
+          entity: DEPOSIT,
+          initial: 'Held',
+          states: [{ label: 'Held' }, { label: 'Kept' }],
+          transitions: [{ label: 'Forfeit', from: 'Held', to: 'Kept' }],
+        },
+      ]),
+    ),
+    /This record type already has a lifecycle\./u,
+    'a ruled lifecycle was declared again',
+  );
+  assert.match(
+    JSON.stringify(
+      applied(authored, [
+        {
+          kind: 'extendLifecycle',
+          entity: DEPOSIT,
+          states: [{ label: 'Kept' }],
+          transitions: [{ label: 'Forfeit', from: 'Held', to: 'Kept' }],
+        },
+      ]),
+    ),
+    /CUSTOMIZE_DUPLICATE_LABEL/u,
+    'a new action took the name of the step that posts',
+  );
+  assert.match(
+    JSON.stringify(
+      applied(authored, [
+        {
+          kind: 'extendLifecycle',
+          entity: DEPOSIT,
+          states: [{ label: 'Forfeited' }],
+          transitions: [],
+        },
+      ]),
+    ),
+    /CUSTOMIZE_DUPLICATE_LABEL/u,
+    'a new state took the name of the posted state',
+  );
+  const machineOf = (from: Authored) =>
+    JSON.stringify(
+      (from.stateMachines as { entity: { targetId: string } }[]).find(
+        (m) => m.entity.targetId === DEPOSIT,
+      ),
+    );
+  const grown = applied(authored, [
+    {
+      kind: 'extendLifecycle',
+      entity: DEPOSIT,
+      states: [{ label: 'Settled' }],
+      transitions: [{ label: 'Settle', from: 'Forfeited', to: 'Settled' }],
+    },
+  ]);
+  assert.ok(grown.status === 'applied', JSON.stringify(grown));
+  const before = JSON.parse(machineOf(authored)) as {
+    states: unknown[];
+    transitions: unknown[];
+  };
+  const after = JSON.parse(machineOf(grown.authored as Authored)) as {
+    states: unknown[];
+    transitions: unknown[];
+  };
+  assert.deepEqual(after.states.slice(0, before.states.length), before.states);
+  assert.deepEqual(
+    after.transitions.slice(0, before.transitions.length),
+    before.transitions,
+    'extending the lifecycle changed a step the rule names',
+  );
+  // Only the posting-rule members write the rules, and neither removes one.
+  const root = resolve('packages/customization/src');
+  const writers = readdirSync(root, { recursive: true })
+    .map(String)
+    .filter((file) => file.endsWith('.ts'))
+    .filter((file) =>
+      /\.postingRules\s*=(?!=)/u.test(
+        readFileSync(resolve(root, file), 'utf8'),
+      ),
+    );
+  assert.deepEqual(writers, ['apply/posting-rule.ts']);
+  const source = readFileSync(resolve(root, 'apply/posting-rule.ts'), 'utf8');
+  assert.doesNotMatch(
+    source,
+    /postingRules\.filter|\.filter\(/u,
+    'a posting-rule member removes a rule',
+  );
 });

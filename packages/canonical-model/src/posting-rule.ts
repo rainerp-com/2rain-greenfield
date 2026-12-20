@@ -1274,6 +1274,24 @@ export function postingRuleLegRows(
 }
 
 /**
+ * BATCH-249C (review R3): the one sentence an owner reads wherever a rule
+ * would replace one in force or ended. Records the earlier rule posted stand
+ * where its post step left them and only its reverse step takes them back,
+ * so a new rule keeps both steps (steps given by label). The fuller freedom
+ * is filed as POSTING-RULE-STEPS-1.
+ */
+export function postingRuleKeepsStepsSentence(
+  postStep: string,
+  reverseStep: string | undefined,
+): string {
+  return `A new rule keeps the step that posts (“${postStep}”) and ${
+    reverseStep === undefined
+      ? 'no step that reverses'
+      : `the step that reverses (“${reverseStep}”)`
+  }, as the rule before it: records that rule posted stay where its step left them until its reverse step. Accounts, amounts, dates and dimensions may change.`;
+}
+
+/**
  * POSTING-RULES-3: the rule in one plain sentence, the same words on the
  * Customize form's preview and on the review card ("On Forfeit: debit Other
  * current liability, credit Other income, both the Kept amount. Restore

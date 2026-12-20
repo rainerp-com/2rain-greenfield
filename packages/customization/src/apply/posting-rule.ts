@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   POSTING_RULE_ROLES,
   postingRuleBalances,
+  postingRuleKeepsStepsSentence,
 } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
@@ -58,8 +59,12 @@ export function addPostingRule(
   )
     return reject('A live record type is required.');
   const rules = (authored.postingRules ?? []) as Json[];
+  // The type's rule, in force or ended (an ended rule stays in the
+  // definition: its reverse step still mirrors what it posted).
   const existing = rules.find((r) => r.sourceTypeId === entity);
-  if (existing && patch.replace !== true)
+  // BATCH-249C (review R1): only a rule in force needs `replace`; after
+  // "End the posting rule" a new one is added over the ended one.
+  if (existing && existing.retired !== true && patch.replace !== true)
     return reject(
       'This type already has a posting rule: replace it or end it first.',
     );
@@ -70,6 +75,30 @@ export function addPostingRule(
     return reject(
       'The rule being replaced has a reverse step: a replacement keeps one, so every record it posted can still be reversed.',
     );
+  // BATCH-249C (review R3): records an earlier rule posted are held in its
+  // post step's state and leave it only by its reverse step, so a rule over
+  // one in force or ended keeps both steps. Here, so every writer (the form,
+  // the API, an AI proposal, a change set that ends and adds) meets it.
+  if (
+    existing &&
+    (existing.postStepId !== patch.postStep ||
+      existing.reverseStepId !== patch.reverseStep)
+  ) {
+    const stepLabel = (id: unknown) =>
+      String(
+        list(authored, 'stateMachines')
+          .flatMap((m) => (m.transitions ?? []) as Json[])
+          .find((t) => t.transitionId === id)?.label ?? id,
+      );
+    return reject(
+      postingRuleKeepsStepsSentence(
+        stepLabel(existing.postStepId),
+        existing.reverseStepId === undefined
+          ? undefined
+          : stepLabel(existing.reverseStepId),
+      ),
+    );
+  }
   if (
     list(authored, 'operations').some(
       (op) =>

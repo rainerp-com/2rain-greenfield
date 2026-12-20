@@ -159,3 +159,82 @@ test('a type with a rule is offered a replacement and its end, from the same pla
     'Deposit stops posting to the books. Its reverse step still writes the exact opposite of what it posted.',
   );
 });
+
+const END_DEPOSIT = {
+  kind: 'endPostingRule',
+  schemaVersion: 'v6',
+  entity: DEPOSIT,
+} as const;
+const KEEPS_STEPS =
+  'A new rule keeps the step that posts (“Forfeit”) and the step that reverses (“Restore”), as the rule before it: records that rule posted stay where its step left them until its reverse step. Accounts, amounts, dates and dimensions may change.';
+
+test('after its end the form adds a rule again: no replace, the same steps, drafted (BATCH-249C, review R1)', () => {
+  const { authored, target } = formFor([forfeitMember, END_DEPOSIT]);
+  assert.equal(target.hasRule, false);
+  assert.deepEqual(target.rule, {
+    postStep: step('deposit_forfeit'),
+    reverseStep: step('deposit_restore'),
+    ended: true,
+  });
+  const html = postingRuleForms([target]);
+  assert.doesNotMatch(html, /data-posting-rule-end=/u);
+  // Review L-1: the ended rule's steps taken meanwhile are never posted.
+  assert.match(
+    html,
+    /<p data-posting-rule-ended>Deposit&#39;s posting rule was ended: records that took “Forfeit” since then posted nothing and are not posted later\.<\/p>/u,
+  );
+  const member = postingRuleSubmission(target, forfeitForm);
+  assert.ok(!('field' in member), JSON.stringify(member));
+  assert.equal(member.replace, undefined);
+  const drafted = customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse(member),
+  ]);
+  assert.ok(
+    drafted.status === 'applied',
+    `the form's rule after an end was refused: ${JSON.stringify(drafted)}`,
+  );
+});
+
+test('over a rule in force or ended the form keeps its two steps and says so before sending (BATCH-249C, review R3)', () => {
+  for (const extra of [[forfeitMember], [forfeitMember, END_DEPOSIT]]) {
+    const { target } = formFor(extra);
+    const html = postingRuleForms([target]);
+    assert.ok(
+      html.includes(
+        `<p data-posting-rule-keeps-steps>${KEEPS_STEPS.replaceAll('"', '&quot;')}</p>`,
+      ),
+      html,
+    );
+    assert.match(
+      html,
+      new RegExp(
+        `<option value="${step('deposit_forfeit')}" selected>Forfeit</option>`,
+        'u',
+      ),
+    );
+    assert.deepEqual(
+      postingRuleSubmission(target, {
+        ...forfeitForm,
+        postStep: step('deposit_return'),
+      }),
+      { field: 'postStep', message: KEEPS_STEPS },
+    );
+    assert.deepEqual(
+      postingRuleSubmission(target, { ...forfeitForm, reverseStep: '' }),
+      { field: 'reverseStep', message: KEEPS_STEPS },
+    );
+  }
+  // The End form says the steps taken after it are not posted, also not later.
+  const { target } = formFor([forfeitMember]);
+  assert.match(
+    postingRuleForms([target]),
+    /Records that take its step from then on are not posted, also not later\./u,
+  );
+  // A type with no rule ever is offered every step, with no such sentence.
+  const fresh = formFor().target;
+  assert.equal(fresh.rule, undefined);
+  assert.doesNotMatch(
+    postingRuleForms([fresh]),
+    /data-posting-rule-keeps-steps/u,
+  );
+});
