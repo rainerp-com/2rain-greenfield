@@ -208,7 +208,7 @@
       "replacement": "for (const { run, mergeSha, tree } of bound.slice(0, 1)) {",
       "test": {
         "files": ["test/architecture/pr-records-reuse.test.ts"],
-        "namePattern": "a cancelled, failed, quick, reused or partly skipped source never reuses"
+        "namePattern": "^(a cancelled, failed, quick, reused or partly skipped source never reuses|a red run of the same code on a later page of the listing still refuses)$"
       },
       "kills": [
         {
