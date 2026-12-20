@@ -51,6 +51,10 @@ BATCH-248A, BATCH-248B, CI-SPEED-1, CI-SPEED-2, CODE-SCAN-CLEAN-1 (added), HARDE
 - Tests behind the product, updated: the stock review names records, not ids (UI-GAPS-1; shards 60, 87, 89); a posted receipt line's edit is refused as `MODULE_POSTED_VALUE_FROZEN` (POSTED-FREEZE-1), not by the older precondition.
 - `db/schema.snapshot.json`: only the order of the two `attest_booking_approval` overloads (the lane's locale); regenerated with the pinned image, `check:schema` PASS, 209 migrations (shards 1, 5, 82). Quality: trailing blanks in two documents.
 
+## Second full PR run (50626026152): two reds, both tests
+- `staff-signin` counts the staff tables: 16 -> 18 (`staff_customize_review_requests`, `staff_worker_evidence_witness`); their TRUNCATE refusals are asserted.
+- `module-storage-retired-generation`, five contenders at once: one gave the storage lock up after about 250 ms, as `MODULE_STORAGE_MIGRATION_LOCK` declares, and the test expected none to. A contender now asks again (at most five times); each must still be accepted and any other refusal is final. The lock rule is unchanged.
+
 ## To run on GitHub
 The full PR run. Specifically: shard 61 (document-templates' production smoke after the build step, first time with L2), 136 (prepared-world-template), 148, 77, 157-162 (248A/248B files), the three staff files above, and every control manifest (expected-red validate).
 

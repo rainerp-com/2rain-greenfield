@@ -781,10 +781,23 @@ test('accounting beside concurrent prepares, a retry and a live check keeps the 
     // Every prepare and the check take the one storage advisory lock in the
     // same order as before; accounting adds reads, no lock. The first
     // candidate is prepared twice at once (a retry).
+    // A contender gives the lock up after about 250 ms by the declared
+    // starvation rule (MODULE_STORAGE_MIGRATION_LOCK) and its caller asks
+    // again; five at once can meet that on a slow machine. Any other
+    // refusal, a deadlock included, is final.
+    const contend = async (work: () => Promise<unknown>): Promise<string> => {
+      for (let attempt = 1; ; attempt += 1) {
+        const outcome = await refusal(work());
+        if (attempt === 5 || !outcome.startsWith('MIGRATION_LOCK_TIMEOUT'))
+          return outcome;
+      }
+    };
     const outcomes = await Promise.all([
-      ...candidates.map((candidate) => refusal(prepare(harness, candidate))),
-      refusal(prepare(harness, candidates[0]!)),
-      refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      ...candidates.map((candidate) =>
+        contend(() => prepare(harness, candidate)),
+      ),
+      contend(() => prepare(harness, candidates[0]!)),
+      contend(() => harness.materializer.verifyLiveCatalog(harness.context)),
     ]);
     assert.deepEqual(outcomes, Array(5).fill('ACCEPTED'));
     assert.deepEqual(
