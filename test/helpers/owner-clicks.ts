@@ -38,10 +38,10 @@ export type OwnerClicks = ReturnType<typeof ownerClicks>;
 /** How long any one step may take (OWNER-JOURNEYS-4's limit). */
 export const STEP_WAIT = 20_000;
 /**
- * BATCH-250B (review R5): the Customize steps that compile the design
- * (Preview record, Preview charge draft, Preview settlement or receipt,
- * Save draft, Send for review) may take longer on a loaded machine; only
- * they pass this.
+ * BATCH-250B (review R5): the one step measured to need more than STEP_WAIT
+ * is Save draft on Customize (it compiles and stores the design: 8.4-19.4 s
+ * on the lane's machine, every other step at most 6.1 s); only it passes
+ * this limit.
  */
 export const COMPILE_WAIT = 60_000;
 
@@ -122,8 +122,8 @@ export function ownerClicks(
     if (steps.length > 40) steps.shift();
   };
   // BATCH-250B (OWNER-JOURNEYS-5 review R5): every step waits at most
-  // STEP_WAIT, as in OWNER-JOURNEYS-4; only the Customize steps that compile
-  // the design pass COMPILE_WAIT. The slowest steps are kept (`slowest`).
+  // STEP_WAIT, as in OWNER-JOURNEYS-4; only Save draft on Customize passes
+  // COMPILE_WAIT. The slowest steps are kept (`slowest`).
   const until = async (
     done: () => boolean | Promise<boolean>,
     what: string,
@@ -152,7 +152,20 @@ export function ownerClicks(
   };
   const onPageError = (error: Error) =>
     problems.push('page error: ' + error.message);
-  const onFailed = (request: Request) =>
+  // BATCH-250B (OWNER-JOURNEYS-4 addendum 11): during a fast pick only, a
+  // search the editor drops because a newer one replaced it is expected.
+  let fastStep = false;
+  const aborted: string[] = [];
+  const onFailed = (request: Request) => {
+    if (
+      fastStep &&
+      request.failure()?.errorText === 'net::ERR_ABORTED' &&
+      ['fetch', 'xhr'].includes(request.resourceType())
+    ) {
+      const url = new URL(request.url());
+      aborted.push(request.method() + ' ' + url.pathname + url.search);
+      return;
+    }
     problems.push(
       'blocked or failed: ' +
         request.method() +
@@ -166,6 +179,7 @@ export function ownerClicks(
         step +
         ')',
     );
+  };
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
     if (url.protocol === 'data:') return;
@@ -262,6 +276,56 @@ export function ownerClicks(
     return labels
       .nth(matches[0]!)
       .locator('input:not([type=hidden]), select, textarea');
+  };
+
+  /**
+   * After a pick in a link field: the box shows the chosen name, is not busy
+   * and the page is settled, twice in a row with no page load or script
+   * request started between.
+   */
+  const keepChosen = async (label: string, option: string) => {
+    const chosen = main.getByRole('combobox', { name: label, exact: true });
+    // A choice that moves priced lines is answered by the whole page
+    // instead (the script repeats it as the ordinary submit). The box
+    // shows the chosen name only once the choice is applied (the typed
+    // words until then), so wait until it shows it, is not busy, and the
+    // page is settled, twice in a row with no page load or script request
+    // started between. The editor may keep its result list open while the
+    // box has focus; the next step moves the focus on, as a person does.
+    // (No key is pressed here: Escape would stop a page that is loading.)
+    let steady = -1;
+    for (let wait = 0; ; wait++) {
+      const box = await chosen
+        .evaluate((element) => ({
+          value: (element as HTMLInputElement).value,
+          expanded: element.getAttribute('aria-expanded'),
+          busy: Boolean(element.closest('[aria-busy="true"]')),
+          readOnly: (element as HTMLInputElement).readOnly,
+        }))
+        .catch(() => undefined);
+      const landed =
+        box?.value === option &&
+        !box.busy &&
+        loads >= pending() &&
+        inflight.size === 0;
+      if (landed && steady === pending() + scripted) break;
+      steady = landed ? pending() + scripted : -1;
+      assert.ok(
+        wait < 50,
+        'the editor did not keep ' +
+          option +
+          ' for ' +
+          label +
+          ': ' +
+          JSON.stringify({
+            box,
+            loads,
+            pending: pending(),
+            inflight: [...inflight].map((request) => request.url()),
+          }),
+      );
+      await page.waitForTimeout(200);
+    }
   };
 
   const api = {
@@ -429,7 +493,7 @@ export function ownerClicks(
     /**
      * Press the one button or link in the main region named `name`; the page
      * it loads must settle within `limit` (STEP_WAIT; COMPILE_WAIT only for
-     * the Customize steps that compile a design).
+     * Save draft on Customize).
      */
     async press(name: string, limit = STEP_WAIT) {
       note('press ' + name);
@@ -668,49 +732,44 @@ export function ownerClicks(
       await offered.waitFor({ state: 'visible', timeout: 10_000 });
       // The editor's script records the choice in place (no page load).
       await (await one(offered, 'offered ' + option)).click();
-      const chosen = main.getByRole('combobox', { name: label, exact: true });
-      // A choice that moves priced lines is answered by the whole page
-      // instead (the script repeats it as the ordinary submit). The box
-      // shows the chosen name only once the choice is applied (the typed
-      // words until then), so wait until it shows it, is not busy, and the
-      // page is settled, twice in a row with no page load or script request
-      // started between. The editor may keep its result list open while the
-      // box has focus; the next step moves the focus on, as a person does.
-      // (No key is pressed here: Escape would stop a page that is loading.)
-      let steady = -1;
-      for (let wait = 0; ; wait++) {
-        const box = await chosen
-          .evaluate((element) => ({
-            value: (element as HTMLInputElement).value,
-            expanded: element.getAttribute('aria-expanded'),
-            busy: Boolean(element.closest('[aria-busy="true"]')),
-            readOnly: (element as HTMLInputElement).readOnly,
-          }))
-          .catch(() => undefined);
-        const landed =
-          box?.value === option &&
-          !box.busy &&
-          loads >= pending() &&
-          inflight.size === 0;
-        if (landed && steady === pending() + scripted) break;
-        steady = landed ? pending() + scripted : -1;
-        assert.ok(
-          wait < 50,
-          'the editor did not keep ' +
-            option +
-            ' for ' +
-            label +
-            ': ' +
-            JSON.stringify({
-              box,
-              loads,
-              pending: pending(),
-              inflight: [...inflight].map((request) => request.url()),
-            }),
-        );
-        await page.waitForTimeout(200);
-      }
+      await keepChosen(label, option);
       await settled();
+    },
+
+    /**
+     * BATCH-250B (OWNER-JOURNEYS-4 addendum 11): a link field picked as a
+     * fast person picks it: click into the box, type at once (before the
+     * first list answers) and click the offered record as soon as it shows,
+     * without waiting for the typed search to answer. The editor holds such
+     * a click until the newer answer and takes it only if that answer still
+     * offers the same record; the box must then show exactly `option`. A
+     * search dropped because a newer one replaced it is allowed in this step
+     * only (`aborted`).
+     */
+    async chooseFast(label: string, search: string, option: string) {
+      note('choose fast ' + label + ': ' + option);
+      assert.notEqual(search, option, 'search with fewer words than ' + option);
+      await settled();
+      const box = await one(
+        main.getByRole('combobox', { name: label, exact: true }),
+        'search box "' + label + '"',
+      );
+      fastStep = true;
+      try {
+        await box.click();
+        await box.fill(search);
+        const offered = page.getByRole('option', { name: option, exact: true });
+        await offered.first().waitFor({ state: 'visible', timeout: 10_000 });
+        await offered.first().click();
+        await keepChosen(label, option);
+        await settled();
+      } finally {
+        fastStep = false;
+      }
+    },
+    /** Searches the editor dropped during a fast pick (method + path). */
+    aborted() {
+      return [...aborted];
     },
 
     /**

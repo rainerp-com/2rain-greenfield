@@ -104,6 +104,8 @@ const without = (from: readonly string[], taken: readonly string[]) => {
 export function assertBrowserOnly(
   listener: readonly { method: string; path: string }[],
   browser: readonly string[],
+  /** Searches dropped during a fast pick: they may never reach the ERP. */
+  aborted: readonly string[] = [],
 ) {
   assert.ok(browser.length > 0, 'the browser sent nothing');
   const received = listener.map(
@@ -115,7 +117,7 @@ export function assertBrowserOnly(
     'a request reached the ERP beside the browser',
   );
   assert.deepEqual(
-    without(browser, received),
+    without(without(browser, received), aborted),
     [],
     'a request the browser sent never reached the ERP listener',
   );

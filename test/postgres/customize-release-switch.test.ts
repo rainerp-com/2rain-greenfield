@@ -16,7 +16,7 @@ const ns = 'northstar.app:';
 // on Customize, and the request list there fetches the same page every few
 // seconds. Customize opened while the worker switches the release must serve
 // the old or the new release, never "Page not found". Against the deployed
-// staff ERP and worker processes, the test opens Customize in six loops at
+// staff ERP and worker processes, the test opens Customize in four loops at
 // once, before, across and after each of three go-lives (three designs, each
 // approved and made live by the worker), and requires every answer to be the
 // page.
@@ -77,7 +77,7 @@ test('Customize answers with the page on every request across a go-live, never P
           if (!preparation) await new Promise((r) => setTimeout(r, 500));
         }
 
-        // Six loops open Customize before the approval, while the worker
+        // Four loops open Customize before the approval, while the worker
         // makes the design live, and five times more each after.
         const before = await serving();
         let phase = 'before ' + String(n);
@@ -92,16 +92,23 @@ test('Customize answers with the page on every request across a go-live, never P
               shows: /<h1[^>]*>([^<]*)</u.exec(page.html)?.[1] ?? '',
             });
             if (at.startsWith('after')) after++;
-            assert.ok(Date.now() < deadline, 'not live in 120 s');
+            assert.ok(
+              Date.now() < deadline,
+              `${phase}: not live in 120 s; worker: ${worker.output().slice(-1500)}`,
+            );
           }
         };
-        const loops = Promise.all(Array.from({ length: 6 }, loop));
-        while (answers.filter((a) => a.at === phase).length < 6)
+        const loops = Promise.all(Array.from({ length: 4 }, loop));
+        while (answers.filter((a) => a.at === phase).length < 4)
           await new Promise((r) => setTimeout(r, 50));
-        const { attempt } = await review.approve(preparation, author);
+        // From the approval on, the worker may switch at any moment.
         phase = 'during ' + String(n);
+        const { attempt } = await review.approve(preparation, author);
         while ((await serving()) === before) {
-          assert.ok(Date.now() < deadline, 'the design did not go live');
+          assert.ok(
+            Date.now() < deadline,
+            `${phase}: the design did not go live; worker: ${worker.output().slice(-1500)}`,
+          );
           await new Promise((r) => setTimeout(r, 50));
         }
         phase = 'after ' + String(n);

@@ -45,18 +45,25 @@ import {
 import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
 // OWNER-JOURNEYS-5, the sale clicked by the owner alone. As the purchase
-// (owner-clicks-purchase): the hosting company's two steps, then, through
-// the deployed staff ERP, identity and worker processes, the owner clicks
-// the first warehouse and designs each record type on Customize: the order
-// with its customer link, lines, fields, product link, stock issue at moving
+// (owner-clicks-purchase): three hosting steps first (BATCH-250B, review R1:
+// the hosting company installed the company, invited the owner and switched
+// on drafting of storage changes, STAFF_ERP_DRAFTING=on; the operations page
+// recommends no-storage until STORAGE-RETIRE-2 lands), then, through the
+// deployed staff ERP, identity and worker processes, the owner clicks the
+// first warehouse and designs each record type on Customize: the order with
+// its customer link, lines, fields, product link, stock issue at moving
 // average cost, slip limit and customer invoice; the customer receipt
 // applied to that invoice; the source request with its supply plan and the
 // arrival with its priced receipt. Each is saved, sent for review, found on
 // Decisions by the words its row shows, approved by the owner as the only
-// person who may approve (passkey) and seen live in the sidebar. Then the
-// sale as OWNER-JOURNEYS-4 clicked it on those record types, with the same
-// amounts and balances. The page's request log matches the ERP listener's
-// one for one for the whole journey.
+// person who may approve (passkey; the page's own-approval sentences read
+// word for word), and watched on Customize until its line says Live. Then
+// the sale as OWNER-JOURNEYS-4 clicked it on those record types, with the
+// same amounts and balances. At the end the owner reads stock on hand, its
+// value and the trial balance on the product's pages; the database read
+// agrees, and shows what is left over: CAD 25 of goods received from the
+// supplier and not billed (review R2). The page's request log matches the
+// ERP listener's one for one for the whole journey.
 test('an owner alone builds and runs a sale by clicking', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();

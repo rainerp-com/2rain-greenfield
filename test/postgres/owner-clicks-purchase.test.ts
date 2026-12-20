@@ -43,24 +43,29 @@ import {
 } from '../helpers/staff-record-pages.js';
 import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
-// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. The tenant with
-// its first company and the first owner's invitation are the hosting
-// company's steps (operator). The staff ERP and the identity service run as
-// a deployment runs them, each its own `staff-main.ts` process with its own
-// database login (STAFF_ERP_DRAFTING=on, the documented setting that lets a
-// change adding storage be sent for review), beside the staff worker
-// process; the test's listeners only forward requests. In one Chromium page
-// the owner enrols, signs in, clicks the first warehouse, then designs each
-// record type on Customize (Locations > NORTH > More > Customize): the
-// source request with its supplier, lines, fields, product link and supply
-// plan; the arrival against it with its priced receipt; the supplier bill;
-// the payment applied to it. Each is saved, sent for review, found on
-// Decisions by the words its row shows, approved by the owner as the only
-// person who may approve (passkey, virtual authenticator), and seen live in
-// the sidebar. Then the purchase as OWNER-JOURNEYS-4 clicked it, on the
-// record types the owner just built, with the same amounts and balances.
-// The page's request log matches the ERP listener's one for one for the
-// whole journey; any console error, failed resource or error answer fails it.
+// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. Three hosting
+// steps come first (BATCH-250B, review R1): the hosting company installed
+// the company, invited the owner and switched on drafting of storage changes
+// (STAFF_ERP_DRAFTING=on; the operations page recommends no-storage until
+// STORAGE-RETIRE-2 lands). The staff ERP and the identity service run as a
+// deployment runs them, each its own `staff-main.ts` process with its own
+// database login, beside the staff worker process; the test's listeners
+// only forward requests. In one Chromium page the owner enrols, signs in,
+// clicks the first warehouse, then designs each record type on Customize
+// (Locations > NORTH > More > Customize): the source request with its
+// supplier, lines, fields, product link and supply plan; the arrival against
+// it with its priced receipt; the supplier bill; the payment applied to it.
+// Each is saved, sent for review, found on Decisions by the words its row
+// shows, approved by the owner as the only person who may approve (passkey,
+// virtual authenticator; the own-approval sentences read word for word), and
+// watched on Customize until its line says Live; the four approvals are then
+// read in storage as the owner's own. Then the purchase as OWNER-JOURNEYS-4
+// clicked it, on the record types the owner just built, with the same
+// amounts and balances (the bill's product picked as a fast person picks).
+// At the end the owner reads stock on hand, its value and the trial balance
+// on the product's pages; the database read agrees. The page's request log
+// matches the ERP listener's one for one for the whole journey; any console
+// error, failed resource or error answer fails it.
 test('an owner alone builds and runs a purchase by clicking', async (t) => {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -133,6 +138,16 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         // A product and a supplier; a request for 5 at CAD 7, opened; an
         // arrival of 5 at CAD 4 against it, marked ready, then received.
         await clickProductAndParties(o, [['S-01', 'Supplier A']]);
+        // BATCH-250B (addendum 11): a second product whose name starts the
+        // same, so a fast pick below has two records to choose from.
+        await o.sidebar('Items');
+        await o.press('New');
+        await o.fill('SKU', 'PART-AX20');
+        await o.fill('Name', 'Seal ring');
+        await o.fill('Base unit', 'EA');
+        await o.fill('Inventory policy', 'Stocked');
+        await o.press('Save');
+        assert.equal(await o.heading(), 'Edit Seal ring');
         const { arrival } = await clickSupply(o, {
           request: 'Request 1',
           line: 'First request line',
@@ -197,9 +212,18 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         await o.fill('Line 1 amount', '20');
         await o.choose('Line 1 request', 'First', 'First request line');
         await o.choose('Line 1 delivery', 'First', 'First request line');
-        await o.choose('Line 1 product', 'Seal', 'Seal kit');
+        // As a fast person picks: typed and clicked without waiting for the
+        // typed search to answer; the box and the saved bill hold Seal kit.
+        await o.chooseFast('Line 1 product', 'Seal', 'Seal kit');
         await o.press('Save draft');
         assert.equal(await o.heading(), 'First batch');
+        const savedBill = await o.text();
+        assert.match(savedBill, /Seal kit/u, 'the bill line lost its product');
+        assert.doesNotMatch(
+          savedBill,
+          /Seal ring/u,
+          'the fast pick took another product',
+        );
         const bill = o.record();
         await o.press('Issue');
         const billPreview = await o.preview();
@@ -268,9 +292,31 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         clock.mark('payment and application');
 
         // BATCH-250B: the owner reads the stock and the books on the
-        // product's own pages, by clicking (LEARN: printed first).
+        // product's own pages, by clicking: 5 on hand, and a balanced trial
+        // balance with CAD 20 of inventory paid from cash. (Inventory value
+        // shows the 5 but no cost for stock received on an owner-built record
+        // type: its value is checked in the database below; listed gap.)
         const onScreen = await booksOnScreen(o, 'Seal kit');
         t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
+        assert.equal(onScreen.stock?.['On hand'], '5', 'Stock by item');
+        assert.equal(onScreen.value?.['On hand'], '5', 'Inventory value');
+        assert.deepEqual(
+          onScreen.trial.map((table) => [table.caption, table.rows]),
+          [
+            [
+              'Account balances',
+              [
+                ['CAD', '1000', 'Cash on hand', 'asset', '0.00', '20.00'],
+                ['CAD', '1200', 'Inventory', 'asset', '20.00', '0.00'],
+              ],
+            ],
+            [
+              'Whole trial balance',
+              [['CAD', '20.00', '20.00', '0.00', 'Balanced']],
+            ],
+          ],
+          'the trial balance on the company page',
+        );
         clock.mark('books and stock on screen');
 
         // Stock, ledger and documents, with the exact amounts.
@@ -300,7 +346,7 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
           ],
         );
         o.assertClean('during the purchase');
-        assertBrowserOnly(requests, o.takeRequests());
+        assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();
       },
       {

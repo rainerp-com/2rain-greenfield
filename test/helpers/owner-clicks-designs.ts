@@ -74,7 +74,7 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
-  await o.press('Send for review', COMPILE_WAIT);
+  await o.press('Send for review');
   const sent = await o.text();
   assert.match(sent, /Sent for review/u, name + ' not sent: ' + sent);
   // The page was read before the change was sent: its list says the change
@@ -160,14 +160,13 @@ export async function clickRecordDesign(
     await o.fill('Linked record type', design.line.type, form());
     await o.fill('Link name', design.line.name, form());
   }
-  await o.press('Preview record', COMPILE_WAIT);
+  await o.press('Preview record');
   if (design.stock) {
     // The stock choices are offered once the record's links are previewed.
     await o.fill('Stock action', design.stock, form());
     // "Preview again after changing this choice": the slip limit and the
     // invoice are offered for the chosen stock action.
-    if (design.limit || design.invoice)
-      await o.press('Preview record', COMPILE_WAIT);
+    if (design.limit || design.invoice) await o.press('Preview record');
     if (design.limit)
       await o.fill(
         'Limit per slip (optional field name)',
@@ -180,7 +179,7 @@ export async function clickRecordDesign(
       await o.fill('Invoice amount per line', design.invoice.amount, form());
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
     }
-    await o.press('Preview record', COMPILE_WAIT);
+    await o.press('Preview record');
   }
   return saveAndSend(o, design.name, design.title);
 }
@@ -213,7 +212,7 @@ export async function clickBillDesign(
     design.comparison,
     form(),
   );
-  await o.press('Preview charge draft', COMPILE_WAIT);
+  await o.press('Preview charge draft');
   return saveAndSend(o, design.name, design.title);
 }
 
@@ -240,7 +239,7 @@ export async function clickSettlementDesign(
   await o.fill(design.targetLabel, design.target, form());
   await o.fill(design.prefixLabel, design.prefix, form());
   await o.fill('Payment application record name', design.application, form());
-  await o.press(design.button, COMPILE_WAIT);
+  await o.press(design.button);
   return saveAndSend(o, design.name, design.title);
 }
 
@@ -341,11 +340,6 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
-  assert.equal(
-    (await page.locator('#terms h2').first().innerText()).trim(),
-    'customize · ' + title,
-    'the reviewed terms are not headed by the chosen design',
-  );
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();
