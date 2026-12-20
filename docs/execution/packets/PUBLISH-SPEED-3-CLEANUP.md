@@ -1,6 +1,7 @@
 # PUBLISH-SPEED-3-CLEANUP — Release verification cleans up in dependency order on three workers
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Base: `96c50b349` (`packet/PUBLISH-SPEED-2-DESIGN`). No migration. No permission or grant. Critical: `release-verification-service.ts` (scheduler call and A2 indexes); CI: shard 140 added to `ci.yml`.
 
 ## Start: exists, missing, slice
@@ -70,5 +71,5 @@ All five red and restored (`expected-red.mjs run`): `publish-speed-3-parent-befo
 Filed: the price-list-entry repeat-update scenario (non-deterministic count) and the 15 per-company rows verification leaves live, both pre-existing.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PUBLISH-SPEED-3-CLEANUP","base":"96c50b3493b83c7b6659a1919f71809100673508","head":"7962ab162d7ca0bed04f534e1b30e17cd6f3ed40","changedPaths":[".github/workflows/ci.yml","package.json","packages/postgres-provider/src/release-verification-service.ts","packages/postgres-provider/src/verification-cleanup-order.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json","test/evidence/SALES-PARITY.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/verification-cleanup-order.test.ts","test/unit/verification-cleanup-order.test.ts"],"symbols":["archiveInDependencyOrder","cleanupPlan","archiveGuardCouplings","serialVerificationCleanup"]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PUBLISH-SPEED-3-CLEANUP","base":"96c50b3493b83c7b6659a1919f71809100673508","head":"7962ab162d7ca0bed04f534e1b30e17cd6f3ed40","changedPaths":[".github/workflows/ci.yml","package.json","packages/postgres-provider/src/release-verification-service.ts","packages/postgres-provider/src/verification-cleanup-order.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json","test/evidence/SALES-PARITY.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/verification-cleanup-order.test.ts","test/unit/verification-cleanup-order.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveInDependencyOrder"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"cleanupPlan"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveGuardCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"serialVerificationCleanup"}]}
 ```
