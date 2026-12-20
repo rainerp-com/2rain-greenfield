@@ -1771,6 +1771,139 @@ test(
             );
           },
         );
+
+        await t.test(
+          'm. BATCH-249G (F4): the statement that finishes a Task fails after every step committed: the page says it is done, with its receipt, never "moved on"; Finish on the record page closes it, nothing twice',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            const opened = await open(B.baseUrl, order);
+            assert.ok(opened.token, said(opened.started.html));
+            const review = await prepare(B.baseUrl, order, opened.token);
+            const cookie = taskCookie(review);
+            // The finishing statement erases the journal: refuse that erase.
+            await fixture.pool.query(`
+              CREATE FUNCTION public.tasks_survive_refuse_finish() RETURNS trigger
+              LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+              BEGIN RAISE EXCEPTION 'tasks_survive: finish refused'; END $$;
+              CREATE TRIGGER tasks_survive_refuse_finish BEFORE DELETE ON platform.task_journals
+                FOR EACH ROW EXECUTE FUNCTION public.tasks_survive_refuse_finish();`);
+            let done: { status: number; html: string };
+            try {
+              done = await post(B.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+            } finally {
+              await fixture.pool.query(`
+                DROP TRIGGER tasks_survive_refuse_finish ON platform.task_journals;
+                DROP FUNCTION public.tasks_survive_refuse_finish();`);
+            }
+            t.diagnostic(`the page: "${said(done.html)}"`);
+            assert.match(
+              done.html,
+              /Counter sale: take payment: done/u,
+              `a Task whose last journal write failed was not shown done: ${said(done.html)}`,
+            );
+            assert.doesNotMatch(done.html, /moved on/u);
+            assert.match(done.html, /data-task-journal-left/u);
+            // Checked by its receipts: every step committed once.
+            assert.match(done.html, /<pre>[^<]*idempotencyKey|<pre>\{/u);
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            // What is left is cleared from the record page, nothing redone.
+            const left = await journalOf(order);
+            assert.ok(left, 'no journal was left to clear');
+            assert.equal(left.next_run, left.run_count - 1);
+            await fixture.pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+              [order],
+            );
+            await finishFromRecord(order, cookie);
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            assert.equal(await journalOf(order), undefined);
+          },
+        );
+
+        await t.test(
+          'n. BATCH-249G (F2): a Task a later design cut to one step leaves its unfinished journal on a record page whose actions are all one step: the box is shown and Dismiss clears it; until then a new Task there is refused',
+          async () => {
+            const order = await draft('1');
+            const { cookie } = await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 3 AND OLD.committed_at IS NULL',
+            );
+            assert.ok(await journalOf(order), 'no unfinished journal');
+            // The design changed (a later release): the Task is now a
+            // one-step action of a page with no multi-step action.
+            const cut = `${ns}:action.party_set_defaults`;
+            const partyId = await party('F2 Cut Task');
+            await fixture.pool.query(
+              `UPDATE platform.task_journals
+                  SET surface_id = $2, action_id = $3, record_id = $4,
+                      touched_at = touched_at - interval '3 minutes'
+                WHERE record_id = $1`,
+              [order, `${ns}:surface.party_detail`, cut, partyId],
+            );
+            const page = await get(B.baseUrl, partyPath(partyId), cookie);
+            assert.equal(page.status, 200);
+            assert.match(
+              page.html,
+              /Unfinished task/u,
+              'the record page hid the unfinished journal',
+            );
+            assert.match(page.html, dismissButton);
+            const blocked = await post(
+              B.baseUrl,
+              partyPath(partyId),
+              { compositionAction: cut },
+              cookie,
+            );
+            assert.match(said(blocked.html), /did not finish/u);
+            const review = await post(
+              B.baseUrl,
+              form(page.html, `Dismiss ${label}`).action,
+              {
+                ...form(page.html, `Dismiss ${label}`).fields,
+                taskStage: 'dismiss',
+              },
+              cookie,
+            );
+            const confirmed = await post(
+              B.baseUrl,
+              form(review.html, 'Dismiss task').action,
+              {
+                ...form(review.html, 'Dismiss task').fields,
+                taskStage: 'dismissConfirm',
+              },
+              cookie,
+            );
+            assert.match(said(confirmed.html), /was dismissed/u);
+            assert.equal(
+              (
+                await fixture.pool.query(
+                  'SELECT 1 FROM platform.task_journals WHERE record_id = $1',
+                  [partyId],
+                )
+              ).rows.length,
+              0,
+            );
+            const after = await get(B.baseUrl, partyPath(partyId), cookie);
+            assert.doesNotMatch(after.html, /Unfinished task/u);
+            const started = await post(
+              B.baseUrl,
+              partyPath(partyId),
+              { compositionAction: cut },
+              cookie,
+            );
+            assert.doesNotMatch(said(started.html), /did not finish/u);
+          },
+        );
       } finally {
         for (const running of processes) await running.kill();
       }

@@ -1058,6 +1058,106 @@ test(
         );
 
         await t.test(
+          'F1 (BATCH-249G): the first step is in flight on server A; Finish on server B is refused before the door (permission just withdrawn); B leaves the journal; A commits and finishes the Task',
+          async () => {
+            const A = await startErpProcess(
+              databaseUrl(fixture.pool),
+              'order-entry',
+            );
+            processes.push(A);
+            const order = await draft('1');
+            const holder = await fixture.pool.connect();
+            let revoked = false;
+            const boundary = (phase: 'deny' | 'allow') =>
+              fixture.pool.query(
+                `UPDATE platform.current_policy_permission_grants
+                    SET revoked_at = ${phase === 'deny' ? 'transaction_timestamp()' : 'NULL'}
+                  WHERE permission_id = 'northstar.runtime:permission.semantic-operation-boundary'
+                    AND revoked_at IS ${phase === 'deny' ? 'NULL' : 'NOT NULL'}`,
+              );
+            try {
+              await holder.query('SELECT pg_advisory_lock(774496)');
+              // Hold the first step's receipt (written with its business write).
+              await fixture.pool.query(`
+                CREATE OR REPLACE FUNCTION public.tasks_refused_hold_at() RETURNS trigger
+                LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog SET lock_timeout = 0 AS $$
+                BEGIN PERFORM pg_advisory_xact_lock_shared(TG_ARGV[0]::bigint); RETURN NEW; END $$;
+                GRANT EXECUTE ON FUNCTION public.tasks_refused_hold_at() TO PUBLIC;
+                CREATE TRIGGER tasks_refused_hold_post BEFORE INSERT ON platform.semantic_operation_receipts
+                  FOR EACH ROW WHEN (NEW.action_id = '${ns}:operation.sales_order_update')
+                  EXECUTE FUNCTION public.tasks_refused_hold_at('774496');`);
+              const opened = await open(A.baseUrl, order);
+              assert.ok(opened.token, said(opened.started.html));
+              const review = await post(A.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'prepare',
+                ...entries,
+              });
+              const task = taskCookie(review);
+              const confirming = post(A.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+              await waitForWaiters(1, "A's first step");
+              const [held] = await journal(order);
+              assert.ok(held);
+              assert.equal(held.next_run, 0, 'A is not inside its first step');
+              // Finish on B: refused at its gateway, before the first door
+              // (the operation boundary is decided before any door; A is
+              // past all of its decisions).
+              const page = await get(B.baseUrl, orderPath(order), task);
+              const finish = form(page.html, `Finish ${label}`);
+              await boundary('deny');
+              revoked = true;
+              const answer = await post(
+                B.baseUrl,
+                finish.action,
+                { ...finish.fields, taskStage: 'finish' },
+                task,
+              );
+              t.diagnostic(`Finish on B: "${said(answer.html)}"`);
+              assert.doesNotMatch(answer.html, /: done/u);
+              assert.equal(
+                (await journal(order)).length,
+                1,
+                'a resumed session closed the journal while A was inside its first step',
+              );
+              await boundary('allow');
+              revoked = false;
+              // A goes on. Whatever its step's outcome (the withdrawal moved
+              // the policy epoch under its open write), the Task is never
+              // left unfinished without its journal and the record's box.
+              await holder.query('SELECT pg_advisory_unlock(774496)');
+              const done = await confirming;
+              const left = await journal(order);
+              t.diagnostic(
+                `A: "${said(done.html).slice(0, 200)}"; journals left: ${String(left.length)}; receipts: ${String(await receipts(order))}`,
+              );
+              if (new RegExp(`${literal(label)}: done`, 'u').test(done.html))
+                assert.equal(left.length, 0);
+              else {
+                assert.equal(left.length, 1, 'unfinished, with no journal');
+                await fixture.pool.query(
+                  `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+                  [order],
+                );
+                const box = await get(B.baseUrl, orderPath(order), task);
+                assert.match(box.html, dismissButton);
+              }
+            } finally {
+              await holder.query('SELECT pg_advisory_unlock_all()');
+              holder.release();
+              await dropHolds();
+              if (revoked) await boundary('allow');
+              await A.kill();
+            }
+          },
+        );
+
+        await t.test(
           'R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only',
           async () => {
             const { order, token, row } = await refusedSale();

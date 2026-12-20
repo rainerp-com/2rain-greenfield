@@ -372,11 +372,12 @@ export async function createComposedApplicationRuntime(
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
-  const adminPool = new pg.Pool({
-    connectionString: options.databaseUrl,
-    max: 2,
-  });
-  adminPool.on('error', () => undefined);
+  const adminPool = survivePoolClientErrors(
+    new pg.Pool({
+      connectionString: options.databaseUrl,
+      max: 2,
+    }),
+  );
 
   let runtimePool: pg.Pool | undefined;
   let approvalPool: pg.Pool | undefined;
@@ -3282,10 +3283,26 @@ export function rolePool(
   const connection = new URL(databaseUrl);
   connection.username = user;
   connection.password = '';
-  const pool = new pg.Pool({ connectionString: connection.href, max });
-  pool.on('error', () => undefined);
+  const pool = survivePoolClientErrors(
+    new pg.Pool({ connectionString: connection.href, max }),
+  );
   // Counting only: a request's statements reach its work meter (SPEED-1).
   return meterPoolStatements(pool);
+}
+
+/**
+ * BATCH-249G (F6): a backend that ends (a database restart, a terminated
+ * connection) makes pg emit `error` on its client. The pool listens only
+ * while a client is idle; one checked out had no listener, and an unhandled
+ * `error` event ended the process. Every client now has one: the query using
+ * it fails, and the pool drops the client when it is released.
+ */
+export function survivePoolClientErrors(pool: pg.Pool): pg.Pool {
+  pool.on('error', () => undefined);
+  pool.on('connect', (client) => {
+    client.on('error', () => undefined);
+  });
+  return pool;
 }
 
 export async function trustedContext(

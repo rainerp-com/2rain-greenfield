@@ -1050,14 +1050,16 @@ export async function loadSurfaceComposition(
 
 /**
  * BATCH-249D: a Task journal is written only for a plan of two or more runs
- * (TASKS-SURVIVE-3, M6): an action of two or more steps, or one over rows.
- * A record page whose composition has none reads no journal.
+ * (TASKS-SURVIVE-3, M6). BATCH-249G (F2): but one written under an earlier
+ * release survives a design that cut its Task to one step, and starting any
+ * action is checked against the record's unfinished journals; so a record
+ * page with any action reads them and shows the box that clears them. A
+ * record page with no action reads no journal.
  */
 export function journalsCanExist(surface: CompiledSurfaceDefinition): boolean {
   return (
-    surface.composition?.actions.some(
-      (action) => action.steps.length > 1 || Boolean(action.rows),
-    ) ?? false
+    (surface.composition?.actions.length ?? 0) > 0 ||
+    (surface.popupActions?.length ?? 0) > 0
   );
 }
 
@@ -4916,18 +4918,28 @@ async function submitTaskStage(
           };
       }
       // A finished Task's journal is erased at once, in the statement that
-      // records its last run.
+      // records its last run. BATCH-249G (F4): every step committed and was
+      // read back in this request, so a failure of that last write (or a lost
+      // answer) does not undo "done": the page says so, with the receipt, and
+      // the record page's box (Finish finds the receipt) clears what is left.
+      let journalLeft = false;
       if (current.journaled) {
-        await gateways.taskJournal!.write(view, token!, {
-          ...(pendingDone ? { done: pendingDone } : {}),
-          finish: true,
-        });
+        const finishing = pendingDone;
         pendingDone = null;
         current.journaled = false;
+        journalLeft = await gateways
+          .taskJournal!.write(view, token!, {
+            ...(finishing ? { done: finishing } : {}),
+            finish: true,
+          })
+          .then(
+            () => false,
+            () => true,
+          );
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -4964,7 +4976,9 @@ async function submitTaskStage(
       // refusal and writes its receipt with its business write, and no
       // receipt under the first key exists. Anything else stays "unknown"
       // for Finish or Dismiss to resolve.
-      if (current.journaled && current.next === 0) {
+      // BATCH-249G (F1): never on a resumed session -- another server may
+      // still be inside the first door; Dismiss or the sweep resolves it.
+      if (current.journaled && current.next === 0 && !current.resumed) {
         const firstOperation = parsePinnedOperationCatalog(
           view.projections.operation.payload,
         ).find(
@@ -4972,7 +4986,7 @@ async function submitTaskStage(
             candidate.operationId ===
             current.action.steps[current.plan![0]!.step]?.operation.targetId,
         );
-        let nothing = invokedRun === null && !current.resumed;
+        let nothing = invokedRun === null;
         if (
           !nothing &&
           (invokedRun === null || typedRefusal(failure)) &&
