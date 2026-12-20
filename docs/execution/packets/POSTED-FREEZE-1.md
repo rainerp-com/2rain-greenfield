@@ -1,6 +1,7 @@
 # POSTED-FREEZE-1 — once issued or posted, no value it was computed from changes, on any route
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/POSTED-FREEZE-1` from `packet/CALCULATIONS-JOINT-1` at `a4c0c7efd`. Critical: money. No migration, no permission or grant change. MRI = `module-runtime-interpreter.ts`.
 
 ## Today, missing, slice (start)
