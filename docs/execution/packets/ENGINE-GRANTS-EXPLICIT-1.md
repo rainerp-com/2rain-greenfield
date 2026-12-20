@@ -35,7 +35,7 @@ Branch `packet/ENGINE-GRANTS-EXPLICIT-1` from `claude/fix-245` at `b8c587ad3`. T
 ## Gates (this lane, Node 22.23.5 in sandbox; repo pin 22.22.2 not installed)
 
 - typecheck: 0 errors. eslint and prettier on touched files: clean. `regen-shared --check`: current.
-- PostgreSQL, sandbox: engine-grants-explicit 6/6; staff-owner-seat-boundaries 2/2 (parity: table = factories = mirror); learn-guide 1/1; bank-reconciliation-product 6/6; stock-account-setup 2/2; page-budget 1/1; ledger-intercompany-gateway 7/7 (inside the control run). Other suites: see the final message.
+- PostgreSQL, sandbox: engine-grants-explicit 6/6; staff-owner-seat-boundaries 2/2 (parity: table = factories = mirror); learn-guide 1/1; bank-reconciliation-product 6/6; stock-account-setup 2/2; page-budget 1/1; ledger-intercompany-gateway 7/7 (inside the control run); staff-published-assignment 3/3; resource-allocation 16/16; staff-owner-seat-journey 1/1; staff-stock-planning 2/2; ledger-intercompany 11/11; bank-reconciliation 21/21.
 - Unit: learn-tour 8/8, learn-guide 9/9, report-field-bindings 4/4, staff-role-selection 10/10, resource-allocation 23/23, purchasing-definition 57/57. Architecture: test-reachability 23/23, expected-red-live-target 13/13, `expected-red validate` OK.
 - Environmental failures, the same on base `b8c587ad3`: test-lock-observability and repository-hygiene matrix-lock cases (the sandbox runs as root).
 
