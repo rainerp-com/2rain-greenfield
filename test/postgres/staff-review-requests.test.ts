@@ -1,4 +1,4 @@
-// postgres-suite: postgres-staff-drafts (estimate 600 s)
+// postgres-suite: postgres-140 (estimate 600 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
