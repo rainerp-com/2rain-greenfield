@@ -544,6 +544,11 @@
           "file": "test/unit/posting-rule.test.ts",
           "name": "a customer decision never takes a ruled step or touches the posted state (fourth review R1)",
           "expected": "a customer decision on the post step was admitted"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
+          "expected": "the model admitted a linked step on forfeit \\(rule first\\)"
         }
       ]
     },

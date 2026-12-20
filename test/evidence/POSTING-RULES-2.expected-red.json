@@ -16,7 +16,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
-          "expected": "the model admitted a linked step on forfeit (rule first)"
+          "expected": "the model admitted a linked step on forfeit \\(rule first\\)"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
-          "expected": "the linked-step check admitted a step on forfeit (rule first)"
+          "expected": "the linked-step check admitted a step on forfeit \\(rule first\\)"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a deposited cash sale was cancelled (H2 scenario A)"
+          "expected": "a deposited cash sale was cancelled \\(H2 scenario A\\)"
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed cash sale is offered as a receipt (H2 scenario B)"
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed cash sale is offered as a receipt (H2 scenario B)"
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
         }
       ]
     },
@@ -130,7 +130,7 @@
     },
     {
       "name": "prs2-freeze-reads-rules",
-      "claim": "Wrong amount (review M1): the platform freeze reads posting rules, so a posted record's stored formula the kernel does not compare is not recalculated (re-pointed by BATCH-249C: an ended rule no longer holds a record it never posted, the M-3 ruling).",
+      "claim": "Wrong amount (review M1): the platform freeze reads posting rules, so a posted record's stored formula the kernel does not compare is not recalculated (re-pointed by BATCH-249C: an ended rule no longer holds a record it never posted, the M-3 ruling). BATCH-249C fix (review R2): second kill, a line move on a ticket posted under its rule.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "    rules = postedAmountRules(catalog, entityId, ruled.rules);",
       "replacement": "    rules = postedAmountRules(catalog, entityId, []);",
@@ -143,6 +143,11 @@
           "file": "test/postgres/posting-rule-customize-form.test.ts",
           "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
           "expected": "a stored formula of a posted record was recalculated"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)",
+          "expected": "a line move rewrote the stored total of a ticket posted under its rule in force"
         }
       ]
     },

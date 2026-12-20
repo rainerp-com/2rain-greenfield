@@ -1,7 +1,7 @@
 # STAFF-DRAFTS-DESIGN-1 — design: signed-in staff drafting in production, for every Customize kind
 
 Status: BUILT (design only)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Branch `packet/STAFF-DRAFTS-DESIGN-1` from `claude/fix-245` at `b8c587ad3`. Deliverable:
 `docs/execution/designs/STAFF-DRAFTS-DESIGN-1.md` (245 lines). No runtime code, no migration, no
 grant, no test changed.
