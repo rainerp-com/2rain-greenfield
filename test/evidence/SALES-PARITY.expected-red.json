@@ -62,7 +62,7 @@
     },
     {
       "name": "verification-reads-records-through-a-plain-get",
-      "claim": "Release verification reads its probe records through the entity's plain query of each type, never a read-model query of the same type, whose executor its gateway does not register; an order read with its totals therefore cannot stop a release from activating.",
+      "claim": "Release verification reads its probe records through the entity's plain query of each type, never a read-model query of the same type (whose executor its gateway does not register, or whose company scope a probe record cannot supply); a read model of the same type therefore cannot stop a release from activating.",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
       "original": "      if (query.readModel !== undefined) continue;\n",
       "replacement": "",
@@ -74,7 +74,7 @@
         {
           "file": "test/postgres/commercial-totals.test.ts",
           "name": "ruling B: line amounts and order totals are read exactly, half up per line, from each line and charge own frozen figures",
-          "expected": "is not registered in pinned release"
+          "expected": "verification query requires an arranged legal entity"
         }
       ]
     },
