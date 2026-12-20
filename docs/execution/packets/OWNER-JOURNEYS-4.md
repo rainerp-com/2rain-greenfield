@@ -21,11 +21,25 @@ Base `562a73cd3` (origin/packet/OWNER-JOURNEYS-3) merged with `816ec676e` (origi
 
 ## Gates (in lane, sandbox PostgreSQL 16 and Chromium, Node 22.23.5)
 
-GATES-PLACEHOLDER
+- `tsc --noEmit` (5120 MB): 0 errors. ESLint and Prettier on the 22 touched code files: clean. `regen-shared --check`: current. `expected-red validate`: OK (4344 entries, 383 manifests).
+- Unit: `from-blank-debts` 1/1. Integration: `surface-data-binding` 163/163 (goldens regenerated for the three confirmation renders). Architecture: `test-lock-observability` 18/20; the two red cases are its unwritable-lease checks, which cannot be unwritable for root in this sandbox (the edited shard string passes).
+- PostgreSQL, every file added or touched by a journey, at `6e7616481` or its parent: `owner-clicks-purchase` 1/1 (413 s), `owner-clicks-sale` 1/1 (424 s), side by side; `from-blank-purchase` 1/1 (393 s), `from-blank-sale` 1/1 (410 s), side by side.
+- Expected-red: ER-PLACEHOLDER
+- Not run: full CI and any hosted runner (none dispatched); the other PostgreSQL files that use the edited shared helpers (`staff-browser-fixture`, `staff-applied-receipt`, `staff-stored-receipt`, `staff-supply-for-sale`, `staff-issued-invoice`, `staff-worker-process`), e.g. `staff-receipt-payable`, `staff-stock-cycle`; their paths are unchanged unless they pass `pages` or `'page'`, except the fixture's close order and the worker's 90 s wait; Node 22.22.2 (sandbox 22.23.5; no digest test touched).
 
 ## Time (seconds per phase, this sandbox, the two run side by side)
 
-TIME-PLACEHOLDER
+| Phase | purchase | sale |
+|---|---|---|
+| sign-in, reviewer invited and named | 81 | 80 |
+| four designs approved and live | 305 | 313 |
+| clicks: company page | 5 | 7 |
+| clicks: receive | 10 | 11 |
+| clicks: bill / order and ship | 5 | 5 |
+| clicks: payment, invoice, application | 3 | 5 |
+| whole file (wall) | 413 | 424 |
+
+The browser part is 23 s and 28 s. The designs are three quarters of each file, as in the from-blank journeys. At the twice-slower runner speed the shard notes allow, about 14 minutes per file: inside 20 minutes, nothing cut.
 
 ## Test it yourself
 
@@ -52,3 +66,7 @@ TIME-PLACEHOLDER
 - A finished company-page task offers "Back to order" (the label belongs to orders).
 - A drafted customer bill has no name: its list row and page show its short id and "—".
 - Every issued document still offers Issue beside Void (OWNER-JOURNEYS-3 finding, seen on all four).
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "OWNER-JOURNEYS-4", "base": "f718c1e0dec4defff78e481597dd5e762c37f138", "head": "6e761648128484dec837eb3db2f5150ad71571c2", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/app-server.ts", "apps/web/src/surface-runtime.ts", "docs/operations/staff-signin.md", "package.json", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/architecture/test-lock-observability.test.ts", "test/evidence/OWNER-JOURNEYS-2.expected-red.json", "test/evidence/OWNER-JOURNEYS-4.expected-red.json", "test/fixtures/section-blocks-s1/golden-renders.json", "test/helpers/from-blank-debts.ts", "test/helpers/from-blank-journey.ts", "test/helpers/owner-clicks-journey.ts", "test/helpers/owner-clicks.ts", "test/helpers/reachability-producers.ts", "test/helpers/staff-applied-receipt.ts", "test/helpers/staff-browser-fixture.ts", "test/helpers/staff-issued-invoice.ts", "test/helpers/staff-planning-session.ts", "test/helpers/staff-record-pages.ts", "test/helpers/staff-stored-receipt.ts", "test/helpers/staff-supply-for-sale.ts", "test/helpers/staff-worker-process.ts", "test/integration/surface-data-binding.test.ts", "test/postgres/from-blank-sale.test.ts", "test/postgres/owner-clicks-purchase.test.ts", "test/postgres/owner-clicks-sale.test.ts", "test/unit/from-blank-debts.test.ts"], "symbols": [{"path": "test/helpers/owner-clicks.ts", "name": "ownerClicks"}, {"path": "test/helpers/owner-clicks-journey.ts", "name": "assertBrowserOnly"}, {"path": "test/helpers/owner-clicks-journey.ts", "name": "companyTask"}, {"path": "test/helpers/owner-clicks-journey.ts", "name": "clickSupply"}, {"path": "test/helpers/owner-clicks-journey.ts", "name": "stockMovements"}, {"path": "test/helpers/from-blank-debts.ts", "name": "assertDebts"}, {"path": "test/helpers/from-blank-journey.ts", "name": "issueThroughForm"}, {"path": "test/helpers/from-blank-journey.ts", "name": "ISSUE_PREVIEW_COLUMNS"}, {"path": "test/helpers/staff-record-pages.ts", "name": "assertShownRows"}, {"path": "test/helpers/staff-record-pages.ts", "name": "staffPages"}, {"path": "test/helpers/staff-worker-process.ts", "name": "startStaffWorkerProcess"}, {"path": "test/helpers/staff-browser-fixture.ts", "name": "withStaffBrowser"}, {"path": "apps/web/src/app-server.ts", "name": "createSurfaceRuntimeServer"}]}
+```
