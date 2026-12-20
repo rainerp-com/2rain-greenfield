@@ -182,11 +182,10 @@ test('serial plan: exactly the serial cleanup, every record newest first', async
 });
 
 test('a failure stops the hand-out, settles the archives in flight, then surfaces; nothing is retried', async () => {
-  const settled: string[] = [];
+  const started = new Set<string>();
+  const settled = new Set<string>();
   const calls = new Map<string, number>();
-  let failedAt = -1;
-  let surfacedAt = -1;
-  let tick = 0;
+  let atSurface: { started: number; settled: number } | undefined;
   const failure = new Error('MODULE_ARCHIVE_RESTRICTED');
   await assert.rejects(
     archiveInDependencyOrder(
@@ -195,25 +194,26 @@ test('a failure stops the hand-out, settles the archives in flight, then surface
       3,
       async (record) => {
         calls.set(record.id, (calls.get(record.id) ?? 0) + 1);
-        if (record.id === 'y1#12') {
-          failedAt = tick++;
-          throw failure;
-        }
+        started.add(record.id);
+        if (record.id === 'y1#12') throw failure;
         // The archives in flight beside the failure finish later.
         await new Promise((resolve) => setTimeout(resolve, 20));
-        settled.push(record.id);
-        tick++;
+        settled.add(record.id);
       },
     ).catch((error: unknown) => {
-      surfacedAt = tick++;
+      atSurface = { started: started.size, settled: settled.size };
       throw error;
     }),
     (error) => error === failure,
   );
-  assert.ok(failedAt >= 0);
-  assert.ok(settled.length > 0, 'an archive was in flight beside the failure');
+  assert.ok(atSurface);
   assert.ok(
-    surfacedAt > failedAt + settled.length - 1,
+    atSurface.started > 1,
+    'no archive was in flight beside the failure',
+  );
+  assert.equal(
+    atSurface.settled,
+    atSurface.started - 1,
     'the error surfaced before the archives in flight settled',
   );
   assert.ok(

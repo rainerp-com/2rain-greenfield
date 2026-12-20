@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SPEED-3-CLEANUP",
+  "entries": [
+    {
+      "name": "publish-speed-3-parent-before-child",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A release is never passed with a probe parent archived before its live child: the cleanup orders children before parents along every storage relation, and a scheduler that archives a parent first is refused by the archive guard, so verification refuses the release.",
+      "original": "    edge(relation.sourceEntityId, relation.targetEntityId);",
+      "replacement": "    edge(relation.targetEntityId, relation.sourceEntityId);",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "MODULE_ARCHIVE_RESTRICTED"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-drop-one-record",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "No probe record is left live after a verification: every record verification created is handed to the archive exactly once, and a scheduler that drops one leaves a live probe row the PostgreSQL check finds.",
+      "original": "    queues[group]!.push(record);",
+      "replacement": "    if (i !== records.length - 1) queues[group]!.push(record);",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "a live probe row remained after verification"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-settle-before-throw",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A failing archive fails the release only after every archive already in flight has settled, so no archive is still writing when the refusal is reported and cleanup errors keep their order behind the scenario error.",
+      "original": "      if (running > 0) return;",
+      "replacement": "      if (running > 0 && !failed) return;",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "a failure stops the hand-out, settles the archives in flight, then surfaces; nothing is retried",
+          "expected": "the error surfaced before the archives in flight settled"
+        }
+      ]
+    }
+  ]
+}
