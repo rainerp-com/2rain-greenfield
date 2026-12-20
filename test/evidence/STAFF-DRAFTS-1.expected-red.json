@@ -43,7 +43,7 @@
       "claim": "A review is never prepared for an author who no longer holds Customize author when the worker prepares it (review R3, checked in the inserting transaction).",
       "file": "db/migrations/0200_staff_review_requests.sql",
       "original": "  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;\n",
-      "replacement": "  END IF;\n",
+      "replacement": "  ELSIF false THEN refusal := 'GRANT_LOST'; END IF;\n",
       "test": {
         "files": ["test/postgres/staff-review-requests.test.ts"],
         "namePattern": "only the staff worker makes them visible"
