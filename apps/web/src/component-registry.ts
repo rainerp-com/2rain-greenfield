@@ -2634,24 +2634,43 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // own review requests: sent, being prepared, ready for a reviewer,
       // refused and why, or lapsed, with how to send one again.
       const requested = activationGiveUps.filter((entry) => entry.request);
-      const requests = requested.length
-        ? '<section class="panel" role="status" data-review-requests><h2>Your review requests</h2><ul>' +
-          requested
-            .map(
-              (entry) =>
-                `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${escapeHtml(entry.reason)}${
-                  // Review M2: an undecided request can be withdrawn here.
-                  entry.request!.patchId &&
-                  ['REQUESTED', 'PREPARING', 'PREPARED'].includes(
-                    entry.request!.status,
-                  )
-                    ? `<form method="post" action="/?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="${escapeHtml(entry.request!.patchId)}"><button type="submit" class="secondary-action">Withdraw</button></form>`
-                    : ''
-                }</li>`,
-            )
-            .join('') +
-          '</ul></section>'
-        : '';
+      // OWNER-JOURNEYS-5 (ruling 6): while a request waits, the list says
+      // plainly what for and changes by itself (surface-client.ts fetches
+      // this page again), so nobody reloads Customize or Decisions to wait.
+      const waitsFor = (status: string) =>
+        REVIEW_REQUEST_WAITS[status as keyof typeof REVIEW_REQUEST_WAITS];
+      // PREPARED waits for a person on Decisions, not for this list.
+      const requestsWait = requested.some(
+        (entry) =>
+          entry.request!.status !== 'PREPARED' &&
+          waitsFor(entry.request!.status) !== undefined,
+      );
+      // This page was read before the change was sent: the list waits for
+      // the new request and fills itself in (ruling 6).
+      const justSent = outcome === 'submitted';
+      const requests =
+        requested.length || justSent
+          ? `<section class="panel" role="status" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
+            requested
+              .map(
+                (entry) =>
+                  `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${reviewRequestSentence(entry.request!.status, entry.reason)}${
+                    waitsFor(entry.request!.status)
+                      ? ` <span data-review-waiting>Waiting for: ${escapeHtml(waitsFor(entry.request!.status)!)}</span>`
+                      : ''
+                  }${
+                    // Review M2: an undecided request can be withdrawn here.
+                    entry.request!.patchId &&
+                    ['REQUESTED', 'PREPARING', 'PREPARED'].includes(
+                      entry.request!.status,
+                    )
+                      ? `<form method="post" action="/?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="${escapeHtml(entry.request!.patchId)}"><button type="submit" class="secondary-action">Withdraw</button></form>`
+                      : ''
+                  }</li>`,
+              )
+              .join('') +
+            '</ul></section>'
+          : '';
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
       // OWNER-SEAT-3: a platform upgrade the staff worker could not put up
       // for a decision, with the plain reason it recorded.
@@ -5406,7 +5425,7 @@ function renderBooleanControl(
   return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${option('true', 'Yes')}${option('false', 'No')}</select>`;
 }
 
-function renderEnumControl(
+export function renderEnumControl(
   options: readonly CompiledFieldOption[],
   name: string,
   kind: string,
@@ -5425,11 +5444,14 @@ function renderEnumControl(
     return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${chosen.join('')}</select>`;
   }
   const listId = `surface-field-options-${String(index)}`;
+  // OWNER-JOURNEYS-5: a person picks and reads the option's words, never its
+  // id; the form reader maps the words back (`enumChoiceFromWords`).
   const suggestions = options.map(
-    (option) =>
-      `<option value="${escapeHtml(option.optionId)}">${escapeHtml(option.label)}</option>`,
+    (option) => `<option value="${escapeHtml(option.label)}"></option>`,
   );
-  return `<input${kind} name="${name}" value="${renderInputValue(value)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
+  const shown =
+    options.find((option) => option.optionId === value)?.label ?? value;
+  return `<input${kind} name="${name}" value="${renderInputValue(shown)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
 }
 
 /** The kinds a generic form reads as an exact decimal. */
@@ -7123,5 +7145,36 @@ function renderPivotTable(
     '</tbody><tfoot>' +
     foot +
     '</tfoot></table>'
+  );
+}
+
+/**
+ * OWNER-JOURNEYS-5 (ruling 6): what a waiting review request waits for, in
+ * words. The list changes by itself in each of these states but PREPARED,
+ * which waits for a person on Decisions.
+ */
+const REVIEW_REQUEST_WAITS = Object.freeze({
+  REQUESTED:
+    'the staff worker to prepare it for review. This list changes by itself.',
+  PREPARING:
+    'the staff worker to finish preparing it for review. This list changes by itself.',
+  PREPARED: 'an approval on Decisions.',
+  APPROVED: 'the staff worker to make it live. This list changes by itself.',
+} as const);
+
+/**
+ * OWNER-JOURNEYS-5 (ruling 5): a request ready on Decisions links there by
+ * the words "Ready on Decisions" (or "Ready for a reviewer on Decisions").
+ * The link's address is the configured identity origin, set where the staff
+ * session is added (`withStaffSession`); nothing here comes from the request.
+ */
+function reviewRequestSentence(status: string, reason: string): string {
+  const ready = /^(Ready (?:for a reviewer )?on Decisions)(.*)$/su.exec(reason);
+  if (status !== 'PREPARED' || !ready) return escapeHtml(reason);
+  return (
+    '<span data-staff-decisions>' +
+    escapeHtml(ready[1]!) +
+    '</span>' +
+    escapeHtml(ready[2]!)
   );
 }

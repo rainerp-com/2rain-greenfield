@@ -938,9 +938,11 @@ async function handleRequest(
   if (fragment) {
     const site = request.headers['sec-fetch-site'];
     response.setHeader(FRAGMENT_REQUEST_HEADER, 'fragment');
+    // OWNER-JOURNEYS-4: the script reads only the header; an error status
+    // made every ordinary "repeat as the page" answer a browser console error.
     const fallback = () => {
       response.setHeader(`${FRAGMENT_REQUEST_HEADER}-fallback`, 'page');
-      writeHtml(response, { html: '', statusCode: 409 });
+      writeHtml(response, { html: '', statusCode: 200 });
     };
     const origin = request.headers.origin;
     let sameOrigin = site === 'same-origin';
@@ -982,7 +984,7 @@ async function handleRequest(
             `${FRAGMENT_REQUEST_HEADER}-refresh`,
             result.location,
           );
-          writeHtml(response, { html: '', statusCode: 409 });
+          writeHtml(response, { html: '', statusCode: 200 });
         } else if (result.html === '' && result.statusCode === 409) fallback();
         else writeHtml(response, result);
         return;

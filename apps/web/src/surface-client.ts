@@ -50,6 +50,31 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   wide.addEventListener('change', apply);
 })();
 (() => {
+  // OWNER-JOURNEYS-5 (ruling 6): while one of the author's review requests
+  // waits for the staff worker (to prepare it, or to make it live), Customize
+  // fetches this same page again every few seconds and replaces only the
+  // list, so the line changes by itself and nobody reloads to wait. It stops
+  // once nothing waits, after 30 minutes, or on any failed answer.
+  const selector = '[data-review-requests]';
+  if (!document.querySelector(selector + '[data-review-requests-waiting]')) return;
+  const until = Date.now() + 30 * 60 * 1000;
+  const again = () => setTimeout(update, 4000);
+  const update = async () => {
+    const shown = document.querySelector(selector);
+    if (!shown || Date.now() > until) return;
+    let next = null;
+    try {
+      const response = await fetch(location.href, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+      if (!response.ok || response.redirected) return;
+      next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector(selector);
+    } catch { return; }
+    if (!next) return;
+    if (next.innerHTML !== shown.innerHTML) shown.replaceWith(document.importNode(next, true));
+    if (next.hasAttribute('data-review-requests-waiting')) again();
+  };
+  again();
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;

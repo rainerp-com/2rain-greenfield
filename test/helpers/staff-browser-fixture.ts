@@ -1,6 +1,7 @@
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
+import { closeInOrder } from './close-in-order.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
@@ -79,6 +80,11 @@ import {
   startStaffErpProcess,
   type StaffErpProcess,
 } from './staff-erp-process.js';
+import {
+  startDeployedStaffProcess,
+  type DeployedStaffProcess,
+} from './staff-deployed-processes.js';
+import { writeFile } from 'node:fs/promises';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -254,6 +260,15 @@ export async function withStaffBrowser<T>(
     /** OWNER-SEAT-1: no seeded location and no location-create role. */
     blank?: boolean;
     debts?: DebtLedger;
+    /**
+     * OWNER-JOURNEYS-5: the staff ERP and the identity service run as a
+     * deployment runs them, each its own `staff-main.ts` process with its own
+     * database login and the documented settings (the ERP with
+     * STAFF_ERP_DRAFTING=on, so changes that add storage can be sent for
+     * review). The test's listeners only forward requests, unchanged; no
+     * in-process instance, service or draft writer serves a request.
+     */
+    deployed?: true;
     filteredListener?: {
       active: () => boolean;
       policy: Exclude<
@@ -267,6 +282,21 @@ export async function withStaffBrowser<T>(
      * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
      */
     storageReviews?: false;
+    /**
+     * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
+     * a deployment's load balancer must (a Task or a confirmation is held by
+     * the instance that issued it; docs/operations/staff-signin.md). Without
+     * it, the listener alternates instances on each `/` request. A function,
+     * so a test can switch it on after steps that rely on the alternation.
+     */
+    sticky?: () => boolean;
+    /** OWNER-JOURNEYS-4: sees every request the ERP listener receives. */
+    onErpRequest?: (request: {
+      method: string;
+      path: string;
+      userAgent: string;
+      instance: string;
+    }) => void;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -375,6 +405,10 @@ export async function withStaffBrowser<T>(
       }
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
+      // OWNER-JOURNEYS-4: a failing close is reported after every other
+      // close has run (and never hides the journey's own failure).
+      const closeFailures: unknown[] = [];
+      let result: T | undefined;
       const cleanup: Array<() => Promise<unknown>> = [];
       try {
         await promisify(execFile)('openssl', [
@@ -470,7 +504,7 @@ export async function withStaffBrowser<T>(
         cleanup.push(() => idPool.end());
         await assertPilotDatabase(idPool, 'north_star_identity', r);
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
-        id.on('request', identityHandler(identity));
+        if (!options.deployed) id.on('request', identityHandler(identity));
         const rateKey = randomBytes(32);
         // STAFF-DRAFTS-1: each ERP listener drafts through the production
         // drafting service on its own runtime login; the installer-owned
@@ -487,41 +521,57 @@ export async function withStaffBrowser<T>(
             user: 'north_star_activation_verifier',
           });
           cleanup.push(() => verifier.end());
-          const writer = await openCustomizationService({
-            activationKernel: () => {
-              options.beforeSwap?.();
-              return new PostgresReleaseActivationService(verifier, {
-                transaction: withActivationVerifierTransaction,
-              });
-            },
-            acknowledgement: readUnboundPermissionAcknowledgementFor(
-              authoredPath,
-              authored.package.packageId,
-            ),
-            firstPartyAuthored: authored,
-            compiledApplication: compiled,
-            databaseUrl: db('postgres'),
-            tenantSlug: 'staff-browser',
-            migrationsDirectory: 'db/migrations',
-            capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-            providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-            writeInvariants: INVENTORY_WRITE_INVARIANTS,
-          });
-          cleanup.push(() => writer.close());
-          const drafts = await openStaffDraftingService(
-            db('north_star_runtime'),
-            r,
-            {
-              authored,
-              compiled,
+          // OWNER-JOURNEYS-5: the installer-owned writer and the in-process
+          // drafting service open on first use only; a deployed fixture's
+          // journey that never asks for them never opens them.
+          const lazily = <T extends { close(): Promise<unknown> }>(
+            open: () => Promise<T>,
+          ) => {
+            let opened: Promise<T> | undefined;
+            return () =>
+              (opened ??= open().then((value) => {
+                cleanup.push(() => value.close());
+                return value;
+              }));
+          };
+          const openWriter = lazily(() =>
+            openCustomizationService({
+              activationKernel: () => {
+                options.beforeSwap?.();
+                return new PostgresReleaseActivationService(verifier, {
+                  transaction: withActivationVerifierTransaction,
+                });
+              },
               acknowledgement: readUnboundPermissionAcknowledgementFor(
                 authoredPath,
                 authored.package.packageId,
               ),
-            },
-            options.storageReviews === false ? { storageReviews: false } : {},
+              firstPartyAuthored: authored,
+              compiledApplication: compiled,
+              databaseUrl: db('postgres'),
+              tenantSlug: 'staff-browser',
+              migrationsDirectory: 'db/migrations',
+              capabilityOperationExecutorFactories:
+                CAPABILITY_EXECUTOR_FACTORIES,
+              providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+              writeInvariants: INVENTORY_WRITE_INVARIANTS,
+            }),
           );
-          cleanup.push(() => drafts.close());
+          const openDrafts = lazily(() =>
+            openStaffDraftingService(
+              db('north_star_runtime'),
+              r,
+              {
+                authored,
+                compiled,
+                acknowledgement: readUnboundPermissionAcknowledgementFor(
+                  authoredPath,
+                  authored.package.packageId,
+                ),
+              },
+              options.storageReviews === false ? { storageReviews: false } : {},
+            ),
+          );
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
@@ -556,20 +606,36 @@ export async function withStaffBrowser<T>(
           // The staff worker's publishing service, opened as `staff worker`
           // opens it: installer-owned, swap on the verifier login, storage on
           // the checked materializer login.
-          const published = await openStaffPublisher(
-            db('postgres'),
-            r,
-            verifier,
-            {
+          const openPublished = lazily(() =>
+            openStaffPublisher(db('postgres'), r, verifier, {
               authored,
               compiled,
               acknowledgement: readUnboundPermissionAcknowledgementFor(
                 authoredPath,
                 authored.package.packageId,
               ),
-            },
+            }),
           );
-          cleanup.push(() => published.close());
+          // OWNER-JOURNEYS-5: in a deployed fixture these three in-process
+          // services (installer-owned writer, drafting service, publisher)
+          // are never opened; a step that reaches one fails at once.
+          const absent = <T extends object>(what: string) =>
+            new Proxy({} as T, {
+              get: () => {
+                throw new Error(
+                  'a deployed staff fixture opened no in-process ' + what,
+                );
+              },
+            });
+          const writer = options.deployed
+            ? absent<Awaited<ReturnType<typeof openWriter>>>('writer')
+            : await openWriter();
+          const drafts = options.deployed
+            ? absent<Awaited<ReturnType<typeof openDrafts>>>('drafting service')
+            : await openDrafts();
+          const published = options.deployed
+            ? absent<Awaited<ReturnType<typeof openPublished>>>('publisher')
+            : await openPublished();
           const failures: ActivationWorker['failures'] = new Map();
           const staging: NonNullable<ActivationWorker['staging']> = new Map();
           // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
@@ -614,15 +680,17 @@ export async function withStaffBrowser<T>(
               return requested;
             });
           };
-          drafting = {
-            ...drafts.drafting,
-            draftStaffPreview,
-            requestStaffReview: requestAndPrepare,
-            staffReviewWithheld: async (...args) =>
-              review?.offerWithheldReviews
-                ? null
-                : drafts.drafting.staffReviewWithheld(...args),
-          };
+          drafting = options.deployed
+            ? undefined
+            : {
+                ...drafts.drafting,
+                draftStaffPreview,
+                requestStaffReview: requestAndPrepare,
+                staffReviewWithheld: async (...args) =>
+                  review?.offerWithheldReviews
+                    ? null
+                    : drafts.drafting.staffReviewWithheld(...args),
+              };
           review = {
             databaseUrl: db,
             // OWNER-JOURNEYS-2 review M1: an in-process worker pass applies
@@ -699,7 +767,9 @@ export async function withStaffBrowser<T>(
               hosted(() => drafts.drafting.draftStaffPreview(...args)),
             draftByAi: (...args) =>
               hosted(() => drafts.drafting.draftByAi(...args)),
-            drafting: drafts.drafting,
+            get drafting() {
+              return drafts.drafting;
+            },
             prepareRequested,
             prepare: async (...args) => {
               const requested = await requestAndPrepare(...args);
@@ -850,7 +920,60 @@ export async function withStaffBrowser<T>(
               },
             }
           : undefined;
-        for (let i = 0; i < (processes.length ? 0 : filtered ? 3 : 2); i++) {
+        let deployedErp: DeployedStaffProcess | undefined;
+        if (options.deployed) {
+          assert.ok(review && !filtered, 'a deployed fixture drafts alone');
+          assert.ok(
+            !processes.length,
+            'a deployed fixture starts no other ERP process',
+          );
+          await writeFile(join(dir, 'rate'), rateKey, { mode: 0o600 });
+          const settings = {
+            STAFF_TENANT_ID: r.tenantId,
+            STAFF_ENVIRONMENT_ID: r.environmentId,
+            STAFF_ERP_ORIGIN: r.erpOrigin,
+            STAFF_IDENTITY_ORIGIN: r.identityOrigin,
+            STAFF_RP_ID: r.rpId,
+            STAFF_TLS_KEY_FILE: join(dir, 'key'),
+            STAFF_TLS_CERT_FILE: join(dir, 'cert'),
+            STAFF_RATE_KEY_FILE: join(dir, 'rate'),
+          };
+          const identityProcess = await startDeployedStaffProcess({
+            mode: 'identity',
+            host: 'localhost',
+            port: idPort,
+            address: '127.0.0.2',
+            ca: tls.cert,
+            env: {
+              ...settings,
+              STAFF_IDENTITY_DATABASE_URL: db('north_star_identity'),
+            },
+          });
+          cleanup.push(() => identityProcess.stop());
+          id.on('request', identityProcess.forward);
+          deployedErp = await startDeployedStaffProcess({
+            mode: 'erp',
+            host: 'erp.staff.test',
+            port: erpPort,
+            address: '127.0.0.2',
+            ca: tls.cert,
+            env: {
+              ...settings,
+              STAFF_RUNTIME_DATABASE_URL: db('north_star_runtime'),
+              STAFF_APPROVAL_DATABASE_URL: db('north_star_approval_issuer'),
+              STAFF_IDENTITY_CA_FILE: join(dir, 'cert'),
+              // The documented deployment setting (docs/operations/
+              // staff-signin.md): changes that add storage can be reviewed.
+              STAFF_ERP_DRAFTING: 'on',
+            },
+          });
+          cleanup.push(() => deployedErp!.stop());
+        }
+        for (
+          let i = 0;
+          i < (processes.length || deployedErp ? 0 : filtered ? 3 : 2);
+          i++
+        ) {
           const pilot = await createPilotApplication({
             queryPolicyNarrowing:
               i === 2 && filtered ? filtered.policy : 'none',
@@ -868,20 +991,54 @@ export async function withStaffBrowser<T>(
         }
         const [primary, replica, narrowed] = instances;
         let next = 0;
+        // OWNER-JOURNEYS-4: a sticky balancer pins each session cookie to the
+        // instance its first request reached (requests before sign-in, which
+        // carry no session, still alternate).
+        const pinned = new Map<string, number>();
         erp.on('request', (req, res) => {
           if (processes.length) {
+            options.onErpRequest?.({
+              method: req.method ?? '',
+              path: req.url ?? '',
+              userAgent: req.headers['user-agent'] ?? '',
+              instance: String(chosen),
+            });
             res.setHeader('x-test-instance', String(chosen));
             processes[chosen]!.forward(req, res);
             return;
           }
-          if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
-            next = 1 - next;
+          if (deployedErp) {
+            options.onErpRequest?.({
+              method: req.method ?? '',
+              path: req.url ?? '',
+              userAgent: req.headers['user-agent'] ?? '',
+              instance: 'erp process',
+            });
+            deployedErp.forward(req, res);
+            return;
+          }
+          const path = new URL(req.url ?? '/', r.erpOrigin).pathname;
+          const session = options.sticky?.()
+            ? /(?:^|;\s*)__Host-erp-session=([^;]+)/u.exec(
+                req.headers.cookie ?? '',
+              )?.[1]
+            : undefined;
+          if (session && pinned.has(session)) next = pinned.get(session)!;
+          else if (path === '/') next = 1 - next;
+          if (session && !pinned.has(session)) pinned.set(session, next);
           const useNarrowing = filtered?.active();
-          res.setHeader('x-test-instance', useNarrowing ? '2' : String(next));
+          const instance = useNarrowing ? '2' : String(next);
+          options.onErpRequest?.({
+            method: req.method ?? '',
+            path: req.url ?? '',
+            userAgent: req.headers['user-agent'] ?? '',
+            instance,
+          });
+          res.setHeader('x-test-instance', instance);
           const server = useNarrowing ? narrowed! : next ? primary! : replica!;
           server.emit('request', req, res);
         });
-        return await run({
+        result = await run({
           ...(erpControl && { erp: erpControl }),
           realm: r,
           pool,
@@ -896,13 +1053,26 @@ export async function withStaffBrowser<T>(
           ...(review ? { review } : {}),
         });
       } finally {
-        for (const server of services) {
-          server.closeAllConnections();
-          await new Promise<void>((resolve) => server.close(() => resolve()));
-        }
-        for (const close of cleanup) await close();
-        await rm(dir, { recursive: true });
+        // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4, ruling 6): the
+        // listeners, then the worker process and the browsers (registered
+        // last, through onClose), then the rest in reverse order, then the
+        // TLS directory. No step can throw here, so a failing close never
+        // replaces the journey's error; it fails a passing journey below.
+        closeFailures.push(
+          ...(await closeInOrder([
+            ...services.map((server) => async () => {
+              server.closeAllConnections();
+              await new Promise<void>((resolve) =>
+                server.close(() => resolve()),
+              );
+            }),
+            ...cleanup.reverse(),
+            () => rm(dir, { recursive: true }),
+          ])),
+        );
       }
+      if (closeFailures.length) throw closeFailures[0];
+      return result as T;
     },
     LINEAGE_INSTALL_VOLUME,
   );
