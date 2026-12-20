@@ -129,6 +129,12 @@ export async function inviteReviewer(
       });
       provisioned = true;
     }
+    // BATCH-248B: as in reviewerApprovals below, fifteen minutes pass before
+    // each reviewer confirmation (one shared loopback allowance of 30).
+    await pool.query(
+      "UPDATE platform.staff_attempts SET window_start=window_start-interval '15 minutes' WHERE tenant_id=$1 AND environment_id=$2",
+      [tenantId, environmentId],
+    );
     const { proof, digest } = await confirm(page, origin, target);
     // One browser confirmation per design. Exercise the competing proof and
     // post-approval lookup at the same service boundary as approveSubmittedField.
