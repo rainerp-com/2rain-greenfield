@@ -1593,6 +1593,12 @@ function recordCommands(
       (!command.transition ||
         record.values[command.transition.stateFieldId] ===
           command.transition.fromStateId) &&
+      // UI-GAPS-1: a capability move (Issue) follows the same rule, from the
+      // status the page read; a status it did not read leaves the engine to say.
+      (!command.stateGuard ||
+        record.values[command.stateGuard.stateFieldId] === undefined ||
+        record.values[command.stateGuard.stateFieldId] ===
+          command.stateGuard.fromStateId) &&
       !taskOwnsCommand(context, command),
   );
 }
