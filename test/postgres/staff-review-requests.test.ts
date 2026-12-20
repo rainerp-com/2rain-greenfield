@@ -544,6 +544,14 @@ test('signed-in authors request reviews on the runtime login and only the staff 
         ['NOT_REPRODUCIBLE'],
         'the worker trusted a candidate the runtime login admitted',
       );
+      // A refusal the worker decides itself is recorded, not left claimed.
+      assert.deepEqual(
+        (await requests(forgedEvidence.patchId)).map((row) => [
+          row.status,
+          row.refusal_code,
+        ]),
+        [['REFUSED', 'NOT_REPRODUCIBLE']],
+      );
 
       // 10. Storage: an added field. A pass cut between staging storage and
       // inserting the review leaves an orphan; the next pass retires it and

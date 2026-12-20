@@ -3400,6 +3400,14 @@ export class PostgresCustomizationService {
       };
       try {
         const result = await this.#prepareRequest(request, call);
+        // A refusal decided before the inserting function is recorded here;
+        // one the function decided is already recorded (this is then a no-op).
+        if (
+          result !== 'PREPARED' &&
+          result !== 'EXPIRED' &&
+          result !== 'UNCLAIMED'
+        )
+          await mark(result);
         outcomes.push(
           result === 'PREPARED' ||
             result === 'EXPIRED' ||
