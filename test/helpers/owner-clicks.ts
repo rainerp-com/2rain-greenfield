@@ -160,8 +160,7 @@ export function ownerClicks(
   // (a GET asking for text/html) when the owner leaves the page meanwhile:
   // the navigation cuts it, and nobody sees it (BATCH-250B).
   const listRefresh = (request: Request) =>
-    request.method() === 'GET' &&
-    request.headers()['accept'] === 'text/html';
+    request.method() === 'GET' && request.headers()['accept'] === 'text/html';
   const onFailed = (request: Request) => {
     if (
       request.failure()?.errorText === 'net::ERR_ABORTED' &&
