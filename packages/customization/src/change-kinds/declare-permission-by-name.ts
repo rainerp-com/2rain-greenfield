@@ -36,14 +36,14 @@ export const permissionByNameKind = defineChangeKind({
     code: 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
     repairable: false,
     rules: [
-      'Choose the viewing (read) permission of a record type you built; the mark covers every permission of that record type and of its lines (view, add, change, archive, restore, its moves and its bookings view). It is refused when the permission is not listed, is retired, is not the viewing permission of a record type you built (a lines table is covered by its record type), or already has the chosen mark. Only a person who holds every permission an unmark opens may author the unmark.',
+      'Choose the viewing (read) permission of a record type you built; the mark covers every permission of that record type, of its lines and of the stock slip and return types its stock links made (view, add, change, archive, restore, its moves, its bookings view, take from stock and put back). It is refused when the permission is not listed, is retired, is not the viewing permission of a record type you built (a lines table is covered by its record type), or already has the chosen mark. Only a person who holds every permission an unmark opens may author the unmark.',
     ],
   },
   targets: { key: 'permissionByNameOffers', offers: byNameOffers },
   apply: (authored, patch) => applyPermissionByName(authored, patch),
   drafter: {
     input: PermissionByNamePatch,
-    guidance: `Choose who may see and work with a record type you built that not everyone should (pay, cost or private notes). The member names the record type's viewing permission; the mark covers all of its permissions and its lines'. mark byName: ${BY_NAME_SENTENCE} People who already hold a role with all permissions lose them when it goes live. The owner and any role that names a permission keep it. mark all: nobody gains anything when it goes live; a person given a role with all permissions from then on holds them. Only a person who holds every one of those permissions may author mark all. Only listed viewing permissions of record types you built; it never gives anyone a new permission and never changes a role that names the permission.`,
+    guidance: `Choose who may see and work with a record type you built that not everyone should (pay, cost or private notes). The member names the record type's viewing permission; the mark covers all of its permissions, its lines' and those of its stock slips and returns. mark byName: ${BY_NAME_SENTENCE} People who already hold a role with all permissions lose them when it goes live. The owner and any role that names a permission keep it. mark all: nobody gains anything when it goes live; a person given a role with all permissions from then on holds them. Only a person who holds every one of those permissions may author mark all. Only listed viewing permissions of record types you built; it never gives anyone a new permission and never changes a role that names the permission.`,
     examples: [
       {
         kind: 'declarePermissionByName',

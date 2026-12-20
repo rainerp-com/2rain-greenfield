@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-250A",
+  "entries": [
+    {
+      "name": "b250-n1-mark-takes-stock-types",
+      "claim": "LABOUR-COST-1 review N1 (wider grant): a mark on a record type also takes every permission of the stock slip and return types its stock links made, so a full role cannot keep listing which items left stock for a marked record or press Take from stock on its slips.",
+      "file": "packages/customization/src/apply/declare-permission-by-name.ts",
+      "original": "      if (entity !== null) found.push(entity);\n",
+      "replacement": "      if (entity === null) found.push(entity);\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review N1: the mark takes in the stock slip and return types of the marked record type",
+          "expected": "a stock slip or return permission of the marked record type stays held by \"all\""
+        }
+      ]
+    }
+  ]
+}

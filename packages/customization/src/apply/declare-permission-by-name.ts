@@ -26,7 +26,44 @@ function parentOf(authored: Readonly<Json>, entityId: string): string | null {
   return relation ? target(relation.targetEntity) : null;
 }
 
-/** The record type and every lines table under it, at any depth. */
+/**
+ * The stock slip and return record types a line-stock link made for a record
+ * type in `family` (BATCH-250A, LABOUR-COST-1 review N1): they are linked by
+ * reference, not as lines, yet each says which items left stock for which
+ * record, so the mark takes them with their host.
+ */
+function stockTypesOf(
+  authored: Readonly<Json>,
+  family: ReadonlySet<string>,
+): string[] {
+  const operations = list(authored as Json, 'operations');
+  const headerOf = (operationId: unknown) => {
+    const operation = operations.find(
+      (candidate) => candidate.operationId === operationId,
+    );
+    const block = operation?.documentPosting as Json | undefined;
+    const entity = (block?.header as Json | undefined)?.entity;
+    return typeof entity === 'string' ? entity : null;
+  };
+  const found: string[] = [];
+  for (const operation of operations) {
+    if (operation.lifecycle === 'retired') continue;
+    const binding = operation.lineStock as Json | undefined;
+    const host = binding?.host as Json | undefined;
+    if (typeof host?.entity !== 'string' || !family.has(host.entity)) continue;
+    for (const entity of [
+      headerOf((binding?.slip as Json | undefined)?.issueOperation),
+      headerOf((binding?.return as Json | undefined)?.returnOperation),
+    ])
+      if (entity !== null) found.push(entity);
+  }
+  return found;
+}
+
+/**
+ * The record type, every lines table under it at any depth, and the stock
+ * slip and return types its line-stock links made (with their lines).
+ */
 function familyEntities(
   authored: Readonly<Json>,
   header: string,
@@ -42,6 +79,11 @@ function familyEntities(
         !family.has(target(relation.sourceEntity))
       ) {
         family.add(target(relation.sourceEntity));
+        grew = true;
+      }
+    for (const entity of stockTypesOf(authored, family))
+      if (!family.has(entity)) {
+        family.add(entity);
         grew = true;
       }
   }
@@ -68,7 +110,8 @@ function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
  * LABOUR-COST-1 (owner ruling 4): everything a mark covers. Every active
  * owner-built permission on the record type or on any lines table under it:
  * read, create, update, archive, restore, its moves (transitions), its lines'
- * permissions and its bookings view (minted on the record type).
+ * permissions, its bookings view (minted on the record type) and (review N1)
+ * every permission of the stock slip and return types its stock links made.
  */
 export function byNameFamily(authored: Readonly<Json>, anchor: Json): Json[] {
   const entities = familyEntities(authored, target(anchor.resource));
@@ -128,6 +171,21 @@ export function applyPermissionByName(
       'Choose the viewing permission of a record type you built (not of its lines).',
     );
   const family = byNameFamily(authored, permission);
+  const keeper =
+    patch.mark === 'all'
+      ? list(authored, 'permissions').find(
+          (other) =>
+            other !== permission &&
+            other.byNameOnly === true &&
+            isAnchor(authored, other) &&
+            byNameFamily(authored, other).includes(permission),
+        )
+      : undefined;
+  if (keeper)
+    return refusal(
+      'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
+      `“${String(permission.label)}” is given by name only with “${String(keeper.label)}”; give that to every role with all permissions instead.`,
+    );
   const marked = family.every((member) => member.byNameOnly === true);
   const unmarked = family.every((member) => member.byNameOnly !== true);
   if (patch.mark === 'byName' ? marked : unmarked)

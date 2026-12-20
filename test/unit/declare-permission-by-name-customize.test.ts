@@ -23,6 +23,7 @@ import { explicitOnlyPermissions } from '../../packages/canonical-model/src/capa
 import * as customization from '../../packages/customization/src/index.js';
 import { permissionByNameKind } from '../../packages/customization/src/change-kinds/index.js';
 import * as fixture from '../helpers/line-stock-fixture.js';
+import { byNameOffers } from '../../packages/customization/src/apply/declare-permission-by-name.js';
 import { localDemoFullRoleWithheld } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
 type Json = Record<string, unknown>;
@@ -396,4 +397,108 @@ test('the builder form and the AI drafter propose the same member', async () => 
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, built);
+});
+
+// BATCH-250A (LABOUR-COST-1 review N1): the stock slip and return record
+// types a line-stock link makes are linked by reference, not as lines, yet
+// they say which items left stock for which record. The mark takes them with
+// their host, whether the link came before or after the mark, the card lists
+// them, and unmarking the slip alone while its record stays marked is refused.
+test('review N1: the mark takes in the stock slip and return types of the marked record type', () => {
+  const RO_READ = 'northstar.app:permission.custom_repair_order_read';
+  const roMark = {
+    kind: 'declarePermissionByName',
+    permission: RO_READ,
+    mark: 'byName',
+  };
+  const stockTypes = (authored: Json) => {
+    const binding = (authored.operations as Json[]).find((o) => o.lineStock)!
+      .lineStock as Json;
+    const headerOf = (operationId: unknown) =>
+      String(
+        (
+          (
+            (authored.operations as Json[]).find(
+              (o) => o.operationId === operationId,
+            )!.documentPosting as Json
+          ).header as Json
+        ).entity,
+      );
+    return [
+      headerOf((binding.slip as Json).issueOperation),
+      headerOf((binding.return as Json).returnOperation),
+    ];
+  };
+  const lineStockFirst = (() => {
+    const result = fixture.applyChain([
+      fixture.hostChange(),
+      fixture.lineStockMember(),
+      roMark,
+    ]);
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result).slice(0, 300),
+    );
+    return (result as { authored: Json }).authored;
+  })();
+  const [slip, putBack] = stockTypes(lineStockFirst);
+  const slipPermissions = (lineStockFirst.permissions as Json[]).filter(
+    (p) =>
+      p.lifecycle !== 'retired' &&
+      [slip, putBack].includes(String((p.resource as Json).targetId)),
+  );
+  // view, add, change, archive, restore of each, take, put back, and draft.
+  assert.ok(slipPermissions.length >= 8, String(slipPermissions.length));
+  assert.ok(
+    slipPermissions.some((p) => String(p.label).startsWith('Take ')),
+    'no take permission found',
+  );
+  assert.deepEqual(
+    slipPermissions.filter((p) => p.byNameOnly !== true).map((p) => p.label),
+    [],
+    'a stock slip or return permission of the marked record type stays held by "all"',
+  );
+  // Born marked: the link added after the mark gives the same marks.
+  const markFirst = fixture.applyChain([
+    fixture.hostChange(),
+    roMark,
+    fixture.lineStockMember(),
+  ]);
+  assert.equal(markFirst.status, 'applied');
+  assert.deepEqual(
+    markedIds((markFirst as { authored: Json }).authored),
+    markedIds(lineStockFirst),
+    'a stock link added after the mark left its slips with "all"',
+  );
+  // The card's offer lists them.
+  const offer = byNameOffers(
+    (
+      fixture.applyChain([fixture.hostChange(), fixture.lineStockMember()]) as {
+        authored: Json;
+      }
+    ).authored,
+  ).find((o) => o.permissionId === RO_READ)!;
+  assert.ok(
+    offer.covers.some((label) => label.startsWith('Take ')),
+    offer.covers.join(', '),
+  );
+  // The slip type alone cannot be unmarked while its record stays marked.
+  const slipRead = slipPermissions.find((p) => p.action === 'read')!;
+  const refused = fixture.applyChain([
+    fixture.hostChange(),
+    fixture.lineStockMember(),
+    roMark,
+    {
+      kind: 'declarePermissionByName',
+      permission: slipRead.permissionId,
+      mark: 'all',
+    },
+  ]);
+  assert.equal(
+    refused.status,
+    'refused',
+    JSON.stringify(refused).slice(0, 300),
+  );
+  assert.match(JSON.stringify(refused), /is given by name only with/u);
 });
