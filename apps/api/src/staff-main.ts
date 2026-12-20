@@ -207,8 +207,10 @@ async function main() {
           { count: number; reason: string; owner?: string }
         >(),
         waits: new Map<string, number>(),
-        // OWNER-SEAT-3: an upgrade it could not stage is not staged again
-        // until the live application changes (or this process restarts).
+        // OWNER-SEAT-3, as changed by STAFF-APPROVAL-MERGE-1 (review L6): an
+        // upgrade it could not stage is tried again by itself, after a
+        // growing wait of at most 30 minutes (30 minutes once it prepared
+        // storage), or at once when the live application changes.
         staging: new Map(),
         // The deployment may force upgrades off; otherwise the owner's
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).

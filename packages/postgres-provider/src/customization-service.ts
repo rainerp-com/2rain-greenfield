@@ -964,8 +964,20 @@ export function upgradeStagingRetryDelay(
  * compared segment by segment, numerically where both are numbers.
  */
 export function comparePackageVersions(left: string, right: string): number {
-  const a = left.split(/[.+-]/u);
-  const b = right.split(/[.+-]/u);
+  // STAFF-APPROVAL-MERGE-1 (review L3): build metadata never orders, and a
+  // pre-release (1.0.0-rc1) comes before its release (1.0.0).
+  const [leftCore = '', leftPre] = left.split('+')[0]!.split(/-(.*)/su);
+  const [rightCore = '', rightPre] = right.split('+')[0]!.split(/-(.*)/su);
+  const core = compareVersionSegments(leftCore, rightCore);
+  if (core || leftPre === rightPre) return core;
+  if (leftPre === undefined) return 1;
+  if (rightPre === undefined) return -1;
+  return compareVersionSegments(leftPre, rightPre);
+}
+
+function compareVersionSegments(left: string, right: string): number {
+  const a = left.split('.');
+  const b = right.split('.');
   for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
     const x = a[i] ?? '0';
     const y = b[i] ?? '0';
@@ -3928,20 +3940,14 @@ export class PostgresCustomizationService {
     return outcomes;
   }
 
-  /**
-   * Storage staged for a request that will never use it is expired.
-   * `unnamed`: only when no preparation names it (STAFF-APPROVAL-MERGE-1,
-   * OWNER-SEAT-3 path review M4).
-   */
-  async #retireGeneration(generationId: string, unnamed = false) {
+  /** Storage staged for a request that will never use it is expired. */
+  async #retireGeneration(generationId: string) {
     const full = this.#full();
     const context = await this.#context();
     await full.materializerPool.query(
-      `UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'
-        WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.generation_id=$3 AND g.state='PREPARED'
-          AND NOT ($4 AND EXISTS (SELECT FROM platform.release_activation_preparations p
-            WHERE (p.tenant_id,p.environment_id,p.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)))`,
-      [context.tenantId, context.environmentId, generationId, unnamed],
+      `UPDATE north_star_internal.module_storage_generations SET state='EXPIRED'
+        WHERE tenant_id=$1 AND environment_id=$2 AND generation_id=$3 AND state='PREPARED'`,
+      [context.tenantId, context.environmentId, generationId],
     );
   }
 
@@ -4962,10 +4968,22 @@ export class PostgresCustomizationService {
           // retired now, not left to grow one generation per pass. Review
           // M4: an insert that committed and whose reply was lost names it,
           // and that staged decision keeps its storage.
-          if (generationId)
-            await this.#retireGeneration(generationId, true).catch(
-              () => undefined,
-            );
+          if (generationId) {
+            // An unreadable answer counts as named: the next attempt
+            // retires it then if no preparation names it after all.
+            const namedByPreparation = await admin
+              .query(
+                `SELECT 1 FROM platform.release_activation_preparations
+                  WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+                [context.tenantId, context.environmentId, preparationId],
+              )
+              .then(
+                (found) => (found.rowCount ?? 0) > 0,
+                () => true,
+              );
+            if (!namedByPreparation)
+              await this.#retireGeneration(generationId).catch(() => undefined);
+          }
           throw error;
         }
         return { status: 'prepared' as const, preparationId };

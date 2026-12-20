@@ -402,6 +402,9 @@ DECLARE k platform.customization_patches; live platform.active_release_pointers;
       OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
       OR NOT EXISTS (SELECT FROM platform.staff_customize_review_requests o
         WHERE (o.tenant_id,o.environment_id,o.candidate_release_id)=(t,e,k.resulting_release_id) AND o.candidate_admitted)
+      -- Review L1: the evidence the preparation names is the worker's own.
+      OR encode(pr.verification_evidence_digest,'hex') IS DISTINCT FROM (SELECT w.result_set_digest
+        FROM platform.staff_worker_evidence_witness w WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,k.resulting_release_id))
       OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
       OR (rc.generation_id IS NOT NULL AND (rc.generation_id IS DISTINCT FROM q.generation_id OR q.generation_released
         OR NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
@@ -588,6 +591,9 @@ DECLARE u platform.customization_upgrades; live platform.active_release_pointers
     OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
     OR NOT EXISTS (SELECT FROM platform.tenant_release_admissions m
       WHERE (m.tenant_id,m.environment_id,m.release_id)=(t,e,u.candidate_release_id))
+    -- Review L1: the evidence the preparation names is the worker's own.
+    OR encode(pr.verification_evidence_digest,'hex') IS DISTINCT FROM (SELECT w.result_set_digest
+      FROM platform.staff_worker_evidence_witness w WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,u.candidate_release_id))
     OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
     OR (rc.generation_id IS NOT NULL AND NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
         WHERE (g.tenant_id,g.environment_id,g.generation_id,g.preparation_id,g.target_release_id,g.source_release_id)

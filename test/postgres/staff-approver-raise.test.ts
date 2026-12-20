@@ -740,6 +740,25 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         // an empty memory) stages once.
         assert.deepEqual(await review.activations(), []);
         assert.deepEqual(await staged(), []);
+        // STAFF-APPROVAL-MERGE-1 review M4: the first staging's insert
+        // commits and its reply is lost (the seam throws right after the
+        // commit). The staged decision keeps its storage; the next pass finds
+        // it as already staged.
+        const lostReply: Staging[] = [];
+        await review.activations({
+          release,
+          seams: {
+            afterUpgradePreparationInserted: async () => {
+              throw new Error('Connection terminated unexpectedly');
+            },
+          },
+          staging: new Map(),
+          staged: lostReply,
+        });
+        assert.deepEqual(
+          lostReply.map((row) => row.code),
+          ['CUSTOMIZE_UPGRADE_STAGING_FAILED'],
+        );
         assert.deepEqual(await review.activations({ release }), []);
         assert.deepEqual(await review.activations({ release }), []);
         const preparations = await staged();
@@ -749,6 +768,17 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'staging twice gave ' + preparations.length + ' decisions',
         );
         const upgradePrep = preparations[0]!.preparation_id;
+        assert.deepEqual(
+          (
+            await pool.query<{ state: string }>(
+              `SELECT state FROM north_star_internal.module_storage_generations
+                WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+              [tenantId, environmentId, upgradePrep],
+            )
+          ).rows.map((row) => row.state),
+          ['PREPARED'],
+          'a staged upgrade whose reply was lost had its storage retired',
+        );
         // A prepared storage generation: the storage-changing branch.
         assert.equal(preparations[0]!.storage, true, 'no storage was prepared');
         // Staged: the refusal is no longer shown.

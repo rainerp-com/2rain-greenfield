@@ -151,7 +151,9 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       // SESSION_ENDED; the expired generation's column was surplus for every
       // other plan, and the next field was refused STORAGE_REFUSED
       // (CATALOG_DRIFT). Now the refusal is asked before staging.
-      const abandoned = await drafted(field('Abandoned dock note', 'entity.location'));
+      const abandoned = await drafted(
+        field('Abandoned dock note', 'entity.location'),
+      );
       await request(abandoned.patchId);
       await signOut(handle);
       assert.deepEqual(await pass(), ['SESSION_ENDED']);
@@ -178,12 +180,15 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
 
       // 2. A field waits for a decision; a new platform release that adds
       // storage is deployed and its worker drafts and stages the upgrade.
-      // Unchanged code (measured in this lane): the worker staged the
-      // upgrade's storage with no competing plan check, the inserting
-      // function then refused it (another review pending), and the retired
-      // generation's column stayed. Now it is refused before staging, and the
+      // Unchanged code (measured in this lane): the upgrade's own storage
+      // preparation was refused CATALOG_DRIFT (its plan does not account for
+      // the waiting field's prepared columns), nothing was staged, and the
+      // owner read that catalog sentence. Now the competing plan check is
+      // asked before staging and the owner reads the plain reason; the
       // waiting field is approved and goes live.
-      const waiting = await drafted(field('Waiting party note', 'entity.party'));
+      const waiting = await drafted(
+        field('Waiting party note', 'entity.party'),
+      );
       await request(waiting.patchId);
       assert.deepEqual(await pass(), ['PREPARED']);
       const authored = JSON.parse(
@@ -254,7 +259,9 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       // 3. STORAGE-RETIRE-1's case (not fixed here; ruling 3). A refusal
       // that can only land after staging: the author signs out while the
       // worker stages. The column stays, so a different field is refused.
-      const raced = await drafted(field('Raced location note', 'entity.location'));
+      const raced = await drafted(
+        field('Raced location note', 'entity.location'),
+      );
       await request(raced.patchId);
       const racedHandle = handle;
       const opened = await openStaffPublisher(

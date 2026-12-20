@@ -1,7 +1,7 @@
 # STAFF-DRAFTS-1 — signed-in drafting on the ERP's runtime login, reviews prepared by the staff worker
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/STAFF-DRAFTS-1` from `origin/packet/STAFF-DRAFTS-DESIGN-1` at `9afe94553`. Vertical A (P1+P2) of `docs/execution/designs/STAFF-DRAFTS-DESIGN-1.md`, option B with review R1-R6 (design §6 says what was built). Migration 0203 (provisional), shard `postgres-140` (provisional). Stops: none.
+Branch `packet/STAFF-DRAFTS-1` from `origin/packet/STAFF-DRAFTS-DESIGN-1` at `9afe94553`. Vertical A (P1+P2) of `docs/execution/designs/STAFF-DRAFTS-DESIGN-1.md`, option B with review R1-R6 (design §6 says what was built). Migration 0204 (provisional), shard `postgres-140` (provisional). Stops: none.
 
 ## Before / missing / built / left
 - Before: `staff erp` composed no draft screen (`pilot-composition-root.ts:163-200`); only the test fixture drafted, on an installer-derived writer; submit ran in-process and inserted the preparation on runtime (`customization-service.ts:3205-3252` at base); runtime could insert any preparation with a NULL patch id (R1).
@@ -22,7 +22,7 @@ Branch `packet/STAFF-DRAFTS-1` from `origin/packet/STAFF-DRAFTS-DESIGN-1` at `9a
 - Activation re-checks approval/preparation/receipt/admission/storage joins and lineage, not semantic verification: hence R6.
 
 ## Controls (test/evidence/STAFF-DRAFTS-1.expected-red.json, 7 new)
-`runtime-cannot-insert-preparation` (red shows the reviewer reading "Fixes a typo in the invoice footer."), `review-request-author`, `review-request-grant-lost`, `review-request-session-revoked`, `withdrawn-review-offered`, `worker-trusts-runtime-admission`, `drafted-by-another`. Re-pointed, not weakened (the in-process submit they guarded is gone): 13 entries of BUILDER-AI-REVIEW-1, BUILDER-DOCUMENT-1, BUILDER-LINE-REFERENCE-1, BUILDER-PENDING-1, BUILDER-REVIEW-1, BUILDER-SUPPLIER-CONFIRM-1, ROLE-PUBLISH-SIGNED-1 (two claims reworded to the R5 recovery); 5 terms controls moved from 0195 to 0203 (same text). 
+`runtime-cannot-insert-preparation` (red shows the reviewer reading "Fixes a typo in the invoice footer."), `review-request-author`, `review-request-grant-lost`, `review-request-session-revoked`, `withdrawn-review-offered`, `worker-trusts-runtime-admission`, `drafted-by-another`. Re-pointed, not weakened (the in-process submit they guarded is gone): 13 entries of BUILDER-AI-REVIEW-1, BUILDER-DOCUMENT-1, BUILDER-LINE-REFERENCE-1, BUILDER-PENDING-1, BUILDER-REVIEW-1, BUILDER-SUPPLIER-CONFIRM-1, ROLE-PUBLISH-SIGNED-1 (two claims reworded to the R5 recovery); 5 terms controls moved from 0195 to 0204 (same text). 
 
 ## Gates
 typecheck clean (NODE_OPTIONS=--max-old-space-size=5120); eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4167 entries, 371 manifests). Unit/architecture: staff-services, record-state-writers, pilot-identity-boundary 15/15; tenant-completeness 8/8 (request table classified); expected-red-live-target 13/13. PostgreSQL (sandbox, Node 22.23.5; PG 16): `staff-review-requests` 1/1 (440 s, new); `staff-field-preview` 5/5 (cut test rewritten to R5 recovery); `staff-published-assignment` 3/3; `staff-guided-refund-review` 2/2; `staff-supplier-confirm-negatives` 1/1 (step 2 now expects the P2 refusal); `staff-refund-publication` 1/1; `application-grants` 4/4 (two pilot removals added). Schema: the raw sandbox snapshot passes `check:schema`; the committed one keeps the two `attest_booking_approval` overloads in committed order (sandbox collation sorts them apart, as BANK-RECONCILIATION-1 found): regenerate on CI. Controls run with `test/helpers/expected-red.mjs run` (fake-docker PATH), each MUTATION_RED and restored green: 7/7 new, 13/13 re-pointed, 5/5 moved. Declared message changed where a second layer now fires first: `builder-review-author` (the worker's author check), `storage-change-prepared-without-storage` (the 0195 terms hide the field); `supplier-confirm-other-author` points at the draft-time author check.
@@ -36,7 +36,7 @@ typecheck clean (NODE_OPTIONS=--max-old-space-size=5120); eslint and prettier cl
 3. In a pilot deployment: sign in as an author, open a record's Customize, preview and save a field, Send for review. "Sent for review" appears; within seconds (or 30 s) it is on another person's Decisions. The message also says you cannot approve your own change and that, if nobody else can yet, the owner names a reviewer first.
 
 ## Decisions (one line each)
-- Withdrawn requests leave Decisions through one predicate in a copy of the 0195 terms (0203); vertical B builds on 0203.
+- Withdrawn requests leave Decisions through one predicate in a copy of the 0195 terms (0204); vertical B builds on 0204.
 - Change sets are re-admitted by the replay matchers, not by `#admitChange` (their members carry server IDs).
 - Role delegation at preparation is SQL only (the TS pre-check was dropped so the control is single-point).
 - The "no reviewer yet" sentence is static on the sent message; the per-request `reviewer_available` read exists for B's screen.
