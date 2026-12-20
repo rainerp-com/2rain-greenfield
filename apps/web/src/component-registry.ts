@@ -2645,6 +2645,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           entry.request!.status !== 'PREPARED' &&
           waitsFor(entry.request!.status) !== undefined,
       );
+      // BATCH-250B: a request ready on Decisions waits for a person, who may
+      // approve it in another page and come back before the staff worker has
+      // applied the approval; the list then watches at a slower pace.
+      const requestsWatch = requested.some(
+        (entry) => entry.request!.status === 'PREPARED',
+      );
       // This page was read before the change was sent: the list waits for
       // the new request and fills itself in (ruling 6).
       const justSent = outcome === 'submitted';
@@ -2653,7 +2659,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? // BATCH-250B (review R8): the section is not itself a live
             // region; the script announces one short sentence per change in
             // its own status line, and replaces only the list, keeping focus.
-            `<section class="panel" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
+            `<section class="panel" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
             requested
               .map(
                 (entry) =>

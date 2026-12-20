@@ -27,6 +27,7 @@ const first = page(true, [
   line(B, 'APPROVED', 'Approved.', 'the staff worker to make it live.'),
 ]);
 
+let firstPage = first;
 async function serve(answers: (() => { status: number; html: string })[]) {
   let served = 0;
   const server = createServer((request, response) => {
@@ -37,7 +38,7 @@ async function serve(answers: (() => { status: number; html: string })[]) {
     }
     const answer =
       served === 0
-        ? { status: 200, html: first }
+        ? { status: 200, html: firstPage }
         : (answers.shift()?.() ?? { status: 503, html: '' });
     served++;
     response.writeHead(answer.status, {
@@ -148,7 +149,44 @@ test('the request list retries a failed answer, keeps focus, announces once, and
       server.closeAllConnections();
       server.close();
     }
-    // 2. Every answer fails: five tries again, then the sentence, then quiet.
+    // 2. A line ready on Decisions waits for a person: the list watches at
+    // 15 s, not 4, and changes once the approval was applied elsewhere.
+    {
+      const ready = page(false, [
+        line(A, 'PREPARED', 'Ready on Decisions.', 'an approval on Decisions.'),
+      ]).replace(
+        'data-review-requests>',
+        'data-review-requests data-review-requests-watching>',
+      );
+      const approved = page(true, [
+        line(A, 'APPROVED', 'Approved.', 'the staff worker to make it live.'),
+      ]);
+      const { server, url, served } = await serve([
+        () => ({ status: 200, html: approved }),
+      ]);
+      firstPage = ready;
+      const p = await browser.newPage();
+      await p.clock.install();
+      await p.goto(url);
+      await p.clock.runFor(4000);
+      await delay(300);
+      assert.equal(served(), 1, 'a line waiting for a person fetched at 4 s');
+      await tick(p, 11_000, served);
+      assert.equal(served(), 2);
+      assert.match(await read(p, 'li'), /Approved\./u);
+      assert.equal(
+        await p.evaluate(() =>
+          document
+            .querySelector('[data-review-requests]')!
+            .hasAttribute('data-review-requests-waiting'),
+        ),
+        true,
+      );
+      server.closeAllConnections();
+      server.close();
+      firstPage = first;
+    }
+    // 3. Every answer fails: five tries again, then the sentence, then quiet.
     {
       const { server, url, served } = await serve([]);
       const p = await browser.newPage();

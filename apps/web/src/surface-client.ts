@@ -62,8 +62,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // keyboard focus on a line's control returns to the same control of the
   // same line; one short sentence per changed line is announced in the
   // section's own status line; nothing is fetched while the tab is hidden.
+  // BATCH-250B: a line ready on Decisions (waiting for a person, who may
+  // approve in another page) is watched every 15 seconds instead of 4.
   const selector = '[data-review-requests]';
-  if (!document.querySelector(selector + '[data-review-requests-waiting]')) return;
+  if (!document.querySelector(selector + '[data-review-requests-waiting], ' + selector + '[data-review-requests-watching]')) return;
+  const pace = () => (document.querySelector(selector + '[data-review-requests-waiting]') ? 4000 : 15000);
   const until = Date.now() + 30 * 60 * 1000;
   const retries = 5;
   let failed = 0;
@@ -93,7 +96,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     if (!next) {
       failed += 1;
       if (failed > retries) { stop(shown); return; }
-      again(4000 * failed);
+      again(Math.max(pace(), 4000 * failed));
       return;
     }
     failed = 0;
@@ -120,10 +123,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const spoken = (line) => { const copy = line.cloneNode(true); copy.querySelectorAll('form, button').forEach((one) => one.remove()); return copy.textContent.replace(/\s+/g, ' ').trim(); };
       if (status && changed.length) status.textContent = changed.map(spoken).join(' ');
     }
-    if (next.hasAttribute('data-review-requests-waiting')) again(4000);
-    else shown.removeAttribute('data-review-requests-waiting');
+    for (const mark of ['data-review-requests-waiting', 'data-review-requests-watching'])
+      shown.toggleAttribute(mark, next.hasAttribute(mark));
+    if (next.hasAttribute('data-review-requests-waiting') || next.hasAttribute('data-review-requests-watching')) again(pace());
   };
-  again(4000);
+  again(pace());
 })();
 (() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {

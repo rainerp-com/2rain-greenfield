@@ -405,7 +405,7 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
           ],
         );
         o.assertClean('during the sale');
-        assertBrowserOnly(requests, o.takeRequests());
+        assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();
       },
       {

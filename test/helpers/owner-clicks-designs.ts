@@ -362,8 +362,8 @@ export async function approveOnDecisions(
  * The owner sees the design live, waiting where the product says to wait
  * (BATCH-250B, review R4): back from Decisions on home (typed, as home is),
  * then Customize the owner's way, where the design's request line changes by
- * itself (nothing is reloaded) from "Waiting for: the staff worker to make
- * it live" to the Live sentence, read word for word (review R3). Then the
+ * itself (nothing is reloaded), through "Waiting for: the staff worker to
+ * make it live", to the Live sentence, read word for word (review R3). Then the
  * record type's entry is in the sidebar.
  */
 export async function waitUntilLive(
@@ -377,9 +377,11 @@ export async function waitUntilLive(
   for (const deadline = Date.now() + 120_000; ;) {
     line = await o.requestLine(title);
     if (/^\S.*?: Live: /u.test(line ?? '')) break;
+    // Just after the approval the staff worker may not have applied it yet:
+    // the line still reads ready on Decisions, and is watched (15 s).
     assert.match(
       line ?? '',
-      /Waiting for: the staff worker to make it live\./u,
+      /Waiting for: (?:the staff worker to make it live|an approval on Decisions)\./u,
       title + ': approved; its request line says: ' + line,
     );
     assert.ok(

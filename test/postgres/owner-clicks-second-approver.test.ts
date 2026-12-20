@@ -177,10 +177,11 @@ test('with a second approver chosen by name, the owner’s design is approved by
         assert.deepEqual(rows, [{ name: 'Sam Second', own: null }]);
         o.assertClean('for the owner');
         theirs.assertClean('for the second approver');
-        assertBrowserOnly(requests, [
-          ...o.takeRequests(),
-          ...theirs.takeRequests(),
-        ]);
+        assertBrowserOnly(
+          requests,
+          [...o.takeRequests(), ...theirs.takeRequests()],
+          [...o.aborted(), ...theirs.aborted()],
+        );
         o.stop();
         theirs.stop();
       },

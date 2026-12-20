@@ -156,11 +156,17 @@ export function ownerClicks(
   // search the editor drops because a newer one replaced it is expected.
   let fastStep = false;
   const aborted: string[] = [];
+  // So is the request list's own background fetch of the Customize page
+  // (a GET asking for text/html) when the owner leaves the page meanwhile:
+  // the navigation cuts it, and nobody sees it (BATCH-250B).
+  const listRefresh = (request: Request) =>
+    request.method() === 'GET' &&
+    request.headers()['accept'] === 'text/html';
   const onFailed = (request: Request) => {
     if (
-      fastStep &&
       request.failure()?.errorText === 'net::ERR_ABORTED' &&
-      ['fetch', 'xhr'].includes(request.resourceType())
+      ['fetch', 'xhr'].includes(request.resourceType()) &&
+      (fastStep || listRefresh(request))
     ) {
       const url = new URL(request.url());
       aborted.push(request.method() + ' ' + url.pathname + url.search);
@@ -767,7 +773,10 @@ export function ownerClicks(
         fastStep = false;
       }
     },
-    /** Searches the editor dropped during a fast pick (method + path). */
+    /**
+     * Searches the editor dropped during a fast pick, and the request list's
+     * background fetches a navigation cut (method + path).
+     */
     aborted() {
       return [...aborted];
     },

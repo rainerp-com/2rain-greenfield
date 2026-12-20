@@ -4489,8 +4489,10 @@ test('a waiting review request says what for, links to Decisions and changes by 
       'PREPARED',
       'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.',
     );
-    // Waiting for a person: the list does not fetch itself again.
+    // Waiting for a person: the list does not fetch itself every 4 s; it
+    // watches at 15 s (BATCH-250B), for an approval given in another page.
     assert.doesNotMatch(ready, /data-review-requests-waiting/u);
+    assert.match(ready, /data-review-requests data-review-requests-watching>/u);
     assert.match(
       ready,
       /<span data-staff-decisions>Ready on Decisions<\/span>\. You are the only person/u,

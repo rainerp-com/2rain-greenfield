@@ -2,36 +2,44 @@
 
 Status: STOP (draft; numbers not yet in)
 CI tier: pending full
-Base `origin/packet/BATCH-249` `12dfe062d`; merges `origin/packet/OWNER-JOURNEYS-5` `9b4b1e110` (with -3, -4) in one commit. No migration, no permission or grant, no Critical file edited, no workflow dispatched.
+Base `origin/packet/BATCH-249` `12dfe062d`; `origin/packet/OWNER-JOURNEYS-5` `9b4b1e110` (with -3, -4) merged in one commit (`ebf9d4ef2`). No migration, no permission or grant, no Critical file edited, no workflow dispatched.
 
-**Start.** Exists: the click journeys (`test/postgres/owner-clicks-*.test.ts`, deployed `staff-main.ts` processes), the change title (`change-title.ts`), the self-changing request list (`surface-client.ts`), Decisions titles (`staff-identity.ts`), the stock pages ("Stock by item", "Inventory value") and the company's reports ("Trial balance", `record-inquiries.ts`). Missing: the review's R2-R10 and the owed OJ-4 items. Slice: fixes only, each with a test; on-screen books and stock in both journeys. Follow-ups listed under Gaps.
+**Start.** Exists: the click journeys on the deployed `staff-main.ts` processes (`test/postgres/owner-clicks-*.test.ts`), the change title (`change-title.ts`), the self-changing request list (`surface-client.ts`), Decisions titles (`staff-identity.ts`), the stock pages "Stock by item" and "Inventory value", and the company page's reports ("Trial balance", `record-inquiries.ts`). Missing: review R2-R10 and the owed OJ-4 items. Slice: those fixes, each with a test; the journeys end by reading stock and books on the product's pages. Listed follow-ups: under Gaps.
 
 ## Claims (word for word)
 
-1. **Purchase** (`owner-clicks-purchase`): TBD
-2. **Sale** (`owner-clicks-sale`): TBD
+1. **Purchase** (`owner-clicks-purchase`): "An automated test, acting as the owner in a real browser, built and ran a purchase alone by clicking only. Three hosting steps came first: the hosting company installed the company, invited the owner and switched on drafting of storage changes (STAFF_ERP_DRAFTING=on; the operations page recommends no-storage until STORAGE-RETIRE-2 lands). Against the staff ERP, identity and worker processes started from `staff-main.ts` with their own database logins, the owner clicked the first warehouse; designed on Customize the source request, the arrival, the supplier bill and the supplier payment 'Outgoing funds'; sent each for review, followed 'Ready on Decisions' from its request line, read there that they approve their own change as the only person who can approve, approved it (passkey), and watched its request line on Customize change by itself to 'Live: approved by you, its author, …'. Then books, chart, stock accounting, two products and a supplier; a request for 5 at CAD 7, an arrival of 5 received at CAD 4, the bill SB-000001 for CAD 20 issued and the payment OUT-000001 of CAD 20 applied. On the product's pages the owner then read 5 on hand and a balanced trial balance: Inventory CAD 20.00 debit, Cash on hand CAD 20.00 credit. Checked in the database: the same stock and books, nothing owed, both documents settled, the four approvals the owner's own. One server process; no sales tax."
+2. **Sale** (`owner-clicks-sale`): "An automated test, acting as the owner in a real browser, built and ran a sale alone by clicking only, after the same three hosting steps: the hosting company installed the company, invited the owner and switched on drafting of storage changes (STAFF_ERP_DRAFTING=on; the operations page recommends no-storage until STORAGE-RETIRE-2 lands). Same processes, design flow (order with Quote and Charge, stock issue at moving average cost, Batch size limit and customer invoice; customer receipt; source request; priced arrival), own approvals and limits; 10 received at CAD 2.50, an order for 6 shipped at CAD 15 cost, the invoice CB-000001 for CAD 33.06 and the customer's payment RC-000001 applied. On the product's pages the owner read 4 on hand and a balanced trial balance: Revenue CAD 33.06, Cost of sales CAD 15.00, Undeposited funds CAD 33.06, Inventory CAD 10.00, Accrued liabilities CAD 25.00 credit. Checked in the database: the same; nothing owed by the customer; left over, CAD 25 of goods received from the supplier and not yet billed; the four approvals the owner's own."
 
 ## Review findings -> what changed
 
-- R1: both claims and both test headers name three hosting steps with the clause; default and operations page unchanged.
-- R2: TBD
-- R3: TBD
-- R4/F4: TBD
-- R5: TBD
-- R6: P1 TBD; W2 TBD; C1 TBD; fast pick TBD; shards TBD.
-- R7: TBD. R8: TBD. R9: TBD. R10: TBD.
+- R1: the clause in both claims and both test headers; default and operations page unchanged.
+- R2: the sale says what is left over (CAD 25 received, not billed), read on the trial balance and in the database.
+- R3: `approveOnDecisions` reads the own-approval note and its help line word for word; `waitUntilLive` reads the Live line word for word; `assertOwnApprovals` reads four `release_approvals` rows, the owner's name (alone on Staff), reason `sole-owner` (purchase and sale).
+- R4/F4: cause NOT found. `customize-release-switch` opens Customize in four loops against the deployed ERP and worker processes across two go-lives (TBD runs); plus the in-process loop (1 run); no 404 in any. The list now retries a failed answer up to five times (pauses 4-20 s), then says "This list stopped changing by itself after the server did not answer. Reload the page to see the latest." The journeys wait on Customize again (each go-live; the list's own fetches are watched, a 404 fails them).
+- R5: 20 s for every step again; only Save draft on Customize passes `COMPILE_WAIT` (60 s): measured TBD, every other step at most TBD.
+- R6: P1 a thrown fragment answers 500 with the fallback header (catch only; integration test); W2 sentence corrected in `from-blank-debts.ts` and both from-blank tests; C1 control `purchase-click-page-4xx`; a fast pick (`chooseFast`: typed and clicked without waiting, two products named Seal…, aborted searches allowed in that step only) in the purchase; shards 171-175 on the files' first lines.
+- R7: every created record type named (three, then "and N more"), other changes counted: "Outgoing funds and Allocate funds: new record types and 7 more changes". R8: only the `<ul>` is replaced, focus returns to the same control of the same line, one sentence per changed line in a separate status line (the section is no live region), nothing fetched while hidden. R9: Decisions titles read after the listing committed, each in its own transaction, at most 16 per listing; the database listing (`staff_review_choices`, 0208) still holds its own share lock across its up-to-64 terms reads (needs a migration: Gaps). R10: renamed `purchase-click-retired-step-recorded`, with what it proves.
 
-## Gates
+## Gates (sandbox PostgreSQL 16, Chromium, Node 22.23.5)
+
+TBD
+
+## Controls (`BATCH-250B.expected-red.json`; re-pointed: OJ-5 `change-title-record-type-first`, OJ-4 R10)
 
 TBD
 
-## Controls (`BATCH-250B.expected-red.json`, re-pointed OJ-4/OJ-5 entries)
+## Gaps (missing generic blocks, listed)
 
-TBD
+- "Inventory value" shows the quantity but no cost for stock received on an owner-built record type (Known value 0.00, the units "unvalued"); the stock value is checked in the database only.
+- `staff_review_choices` keeps a share lock on the release pointer across its own terms reads (pre-existing, 0208); a migration would read each in a rolled-back block.
+- F4's cause; the hidden-tab pause has no test.
 
 ## Test it yourself
 
-TBD
+1. Install PostgreSQL as the lane brief says, then `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/owner-clicks-purchase.test.ts` (about 9 minutes): `ok 1`, `books on screen` with On hand 5 and the trial balance, `slowest steps`, and `debts` with the two hosting steps.
+2. Same for `owner-clicks-sale.test.ts` (10 minutes): the trial balance shows 2400 Accrued liabilities 25.00 credit.
+3. `node --import tsx --test test/integration/review-request-list-browser.test.ts` (5 seconds): the list retries, keeps focus and then says it stopped.
 
 ## Decisions
 
