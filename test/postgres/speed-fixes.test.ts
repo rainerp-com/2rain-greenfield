@@ -350,6 +350,11 @@ test(
       // before the withdrawal, so its write commits -- as today, where the
       // last decision committed before the door began. The next invocation
       // (the next step) reads the grants again and is refused.
+      // The failed Confirm above left its Task unfinished on this order.
+      await fixture.pool.query(
+        'DELETE FROM platform.task_journals WHERE record_id = $1',
+        [scenario.truck.recordId],
+      );
       const third = await prepareReceipt('PS-WITHDRAWN');
       await fixture.pool.query(`
         CREATE FUNCTION public.revoke_line_create() RETURNS trigger
