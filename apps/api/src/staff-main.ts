@@ -202,6 +202,9 @@ async function main() {
           { count: number; reason: string; owner?: string }
         >(),
         waits: new Map<string, number>(),
+        // OWNER-SEAT-3: an upgrade it could not stage is not staged again
+        // until the live application changes (or this process restarts).
+        staging: new Map(),
         // The deployment may force upgrades off; otherwise the owner's
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).
         upgrades: upgrades === 'activate',
@@ -218,6 +221,17 @@ async function main() {
             process.stderr.write(
               'STAFF_ACTIVATION_' +
                 outcome.status +
+                ' ' +
+                JSON.stringify(outcome) +
+                '\n',
+            );
+        // OWNER-SEAT-3: so does an upgrade that could not be staged (the
+        // owner also reads it on Customize).
+        for (const outcome of result.staged as { status?: string }[])
+          if (outcome.status !== 'prepared')
+            process.stderr.write(
+              'STAFF_UPGRADE_STAGING_' +
+                String(outcome.status).toUpperCase() +
                 ' ' +
                 JSON.stringify(outcome) +
                 '\n',

@@ -336,6 +336,8 @@ export type SurfaceDataRenderState =
           readonly failures: number;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -2566,8 +2568,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // to make live, with its reason, until something else goes live.
       // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
       // a link to the owner's go-live setting.
-      const stopped = activationGiveUps.filter((entry) => !entry.waiting);
+      const stopped = activationGiveUps.filter(
+        (entry) => !entry.waiting && !entry.staging,
+      );
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
+      // OWNER-SEAT-3: a platform upgrade the staff worker could not put up
+      // for a decision, with the plain reason it recorded.
+      const staging = activationGiveUps.filter((entry) => entry.staging);
+      const notReady = staging.length
+        ? '<section class="panel" role="alert" data-upgrade-staging-refused><h2>A platform upgrade is not ready for a decision</h2>' +
+          staging
+            .map((entry) => `<p>${escapeHtml(entry.reason)}</p>`)
+            .join('') +
+          '</section>'
+        : '';
       const stillWaiting = waiting.length
         ? '<section class="panel" role="alert" data-activation-waiting><h2>An approved change is waiting to go live</h2>' +
           waiting
@@ -2590,7 +2604,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
-      const notices = givenUp + stillWaiting + settings;
+      const notices = givenUp + stillWaiting + notReady + settings;
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'

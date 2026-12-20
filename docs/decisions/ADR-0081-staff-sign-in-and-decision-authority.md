@@ -474,3 +474,39 @@ owner; the decision path does not.
 
 Rejected: loosening the maker check for the owner or for upgrades; letting replayed patches stop
 counting as authored; an operator-created second approver at each platform release.
+
+## Amendment 2026-12-20 — the raise takes effect; the worker stages upgrades (accepted)
+
+**Status: accepted. Orchestrator charter, 2026-12-20 (packet OWNER-SEAT-3).**
+
+Correction to the amendment above: "a design reviewer may be raised to a full approver" never
+took effect. Its consume wrote an eligibility event equal to the current one, the approver policy
+trigger (0005) refused it, the decision rolled back and the owner saw "Confirmed". And "nothing
+in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held only in a test.
+
+- **The raise is its own event.** The trigger admits exactly one unchanged event: eligible=true
+  over a design-review-only eligibility whose authority is this tenant's `approver appoint`
+  proof naming that person (migration 0201). It bumps the approver policy version like every
+  event. Every other unchanged event is still refused. Lowering a full approver to design
+  reviewer is refused before signing: remove first, then name them design reviewer.
+- **A refused owner-seat decision says so.** A `reviewer`/`approver` decision the verifier
+  refuses is a terminal receipt (`not-applied`, with its reason), never retried; the decisions
+  screen reads "Not applied, because …".
+- **The worker stages upgrades.** Each staff worker pass stages every drafted upgrade of the live
+  release onto the worker's own first-party release through `prepareUpgradeReview`, which returns
+  the existing preparation for the same upgrade, pointer and fence. No new login or grant.
+- **Terms.** The appointment counts in every company and environment of the account; it unlocks
+  releases, upgrades, designs, workflow approval steps and workflow retry or cancel, each only
+  for another person's work; naming or removing any approver voids approvals stored but not yet
+  live. Corrected in review: releases, upgrades and designs need a staff role for all companies;
+  with a role for one company only, a full approver still retries or cancels that company's
+  workflows and decides its workflow approval steps (owner ruling: keep the behaviour, state it).
+  A removal takes effect when the staff worker next applies decisions (every 30 seconds by
+  default), not at the moment of confirming; until then the person can still approve.
+- **Review fixes.** The people list shows each person's Staff ID (names are not unique), lists
+  people after every pending decision, says when more than 50 match, pages and searches by name.
+  An upgrade the worker cannot stage is remembered for that upgrade and live pointer, fence and
+  release (no storage prepared again each pass) and shown on the owner's Customize page; the
+  storage login is fully checked before staging; a worker whose release was recorded before the
+  live base never stages the downgrade. Staging also runs under `STAFF_WORKER_UPGRADES=hold`
+  (owner ruling: hold means "do not go live", not "do not prepare"; it prepares inert storage).
