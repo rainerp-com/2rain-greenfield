@@ -225,9 +225,11 @@ function lineTableDifferences(
   incoming: Extract<Member, { kind: 'addLineTable' }>,
   existing: Extract<Member, { kind: 'addLineTable' }>,
 ): string[] {
-  const { entity: _a, ...a } = incoming as Json;
-  const { entity: _b, ...b } = existing as Json;
-  return canonicalize(a) === canonicalize(b) ? [] : ['fields'];
+  const strip = (m: Json) =>
+    canonicalize(
+      Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'entity')),
+    );
+  return strip(incoming as Json) === strip(existing as Json) ? [] : ['fields'];
 }
 
 /** Deep-map every string of a member. */
@@ -619,7 +621,9 @@ function planExisting(
     const same =
       target.fields.find((f) => slug(f.field.label) === slug(name)) ??
       (index === 0 ? target.fields[0] : undefined);
-    const { required: _r, ...asAdded } = field;
+    const asAdded = Object.fromEntries(
+      Object.entries(field).filter(([k]) => k !== 'required'),
+    ) as CustomField;
     const add = (label: string) => {
       emitted.push({
         kind: 'addField',
@@ -957,8 +961,9 @@ function swapLocal(ns: string, from: string, to: string) {
 /** A rule as recorded, for comparison: recorded-only pins removed. */
 function comparable(member: Member): string {
   const prepared = preparePatchForRecording(member) as Json;
-  const { shape: _shape, ...rest } = prepared;
-  return canonicalize(rest);
+  return canonicalize(
+    Object.fromEntries(Object.entries(prepared).filter(([k]) => k !== 'shape')),
+  );
 }
 
 /**
