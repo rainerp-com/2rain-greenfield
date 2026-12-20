@@ -199,6 +199,11 @@ export interface SemanticRecordDto {
          * record its record, or a held journal). Absent before 0202.
          */
         readonly partsNotIncluded?: number;
+        /**
+         * COST-OBJECT-SOURCES-2: put backs of a take whose cost is in these
+         * figures, themselves waiting to post (held). Absent before 0201.
+         */
+        readonly putBacksWaiting?: number;
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;

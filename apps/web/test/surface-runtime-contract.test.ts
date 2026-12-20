@@ -917,6 +917,30 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
       subject: 'LINE_STOCK_DRAFT_REFUSED',
     },
   );
+  // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): the take whose record
+  // cannot carry its cost reaches the page in its own plain words.
+  assert.deepEqual(
+    operationMessageRef(
+      new InventoryPostingError(
+        'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+        'The record this stock was taken for is archived.',
+        { reason: 'costRecordUnavailable' },
+      ),
+    ),
+    {
+      code: 'OPERATION_COST_RECORD_UNAVAILABLE',
+      subject: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+    },
+  );
+  assert.deepEqual(
+    operationMessageRef(
+      new InventoryPostingError('INVENTORY_STOCK_ACCOUNTING_REFUSED', 'other'),
+    ),
+    {
+      code: 'OPERATION_REFUSED',
+      subject: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+    },
+  );
 });
 
 test('closed registry returns diagnostics for unknown and failing components', async () => {
@@ -2932,7 +2956,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
   // Staff draft saving distinguishes the first save from reuse.
   // Sending a saved field to a separate reviewer has its own receipt.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 67);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 68);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

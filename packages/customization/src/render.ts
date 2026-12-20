@@ -2797,12 +2797,12 @@ function lineStockSentences(
     }
     if (
       block?.bindingVersion !== 'documentStock/v3' ||
-      block.effect !== 'issue' ||
-      (from.operations ?? []).some(
-        (o) => o.operationId === operation.operationId,
-      )
+      block.effect !== 'issue'
     )
       continue;
+    const before = (from.operations ?? []).find(
+      (o) => o.operationId === operation.operationId,
+    );
     const slip = String((block.header as Json).entity);
     const take = lineStockDraftOf(to, slip);
     if (!take) continue;
@@ -2813,6 +2813,18 @@ function lineStockSentences(
     const host = String(
       to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
     );
+    if (before) {
+      // COST-OBJECT-SOURCES-2 (review L5): existing lines gain the link.
+      if (
+        block.costObjectLink !== undefined &&
+        (before.documentPosting as Json | undefined)?.costObjectLink ===
+          undefined
+      )
+        out.push(
+          `From now on, when stock accounting is on, each confirmed "${String(take.label)}" slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting such a slip back reverses the cost on the same ${host}. Slips confirmed before this change keep the posting they had, and so do their put backs.`,
+        );
+      continue;
+    }
     const takeLabel = String(take.label);
     const limit = ((take.lineStock as Json).host as Json).limitPerSlip;
     if (limit) {

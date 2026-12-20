@@ -68,6 +68,7 @@ const CENSUS_RELATION_SUBJECT = 'northstar.inventory:relation.line_transaction';
 const CENSUS_OPERATION_REFUSAL_SUBJECT = 'MODULE_REQUIRED_FIELD_MISSING';
 const CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT = 'UNSUPPORTED_RUNTIME_CAPABILITY';
 const CENSUS_SUBJECTS = Object.freeze({
+  OPERATION_COST_RECORD_UNAVAILABLE: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
   OPERATION_LEGAL_ENTITY_INACTIVE: CENSUS_LEGAL_ENTITY_SUBJECT,
   OPERATION_REFUSED: CENSUS_OPERATION_REFUSAL_SUBJECT,
   OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
@@ -84,6 +85,7 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
       return { code, subject: CENSUS_LEGAL_ENTITY_SUBJECT };
     case 'OPERATION_REFUSED':
       return { code, subject: CENSUS_OPERATION_REFUSAL_SUBJECT };
+    case 'OPERATION_COST_RECORD_UNAVAILABLE':
     case 'OPERATION_SLIP_WAITING':
     case 'OPERATION_STOCK_NOT_PREPARED':
     case 'OPERATION_STOCK_SHORT':
@@ -967,6 +969,11 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_COST_RECORD_UNAVAILABLE:
+    'Write path. Needs a take whose record cannot carry its stock cost ' +
+    '(ledger.costObjectUnavailable), which test/postgres/stock-issue-cost-' +
+    'object.test.ts arranges against real PostgreSQL; the mapping is covered ' +
+    'by the unit mapping test in surface-runtime-contract.test.ts.',
   OPERATION_SLIP_WAITING:
     'Write path. Needs a record whose lines take stock with a slip waiting, ' +
     'which test/postgres/line-stock.test.ts arranges against real PostgreSQL ' +

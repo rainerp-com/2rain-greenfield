@@ -233,6 +233,6 @@ test('the panel says what its margin counts and what it leaves out', () => {
   );
   assert.equal(
     profitabilityCoverage(['journal', 'document', 'stock'], 2),
-    'Margin counts journals, the invoice or bill lines that name this record and the cost of parts taken from stock for it. Not in it: time recorded for this record (time is not posted to the ledger). 2 part lines taken from stock for this record have no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.',
+    'Margin counts journals, the invoice or bill lines that name this record and the cost of parts taken from stock for it. Not in it: parts taken from stock and time recorded for this record (time is not posted to the ledger). 2 part lines taken from stock for this record have no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.',
   );
 });

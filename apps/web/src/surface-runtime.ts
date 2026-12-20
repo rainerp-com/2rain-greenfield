@@ -5856,6 +5856,7 @@ export function semanticOperationRequestFor(
 function operationDiagnostic(
   code: Exclude<
     OperationDiagnosticCode,
+    | 'OPERATION_COST_RECORD_UNAVAILABLE'
     | 'OPERATION_LEGAL_ENTITY_INACTIVE'
     | 'OPERATION_REFUSED'
     | 'OPERATION_SLIP_WAITING'

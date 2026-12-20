@@ -26,6 +26,21 @@
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "a put back reverses the cost on the same record",
           "expected": "the return credited another record"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "released by a person who may not read its record, it is refused in plain words and nothing posts",
+          "expected": "the held take posted without its record"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "released by a person who may read it, the cost posts on the record",
+          "expected": "the take was no longer held"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "parts and other cost on one record add up to its cost",
+          "expected": "parts and other cost did not partition"
         }
       ]
     },
@@ -49,7 +64,7 @@
     {
       "name": "cos1-panel-once",
       "claim": "The panel counts each part once: parts and other cost partition the record's cost lines.",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "file": "db/migrations/0203_record_parts_put_back.sql",
       "original": "'otherCost',round((cost - parts) /",
       "replacement": "'otherCost',round(cost /",
       "test": {
@@ -60,14 +75,19 @@
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "the panel counts the part once, as parts",
           "expected": "the panel counted a part twice or left it out"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "parts and other cost on one record add up to its cost",
+          "expected": "parts and other cost did not partition"
         }
       ]
     },
     {
       "name": "cos1-panel-not-included",
       "claim": "Parts taken for the record whose cost is not in its figures are counted, so the panel says so instead of showing a margin that silently leaves them out.",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
-      "original": "        AND m.effect IN ('issue','return')\n",
+      "file": "db/migrations/0203_record_parts_put_back.sql",
+      "original": "        AND m.effect='issue'\n",
       "replacement": "        AND false\n",
       "test": {
         "files": ["test/postgres/stock-issue-cost-object.test.ts"]
@@ -77,6 +97,11 @@
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "without stock accounting a take posts nothing and the panel says its part cost is not included",
           "expected": "the panel did not count the part as not included"
+        },
+        {
+          "file": "test/postgres/stock-issue-cost-object.test.ts",
+          "name": "the take waits without a journal",
+          "expected": "a held take was counted, or not said"
         }
       ]
     },
