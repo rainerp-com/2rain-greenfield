@@ -129,9 +129,9 @@
       ]
     },
     {
-      "name": "purchase-click-designs-counted",
+      "name": "purchase-click-retired-step-recorded",
       "file": "test/helpers/staff-browser-fixture.ts",
-      "claim": "OWNER-JOURNEYS-5 re-point (the posted designs are gone): the scoreboard is exact, so a retired step that returns fails the journey. Were the deployed ERP listener to record the test-hosted draft writer (fixtureHostsStaffDraftWriter) while it forwards the owner's requests, the purchase fails on its debts.",
+      "claim": "BATCH-250B (OWNER-JOURNEYS-5 review R10, renamed from purchase-click-designs-counted): what this proves is that the purchase journey's scoreboard is wired to the fixture's ledger and exact at the journey level: a retired step recorded anywhere while the owner clicks (here the test-hosted draft writer, recorded by the deployed ERP listener on every forwarded request) fails the purchase on its debts. A design sent beside the browser is caught by purchase-click-request-beside-browser, not by this entry.",
       "original": "            deployedErp.forward(req, res);\n",
       "replacement": "            debts?.record('fixtureHostsStaffDraftWriter');\n            deployedErp.forward(req, res);\n",
       "test": {

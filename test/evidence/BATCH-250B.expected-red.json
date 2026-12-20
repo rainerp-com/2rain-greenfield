@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BATCH-250B",
+  "entries": [
+    {
+      "name": "fragment-error-not-hidden",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A fragment request whose handling throws is answered as a server error (500, with the header that makes the page repeat itself whole), never as a 200 that hides it (OWNER-JOURNEYS-4 P1): were the catch to answer 200, the integration test fails.",
+      "original": "        writeHtml(response, { html: '', statusCode: 500 });\n",
+      "replacement": "        writeHtml(response, { html: '', statusCode: 200 });\n",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "Milestone B: the fragment transport"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "Milestone B: the fragment transport is same-origin, header-bound and falls back to the page",
+          "expected": "500"
+        }
+      ]
+    },
+    {
+      "name": "request-list-retries",
+      "file": "apps/web/src/surface-client.ts",
+      "claim": "The self-changing request list does not stop for good on one failed answer (review R4): were it to stop at the first failure, the browser test fails because the good answer after a 404 never replaces the list.",
+      "original": "      if (failed > retries) { stop(shown); return; }",
+      "replacement": "      if (failed > 0) { stop(shown); return; }",
+      "test": {
+        "files": ["test/integration/review-request-list-browser.test.ts"],
+        "namePattern": "the request list retries"
+      },
+      "kills": [
+        {
+          "file": "test/integration/review-request-list-browser.test.ts",
+          "name": "the request list retries a failed answer, keeps focus, announces once, and stops with a sentence after five failures",
+          "expected": "3"
+        }
+      ]
+    },
+    {
+      "name": "decisions-title-lock-ends",
+      "file": "apps/api/src/staff-identity.ts",
+      "claim": "A Decisions listing keeps no share lock on the release pointer between its title reads (review R9): were each read's savepoint released instead of rolled back, another session cannot lock the pointer between reads and the test fails.",
+      "original": "          await c.query('ROLLBACK TO SAVEPOINT change_title');",
+      "replacement": "          await c.query('SELECT 1');",
+      "test": {
+        "files": ["test/postgres/decisions-title-reads.test.ts"],
+        "namePattern": "Decisions titles at most"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/decisions-title-reads.test.ts",
+          "name": "Decisions titles at most a bounded number of pending designs and holds no release lock between title reads",
+          "expected": "a title read kept its lock on the release pointer"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-approvals-own",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "claim": "The purchase's four approvals are checked in storage as the owner's own (review R3): were the approval stored with another reason than the sole-owner one, the read-only row check fails the purchase.",
+      "original": "  NEW.staff_own_approval := jsonb_build_object('reason',granted->>'reason','approvers',(granted->>'approvers')::integer,",
+      "replacement": "  NEW.staff_own_approval := jsonb_build_object('reason','second-approver','approvers',(granted->>'approvers')::integer,",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "the approvals are not the owner's own"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-page-4xx",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A page answered with a 4xx status fails the journey even when it shows the expected content (OWNER-JOURNEYS-4 review C1): were the Inventory value page answered 410 with its usual content, the purchase fails on the browser's report.",
+      "original": "  response.statusCode = result.statusCode;\n",
+      "replacement": "  response.statusCode = response.req?.url?.includes('inventory_value_list')\n    ? 410\n    : result.statusCode;\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner alone builds and runs a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner alone builds and runs a purchase by clicking",
+          "expected": "answered 410"
+        }
+      ]
+    }
+  ]
+}
