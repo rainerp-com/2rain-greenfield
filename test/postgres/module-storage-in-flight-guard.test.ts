@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 70 s)
+// postgres-suite: postgres-135 (estimate 30 s)
 // BATCH-250C (STORAGE-RETIRE-2 review J1, J3, R1), on the materializer:
 //  J1. converging a refused change's empty table waits for its table lock
 //      only as long as the search-key rebuild's lock timeout; a busy table
