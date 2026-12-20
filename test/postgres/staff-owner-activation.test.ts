@@ -12,6 +12,7 @@ import { readVerifiedServing } from '../../packages/postgres-provider/src/servin
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { provisionDecisionMembership } from '../helpers/staff-decision-checks.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import {
   planningSession,
@@ -167,6 +168,14 @@ test('an independently approved owner design goes live through the activation wo
           'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
           [tenantId, author, randomUUID(), randomUUID()],
         );
+      // SOLE-OWNER-APPROVAL-1: alone, the seated owner may approve their own
+      // design; once another person could approve it, they may not.
+      const alone = (await f.identity.review(
+        { kind: 'customize', company: null, targets: [terms.preparation] },
+        identityHandle,
+      )) as { terms: { targets: { ownApproval?: { reason: string } }[] } };
+      assert.equal(alone.terms.targets[0]!.ownApproval?.reason, 'sole-owner');
+      await anotherApprover(pool, { tenantId, environmentId });
       await assert.rejects(
         f.identity.review(
           { kind: 'customize', company: null, targets: [terms.preparation] },

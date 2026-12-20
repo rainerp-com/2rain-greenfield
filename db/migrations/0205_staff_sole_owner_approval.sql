@@ -16,8 +16,10 @@
 --     approver take the lock exclusively and the epoch for update) and with
 --     every other account row of the environment locked for share. A second
 --     approver who appears between the review and the press refuses the press
---     ('decision waits for another approver'); one who appears after the press
---     makes the decision terminally not applied, and the design waits for them.
+--     ('decision requires a separate approver', detail 'another approver can
+--     now decide'); one who appears after the press makes the decision
+--     terminally not applied ('decision waits for another approver'), and the
+--     design waits for them.
 --  3. Once a second approver exists the old rule holds again by itself.
 --  4. Nothing else loosens: platform releases and upgrades, appointing
 --     approvers or owners, business approvals (X30), AI employees, workers and
@@ -89,7 +91,7 @@ DECLARE item jsonb; granted jsonb; BEGIN
             ||'Nobody else has checked it. To have a second person check changes, name a reviewer.')); END IF;
       IF platform.staff_has_role(t,e,p,'staff-owner')
         AND north_star_internal.staff_design_approvers(t,e,p,target) > 0 THEN
-        RAISE EXCEPTION 'decision waits for another approver'; END IF; END IF;
+        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide'; END IF; END IF;
     RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   RETURN item; END $$;
 
@@ -138,7 +140,7 @@ CREATE TRIGGER zzz_staff_own_approval BEFORE INSERT ON platform.release_approval
 -- the reason, instead of being retried until it expires.
 CREATE OR REPLACE FUNCTION platform.staff_apply_decision(t uuid,e uuid,company uuid,kind text,evidence uuid,request uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identity_key bytea; facts jsonb; observed timestamptz; registration platform.staff_decision_kinds; verifier_action text; receipt jsonb; refusal_reason text; not_applied text; BEGIN
+DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identity_key bytea; facts jsonb; observed timestamptz; registration platform.staff_decision_kinds; verifier_action text; receipt jsonb; refusal_reason text; not_applied text; refused_detail text; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'staff decision consumption requires READ COMMITTED'; END IF;
   SELECT * INTO STRICT proof FROM platform.staff_decision_proofs WHERE proof_id=evidence;
@@ -172,9 +174,12 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     WHEN raise_exception THEN
       -- OWNER-SEAT-3: an owner-seat decision refused at the verifier is terminal.
       -- SOLE-OWNER-APPROVAL-1: so is an own approval the verifier now refuses.
-      IF kind IN ('reviewer','approver') OR (kind='customize' AND EXISTS (
-          SELECT FROM jsonb_array_elements(proof.terms->'targets') signed WHERE signed ? 'ownApproval'))
-        THEN not_applied := SQLERRM;
+      IF kind IN ('reviewer','approver') THEN not_applied := SQLERRM;
+      ELSIF kind='customize' AND EXISTS (
+          SELECT FROM jsonb_array_elements(proof.terms->'targets') signed WHERE signed ? 'ownApproval') THEN
+        GET STACKED DIAGNOSTICS refused_detail = PG_EXCEPTION_DETAIL;
+        not_applied := CASE WHEN refused_detail='another approver can now decide'
+          THEN 'decision waits for another approver' ELSE SQLERRM END;
       ELSIF kind NOT IN ('grant','revoke') OR SQLERRM<>'decision target unavailable' THEN RAISE; END IF; END;
   -- The session serializes the proof. Read the clock after policy, pointer and
   -- target locks, and use that instant for both the receipt and membership.

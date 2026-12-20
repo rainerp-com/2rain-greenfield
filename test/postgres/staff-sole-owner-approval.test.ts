@@ -45,6 +45,13 @@ const SENTENCE =
 
 type Session = Awaited<ReturnType<typeof planningSession>>;
 
+/** A refusal as the page tells it apart: the message, then any detail. */
+const refusal = (error: Error & { detail?: string }) =>
+  error.detail ? `${error.message} (${error.detail})` : error.message;
+/** Another person could approve it now: the design waits for them. */
+const WAITS =
+  'decision requires a separate approver (another approver can now decide)';
+
 /** The owner drafts one design on the served Builder and sends it for review. */
 async function sendDesign(
   f: BrowserStaffFixture,
@@ -146,7 +153,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
                 terms: { targets: { ownApproval?: unknown }[] };
               }
             ).terms.targets[0]!.ownApproval ?? 'offered without own approval',
-          (error: Error) => error.message,
+          (error: Error & { detail?: string }) => refusal(error),
         );
       /** The press: the signing re-reads the terms under the approver lock. */
       const press = async () => {
@@ -175,6 +182,8 @@ test('a sole owner may approve their own design only while nobody else could; ev
         ...pool.options,
         user: 'north_star_activation_verifier',
       });
+      verifier.on('error', () => undefined);
+      review.onClose(() => verifier.end());
       const verify = async (proof: string) =>
         (await runDecisionVerifier(verifier, r))
           .filter((row) => 'proof' in row && row.proof === proof)
@@ -259,7 +268,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
           .then(
             ({ rows }) =>
               rows[0]!.item?.ownApproval ?? 'offered without own approval',
-            (error: Error) => error.message,
+            (error: Error & { detail?: string }) => refusal(error),
           );
 
       // 1. Alone, the seated owner is offered their own design, said plainly.
@@ -276,12 +285,12 @@ test('a sole owner may approve their own design only while nobody else could; ev
       await eligibility(second, true);
       assert.equal(
         await reviewTerms(),
-        'decision waits for another approver',
+        WAITS,
         'the owner with an enrolled approver reviewed their own design',
       );
       assert.equal(
         await targetAs(pool, owner),
-        'decision waits for another approver',
+        WAITS,
         'the owner with an enrolled approver',
       );
       assert.equal(await sole(owner), null);
@@ -291,7 +300,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
       await setStatus(second, 'active');
       assert.equal(
         await targetAs(pool, owner),
-        'decision waits for another approver',
+        WAITS,
         'the approver active again',
       );
       // Removed (eligibility withdrawn), they no longer count.
@@ -460,15 +469,19 @@ test('a sole owner may approve their own design only while nobody else could; ev
               WHERE (tenant_id,environment_id,preparation_id)=($1,$2,$3)`,
             [tenantId, environmentId, preparation],
           );
-          const payload = Buffer.from(JSON.stringify({ patchIds: [patch] }));
           await client.query(
             `INSERT INTO platform.customization_upgrades(tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,
                candidate_release_id,candidate_revision_id,payload,payload_digest,authored_by)
              SELECT p.tenant_id,p.environment_id,gen_random_uuid(),p.expected_release_id,p.expected_release_id,
-                    p.target_release_id,gen_random_uuid(),$4,encode(sha256($4),'hex'),$5
+                    p.target_release_id,r.rev,convert_to(x.body,'UTF8'),encode(sha256(convert_to(x.body,'UTF8')),'hex'),$5
                FROM platform.release_activation_preparations p
+               CROSS JOIN LATERAL (SELECT gen_random_uuid() AS rev) r
+               CROSS JOIN LATERAL (SELECT jsonb_build_object('version','northstar.customization-upgrade/v1',
+                 'sourceReleaseId',p.expected_release_id,'baseReleaseId',p.expected_release_id,
+                 'candidateReleaseId',p.target_release_id,'candidateRevisionId',r.rev,
+                 'patchIds',jsonb_build_array($4::text))::text AS body) x
               WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`,
-            [tenantId, environmentId, preparation, payload, owner],
+            [tenantId, environmentId, preparation, patch, owner],
           );
           return targetAs(client, owner);
         }),
@@ -481,6 +494,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
         ...pool.options,
         user: 'north_star_runtime',
       });
+      runtime.on('error', () => undefined);
       try {
         for (const sql of [
           'SELECT north_star_internal.staff_sole_owner($1::uuid,$2::uuid,$3::uuid,$4::uuid)',
@@ -530,10 +544,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
         await pressing.query('COMMIT');
         await appointment;
         await appointing.query('COMMIT');
-        assert.equal(
-          await targetAs(pool, owner),
-          'decision waits for another approver',
-        );
+        assert.equal(await targetAs(pool, owner), WAITS);
         // Appointment first (a removal, then an appointment in flight): the
         // press waits for it and then sees the new approver.
         await eligibility(third, false);
@@ -552,7 +563,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
         await appointing.query('COMMIT');
         assert.equal(
           await late,
-          'decision waits for another approver',
+          WAITS,
           'a press in flight missed the appointment',
         );
         await pressing.query('COMMIT');
@@ -579,7 +590,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
             ],
           ),
         ),
-        /decision waits for another approver/u,
+        (error: Error & { detail?: string }) => refusal(error) === WAITS,
       );
       // After the press, before the verifier: terminally not applied, with
       // the reason, and the design keeps waiting for the other approver.
@@ -684,6 +695,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
                   approval_id: randomUUID(),
                   activation_attempt_id: randomUUID(),
                   staff_proof_id: twice,
+                  staff_review_target: null,
                   staff_own_approval: null,
                 }),
               ],
@@ -718,7 +730,6 @@ test('a sole owner may approve their own design only while nobody else could; ev
         'decision requires a separate approver',
         'the approval row did not recheck the sole owner',
       );
-      await verifier.end();
     },
     { drafts: true, blank: true },
   );

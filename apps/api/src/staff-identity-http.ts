@@ -578,7 +578,9 @@ export function identityHandler(
       if (
         error instanceof Error &&
         (error as { code?: unknown }).code === 'P0001' &&
-        error.message === 'decision waits for another approver'
+        error.message === 'decision requires a separate approver' &&
+        (error as { detail?: unknown }).detail ===
+          'another approver can now decide'
       ) {
         res.statusCode = 409;
         json(res, {
