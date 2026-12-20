@@ -58,6 +58,52 @@ export function postedAmountRules(
   catalog: readonly unknown[],
   entityId: string,
 ): readonly PostedAmountRule[] {
+  const rules = [...declaredRules(catalog, entityId)];
+  const add = (rule: PostedAmountRule) => {
+    if (!rules.some((known) => sameRule(known, rule)))
+      rules.push(Object.freeze(rule));
+  };
+  // POSTED-FREEZE-1 (ruling 3): the records a posted document's FROZEN
+  // stored total reads (its lines, or the records linked to it) follow the
+  // document, so a write that would change that total is refused at the
+  // write itself, before the refresh. A total nothing posts or bills adds
+  // no rule.
+  const frozen = frozenValueIds(catalog);
+  for (const op of catalog) {
+    if (!isRecord(op) || !isRecord(op.effect) || !isRecord(op.inputContract))
+      continue;
+    const header = isRecord(op.effect.entity) ? op.effect.entity.targetId : '';
+    const derived = op.inputContract.derivedFields;
+    if (typeof header !== 'string' || !Array.isArray(derived)) continue;
+    for (const field of derived) {
+      if (!isRecord(field) || !frozen.has(String(field.fieldId))) continue;
+      for (const total of Array.isArray(field.totals) ? field.totals : [])
+        if (
+          isRecord(total) &&
+          total.lineEntityId === entityId &&
+          total.source !== 'timeEntries' &&
+          typeof total.relationId === 'string'
+        )
+          for (const own of declaredRules(catalog, header).filter(
+            (rule) => rule.relationId === null,
+          ))
+            add({ ...own, relationId: total.relationId });
+    }
+  }
+  return rules;
+}
+
+const sameRule = (left: PostedAmountRule, right: PostedAmountRule) =>
+  left.relationId === right.relationId &&
+  left.stateFieldId === right.stateFieldId &&
+  left.posted === right.posted &&
+  left.draft === right.draft;
+
+/** The rules the posting and open-item declarations state themselves. */
+function declaredRules(
+  catalog: readonly unknown[],
+  entityId: string,
+): readonly PostedAmountRule[] {
   const rules: PostedAmountRule[] = [];
   const add = (rule: PostedAmountRule) => {
     if (
@@ -99,62 +145,6 @@ export function postedAmountRules(
             draft,
           });
       }
-  }
-  // POSTED-FREEZE-1 (ruling 3): the records a posted document's FROZEN
-  // stored total reads (its lines, or the records linked to it) follow the
-  // document, so a write that would change that total is refused at the
-  // write itself, before the refresh. A total nothing posts or bills adds
-  // no rule.
-  const frozen = frozenValueIds(catalog);
-  for (const op of catalog) {
-    if (!isRecord(op) || !isRecord(op.effect) || !isRecord(op.inputContract))
-      continue;
-    const header = isRecord(op.effect.entity) ? op.effect.entity.targetId : '';
-    const derived = op.inputContract.derivedFields;
-    if (typeof header !== 'string' || !Array.isArray(derived)) continue;
-    for (const field of derived) {
-      if (!isRecord(field) || !frozen.has(String(field.fieldId))) continue;
-      for (const total of Array.isArray(field.totals) ? field.totals : [])
-        if (
-          isRecord(total) &&
-          total.lineEntityId === entityId &&
-          total.source !== 'timeEntries' &&
-          typeof total.relationId === 'string'
-        )
-          for (const own of ownRules(catalog, header))
-            add({ ...own, relationId: total.relationId });
-    }
-  }
-  return rules;
-}
-
-/** A document's own posted or issued states (no line rules). */
-function ownRules(
-  catalog: readonly unknown[],
-  entityId: string,
-): readonly PostedAmountRule[] {
-  const rules: PostedAmountRule[] = [];
-  for (const op of catalog) {
-    if (!isRecord(op)) continue;
-    if (op.documentPosting !== undefined) {
-      const posting = DocumentPostingBinding.parse(op.documentPosting);
-      if (posting.header.entity === entityId)
-        rules.push({
-          relationId: null,
-          stateFieldId: posting.state.field,
-          posted: posting.state.to,
-        });
-    }
-    if (op.openItem !== undefined)
-      for (const item of openItemTypesOf(
-        OpenItemOperationBinding.parse(op.openItem),
-      ))
-        if (item.entityId === entityId)
-          rules.push({
-            relationId: null,
-            stateFieldId: item.stateFieldId,
-            draft: item.states.draft,
-          });
   }
   return rules;
 }
@@ -217,7 +207,7 @@ export function frozenValueIds(
       if ('dimensions' in posting)
         for (const dimension of posting.dimensions) add(dimension.relationId);
     }
-    if (op.openItem !== undefined) {
+    if ('openItem' in op && op.openItem !== undefined) {
       const binding = OpenItemOperationBinding.parse(op.openItem);
       for (const item of openItemTypesOf(binding)) {
         add(item.currencyFieldId);
