@@ -261,9 +261,23 @@ import {
   WORKFLOW_SURFACE_FLOOR,
 } from './workflows.js';
 
-function rungTable<Name extends string>(
+/**
+ * One family's rungs. LABOUR-COST-1 (owner ruling 6): two entries with the
+ * same rung are refused, so a runtime that reads one feature and not the
+ * other can never pass the floor of both.
+ */
+export function rungTable<Name extends string>(
   table: Record<Name, number>,
 ): Readonly<Record<Name, number>> {
+  const seen = new Map<number, string>();
+  for (const [name, rung] of Object.entries(table) as [string, number][]) {
+    const other = seen.get(rung);
+    if (other !== undefined)
+      throw new Error(
+        `reader rung ${rung} is taken twice in one family: ${other} and ${name}`,
+      );
+    seen.set(rung, name);
+  }
   return Object.freeze(table);
 }
 

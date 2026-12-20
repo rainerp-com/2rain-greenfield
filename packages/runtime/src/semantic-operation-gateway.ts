@@ -2374,6 +2374,35 @@ export class SemanticOperationGateway {
           }) as RegisteredCapabilityOperationExecutionRequest,
         );
       }
+      // LABOUR-COST-1 (owner ruling 4): an operation on an owner-built record
+      // type returns the record through its read-back, so it needs the read
+      // too. Without it a person who may change or add a record they may not
+      // read (a role naming a write permission of a record type given by name
+      // only, and not its view) would receive the record back.
+      if (
+        isOwnerBuiltId(recordEffectEntityId) &&
+        readBackDefinition.permissionId !== definition.permissionId
+      ) {
+        const company = recordCompanyId ?? createCompany;
+        await authorizeRequired(
+          readBackDefinition.permissionId,
+          Object.freeze({
+            arguments: {
+              ...(isRecord(request.input) &&
+              typeof request.input.recordId === 'string'
+                ? { recordId: request.input.recordId }
+                : {}),
+              ...(typeof company === 'string'
+                ? { legalEntityId: company }
+                : {}),
+            },
+            kind: 'registeredSemanticQueryPolicyInput',
+            queryId: readBackDefinition.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+          }),
+        );
+      }
       if (!this.executor) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
@@ -2560,6 +2589,13 @@ function readPinnedOperationCatalog(
  * collision that the gateway refused. Callers may select only after this
  * function has admitted the complete payload.
  */
+/** An id of something the owner built in Customize (`…:entity.custom_…`). */
+function isOwnerBuiltId(id: string | null): boolean {
+  return (
+    (id?.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') === true
+  );
+}
+
 export function parsePinnedOperationCatalog(
   payload: unknown,
 ): readonly RegisteredOperationDefinition[] {

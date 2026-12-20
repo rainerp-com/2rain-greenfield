@@ -133,34 +133,34 @@
     },
     {
       "name": "lcb1-card-names-losers",
-      "claim": "The review card is never silent about roles that lose access: marking a permission names every role with all permissions.",
+      "claim": "The review card is never silent about people who lose access: marking a record type names every role with all permissions whose holders lose it at go-live.",
       "file": "packages/customization/src/render.ts",
-      "original": "        : full.length\n          ? `Access change: the roles with all permissions lose it",
-      "replacement": "        : false\n          ? `Access change: the roles with all permissions lose it",
+      "original": "        full.length\n          ? `Everyone who holds a role with all permissions",
+      "replacement": "        false\n          ? `Everyone who holds a role with all permissions",
       "test": {
         "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
-          "name": "the review card names the roles that lose it and, unmarked, regain it",
-          "expected": "No published role loses it"
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
+          "expected": "nobody loses them"
         }
       ]
     },
     {
       "name": "lcb1-card-names-regainers",
-      "claim": "The review card is never silent about roles that regain access: removing the mark names every role with all permissions as an access change.",
+      "claim": "The review card is never silent about what an unmark opens and to whom: it names every role with all permissions as an access change.",
       "file": "packages/customization/src/render.ts",
-      "original": "holds it again when this goes live${full.length ? ",
-      "replacement": "holds it again when this goes live${false ? ",
+      "original": "This opens them to every role with all permissions${\n        full.length\n",
+      "replacement": "This opens them to every role with all permissions${\n        false\n",
       "test": {
         "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
-          "name": "the review card names the roles that lose it and, unmarked, regain it",
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
           "expected": "no published role has all permissions"
         }
       ]

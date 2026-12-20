@@ -3283,10 +3283,13 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
 }
 
 /**
- * LABOUR-COST-1 part 1: a permission marked (or unmarked) "given by name
- * only" changes who holds it without any role changing, so the card names
- * every role that loses or regains it. A role that names it keeps it; the
- * owner seat keeps it.
+ * LABOUR-COST-1 part 1 and review fixes (owner rulings 1 to 4): a mark (or
+ * its removal) changes who holds permissions without any role changing, so
+ * the card lists every permission it covers and every role it affects. At
+ * go-live a holder of a role with all permissions loses what is marked
+ * (0208); an unmark gives nobody anything at go-live: a person receives it
+ * with the next assignment of such a role. A role that names a permission
+ * keeps it; the owner seat keeps it.
  */
 function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
   const lines: string[] = [];
@@ -3308,33 +3311,55 @@ function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
   }[];
   const quoted = (list: readonly { label: string }[]) =>
     list.map((role) => `“${role.label}”`).join(', ');
+  const named = (ids: readonly string[]) =>
+    ids.map((id) => `“${after.get(id)!.label}” (${id})`).join(', ');
+  const full = roles.filter((role) => role.applicationPermissions === 'all');
+  const naming = (ids: readonly string[]) =>
+    roles.flatMap((role) => {
+      if (role.applicationPermissions === 'all') return [];
+      const kept = ids.filter((id) => role.applicationPermissions.includes(id));
+      return kept.length
+        ? [
+            `“${role.label}” keeps ${kept.map((id) => `“${after.get(id)!.label}”`).join(', ')}`,
+          ]
+        : [];
+    });
+  const marked: string[] = [];
+  const added: string[] = [];
+  const opened: string[] = [];
   for (const [id, now] of after) {
     const was = before.get(id);
-    const wasByName = was?.byName ?? false;
-    if (now.byName === wasByName && was) continue;
-    if (!was && !now.byName) continue;
-    const full = roles.filter((role) => role.applicationPermissions === 'all');
-    const naming = roles.filter(
-      (role) =>
-        role.applicationPermissions !== 'all' &&
-        role.applicationPermissions.includes(id),
-    );
-    if (now.byName) {
-      const lose = !was
-        ? full.length
-          ? `No role with all permissions receives it: ${quoted(full)}.`
-          : 'No role with all permissions receives it.'
-        : full.length
-          ? `Access change: the roles with all permissions lose it when this goes live: ${quoted(full)}.`
-          : 'No published role loses it.';
-      lines.push(
-        `${was ? 'Marks' : 'Adds'} “${now.label}” (${id}) as given by name only. ${BY_NAME_SENTENCE} ${lose} ${naming.length ? `Roles that name it keep it: ${quoted(naming)}.` : 'No role names it yet.'} The owner keeps it and can give it by name.`,
-      );
-    } else
-      lines.push(
-        `Access change: “${now.label}” (${id}) is no longer given by name only. Every role with all permissions holds it again when this goes live${full.length ? `: ${quoted(full)}` : ' (no published role has all permissions)'}.`,
-      );
+    if (!was) {
+      if (now.byName) added.push(id);
+    } else if (now.byName && !was.byName) marked.push(id);
+    else if (!now.byName && was.byName) opened.push(id);
   }
+  if (marked.length) {
+    const keep = naming(marked);
+    lines.push(
+      `Access change: given by name only from now on: ${named(marked)}. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `Everyone who holds a role with all permissions (${quoted(full)}) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them.`
+          : 'No published role has all permissions, so nobody loses them.'
+      } ${keep.length ? `Roles that name them keep what they name: ${keep.join('; ')}.` : 'No role names them yet.'} The owner keeps them and can give them by name.`,
+    );
+  }
+  if (added.length)
+    lines.push(
+      `Adds ${named(added)} as given by name only. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `No role with all permissions receives them: ${quoted(full)}.`
+          : 'No role with all permissions receives them.'
+      } The owner holds them and can give them by name.`,
+    );
+  if (opened.length)
+    lines.push(
+      `Access change: no longer given by name only: ${named(opened)}. This opens them to every role with all permissions${
+        full.length
+          ? ` (${quoted(full)})`
+          : ' (no published role has all permissions)'
+      }. Nobody gains them when this goes live: people who already hold such a role do not get them; a person gets them with the next assignment of a role with all permissions.`,
+    );
   return lines;
 }
 

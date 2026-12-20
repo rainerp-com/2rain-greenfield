@@ -26,6 +26,24 @@ export interface RecordApprovalRequest {
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
+  /**
+   * LABOUR-COST-1 (owner ruling 5): true when the person reading the list
+   * may not read the record itself. The gateway's worklist and history then
+   * carry no staged values, no reviewed line and no resolved times; only a
+   * decision made through the gateway reads the stored values, server side.
+   */
+  readonly valuesHidden?: true;
+}
+
+/** What a list shown to a person carries for a record they may not read. */
+export function withoutHiddenValues(
+  request: RecordApprovalRequest,
+): RecordApprovalRequest {
+  if (!request.valuesHidden) return request;
+  const { reviewedLine, resolvedDateTimes, ...rest } = request;
+  void reviewedLine;
+  void resolvedDateTimes;
+  return { ...rest, input: null };
 }
 
 export interface RecordApprovalGateway {

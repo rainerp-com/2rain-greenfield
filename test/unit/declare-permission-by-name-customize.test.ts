@@ -15,7 +15,10 @@ import {
   normalizeApplicationPackage,
   postingOperationReaderFloors,
 } from '../../packages/canonical-model/src/index.js';
-import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
+import {
+  OPERATION_READER_MAXIMUM,
+  rungTable,
+} from '../../packages/canonical-model/src/reader-rungs.js';
 import { explicitOnlyPermissions } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { permissionByNameKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -72,14 +75,81 @@ const release = (definition: unknown) =>
     ),
   }) as never;
 
-test('the mark is written on the permission only, and removing it restores the bytes', () => {
-  const before = applied([recordType]);
-  const marked = applied([recordType, mark]);
-  assert.equal(permissionOf(marked, READ).byNameOnly, true);
-  const strip = structuredClone(marked);
-  delete permissionOf(strip, READ).byNameOnly;
-  assert.deepEqual(strip, before, 'the mark changed something else');
-  assert.deepEqual(applied([recordType, mark, unmark]), before);
+const ENTITY = 'northstar.app:entity.custom_example';
+const lines = {
+  kind: 'addLineTable',
+  entity: ENTITY,
+  label: 'Example lines',
+  fields: [{ label: 'Item', type: 'text', required: true }],
+};
+const lifecycle = {
+  kind: 'declareLifecycle',
+  entity: ENTITY,
+  initial: 'Open',
+  states: [{ label: 'Open' }, { label: 'Closed' }],
+  transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+};
+const markedIds = (authored: Json) =>
+  (authored.permissions as Json[])
+    .filter((p) => p.byNameOnly === true)
+    .map((p) => String(p.permissionId))
+    .sort();
+const ownerBuiltOn = (authored: Json, entities: readonly string[]) =>
+  (authored.permissions as Json[])
+    .filter(
+      (p) =>
+        p.lifecycle !== 'retired' &&
+        entities.includes(String((p.resource as Json).targetId)),
+    )
+    .map((p) => String(p.permissionId))
+    .sort();
+function stripMarks(authored: Json): Json {
+  const copy = structuredClone(authored);
+  for (const p of copy.permissions as Json[]) delete p.byNameOnly;
+  return copy;
+}
+
+test('owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes', () => {
+  const before = applied([recordType, lines, lifecycle]);
+  const marked = applied([recordType, lines, lifecycle, mark]);
+  const lineEntity = 'northstar.app:entity.custom_example_lines';
+  const family = ownerBuiltOn(marked, [ENTITY, lineEntity]);
+  // read, create, update, archive, restore, the move and the lines' own.
+  assert.ok(family.length >= 11, family.join(', '));
+  assert.ok(
+    family.some((id) => id.endsWith('_action_close')),
+    family.join(),
+  );
+  assert.deepEqual(
+    markedIds(marked),
+    family,
+    'the mark left a permission of the record type held by "all"',
+  );
+  assert.deepEqual(
+    stripMarks(marked),
+    before,
+    'the mark changed something else',
+  );
+  assert.deepEqual(
+    applied([recordType, lines, lifecycle, mark, unmark]),
+    before,
+  );
+});
+
+test('owner ruling 4: a permission minted later for a marked record type is born marked', () => {
+  const later = applied([recordType, mark, lines, lifecycle]);
+  const lineEntity = 'northstar.app:entity.custom_example_lines';
+  assert.deepEqual(
+    markedIds(later),
+    ownerBuiltOn(later, [ENTITY, lineEntity]),
+    'a permission minted after the mark was born held by "all"',
+  );
+  // The same release as marking afterwards, and the unmark clears them all.
+  assert.deepEqual(later, applied([recordType, lines, lifecycle, mark]));
+  assert.deepEqual(
+    markedIds(applied([recordType, mark, lines, lifecycle, unmark])),
+    [],
+  );
 });
 
 test('the mark is refused where it does not belong', () => {
@@ -102,6 +172,15 @@ test('the mark is refused where it does not belong', () => {
   )!.permissionId;
   refused([{ ...mark, permission: firstParty }]);
   refused([{ ...mark, permission: 'northstar.app:permission.custom_nothing' }]);
+  // A lines table is covered by its record type, never marked alone.
+  refused([
+    recordType,
+    lines,
+    {
+      ...mark,
+      permission: 'northstar.app:permission.custom_example_lines_read',
+    },
+  ]);
   // Already in the chosen state.
   refused([recordType, mark, mark]);
   refused([recordType, unmark]);
@@ -212,7 +291,7 @@ test('every TypeScript mirror of "all" leaves a marked permission out; a naming 
   );
 });
 
-test('the review card names the roles that lose it and, unmarked, regain it', () => {
+test('the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live', () => {
   const card = (from: Json, to: Json) =>
     customization
       .renderReleaseDiff({
@@ -225,16 +304,37 @@ test('the review card names the roles that lose it and, unmarked, regain it', ()
   const before = withNamingRole(applied([recordType]));
   const after = withNamingRole(applied([recordType, mark]));
   const marked = card(before, after);
+  for (const action of ['read', 'create', 'update', 'archive', 'restore'])
+    assert.match(
+      marked,
+      new RegExp(
+        `“Example ${action}” \\(northstar\\.app:permission\\.custom_example_${action}\\)`,
+        'u',
+      ),
+      `the card does not list Example ${action}`,
+    );
   assert.match(
     marked,
-    /given by name only\. People with full roles will not see it until it is given to them by name\. Access change: the roles with all permissions lose it when this goes live: “Admin”\. Roles that name it keep it: “Pay clerk”\./u,
+    /People with full roles will not see it, add it, change it or archive it until it is given to them by name\. Everyone who holds a role with all permissions \(“Admin”\) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them\. Roles that name them keep what they name: “Pay clerk” keeps “Example read”\./u,
     marked,
   );
   const unmarked = card(after, before);
   assert.match(
     unmarked,
-    /Access change: “Example read” \(northstar\.app:permission\.custom_example_read\) is no longer given by name only\. Every role with all permissions holds it again when this goes live: “Admin”\./u,
+    /Access change: no longer given by name only: [^\n]*“Example read” \(northstar\.app:permission\.custom_example_read\).*This opens them to every role with all permissions \(“Admin”\)\. Nobody gains them when this goes live: people who already hold such a role do not get them; a person gets them with the next assignment of a role with all permissions\./u,
     unmarked,
+  );
+  assert.doesNotMatch(unmarked, /holds it again/u);
+});
+
+test('owner ruling 6: a reader rung family refuses two entries with the same rung', () => {
+  assert.deepEqual(rungTable({ A_READER: 1, B_READER: 2 }), {
+    A_READER: 1,
+    B_READER: 2,
+  });
+  assert.throws(
+    () => rungTable({ A_READER: 139, B_READER: 139 }),
+    /reader rung 139 is taken twice in one family: A_READER and B_READER/u,
   );
 });
 

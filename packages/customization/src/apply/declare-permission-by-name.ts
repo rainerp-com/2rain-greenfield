@@ -10,43 +10,110 @@ import {
 
 /** The sentence the form, the drafter and the review card share. */
 export const BY_NAME_SENTENCE =
-  'People with full roles will not see it until it is given to them by name.';
+  'People with full roles will not see it, add it, change it or archive it until it is given to them by name.';
 
-/**
- * Permissions that are always given by name (LABOUR-COST-1 part 2 marks the
- * cost-rate permissions this way); the mark cannot be removed from them.
- */
-export function alwaysByName(authored: Readonly<Json>): ReadonlySet<string> {
-  const labour = (authored as Record<string, unknown>).labourCost as
-    { readonly permissions?: Readonly<Record<string, string>> } | undefined;
-  return new Set(Object.values(labour?.permissions ?? {}));
+const target = (value: unknown) =>
+  String((value as { targetId?: unknown } | undefined)?.targetId ?? '');
+
+/** The header a parent-scoped child (a lines table) belongs to, if any. */
+function parentOf(authored: Readonly<Json>, entityId: string): string | null {
+  const relation = list(authored as Json, 'relations').find(
+    (candidate) =>
+      candidate.ownership === 'parentScopedChild' &&
+      candidate.lifecycle !== 'retired' &&
+      target(candidate.sourceEntity) === entityId,
+  );
+  return relation ? target(relation.targetEntity) : null;
 }
 
-const viewing = (permission: Json) =>
-  permission.lifecycle !== 'retired' &&
-  permission.action === 'read' &&
-  isTenantId(String(permission.permissionId));
+/** The record type and every lines table under it, at any depth. */
+function familyEntities(
+  authored: Readonly<Json>,
+  header: string,
+): ReadonlySet<string> {
+  const family = new Set([header]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const relation of list(authored as Json, 'relations'))
+      if (
+        relation.ownership === 'parentScopedChild' &&
+        relation.lifecycle !== 'retired' &&
+        family.has(target(relation.targetEntity)) &&
+        !family.has(target(relation.sourceEntity))
+      ) {
+        family.add(target(relation.sourceEntity));
+        grew = true;
+      }
+  }
+  return family;
+}
 
-/** The viewing permissions of things the owner built, with their mark. */
+const active = (permission: Json) => permission.lifecycle !== 'retired';
+
+/**
+ * The viewing permission that carries the mark for a record type: the read
+ * permission of an owner-built record type that is not itself a lines table.
+ */
+function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
+  return (
+    active(permission) &&
+    permission.action === 'read' &&
+    isTenantId(String(permission.permissionId)) &&
+    isTenantId(target(permission.resource)) &&
+    parentOf(authored, target(permission.resource)) === null
+  );
+}
+
+/**
+ * LABOUR-COST-1 (owner ruling 4): everything a mark covers. Every active
+ * owner-built permission on the record type or on any lines table under it:
+ * read, create, update, archive, restore, its moves (transitions), its lines'
+ * permissions and its bookings view (minted on the record type).
+ */
+export function byNameFamily(authored: Readonly<Json>, anchor: Json): Json[] {
+  const entities = familyEntities(authored, target(anchor.resource));
+  return list(authored as Json, 'permissions').filter(
+    (permission) =>
+      active(permission) &&
+      isTenantId(String(permission.permissionId)) &&
+      entities.has(target(permission.resource)),
+  );
+}
+
+/** The viewing permissions of record types the owner built, with their mark. */
 export function byNameOffers(
   definition: Readonly<Record<string, unknown>>,
 ): PermissionByNameOffer[] {
-  const fixed = alwaysByName(definition as Json);
-  return list(definition as Json, 'permissions')
-    .filter((p) => viewing(p) && !fixed.has(String(p.permissionId)))
+  const authored = definition as Json;
+  return list(authored, 'permissions')
+    .filter((p) => isAnchor(authored, p))
     .map((p) => ({
       permissionId: String(p.permissionId),
       label: String(p.label),
       byName: p.byNameOnly === true,
+      covers: byNameFamily(authored, p).map((member) => String(member.label)),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
 /**
- * LABOUR-COST-1 part 1: write (or remove) `byNameOnly: true` on one viewing
- * permission of something the owner built. Nothing else changes: no role, no
- * grant, no other attribute. Absent means unchanged, so removing the mark
- * deletes the key and the permission's bytes are as before it was marked.
+ * Owner ruling 4: a permission minted later for a marked record type is born
+ * marked. Run after every applied member: wherever a record type's viewing
+ * permission is given by name only, every permission the mark covers is too.
+ * It never removes a mark (only the unmark member does, for the whole set).
+ */
+export function keepByNameFamilies(authored: Json): void {
+  for (const anchor of list(authored, 'permissions'))
+    if (anchor.byNameOnly === true && isAnchor(authored, anchor))
+      for (const member of byNameFamily(authored, anchor))
+        if (member.byNameOnly !== true) member.byNameOnly = true;
+}
+
+/**
+ * LABOUR-COST-1 part 1, owner ruling 4: write (or remove) `byNameOnly: true`
+ * on every permission of one owner-built record type (see byNameFamily). No
+ * role, no grant and no other attribute changes. Absent means unchanged, so
+ * removing the mark deletes the key and the bytes are as before the mark.
  */
 export function applyPermissionByName(
   authored: Json,
@@ -55,25 +122,23 @@ export function applyPermissionByName(
   const permission = list(authored, 'permissions').find(
     (candidate) => candidate.permissionId === patch.permission,
   );
-  if (!permission || !viewing(permission))
+  if (!permission || !isAnchor(authored, permission))
     return refusal(
       'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
-      'Choose a viewing permission of something you built.',
+      'Choose the viewing permission of a record type you built (not of its lines).',
     );
-  const marked = permission.byNameOnly === true;
-  if (patch.mark === 'byName' ? marked : !marked)
+  const family = byNameFamily(authored, permission);
+  const marked = family.every((member) => member.byNameOnly === true);
+  const unmarked = family.every((member) => member.byNameOnly !== true);
+  if (patch.mark === 'byName' ? marked : unmarked)
     return refusal(
       'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
       patch.mark === 'byName'
         ? `“${String(permission.label)}” is already given by name only.`
         : `“${String(permission.label)}” is already held by every role with all permissions.`,
     );
-  if (patch.mark === 'all' && alwaysByName(authored).has(patch.permission))
-    return refusal(
-      'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
-      `“${String(permission.label)}” is always given by name.`,
-    );
-  if (patch.mark === 'byName') permission.byNameOnly = true;
-  else delete permission.byNameOnly;
+  for (const member of family)
+    if (patch.mark === 'byName') member.byNameOnly = true;
+    else delete member.byNameOnly;
   return null;
 }

@@ -13,6 +13,8 @@ export interface PermissionByNameOffer {
   readonly label: string;
   /** True when it is already given by name only. */
   readonly byName: boolean;
+  /** Every permission the mark covers, by label (owner ruling 4). */
+  readonly covers: readonly string[];
 }
 
 /**
@@ -34,14 +36,14 @@ export const permissionByNameKind = defineChangeKind({
     code: 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
     repairable: false,
     rules: [
-      'A permission given by name is a viewing (read) permission of a record type or block you built. Choose a listed permission. It is refused when the permission is not listed, is retired, is not a viewing permission, already has the chosen mark, or is one that is always given by name (such as reading cost rates).',
+      'Choose the viewing (read) permission of a record type you built; the mark covers every permission of that record type and of its lines (view, add, change, archive, restore, its moves and its bookings view). It is refused when the permission is not listed, is retired, is not the viewing permission of a record type you built (a lines table is covered by its record type), or already has the chosen mark. Only a person who holds every permission an unmark opens may author the unmark.',
     ],
   },
   targets: { key: 'permissionByNameOffers', offers: byNameOffers },
   apply: (authored, patch) => applyPermissionByName(authored, patch),
   drafter: {
     input: PermissionByNamePatch,
-    guidance: `Choose who sees something you built that not everyone should see (pay, cost or private notes). mark byName: ${BY_NAME_SENTENCE} The owner and any role that names the permission keep it. mark all: every role with all permissions sees it again. Only listed viewing permissions of things you built; it never gives anyone a new permission and never changes a role that names the permission.`,
+    guidance: `Choose who may see and work with a record type you built that not everyone should (pay, cost or private notes). The member names the record type's viewing permission; the mark covers all of its permissions and its lines'. mark byName: ${BY_NAME_SENTENCE} People who already hold a role with all permissions lose them when it goes live. The owner and any role that names a permission keep it. mark all: nobody gains anything when it goes live; a person given a role with all permissions from then on holds them. Only a person who holds every one of those permissions may author mark all. Only listed viewing permissions of record types you built; it never gives anyone a new permission and never changes a role that names the permission.`,
     examples: [
       {
         kind: 'declarePermissionByName',
@@ -63,14 +65,15 @@ export const permissionByNameKind = defineChangeKind({
             ? [
                 {
                   value: 'all',
-                  label: 'Also everyone with a full role',
+                  label:
+                    'Also everyone given a full role from now on (nobody gains it when this goes live)',
                 },
               ]
             : [
                 {
                   value: 'byName',
                   label:
-                    'Only people given it by name (people with full roles will not see it until it is given to them by name)',
+                    'Only people given it by name (people with full roles lose it when this goes live and will not see, add, change or archive these records until they are given it by name)',
                 },
               ],
       },
@@ -78,6 +81,11 @@ export const permissionByNameKind = defineChangeKind({
     offerInput: (offer) => ({
       permission: (offer as PermissionByNameOffer).permissionId,
     }),
-    offerLabel: (offer) => (offer as PermissionByNameOffer).label,
+    offerLabel: (offer) => {
+      const { label, covers } = offer as PermissionByNameOffer;
+      return covers.length > 1
+        ? `${label} (covers ${covers.join(', ')})`
+        : label;
+    },
   },
 });

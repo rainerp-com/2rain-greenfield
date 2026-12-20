@@ -7363,10 +7363,13 @@ export function renderRecordApprovals(
                 return `<div><dt>${escapeHtml(label)}</dt><dd data-approval-field="${escapeHtml(field)}">${escapeHtml(display)}</dd></div>`;
               })
               .join('')
-          : '';
-      const record = recordHref
-        ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
-        : escapeHtml(request.recordId);
+          : request.valuesHidden
+            ? '<div><dt>Proposed values</dt><dd data-approval-values-hidden>Not shown: you may not read this record.</dd></div>'
+            : '';
+      const record =
+        recordHref && !request.valuesHidden
+          ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
+          : escapeHtml(request.recordId);
       const target = request.reviewedLine
         ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div>${request.reviewedLine.references.map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}`
         : request.targetRecordId && request.targetRecordId !== request.recordId
