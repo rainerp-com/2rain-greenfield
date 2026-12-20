@@ -108,10 +108,12 @@ export function preparedTemplateKey(
 
 /**
  * The content fingerprint of the database a pool is connected to: every row
- * of every ordinary table outside the system schemas (each table's rows
- * digested in a sorted order, so the physical order a copy keeps does not
- * matter), and the catalog of relations, columns, constraints, indexes,
- * functions, triggers and row policies.
+ * of every ordinary table and populated materialized view outside the system
+ * schemas (each one's rows digested in a sorted order, so the physical order
+ * a copy keeps does not matter), and the catalog of relations (with their
+ * row security flags and options), view definitions, sequence positions,
+ * schemas, enum and domain types, columns (with their grants), constraints,
+ * indexes, functions, triggers and row policies (CI-SPEED-2, review L1).
  */
 export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
   const client = await pool.connect();
@@ -120,14 +122,42 @@ export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
     const catalog = await client.query<{ digest: string }>(`
       SELECT md5(string_agg(entry, E'\\n' ORDER BY entry)) AS digest FROM (
         SELECT 'rel ' || n.nspname || '.' || c.relname || ' ' || c.relkind::text
-               || ' ' || coalesce(array_to_string(c.relacl, ','), '') AS entry
+               || ' ' || coalesce(array_to_string(c.relacl, ','), '')
+               || ' rls ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+               || ' ' || coalesce(array_to_string(c.reloptions, ','), '') AS entry
           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
            AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
         UNION ALL
+        SELECT 'view ' || n.nspname || '.' || c.relname || ' ' || pg_get_viewdef(c.oid)
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('v', 'm')
+           AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
+        SELECT 'seq ' || schemaname || '.' || sequencename || ' '
+               || coalesce(last_value::text, 'unused') || ' ' || start_value
+               || ' ' || increment_by || ' ' || min_value || ' ' || max_value
+               || ' ' || cycle
+          FROM pg_sequences
+         WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
+        SELECT 'nsp ' || nspname || ' ' || coalesce(array_to_string(nspacl, ','), '')
+          FROM pg_namespace
+         WHERE nspname NOT IN ('pg_catalog', 'information_schema')
+           AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%'
+        UNION ALL
+        SELECT 'typ ' || n.nspname || '.' || t.typname || ' ' || t.typtype::text
+               || ' ' || coalesce((SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder)
+                                     FROM pg_enum e WHERE e.enumtypid = t.oid), '')
+               || ' ' || coalesce(format_type(t.typbasetype, t.typtypmod), '')
+          FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+         WHERE t.typtype IN ('e', 'd')
+           AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
         SELECT 'col ' || n.nspname || '.' || c.relname || '.' || a.attname || ' '
                || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull
                || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+               || ' ' || coalesce(array_to_string(a.attacl, ','), '')
           FROM pg_attribute a
           JOIN pg_class c ON c.oid = a.attrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -161,7 +191,8 @@ export async function databaseFingerprint(pool: pg.Pool): Promise<string> {
     const tables = await client.query<{ name: string }>(`
       SELECT format('%I.%I', n.nspname, c.relname) AS name
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+       WHERE (c.relkind IN ('r', 'p') OR (c.relkind = 'm' AND c.relispopulated))
+         AND NOT c.relispartition
          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
        ORDER BY 1`);

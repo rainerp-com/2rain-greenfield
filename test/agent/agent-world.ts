@@ -65,10 +65,16 @@ export interface AgentWorld {
   /**
    * CI-SPEED-1: the prepared template this world's database was cloned from
    * (test/helpers/prepared-template.ts), or undefined when the world opened
-   * its release itself (a fresh install, the seeded release, or an
-   * application that is not plain JSON).
+   * its release itself (the first world over an application, a fresh
+   * install, the seeded release, or an application that is not plain JSON).
    */
   readonly preparedFrom?: string;
+  /**
+   * CI-SPEED-2: true on the first world over given compiled application
+   * bytes, which opened (installed) the release in its own database and runs
+   * on that same runtime; its template is made on the next request.
+   */
+  readonly installedInPlace?: true;
   readonly runtime: ComposedApplicationRuntime;
   readonly databaseName: string;
   readonly databaseUrl: string;
@@ -160,9 +166,13 @@ export async function withAgentWorlds<T>(
       } finally {
         await base.close();
       }
-      // CI-SPEED-1: the first world over a compiled application opens it on
-      // a prepared template; later worlds over the same bytes clone it.
+      // CI-SPEED-1: later worlds over the same compiled application bytes
+      // are clones of a prepared template. CI-SPEED-2 (review M1): the first
+      // world of each key is opened the old way, in place, so its test runs on
+      // the very runtime that installed the release; the template is made on
+      // the second request for that key.
       const migrations = migrationsDigest('db/migrations');
+      const keysSeen = new Set<string>();
       const templates = preparedTemplates({
         admin: pool,
         base: BASE_DATABASE,
@@ -182,27 +192,29 @@ export async function withAgentWorlds<T>(
             compiledApplication === undefined || freshInstall
               ? undefined
               : plainJsonDigest(compiledApplication);
+          const key =
+            applicationDigest === undefined
+              ? undefined
+              : preparedTemplateKey(applicationDigest, migrations);
+          const firstOfKey = key !== undefined && !keysSeen.has(key);
+          if (key !== undefined) keysSeen.add(key);
           let preparedFrom: string | undefined;
-          if (applicationDigest === undefined) {
+          if (key === undefined || firstOfKey) {
             const template = freshInstall ? MIGRATED_DATABASE : BASE_DATABASE;
             await pool.query(
               `CREATE DATABASE ${databaseName} TEMPLATE ${template}`,
             );
           } else {
             preparedFrom = (
-              await templates.clone(
-                preparedTemplateKey(applicationDigest, migrations),
-                databaseName,
-                async (templateName) => {
-                  const opened = await openComposedApplicationRuntime({
-                    compiledApplication,
-                    databaseUrl: url(templateName),
-                    tenantSlug: TENANT_SLUG,
-                  });
-                  await opened.close();
-                  await settleConnections(pool, templateName);
-                },
-              )
+              await templates.clone(key, databaseName, async (templateName) => {
+                const opened = await openComposedApplicationRuntime({
+                  compiledApplication,
+                  databaseUrl: url(templateName),
+                  tenantSlug: TENANT_SLUG,
+                });
+                await opened.close();
+                await settleConnections(pool, templateName);
+              })
             ).databaseName;
           }
           const runtime = await openComposedApplicationRuntime({
@@ -217,6 +229,7 @@ export async function withAgentWorlds<T>(
             {
               compiledApplication,
               ...(preparedFrom === undefined ? {} : { preparedFrom }),
+              ...(firstOfKey ? { installedInPlace: true } : {}),
               close: async () => {
                 await runtime.close();
                 await dropWorldDatabase(pool, databaseName);
