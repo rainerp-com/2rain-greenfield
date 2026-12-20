@@ -145,6 +145,11 @@
           "file": "test/postgres/field-id-choice-shared.test.ts",
           "name": "one company's abandoned label on a shared record type does not refuse another company's",
           "expected": "unchanged"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a record type abandoned with another shape goes live again under a numbered identity",
+          "expected": "unchanged"
         }
       ]
     }
