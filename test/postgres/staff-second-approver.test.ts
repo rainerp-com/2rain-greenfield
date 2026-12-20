@@ -18,6 +18,7 @@ import { createComposedApplicationRuntime } from '../../packages/postgres-provid
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -605,6 +606,60 @@ test('the owner names a second approver, who approves a platform upgrade the own
           )
         ).rows[0]!.target;
         assert.equal(upgraded.release, candidate, 'the upgrade is live');
+
+        // OWNER-SEAT-3 review fix 6: the older release starts again after the
+        // upgrade went live (a rollback of the deployment, or a straggler). It
+        // drafts the replay back onto its own base (nothing here changes
+        // storage, so the downgrade drafts), and its staff worker never
+        // stages that downgrade for a decision.
+        const older = await createComposedApplicationRuntime({
+          authenticateRequest: async () => null,
+          compiledApplication: compiled,
+          customization: {
+            acknowledgement: readUnboundPermissionAcknowledgementFor(
+              'apps/web/release/app.authored.json',
+              (authored as { package: { packageId: string } }).package
+                .packageId,
+            ),
+            firstPartyAuthored: authored,
+          },
+          databaseUrl: review.databaseUrl('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        });
+        const downgrade = older.customizationUpgrade;
+        await older.close();
+        assert.equal(
+          downgrade?.status,
+          'drafted',
+          'the older release did not draft the downgrade: ' +
+            JSON.stringify(downgrade),
+        );
+        const allPreparations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              'SELECT count(*)::integer AS n FROM platform.release_activation_preparations WHERE tenant_id=$1 AND environment_id=$2',
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.n;
+        const before = await allPreparations();
+        const olderStaged: { code?: string }[] = [];
+        assert.deepEqual(await review.activations({ staged: olderStaged }), []);
+        assert.equal(
+          await allPreparations(),
+          before,
+          'an older release worker staged a downgrade',
+        );
+        assert.deepEqual(
+          olderStaged.map((row) => row.code),
+          ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
+          'the older release worker did not refuse the downgrade: ' +
+            JSON.stringify(olderStaged),
+        );
 
         // 7. Another company: its owner cannot name this company's person,
         // and this company's appointment gives that person nothing there.

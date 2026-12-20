@@ -810,9 +810,10 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         assert.equal((await session.active()).release, candidate);
 
         // Review fix 6: the older release starts again after the upgrade
-        // went live (a rollback of the deployment, or a straggler): it drafts
-        // the replay back onto its own base, and its staff worker never
-        // stages that downgrade.
+        // went live (a rollback of the deployment, or a straggler). Here the
+        // upgrade added storage, so drafting the way back is already refused
+        // (storage is never dropped) and its worker stages nothing. Where the
+        // downgrade does draft, its worker refuses it: staff-second-approver.
         const older = await createComposedApplicationRuntime({
           authenticateRequest: async () => null,
           compiledApplication: compiled,
@@ -834,12 +835,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         });
         const downgrade = older.customizationUpgrade;
         await older.close();
-        assert.equal(
-          downgrade?.status,
-          'drafted',
-          'the older release did not draft the downgrade: ' +
-            JSON.stringify(downgrade),
-        );
+        assert.equal(downgrade?.status, 'rejected', JSON.stringify(downgrade));
         const allPreparations = async () =>
           (
             await pool.query<{ n: number }>(
@@ -855,12 +851,7 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           before,
           'an older release worker staged a downgrade',
         );
-        assert.deepEqual(
-          olderStaged.map((row) => row.code),
-          ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
-          'the older release worker did not refuse the downgrade: ' +
-            JSON.stringify(olderStaged),
-        );
+        assert.deepEqual(olderStaged, []);
       } finally {
         await verifier.end();
         await browser.close();
