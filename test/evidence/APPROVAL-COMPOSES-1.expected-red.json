@@ -461,8 +461,8 @@
       "name": "approval-composes-rule-a-declared-only",
       "claim": "Review round 4, rule A at draft: the binding stores exactly the moves the owner declared, nothing added (no move back to the start, no move into a release step guessed from the shape). The mutant silently adds every move back to the start to the release list (the old guessed behaviour); the stored binding then differs from the declaration the card showed.",
       "file": "packages/customization/src/apply/line-stock.ts",
-      "original": "  const releaseMoves = [...(patch.hold.releaseOn ?? [])];\n",
-      "replacement": "  const releaseMoves = [...new Set([...(patch.hold.releaseOn ?? []), ...reopenMoves(work, patch.recordType)])];\n",
+      "original": "      releasesWithCancels(machine, operations, patch.hold.releaseOn ?? []),\n",
+      "replacement": "      releasesWithCancels(machine, operations, [...new Set([...(patch.hold.releaseOn ?? []), ...reopenMoves(work, patch.recordType)])]),\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
@@ -618,8 +618,8 @@
       "name": "approval-composes-decline-toward-take",
       "claim": "Review round 5, ruling 3 (derivation): only a move needing an approval that leads toward a take step releases the hold when declined; a declared release (a Cancel, even with a way back) and a move that only comes back to the step it left do not. The mutant lists every move needing an approval.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "          (m) => m.approval && !releaseMoves.includes(m.id) && leadsToTake(m),\n",
-      "replacement": "          (m) => m.approval && (Date.now() > 0 || (!releaseMoves.includes(m.id) && leadsToTake(m))),\n",
+      "original": "            !releaseMoves.includes(m.id) &&\n            leadsToTake(m),\n",
+      "replacement": "            (Date.now() > 0 || (!releaseMoves.includes(m.id) && leadsToTake(m))),\n",
       "test": {
         "files": ["test/unit/approval-composes.test.ts"]
       },
