@@ -888,9 +888,16 @@ test('F1 (BATCH-247A): a rule later taken off the existing type is not reported 
     approval('Issue'),
     approval('Issue', { required: false }),
   );
+  // One more field, so without the check the resolution goes through with
+  // the approval reported "same" (nothing else stops it).
+  const withNotes = () =>
+    invoice('Invoice', [
+      ...invoiceFields.slice(0, 2),
+      { label: 'Notes', type: 'longText' },
+    ]);
   const asked = resolveOn(
     reversed,
-    [plainInvoice(), approvalLifecycle(), approval('Issue')],
+    [withNotes(), approvalLifecycle(), approval('Issue')],
     [useInvoice()],
   );
   assert.equal(
@@ -905,12 +912,7 @@ test('F1 (BATCH-247A): a rule later taken off the existing type is not reported 
   // Still in force (the last of its name): already there, as before.
   const kept = resolveOn(
     chainOf(plainInvoice(), approvalLifecycle(), approval('Issue')),
-    [
-      plainInvoice(),
-      approvalLifecycle(),
-      approval('Issue'),
-      { kind: 'addField', entity: ent('invoice'), field: { label: 'Notes', type: 'longText' } },
-    ],
+    [withNotes(), approvalLifecycle(), approval('Issue')],
     [useInvoice()],
   );
   assert.equal(kept.status, 'resolved', JSON.stringify(kept));
