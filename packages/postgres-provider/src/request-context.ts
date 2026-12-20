@@ -883,6 +883,18 @@ const staffSessions = new WeakMap<TrustedRequestContext, StaffRequestSession>();
 export function isStaffRequest(context: TrustedRequestContext): boolean {
   return staffSessions.has(context);
 }
+
+/**
+ * TASKS-SURVIVE-1: the staff session handle, passed only as a parameter to a
+ * SECURITY DEFINER function that verifies it (`staff_session_principal`)
+ * before it returns a person's own Task journal. Null outside a staff session.
+ */
+export function staffSessionHandleParameter(
+  context: TrustedRequestContext,
+): Buffer | null {
+  assertTrustedRequestContext(context);
+  return staffSessions.get(context)?.digest ?? null;
+}
 /** Keep the original verified staff credential private when the host assigns
  * a separate audit request to a row of the same signed-in person's job. */
 export function bindWriterChildSession(

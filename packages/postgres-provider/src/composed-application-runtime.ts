@@ -141,6 +141,7 @@ import {
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -265,6 +266,8 @@ export interface ComposedApplicationRuntime {
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step. */
   readonly taskInputReview: ReturnType<typeof stockSetupTaskInputReview>;
+  /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
+  readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -577,6 +580,7 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       taskInputReview: stockSetupTaskInputReview(runtimePool),
+      taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool

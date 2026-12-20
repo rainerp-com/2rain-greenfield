@@ -86,6 +86,7 @@ import {
   allowedStates,
   type CompositionData,
   type TaskInputReviewGateway,
+  type TaskJournalGateway,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -348,6 +349,12 @@ export interface SurfaceRuntimeResponse {
     readonly contentType: 'text/csv; charset=utf-8';
     readonly fileName: string;
   };
+  /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
+  readonly cookies?: readonly {
+    readonly name: string;
+    readonly value: string;
+    readonly maxAge: number;
+  }[];
 }
 
 type FieldDraftOutcome =
@@ -542,6 +549,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
   readonly taskInputReview?: TaskInputReviewGateway;
+  /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
+  readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -3663,6 +3672,21 @@ async function submitSurfaceRuntimeIntentInContext(
     };
     const step: { render?: () => ReturnType<typeof renderStep> } = {};
     const deferred = Object.freeze({ html: '', statusCode: 0 });
+    const effects = {
+      cookies: new Map<string, { value: string; maxAge: number }>(),
+    };
+    const withCookies = (
+      response: SurfaceRuntimeResponse,
+    ): SurfaceRuntimeResponse =>
+      effects.cookies.size
+        ? {
+            ...response,
+            cookies: [...effects.cookies].map(([name, cookie]) => ({
+              name,
+              ...cookie,
+            })),
+          }
+        : response;
     const base = selection.selected.composition;
     const taskSurface = popup?.task
       ? {
@@ -3687,10 +3711,11 @@ async function submitSurfaceRuntimeIntentInContext(
         step.render = () => renderStep(html, data, statusCode, outcome);
         return deferred;
       },
+      effects,
     );
-    if (answered !== deferred || !step.render) return answered;
+    if (answered !== deferred || !step.render) return withCookies(answered);
     await loadPostedQueueCounts(view, selection, binding, requestUrl, gateways);
-    return step.render();
+    return withCookies(await step.render());
   }
   if (selection.selected.documentEditor && submission.draftSession) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');

@@ -13,6 +13,8 @@ import { join } from 'node:path';
 export interface ErpProcess {
   readonly baseUrl: string;
   readonly child: ChildProcess;
+  /** Everything the process wrote to stdout and stderr so far. */
+  output(): string;
   kill(): Promise<void>;
 }
 
@@ -34,15 +36,23 @@ export async function startErpProcess(
         ERP_PROCESS_DATABASE_URL: databaseUrl,
         ERP_PROCESS_TENANT: tenantSlug,
       },
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  // TASKS-SURVIVE-1: kept, so a test can say what the process printed; its
+  // diagnostics still reach this process's stderr.
+  const written: string[] = [];
+  child.stderr!.on('data', (chunk: Buffer) => {
+    written.push(chunk.toString('utf8'));
+    process.stderr.write(chunk);
+  });
   const exited = new Promise<void>((resolve) =>
     child.once('exit', () => resolve()),
   );
   const baseUrl = await new Promise<string>((resolve, reject) => {
     const lines = createInterface({ input: child.stdout! });
     lines.on('line', (line) => {
+      written.push(`${line}\n`);
       const ready = /^ERP-PROCESS READY (\S+)$/u.exec(line);
       if (ready) resolve(ready[1]!);
     });
@@ -55,6 +65,7 @@ export async function startErpProcess(
   return {
     baseUrl,
     child,
+    output: () => written.join(''),
     async kill() {
       if (child.exitCode === null && child.signalCode === null)
         child.kill('SIGKILL');

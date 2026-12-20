@@ -31,6 +31,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import { withTimeClockIndicator } from './surface-runtime.js';
+import { withTaskCookieToken } from './surface-composition.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -849,9 +850,16 @@ async function handleRequest(
   }
 
   const submitTask = (
-    submission: Readonly<Record<string, string>>,
+    posted: Readonly<Record<string, string>>,
     fragment: boolean,
   ) => {
+    // TASKS-SURVIVE-1: Finish on a record page presents the Task's token
+    // from the cookie the reviewing browser holds.
+    const submission = withTaskCookieToken(
+      posted,
+      url.href,
+      request.headers.cookie,
+    );
     const submit = () =>
       entry.run({ headers: request.headers }, (view) =>
         submitSurfaceRuntimeIntent(
@@ -1963,6 +1971,14 @@ function writeHtml(
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
   response.statusCode = result.statusCode;
+  const secure =
+    (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===
+    true;
+  for (const cookie of result.cookies ?? [])
+    response.appendHeader(
+      'set-cookie',
+      `${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
+    );
   const serverTiming = serverTimings.get(response);
   if (serverTiming) response.setHeader('server-timing', serverTiming());
   if (result.location) response.setHeader('location', result.location);

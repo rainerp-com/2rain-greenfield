@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { Pool } from 'pg';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+import pg, { type Pool } from 'pg';
 
 import {
   fulfillmentColumn,
@@ -23,16 +26,44 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 // changes with it (the record says which assertion moves).
 
 const ns = 'northstar.app';
+const execFileAsync = promisify(execFile);
 type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
 
-async function post(base: string, path: string, form: Record<string, string>) {
+async function post(
+  base: string,
+  path: string,
+  form: Record<string, string>,
+  cookie?: string,
+) {
   const response = await fetch(new URL(path, base), {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(cookie ? { cookie } : {}),
+    },
     body: new URLSearchParams(form).toString(),
     redirect: 'manual',
   });
+  return {
+    status: response.status,
+    html: await response.text(),
+    cookies: response.headers.getSetCookie(),
+  };
+}
+async function get(base: string, path: string, cookie?: string) {
+  const response = await fetch(new URL(path, base), {
+    headers: cookie ? { cookie } : {},
+  });
   return { status: response.status, html: await response.text() };
+}
+/** The Task token cookie a review response set, as a Cookie header value. */
+function taskCookie(response: { cookies: readonly string[] }): string {
+  const set = response.cookies.find((cookie) =>
+    cookie.startsWith('northstar-task-'),
+  );
+  assert.ok(set, 'the review set no Task cookie');
+  assert.match(set, /; HttpOnly; SameSite=Strict/u);
+  return set.split(';')[0]!;
 }
 const decode = (value: string) =>
   value
@@ -540,8 +571,135 @@ test(
           },
         );
 
+        // ---- TASKS-SURVIVE-1 S1: the Task journal and "Finish <task>" ----
+        const label = 'Counter sale: take payment';
+        const manager = 'northstar-demo-actor=manager';
+        const finishButton = new RegExp(
+          `<button[^>]*>Finish ${label}</button>`,
+          'u',
+        );
+        /**
+         * Confirm a counter sale on B and kill B while one write waits on a
+         * lock the test holds (`table`, `event`, `when`); start a fresh B.
+         * Returns the Task token and the cookie the review set.
+         */
+        const killDuring = async (
+          order: string,
+          table: string,
+          event: 'INSERT' | 'UPDATE',
+          when: string,
+        ) => {
+          await fixture.pool.query(`
+            CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
+            LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+            BEGIN PERFORM pg_advisory_xact_lock_shared(774411); RETURN NEW; END $$;
+            GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
+            CREATE TRIGGER tasks_survive_hold BEFORE ${event} ON ${table}
+              FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION public.tasks_survive_hold();`);
+          const holder = await fixture.pool.connect();
+          try {
+            await holder.query('SELECT pg_advisory_lock(774411)');
+            const opened = await open(B.baseUrl, order);
+            assert.ok(opened.token, opened.started.html.slice(-1500));
+            const review = await prepare(B.baseUrl, order, opened.token);
+            const cookie = taskCookie(review);
+            assert.equal(cookie.split('=')[1], opened.token);
+            const confirming = post(B.baseUrl, orderPath(order), {
+              taskToken: opened.token,
+              compositionAction: action,
+              taskStage: 'confirm',
+              preparedId: hidden(review.html, 'preparedId'),
+            }).catch((error: unknown) => ({
+              status: 0,
+              html: String(error),
+              cookies: [],
+            }));
+            let waiting = 0;
+            for (let i = 0; i < 600 && !waiting; i++) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              waiting = (
+                await fixture.pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`,
+                )
+              ).rows[0]!.n;
+            }
+            assert.equal(
+              waiting,
+              1,
+              `the Task never reached the held ${event} on ${table} (${when})`,
+            );
+            await B.kill();
+            const lost = await confirming;
+            assert.equal(lost.status, 0, 'the killed process answered');
+            return { token: opened.token, cookie };
+          } finally {
+            await holder.query('SELECT pg_advisory_unlock(774411)');
+            holder.release();
+            await fixture.pool.query(
+              `DROP TRIGGER tasks_survive_hold ON ${table};
+               DROP FUNCTION public.tasks_survive_hold();`,
+            );
+            B = await start();
+          }
+        };
+        /** The record page's Finish, pressed by the person holding `cookie`. */
+        const finishFromRecord = async (order: string, cookie: string) => {
+          const page = await get(B.baseUrl, orderPath(order), cookie);
+          assert.match(page.html, /Unfinished task/u);
+          assert.match(page.html, finishButton);
+          const finish = form(page.html, `Finish ${label}`);
+          const done = await post(
+            B.baseUrl,
+            finish.action,
+            { ...finish.fields, taskStage: 'finish' },
+            cookie,
+          );
+          assert.match(
+            done.html,
+            /Counter sale: take payment: done/u,
+            said(done.html),
+          );
+          // Done: the cookie is cleared and nothing is left on the record.
+          assert.ok(
+            done.cookies.some(
+              (set) =>
+                set.startsWith(`${cookie.split('=')[0]!}=;`) &&
+                /Max-Age=0/u.test(set),
+            ),
+            'the finished Task kept its cookie',
+          );
+          const after = await get(B.baseUrl, orderPath(order), cookie);
+          assert.doesNotMatch(after.html, /Unfinished task/u);
+          return done;
+        };
+        const sold = (quantity: string) => ({
+          state: 'sales_order_released',
+          reserved: [units(quantity)],
+          shipments: 1,
+          invoices: [[units(String(12.5 * Number(quantity))), 0n]],
+          payments: [units(String(12.5 * Number(quantity)))],
+        });
+        const journalOf = async (order: string) =>
+          (
+            await fixture.pool.query<{
+              run_count: number;
+              next_run: number;
+              run_labels: string[];
+              steps: number;
+              size: number;
+            }>(
+              `SELECT j.run_count, j.next_run, j.run_labels,
+                      (SELECT count(*)::int FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest) AS steps,
+                      octet_length(j.frame::text) + coalesce((SELECT sum(octet_length(s.input::text) + coalesce(octet_length(s.produced::text), 0))::int
+                        FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest), 0) AS size
+                 FROM platform.task_journals j WHERE j.record_id = $1`,
+              [order],
+            )
+          ).rows[0];
+
         await t.test(
-          'c. a Task killed between two writes: the steps before stay committed, the rest never ran, and the person cannot finish it with the same Task',
+          'c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once',
           async () => {
             const order = await draft('3');
             const stock = await onHand();
@@ -549,55 +707,12 @@ test(
             const shipment = target.entities.find(
               (value) => value.entityId === `${ns}:entity.shipment`,
             )!;
-            // Hold the shipment write: the Task's third write waits on a lock
-            // the test holds, so the process is killed exactly between writes.
-            await fixture.pool.query(`
-              CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
-              LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
-              BEGIN PERFORM pg_advisory_xact_lock_shared(774411); RETURN NEW; END $$;
-              GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
-              CREATE TRIGGER tasks_survive_hold BEFORE INSERT ON ${fulfillmentTable(shipment)}
-                FOR EACH ROW EXECUTE FUNCTION public.tasks_survive_hold();`);
-            const holder = await fixture.pool.connect();
-            try {
-              await holder.query('SELECT pg_advisory_lock(774411)');
-              const opened = await open(B.baseUrl, order);
-              const review = await prepare(B.baseUrl, order, opened.token!);
-              const confirming = post(B.baseUrl, orderPath(order), {
-                taskToken: opened.token!,
-                compositionAction: action,
-                taskStage: 'confirm',
-                preparedId: hidden(review.html, 'preparedId'),
-              }).catch((error: unknown) => ({
-                status: 0,
-                html: String(error),
-              }));
-              let waiting = 0;
-              for (let i = 0; i < 600 && !waiting; i++) {
-                await new Promise((resolve) => setTimeout(resolve, 100));
-                waiting = (
-                  await fixture.pool.query<{ n: number }>(
-                    `SELECT count(*)::int AS n FROM pg_stat_activity
-                      WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`,
-                  )
-                ).rows[0]!.n;
-              }
-              assert.equal(
-                waiting,
-                1,
-                'the Task never reached its shipment write',
-              );
-              await B.kill();
-              const lost = await confirming;
-              assert.equal(lost.status, 0, 'the killed process answered');
-            } finally {
-              await holder.query('SELECT pg_advisory_unlock(774411)');
-              holder.release();
-              await fixture.pool.query(
-                `DROP TRIGGER tasks_survive_hold ON ${fulfillmentTable(shipment)};
-                 DROP FUNCTION public.tasks_survive_hold();`,
-              );
-            }
+            const { cookie } = await killDuring(
+              order,
+              fulfillmentTable(shipment),
+              'INSERT',
+              'true',
+            );
             const half = await books(order);
             t.diagnostic(
               `killed before the shipment: ${JSON.stringify(half, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v))}`,
@@ -611,18 +726,354 @@ test(
               payments: [],
             });
             assert.equal(await onHand(), stock);
-            B = await start();
+            // Not offered as a new sale: the record page offers to finish it.
             const reopened = await open(B.baseUrl, order);
-            t.diagnostic(
-              `the person opens the sale again: HTTP ${String(reopened.started.status)} "${said(reopened.started.html)}"`,
-            );
             assert.equal(
               reopened.token,
               undefined,
               'the half-done counter sale was offered again',
             );
-            // Still exactly the committed half after the second attempt.
-            assert.deepEqual(await books(order), half);
+            const mine = await get(B.baseUrl, orderPath(order), cookie);
+            assert.match(mine.html, /was started by you/u);
+            assert.match(mine.html, /Still to do: [^<]*\./u);
+            assert.match(mine.html, finishButton);
+            t.diagnostic(
+              `the person who started it opens the order: "${said(mine.html)}"`,
+            );
+            // Another person sees who started it and what is done, and cannot finish it.
+            const theirs = await get(B.baseUrl, orderPath(order), manager);
+            assert.match(theirs.html, /was started by another person/u);
+            assert.match(theirs.html, /Done: [^<]+\./u);
+            assert.match(theirs.html, /Only another person can finish it\./u);
+            assert.doesNotMatch(
+              theirs.html,
+              finishButton,
+              'another person was offered Finish',
+            );
+            assert.doesNotMatch(
+              theirs.html,
+              /CHQ-7/u,
+              'the record page showed a typed value',
+            );
+            t.diagnostic(
+              `another person opens the order: "${said(theirs.html)}"`,
+            );
+            const stolen = await post(
+              B.baseUrl,
+              orderPath(order),
+              { compositionAction: action, taskStage: 'finish' },
+              `${manager}; ${cookie}`,
+            );
+            assert.doesNotMatch(stolen.html, /: done/u);
+            assert.doesNotMatch(stolen.html, /CHQ-7/u);
+            t.diagnostic(
+              `another person presses Finish with the cookie: HTTP ${String(stolen.status)} "${said(stolen.html)}"`,
+            );
+            assert.deepEqual(
+              await books(order),
+              half,
+              'another person finished the task',
+            );
+            // The person who started it finishes it: exactly the rest, once.
+            const done = await finishFromRecord(order, cookie);
+            t.diagnostic(`Finish: "${said(done.html)}"`);
+            assert.deepEqual(await books(order), sold('3'));
+            assert.equal(await onHand(), stock - units('3'));
+            // Pressed again: nothing more is written.
+            await post(
+              B.baseUrl,
+              orderPath(order),
+              { compositionAction: action, taskStage: 'finish' },
+              cookie,
+            );
+            assert.deepEqual(
+              await books(order),
+              sold('3'),
+              'Finish wrote twice',
+            );
+            assert.equal(await onHand(), stock - units('3'));
+          },
+        );
+
+        await t.test(
+          'd. a Task killed after each of its writes committed, before the journal recorded it: finished from the record page, every write happens once',
+          async () => {
+            let runs = Number.POSITIVE_INFINITY;
+            let largest = 0;
+            for (let k = 0; k < runs; k++) {
+              const order = await draft('1');
+              const stock = await onHand();
+              const { cookie } = await killDuring(
+                order,
+                'platform.task_journal_steps',
+                'UPDATE',
+                `NEW.run = ${String(k)} AND OLD.committed_at IS NULL`,
+              );
+              const journal = await journalOf(order);
+              assert.ok(journal, `no journal after write ${String(k)}`);
+              runs = journal.run_count;
+              largest = Math.max(largest, journal.size);
+              assert.equal(journal.next_run, k);
+              assert.equal(journal.steps, k + 1);
+              await finishFromRecord(order, cookie);
+              assert.deepEqual(
+                await books(order),
+                sold('1'),
+                `killed after write ${String(k + 1)} (${journal.run_labels[k]!})`,
+              );
+              assert.equal(await onHand(), stock - units('1'));
+              t.diagnostic(
+                `killed after write ${String(k + 1)} of ${String(runs)} (${journal.run_labels[k]!}): finished, one sale`,
+              );
+            }
+            t.diagnostic(
+              `largest journal of a one-line counter sale: ${String(largest)} bytes of 262144`,
+            );
+          },
+        );
+
+        await t.test(
+          'e. the sweep erases a journal no step of which started, and never a half-done Task',
+          async () => {
+            const unstarted = await draft('1');
+            await killDuring(
+              unstarted,
+              'platform.task_journal_steps',
+              'INSERT',
+              'NEW.run = 0',
+            );
+            const half = await draft('1');
+            const stock = await onHand();
+            const { cookie } = await killDuring(
+              half,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 2 AND OLD.committed_at IS NULL',
+            );
+            assert.equal((await journalOf(unstarted))?.steps, 0);
+            assert.equal((await journalOf(half))?.next_run, 2);
+            // Two hours pass on the database clock the sweep reads.
+            await fixture.pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '2 hours',
+                      started_at = started_at - interval '2 hours'
+                WHERE record_id = ANY($1)`,
+              [[unstarted, half]],
+            );
+            const client = await fixture.pool.connect();
+            try {
+              await client.query('SET ROLE north_star_runtime');
+              await assert.rejects(
+                client.query('SELECT platform.task_journal_sweep(100)'),
+                /permission denied/u,
+              );
+              await client.query('RESET ROLE');
+              await client.query('SET ROLE north_star_workflow_worker');
+              const swept = (
+                await client.query<{ n: number }>(
+                  'SELECT platform.task_journal_sweep(100) AS n',
+                )
+              ).rows[0]!.n;
+              t.diagnostic(`the sweep erased ${String(swept)} journal(s)`);
+              assert.ok(swept >= 1);
+            } finally {
+              await client.query('RESET ROLE');
+              client.release();
+            }
+            assert.equal(
+              await journalOf(unstarted),
+              undefined,
+              'the sweep kept a journal no step of which started',
+            );
+            assert.ok(
+              await journalOf(half),
+              'the sweep erased a half-done Task',
+            );
+            await finishFromRecord(half, cookie);
+            assert.deepEqual(await books(half), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+          },
+        );
+
+        await t.test(
+          "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
+          async () => {
+            const order = await draft('1');
+            const { token, cookie } = await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 3 AND OLD.committed_at IS NULL',
+            );
+            const starter = (
+              await fixture.pool.query<{ principal: string }>(
+                'SELECT principal_id::text AS principal FROM platform.task_journals WHERE record_id = $1',
+                [order],
+              )
+            ).rows[0]!.principal;
+            const { tenantId, environmentId } = fixture.app.runtime.identity;
+            const client = await fixture.pool.connect();
+            const as = async (
+              principal: string,
+              sql: string,
+              values: unknown[],
+            ) => {
+              await client.query('BEGIN');
+              try {
+                await client.query('SET LOCAL ROLE north_star_runtime');
+                await client.query(
+                  `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                          set_config('north_star.principal_id',$3,true)`,
+                  [tenantId, environmentId, principal],
+                );
+                return (
+                  await client.query<Record<string, unknown>>(sql, values)
+                ).rows;
+              } finally {
+                await client.query('ROLLBACK');
+              }
+            };
+            try {
+              for (const table of ['task_journals', 'task_journal_steps'])
+                await assert.rejects(
+                  as(starter, `SELECT * FROM platform.${table}`, []),
+                  /permission denied/u,
+                );
+              const status = await as(
+                '00000000-0000-4000-8000-0000000000aa',
+                'SELECT * FROM platform.task_journal_on_record($1)',
+                [order],
+              );
+              assert.equal(status.length, 1);
+              assert.doesNotMatch(
+                JSON.stringify(status),
+                /CHQ-7/u,
+                'the record status returned a typed value',
+              );
+              const claim = (principal: string, presented: string) =>
+                as(
+                  principal,
+                  'SELECT platform.task_journal_claim($1, NULL) AS v',
+                  [presented],
+                ).then((rows) => rows[0]!.v);
+              assert.equal(await claim(starter, 'x'.repeat(43)), null);
+              assert.equal(
+                await claim('00000000-0000-4000-8000-0000000000aa', token),
+                null,
+                'another person was given the typed values',
+              );
+              assert.match(
+                JSON.stringify(await claim(starter, token)),
+                /CHQ-7/u,
+              );
+            } finally {
+              client.release();
+            }
+            await finishFromRecord(order, cookie);
+            assert.deepEqual(await books(order), sold('1'));
+          },
+        );
+
+        await t.test(
+          "g. an oversized and a refused journal write leave no typed value in the PostgreSQL log or in the server processes' output",
+          async () => {
+            const marker = `TYPED-${String(Date.now())}-VALUE`;
+            const { tenantId, environmentId, principalId } =
+              fixture.app.runtime.identity;
+            await fixture.pool.query(`ALTER SYSTEM SET log_statement = 'all'`);
+            await fixture.pool.query('SELECT pg_reload_conf()');
+            const o = fixture.pool.options as {
+              host: string;
+              port: number;
+              database: string;
+            };
+            const runtime = new pg.Client({
+              host: o.host,
+              port: o.port,
+              database: o.database,
+              user: 'north_star_runtime',
+            });
+            await runtime.connect();
+            try {
+              for (const setting of [
+                'log_parameter_max_length',
+                'log_parameter_max_length_on_error',
+              ])
+                assert.equal(
+                  (
+                    await runtime.query<Record<string, string>>(
+                      `SHOW ${setting}`,
+                    )
+                  ).rows[0]![setting],
+                  '0',
+                );
+              const inContext = async (sql: string, values: unknown[]) => {
+                await runtime.query('BEGIN');
+                try {
+                  await runtime.query(
+                    `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                            set_config('north_star.principal_id',$3,true)`,
+                    [tenantId, environmentId, principalId],
+                  );
+                  return await runtime.query(sql, values);
+                } finally {
+                  await runtime.query('ROLLBACK');
+                }
+              };
+              await assert.rejects(
+                inContext(
+                  `SELECT platform.task_journal_open($1,NULL,NULL,'release',1,'surface','action','record','label','["one"]'::jsonb,$2::jsonb)`,
+                  [
+                    't'.repeat(43),
+                    JSON.stringify({
+                      typed: marker.repeat(Math.ceil(270000 / marker.length)),
+                    }),
+                  ],
+                ),
+                (error: Error & { detail?: string }) =>
+                  error.message === 'taskJournal.tooLarge' &&
+                  !`${error.detail ?? ''}`.includes(marker),
+              );
+              await assert.rejects(
+                inContext(
+                  'SELECT platform.task_journal_step($1,NULL,0,$2::jsonb)',
+                  ['u'.repeat(43), JSON.stringify({ typed: marker })],
+                ),
+                (error: Error) => error.message === 'taskJournal.refused',
+              );
+            } finally {
+              await runtime.end();
+              await fixture.pool.query('ALTER SYSTEM RESET log_statement');
+              await fixture.pool.query('SELECT pg_reload_conf()');
+            }
+            const logs = await execFileAsync(
+              'docker',
+              ['logs', fixture.containerName],
+              { maxBuffer: 1 << 28 },
+            );
+            const log = `${logs.stdout}${logs.stderr}`;
+            assert.match(
+              log,
+              /task_journal_open/u,
+              'the statements were not logged',
+            );
+            assert.ok(
+              !log.includes(marker),
+              'a typed value reached the PostgreSQL log',
+            );
+            assert.ok(
+              !log.includes('CHQ-7'),
+              'a typed value reached the PostgreSQL log',
+            );
+            for (const running of processes) {
+              assert.ok(
+                !running.output().includes(marker),
+                'a typed value reached a server process output',
+              );
+              assert.ok(
+                !running.output().includes('CHQ-7'),
+                'a typed value reached a server process output',
+              );
+            }
           },
         );
       } finally {
