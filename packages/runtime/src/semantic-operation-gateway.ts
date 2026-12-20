@@ -858,10 +858,10 @@ export interface StoredConfirmationGrantClaims {
 }
 
 /**
- * TASKS-SURVIVE-2 (S2a, rulings 1 and 9): the database holds rendered grants.
+ * TASKS-SURVIVE-2 (S2a, rulings 1 and 9): rendered grants are stored rows.
  * `issue` runs on the approval issuer login only; `read` on the runtime login,
  * returning a row only for this view's tenant, environment, person and (staff)
- * session while it is unexpired by the database clock.
+ * session while it is unexpired by the store's own clock.
  */
 export interface ConfirmationGrantStore {
   issue(
@@ -897,7 +897,7 @@ export class SemanticOperationMediationAuthority {
   /**
    * Ruling 4: a stored grant is read once per request, at the gateway (or the
    * page that reads a reviewed input), and every later verify of the same
-   * view reads these claims without a second database read.
+   * view reads these claims without a second store read.
    */
   readonly #resolvedGrants = new WeakMap<
     IssuedRequestRuntimeView,

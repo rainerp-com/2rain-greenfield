@@ -78,7 +78,9 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
         'queries',
         'permissions',
       ].map(count),
-      [71, 433, 218, 384, 323, 429],
+      // BATCH-249B: batch 247's FIXED-ASSETS-WIRING-1 added four operations
+      // and three permissions to the shipped base the chain applies to.
+      [71, 433, 218, 388, 323, 432],
     );
   });
 
