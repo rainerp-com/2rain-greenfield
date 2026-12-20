@@ -1,16 +1,8 @@
 FIX LANE TIME-ZONE-DATA-1. Continue branch packet/TIME-ZONE-DATA-1 from its current tip (git fetch origin; git switch packet/TIME-ZONE-DATA-1; never rebase or force-push; no PR, no full CI). Read the original brief first: git show origin/claude/lane-briefs:lane-briefs/TIME-ZONE-DATA-1.md (its rules, PostgreSQL sandbox recipe, gates and record format all apply). An independent reviewer read your packet; the review follows. Fix EVERY silent defect it lists, with a test and an expected-red control for each, fix the announce-themselves issues, and replace any control it calls not genuine. Do not weaken any existing test, control or limit. When done: record line 3 must read exactly "Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)", the record-claim head must be the final head, and the record must list each review item -> what changed. FINAL MESSAGE: head SHA, each item -> change, gates with counts.
-RULINGS (they win over the review):
-- R1: every process the product starts checks its own Node data before it serves or writes anything, and refuses with the one plain sentence: staff ERP, pilot root, worker, sign-in, readiness, agent CLI, customize CLI, and any other long-lived entry file. Find the entry files from the code (package.json scripts, docs/operations, tools/ci helpers), not from the review's list, and put a test on that list: a new entry file without the check reds. Processes that open the product database also check the database side once at start.
-- The operator should not have to remember a variable. Prefer that the entry finds zone-data/icu itself (measure whether setting process.env.ICU_TIMEZONE_FILES_DIR before the first date call is honoured by Node 22.22.2; if not, one re-exec with the same arguments, signals and exit code passed on, or the variable in every script). Where the variable is already set to something else, the check decides. docs/operations/staff-signin.md says what happens and what to do.
-- R2: two controls, one per call site, each red when the call is deleted; readiness reports what it measured, never a constant.
-- The sentence for data NEWER than the probes expect must not say 'out of date': say that the server's and the recorded rules differ, and name the README's steps. Still refuse.
-- README and the sentence must not send anyone to dev:reset as the only way: dev:reset throws the demo's data away. Give the steps that KEEP the data (new container from the pinned image on the same volume; 16.14 to 16.15 is a minor update in place), say that a backup comes first, and test the data-keeping route if your sandbox allows, else say it is not run. Never touch a running demo.
-- scripts/run-suite.sh sets the variable for local suites; staff-erp-process.ts must not hide a missing one: one test starts the staff ERP with the variable absent and shows what happens.
-- Measured on the laptop by the orchestrator (put it in the record, replacing 'not verified'): the four vendored files are byte-identical to unicode-org/icu-data tzdata/icunew/2026f/44/le; the new image pulls, is PostgreSQL 16.15 on Alpine 3.24.4 and gives Edmonton 10:00, Vancouver 09:00, Toronto 11:00 for 2027-01-15T16:00Z; check:schema PASS (214 applied) on it; zone-data-agreement 2/2 and business-calendar 22/22 on it.
-- Do not merge newer batch heads; the batch-250 integrator does that.
+ROUND 2 (only B1-B3 of the Round 2 section are open; round-1 items are closed, keep them). Rulings: B1 move the fold case to America/Denver (a zone that still repeats an hour) and re-run both COMMS-1 reminder controls red and restored, updating the manifest name/namePattern if the title changes. B2 add 'docker start <container>' before the dump, plus the host-installed PostgreSQL clause (update the OS tzdata package and restart). B3 print the ZoneDataOutOfDate sentence on its own on pnpm dev, as staff-main does, with one assertion. Also fix the two stale comments (operations-agent.test.ts:240, report-analysis.test.ts:798). Keep record-import.test.ts on America/Denver. Small round: aim to finish within 90 minutes.
 
 ===== REVIEW =====
-VERDICT: REVISE 71b272525
+VERDICT: REVISE 0966c049d
 
 # TIME-ZONE-DATA-1 — Critical review
 
@@ -161,3 +153,145 @@ Where a text merge goes wrong:
 ## For the owner, in plain words
 
 What it fixes: Alberta and BC stopped changing clocks, and without this the program stores every winter time typed there one hour off; the fix itself is correct and I confirmed the new data gives the right hours. What is still wrong: the fix and its safety check are on the demo server only — the staff server that the setup document tells you to run would still start on the old data and store times an hour off, silently, and no test would notice if the safety check were removed. My recommendation: send it back for that one round (a few lines plus two tests), then land it with batch 250.
+
+## Round 2 (0966c049d)
+
+Confirm round. Subject `origin/packet/TIME-ZONE-DATA-1` 0966c049d; delta `71b272525..0966c049d` (6 commits, 31 files). Fix brief read from `origin/claude/lane-briefs:lane-briefs/TIME-ZONE-DATA-1-fix.md`. Read-only: `git fetch`, `git show`, `git diff`, `git grep` in `~/2rain-fix242`. Nothing run: no Node, no tests, no container. Everything below comes from reading the code. Where I state behaviour, I traced it by hand. I take the gate counts as the record reports them. The scan covers the tree at 0966c049d (base d6ab00f76). It does not cover tests added on main or on batch-250 since then.
+
+**Verdict: REVISE (small).** Both round-1 blockers are closed:
+- The guard runs in every entry that serves people or writes, and a test finds entries from the code.
+- Every call site has a control, and readiness reports what it measured.
+
+Three things are left, all a few lines each:
+- **B1:** the new zone data turns an existing control of another packet false.
+- **B2:** the README's data-keeping route fails at its first step on the path the owner will actually hit.
+- **B3:** on that same path, the refusal arrives wrapped in a stack trace, not as the plain sentence.
+
+### B1. A control this packet turns false (question 3)
+
+`test/evidence/COMMS-1-deadlines.expected-red.json:203-221`, control `comms-reminder-earlier-offset`:
+- **The mutation:** `packages/canonical-model/src/civil-calendar.ts:50` `ms = Math.min(...candidates)` -> `Math.max`.
+- **What should kill it:** only `test/unit/reminder-deadline.test.ts:24-34`, "Edmonton civil subtraction uses … the earlier offset in a fold". That test's fold is Edmonton 2026-11-02 01:30 minus one civil day, which is 2026-11-01 01:30.
+
+Why it now survives. Under 2026f, Edmonton has no fold on 2026-11-01. In `resolveBoundary` (`civil-calendar.ts:40-50`), the offset two days before and two days after are both −6, so the two candidates are equal and `min == max`. The gap half of the test takes the `ms = hi` branch, which the mutation does not touch. With the mutation applied, the test still passes (07:30Z either way), so the control no longer reproduces: a false control, and the "earlier offset in a fold" claim loses its proof. I traced this by reading; I did not run it.
+
+GitHub CI will not show it: evidence.yml and main-evidence.yml run only controls whose manifest a change adds, changes or names. A full `evidence:expected-red --run`, or the next change to COMMS-1, will show it red.
+
+Fix: move the fold case to a zone that still folds on that date, for example America/Denver, where the same civil times and offsets still apply. Then re-run both COMMS-1 reminder controls (MUTATION_RED). If the test title changes, update the manifest's `namePattern` and `name` with it (names are global). The sibling control `comms-reminder-first-valid-in-gap` (the 2026-03-08 gap) is unaffected: Alberta still sprang forward that day.
+
+### B2. The data-keeping route breaks at step 1 (question 4)
+
+`zone-data/README.md:54-55`, step 1: `docker exec <container> pg_dumpall …`. The owner reaches the README because `pnpm dev` refused. That refusal runs `shutdown(1)` (`apps/api/src/main.ts:96` -> `:154` `stopContainer`), so the container is already stopped and `docker exec` fails with "is not running". It fails loudly and loses no data, but the documented route does not work as written.
+
+Fix: start with `docker start <container>`, then dump, then `dev:stop` and continue as written. While there, add one clause to `docs/operations/staff-signin.md:51-56` and the PostgreSQL sentence (`zone-data-guard.ts:34-35`): a PostgreSQL installed on the host (not in a container) is fixed by updating the OS `tzdata` package and restarting PostgreSQL.
+
+### B3. On `pnpm dev`, the refusal is not the plain sentence (question 2)
+
+`apps/api/src/main.ts:85-96` writes every start failure as `COMPOSED_APPLICATION_START_FAILED ${error.stack}`. A demo database still on the 16.14 image gives `COMPOSED_APPLICATION_START_FAILED ZoneDataOutOfDate: Time-zone data is out of date: PostgreSQL …`, followed by a stack trace. That is the most likely way the owner meets this guard. staff-main already prints a `ZoneDataOutOfDate` message alone (`staff-main.ts:682`).
+
+Fix: do the same in main.ts's catch (print the message alone when `error instanceof ZoneDataOutOfDate`), plus one assertion. The Node half is already plain on this path: `main.ts:20` exits through `refuseStaleNodeZoneData()` before this catch.
+
+### What ran versus what I read
+
+- **The lane ran** (record, Gates), on vendored 2026f with apt PostgreSQL tzdata 2026e:
+  - round 1: full `test:unit` (5+939+850+1008+479), `test:compiler`, `test:integration`, and the PostgreSQL files record-import 2/2, x30-approval-block 30/30, date-time-field-window-index, calculations-joint-price, entered-units-receipt, line-rows, price-lists 7/7, report-reader-bounds, document-templates, billing-binding-possession and rental-invoice-journey;
+  - round 2: full `test:unit` (5+939+853+1016+479) with the variable unset (run-suite.sh supplied it), plus the staff and composed PostgreSQL files listed in the record.
+  - So every unit hit below is also covered by a green run. reminder-deadline passing there is exactly why B1 is silent.
+- **Read only** (not run on the new data): operations-agent (agent suite), report-analysis (round 1's compiler run), workspace-contract and the browser specs. Also every expected-red control of other packets except HARDEN-1, OWNER-ACTIVATION-2/3, DOCS-1 and TRAIN-10, which the lane re-ran.
+
+### Question 3 first: old-rule tests that would fail on the new data
+
+**Tests that would fail on GitHub CI: none found.** **Controls turned false: one (B1).** Method: I listed every test and fixture line with an instant from Nov 2026 to Mar 2027 or later in winter (264 lines, `test/**`, `apps/web/test/**`, `packages/**/test/**`). I also grepped `-25200 / -28800 / -21600`, `MST|MDT|PST|PDT`, `-07:00 / -08:00`, `UTC[−-]0[78]` / `GMT[−-][78]`, `7 * 3600`, and fall-back, spring-forward and "repeats" wording. I also grepped every other packet's `test/evidence/*.expected-red.json` for Edmonton, Vancouver, offsets and candidate-selection mutations, and read the hits: COMMS-1 (B1), G15-PRICE-DATES (a 2020 date), LINKED-STEP-S1/S2 (an explicit-offset instant outside the booked hours either way), REPORTS-1-s2 (same buckets), X30 (Toronto against Edmonton still differ), BOOKING-SLOT-UI-1 (Berlin) and X7-DATE-MATHS (Toronto). Then I read every hit that is in America/Edmonton or America/Vancouver, plus the composed-app tests: `apps/api/src/composition-root.ts:150` makes Edmonton the composed app's business zone.
+
+- `test/postgres/record-import.test.ts:376,382,420,477`: **already changed in round 1** (71b272525) to America/Denver, which still repeats 01:30 on 2026-11-01. At 0966c049d the -25200 case is Denver (lines 376/382/477), and the lane ran record-import 2/2 on the new data in round 1. On `origin/main` and on the base d6ab00f76, the same case is still Edmonton, at lines 374/380/475. I infer that the other lane's red came from a tree without this packet; its line numbers (382/477) match neither tree exactly. Integrator: when merging, keep the Denver side. The Alberta side of that proof is now `test/unit/zone-data-guard.test.ts:178`: Edmonton 01:30 at -25200 is refused with `DATE_TIME_OFFSET_INVALID`, and offsets are `[-21600]`.
+- Already corrected by this packet: `test/postgres/x30-approval-block.test.ts:526-531` (15:00Z) and `test/postgres/date-time-field-window-index.test.ts:274` (16:15Z). The billing goldens go through `test/helpers/billing-zone-data-label.ts`, which round 1 read as not weakened.
+- Checked and passing on both rule sets. The civil date or instant comes out the same under 2025c and 2026f:
+  - `test/compiler/report-analysis.test.ts:798-820`: Dec 1 01:00Z is still Nov 30 at 19:00 local.
+  - `test/agent/operations-agent.test.ts:240-257,335-337`: 07:00Z is 01:00 local, still Nov 17; 10:00Z is 04:00, before the 06:00 boundary.
+  - `test/postgres/price-lists.test.ts:980`: still Nov 30.
+  - `test/unit/workspace-contract.test.ts:838`: the day map is injected.
+  - `test/unit/reminder-deadline.test.ts:24-34`: the same 07:30Z (which is the cause of B1).
+  - The civil `2026-12-01T09:00` Edmonton entries in `calculations-joint-price:159`, `entered-units-receipt:180` and `line-rows:162` assert no instant.
+  - `test/unit/record-import-csv.test.ts:203` passes the entry through without resolving it.
+  - Everything else is Toronto, New_York, UTC, Etc/GMT, Denver or Los Angeles.
+- Tests that pass but now prove less: `test/unit/reminder-deadline.test.ts:24`, which is **B1**: its control is now false.
+  - The comments at `operations-agent.test.ts:240` ("UTC-7 in November") and `report-analysis.test.ts:798` ("18:00 MST") are out of date. Their values still hold.
+
+### 1. Round-1 findings, entry points and the variable
+
+| Round 1 | Closed? | Where (0966c049d) |
+| --- | --- | --- |
+| R1: staff server unguarded | **Yes** | `apps/api/src/staff-main.ts:70` `refuseStaleNodeZoneData()` is the first statement of `main()`, so it covers every mode: services, erp, worker, activations, decisions/activate, identity, invite/installer, contact, contact-provision/restore, scanner. Every database URL a mode opens goes through `databaseSetting()` (`:58-65`), which runs `assertZoneDataCurrentAt` once per URL: `:90,120,170,195,212,361,440,508,543,563,626`. The staff ERP root checks again at `apps/api/src/pilot-composition-root.ts:87`. A `ZoneDataOutOfDate` is printed as its own sentence, not the generic setup line (`:682`). |
+| R1: agent, customize, other CLIs | **Yes** | `agent-cli.ts:42,91`, `scripts/customize-cli.ts:53,74`, `receipt-sealer.ts:563,570`, `scripts/fake-hosted-card.ts:32,42`, `postgres-provider/src/migrate.ts:12,19`, `main.ts:20`, `measure-page.ts:33`, `web/src/demo-server.ts:9`, `web/observability/server.ts:12` (Node side; the database side runs on each `/readyz`). |
+| R1: scripts lack the variable | **Yes** | `apps/api/package.json` dev, agent and staff; root `start`, `customize`, `db:migrate`, `agent:eval` and the six `sealer*` scripts; `apps/web` `serve:shell-fixture`. All use `${ICU_TIMEZONE_FILES_DIR:-…}`, with a relative path that is correct for the directory pnpm runs each in. `scripts/run-suite.sh:20` defaults it for local suites. |
+| R1: staff-signin.md silent | **Yes** | `docs/operations/staff-signin.md:42-56` explains what happens, the variable for a service unit started without the script, and the PostgreSQL route that keeps the data. |
+| R1.4 / R2: nothing fails if unplugged | **Yes** | 15 controls. One per call site: readiness.ts, composition-root, pilot root, staff-main Node check, staff-main database check, agent-cli through the entry list. Readiness returns `{node, probesAgreed}` (`readiness.ts:44`, `health-server.ts:72-82`), never a constant. |
+| R1.4: the line-302 test claims more than it checks | **Yes** | `test/unit/zone-data-entries.test.ts` finds entries from package scripts, `dist/` names in scripts and docs/operations, and files that install signal handlers. Each is listed as checked, exempt with a reason, or part of an entry. It then starts each checked entry without the variable and expects the exact sentence and exit 1. |
+| Wording: "out of date" for newer data | **Yes** | `zone-data-node.ts:136`. Only an answer equal to `olderOffsetMinutes` says "out of date"; any other answer says "Time-zone rules differ … Follow 'When a government changes a zone'". Control `zone-newer-data-wording`. |
+| README / dev:reset | **Yes** | See question 4. |
+| L1-L6 | Yes | README states what the readiness host does and does not see, and names analysis-fixture.yml; run-suite.sh sets the variable; L6 controls added. |
+
+Where the variable is set:
+- CI: workflow `env` in ci.yml:43, evidence.yml:72 and main-evidence.yml:26. analysis-fixture.yml runs Python and two architecture tests that convert no time. Its absence there is recorded in the README.
+- Dockerfiles: the only one is `analysis/image/Dockerfile`, a Python analysis image with no Node product process. There is no product container image to update.
+- Test helpers that start servers: `erp-process.ts`, `staff-erp-process.ts`, `staff-worker-process.ts`, `document-http`, `dev-environment`, `migrations`, `customization-boot…` and `staff-owner-activation-recovery` all pass `...process.env`. `staff-services.test.ts`, the one that starts staff modes with only PATH, now passes the variable through (`:176,221,325`). `assistant-endpoint` X15 keeps the real Node check and stubs only the database half. The browser specs pass `...process.env` (inferred from a grep of their `spawn` calls; not run). The staff supervisor passes every setting except other services' database URLs to its children (`staff-services.ts:173-185`), so the variable reaches them.
+- Children with no variable: the customization sandbox and the PDF check run on 2025c and convert no time. That was accepted in round 1 and is recorded.
+
+### 2. The guard
+
+What it checks:
+- Node (`packages/runtime/src/zone-data-node.ts`): Edmonton at 2026-12-15 and 2027-01-15 (−6; the old answer was −7), Edmonton at 2027-07 (−6), Vancouver on the same two winter dates (−7; old −8), Asunción at 2025-07 (−3), and Toronto in January and July (−5 and −4) as the control. A version label older than 2026c is also refused.
+- PostgreSQL (`zone-data-guard.ts:38-58`): the same probes through `AT TIME ZONE`, so the session's own zone setting cannot change the answer. An unknown zone is reported with the sentence.
+
+What I checked about it:
+- Both sides must pass. A half-updated install refuses.
+- **Can it pass on stale data?** Only for zones it does not probe; the README says so. For Edmonton and Vancouver, no: a 2025c answer fails the first probe (shown by the `zone-guard-*-offsets` controls).
+- **Can it refuse good data?** A host whose Node has newer ICU of its own passes: the probes are exact offsets and the label comparison is `>= 2026c`. When the scripts point a newer host at the vendored 2026f files, Node uses 2026f, which still passes. It refuses only data whose probe answers differ, and then with the "rules differ" sentence, which fails closed, as round 1 asked.
+- **Edge:** `process.versions.tz` undefined is refused even when the offsets are right. That only happens on an unusual Node build. Acceptable.
+
+The refusal sentence itself is plain (but see B3 for how `pnpm dev` wraps it). It names the zone, the instant, both offsets, the variable's current value (or "not set") and the absolute vendored path. A test pins the exact text.
+
+### 4. README and dev:reset
+
+Apart from B2:
+
+`zone-data/README.md:47-71`, the route that keeps the data: back up (`pg_dumpall`), `dev:stop`, `docker rm` the container only, then `pnpm dev`. I read `apps/api/src/main.ts:185-203` and `dev-container.ts:63`. `pnpm dev` runs a new container from the pinned digest on the existing `<name>-data` volume, so the route matches the code. `dev:reset` appears only as "throws the demo's data away: use it only when the data does not matter".
+
+Neither sentence sends anyone to dev:reset:
+- the PostgreSQL fix (`zone-data-guard.ts:34-35`), asserted by `doesNotMatch(/dev:reset/)` at `zone-data-guard.test.ts:132`;
+- the "differ" sentence, asserted at `:166`.
+
+The record says honestly that the route was not run. The orchestrator's laptop measurements replace "not verified". The remaining `dev:reset` mentions elsewhere in the tree are older packet records and ADRs that this packet does not touch.
+
+### 5. Controls and assertions
+
+- I read all 15 mutations against the tests they name. Each one breaks the line it names, and the named test fails for the stated reason.
+  - With the start-guard deletions, the stubbed pg (`test/helpers/stale-zone-data-postgres.ts`) answers only the probe query. A skipped check therefore reaches another statement and fails with "no database in this test", not with the expected `ZoneDataOutOfDate`.
+  - The readiness control swaps in a constant measurement, so the stale-data case loses its rejection.
+- No assertion was weakened or removed in the delta. The two removed `assert.equal` / `assert.match` lines in `zone-data-guard.test.ts` were replaced by stricter ones: an exact full sentence instead of a prefix match, plus `doesNotMatch(/dev:reset/)`. `observability-health.test.ts:55` now expects the measured values instead of the constant.
+- The record-claim head `aa13ac8c1` is the last code commit. 0966c049d changes only the record, which follows the same convention as round 1.
+
+### Lower notes (not blocking)
+
+- N1, N2: moved into B2.
+- N3. Some staff database URLs are not checked separately: `STAFF_APPROVAL_DATABASE_URL`, `STAFF_WORKER_RUNTIME_*`, `STAFF_MATERIALIZER_*`, `STAFF_MODULE_RUNTIME_*`, `STAFF_WORKFLOW_WORKER_DATABASE_URL`. I infer they are normally the same server as a URL that is checked. Harmless today.
+- N4. `zone-data-entries.test.ts:298` asserts that the pinned Node's built-in data is older than 2026c. It will fail on purpose when Node is upgraded, with a clear message. That ties into the filed Node-pin follow-up.
+- N5. The same test starts 10 `tsx` entries in parallel, each loading its full import graph before the check runs, with a 60 s timeout. Watch it on a slow runner.
+- N6. Comments and test titles noted under question 3.
+
+### Not checked
+
+- Nothing was run. The data-keeping route, the new image and the gate counts are as the record and the orchestrator report them.
+- The vendored files and the image contents: the orchestrator measured these.
+- Whether the full GitHub run is green: that comes with the batch's full CI.
+
+### For the owner, in plain words
+
+The two problems from last time are fixed. Every program the product starts now checks its time-zone data first. That includes the staff ERP you would run following the setup guide, its worker, sign-in, the installer and the command-line tools. If the data is old, the program stops with a message saying what is wrong.
+
+Three small things are left:
+- One old safety test from another feature now proves nothing, because Alberta no longer changes clocks. It needs moving to a place that still does, such as Denver.
+- The README's backup step fails, because the demo database is already stopped when you get there.
+- When the demo refuses to start, the message comes with a wall of technical text around it.
+
+Each is a few lines. My recommendation: send it back for those three, confirm quickly, then land it with batch 250.
