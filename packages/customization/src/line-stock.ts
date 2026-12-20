@@ -107,8 +107,41 @@ export const DeclareLineStockSchema = z.strictObject({
   take: z.discriminatedUnion('when', [
     z.strictObject({ when: z.literal('move'), moves: z.array(id).min(1) }),
     z.strictObject({ when: z.literal('line') }),
-    z.strictObject({ when: z.literal('button') }),
+    z.strictObject({
+      when: z.literal('button'),
+      /**
+       * APPROVAL-COMPOSES-1: the record's lifecycle states in which the
+       * button prepares a slip (state IDs). While a slip waits, no move may
+       * take the record out of them. With an approval on the move into one
+       * of them, an unapproved record cannot take stock.
+       */
+      inStates: z.array(id).min(1).max(12).optional(),
+    }),
   ]),
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: hold stock for the open lines. Each business
+   * chooses the moves that hold (`on`) and release (`releaseOn`); a move back
+   * to the start always releases, and preparing a slip relieves the hold.
+   */
+  hold: z
+    .strictObject({
+      on: z.array(id).min(1).max(64),
+      releaseOn: z.array(id).max(64).optional(),
+    })
+    .optional(),
+  /**
+   * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+   * approval, Take, Put back and the hold run only after it by default. The
+   * owner names here, explicitly, the take steps (`take`, state IDs) and the
+   * hold moves (`hold`, move IDs) that may run before the approval; each
+   * must be one that really can, and the preview says so in plain words.
+   */
+  beforeApproval: z
+    .strictObject({
+      take: z.array(id).max(12).optional(),
+      hold: z.array(id).max(64).optional(),
+    })
+    .optional(),
   /** Show full return preparation and history on the issue slip. */
   returnPanel: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */

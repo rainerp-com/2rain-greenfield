@@ -121,6 +121,8 @@ export {
   type VersionedPredicateExpression,
   FormulaValidationRuleDefinitionSchema,
   OperationRoleKeySchema,
+  TRANSITION_MEANINGS,
+  type TransitionMeaning,
   isNarrowableOperationId,
 } from './schemas.js';
 export {

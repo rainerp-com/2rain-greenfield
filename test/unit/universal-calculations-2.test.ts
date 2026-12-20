@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -462,7 +463,7 @@ function compiledCatalog(fixture: ReturnType<typeof openItemAuthored>) {
 
 function firstPartyCatalog() {
   const { application } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return parsePinnedOperationCatalog(
     projectionPayload(
@@ -717,7 +718,7 @@ test('A4: no stored formula can sit on a document-posted record today, so the do
   }
   // And the first-party release declares no stored formula of its own.
   assert.doesNotMatch(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+    JSON.stringify(readCompiledRelease('apps/web/release/app.compiled')),
     /derivedFields/u,
   );
 });

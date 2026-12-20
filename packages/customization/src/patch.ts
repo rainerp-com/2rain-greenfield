@@ -201,6 +201,8 @@ const declareLifecycle = z.strictObject({
         label,
         from: label,
         to: label,
+        // MOVE-KIND-1: the owner says the move cancels the record.
+        cancels: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -229,12 +231,37 @@ const extendLifecycle = z
       )
       .max(MAXIMUM_LIFECYCLE_STATES - 2),
     transitions: z
-      .array(z.strictObject({ label, from: label, to: label }))
+      .array(
+        z.strictObject({
+          label,
+          from: label,
+          to: label,
+          cancels: z.literal(true).optional(),
+        }),
+      )
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
+    /**
+     * MOVE-KIND-1: say (or take back, `cancels: false`) that an existing
+     * action, by its label, cancels the record. The only change an
+     * extension makes to an existing action.
+     */
+    meanings: z
+      .array(z.strictObject({ action: label, cancels: z.boolean() }))
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+      .optional(),
   })
-  .refine((value) => value.states.length + value.transitions.length > 0, {
-    message: 'an extension adds at least one state or action',
-  });
+  .refine(
+    (value) =>
+      value.states.length +
+        value.transitions.length +
+        (value.meanings?.length ?? 0) >
+      0,
+    {
+      message:
+        'an extension adds at least one state or action, or says what an action means',
+    },
+  );
 
 /**
  * X30-APPROVAL-BLOCK (X11): put the approval block on, or take it off

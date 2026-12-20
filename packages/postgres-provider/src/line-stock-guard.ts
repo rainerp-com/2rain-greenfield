@@ -264,10 +264,17 @@ export async function requireNothingWaiting(
   await requireLineStockIsolation(client);
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of bindings) {
-    const reopen =
+    // APPROVAL-COMPOSES-1: a move out of the take states is held like a
+    // reopen while a slip waits.
+    const leave =
       write.effectKind === 'transitionStateEffect' &&
       write.entityId === binding.host.entity &&
-      binding.host.reopenMoves.includes(write.operationId);
+      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false);
+    const reopen =
+      leave ||
+      (write.effectKind === 'transitionStateEffect' &&
+        write.entityId === binding.host.entity &&
+        binding.host.reopenMoves.includes(write.operationId));
     const lineWrite =
       write.entityId === binding.host.lineEntity &&
       [
@@ -322,9 +329,11 @@ export async function requireNothingWaiting(
     const noun = binding.noun.charAt(0).toUpperCase() + binding.noun.slice(1);
     throw refuse(
       LINE_STOCK_SLIP_WAITING,
-      reopen
-        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
-        : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
+      leave
+        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before this move.`
+        : reopen
+          ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
+          : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
     );
   }
 }
