@@ -339,6 +339,24 @@ test('a moved base, a force-push or a merge commit in between never reuses', asy
     get: recorded(answers),
   });
   assert.equal(movedDecision.reuse, false, 'moved base reused');
+  // The base moved by a commit that changes nothing: the merge trees agree,
+  // so only the same-base-SHA binding refuses it.
+  w.raw('checkout', '-q', 'main');
+  const empty = w.commit('main moved, same tree', () => {});
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const emptyDecision = await decideAt(w, {
+    head,
+    base: empty,
+    get: recorded({
+      ...answers,
+      runs: { ...answers.runs, [empty]: [] },
+    }),
+  });
+  assert.equal(
+    emptyDecision.reuse,
+    false,
+    'moved base with the same tree reused',
+  );
   // Force-push: a new history whose records-only tip sits on another code
   // commit. A base-dispatched run of the old head binds to the old head only.
   w.raw('checkout', '-q', '-B', 'packet/LANE-1', w.base);

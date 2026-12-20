@@ -40,7 +40,7 @@
     },
     {
       "name": "ci-speed-3-same-base",
-      "claim": "Condition 3: the source merge commit must join exactly this base SHA; a moved base runs full.",
+      "claim": "Condition 3: the source merge commit must join exactly this base SHA; a moved base runs full, even when the move left the tree unchanged (a changed tree is also refused by the merge-tree check).",
       "file": ".github/scripts/pr-records-reuse.mjs",
       "original": "        parents[0] === baseSha &&\n",
       "replacement": "",
@@ -52,7 +52,7 @@
         {
           "file": "test/architecture/pr-records-reuse.test.ts",
           "name": "a moved base, a force-push or a merge commit in between never reuses",
-          "expected": "moved base reused"
+          "expected": "moved base with the same tree reused"
         }
       ]
     },
