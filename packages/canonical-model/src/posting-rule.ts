@@ -131,6 +131,59 @@ export const POSTING_RULE_CUSTOMER_DECISION_REFUSAL =
   "A customer's Approve or Decline may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
 
 /**
+ * POSTING-RULES-2 (batch-246 review H1, orchestrator ruling 1: refuse): a
+ * linked step runs B's move by the press's shared preparation and never calls
+ * the posting kernel, so no linked step may take a posting rule's post or
+ * reverse step, or move a record into or out of the rule's posted state.
+ * Both compile checks refuse the pairing, whichever was added first:
+ * `postingRuleProblem` (reason `postingRule.linkedStep`) and the compiler's
+ * `linkedStepProblem` (this sentence).
+ */
+export const POSTING_RULE_LINKED_STEP_REFUSAL =
+  "A linked step may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
+
+/**
+ * The ID of the first posting rule a declared linked move step would bypass,
+ * or undefined. Every non-retired lifecycle's declared move steps are read
+ * as written (not only the ones the linked-step admission accepts), so an
+ * otherwise refused step cannot hide a bypass.
+ */
+export function linkedStepBypassesRule(definition: {
+  readonly stateMachines: Pkg['stateMachines'];
+  readonly operations: Pkg['operations'];
+}): string | undefined {
+  const rules =
+    (definition as { postingRules?: readonly PostingRuleDeclaration[] })
+      .postingRules ?? [];
+  if (rules.length === 0) return undefined;
+  for (const machine of definition.stateMachines) {
+    if (machine.lifecycle === 'retired') continue;
+    for (const transition of machine.transitions) {
+      const steps = (
+        transition as {
+          readonly linkedSteps?: readonly {
+            readonly operationId?: string;
+            readonly operationKind?: string;
+          }[];
+        }
+      ).linkedSteps;
+      for (const step of steps ?? []) {
+        if (step.operationKind !== 'move' || !step.operationId) continue;
+        for (const rule of rules) {
+          const bypassed = customerDecisionBypassesRule(
+            definition,
+            rule.sourceTypeId,
+            [step.operationId],
+          );
+          if (bypassed !== undefined) return bypassed;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * The ID of the first posting rule on `entityId` that one of the decide
  * link's moves (`operationIds`) would bypass, or undefined. An operation that
  * is not a generic transition is the customer-link check's own refusal.
@@ -437,6 +490,10 @@ export function postingRuleProblem(
       )
     )
       return refuse('customerDecision');
+    // POSTING-RULES-2 (review H1): nor may a linked step, which runs B's move
+    // without the posting kernel.
+    if (linkedStepBypassesRule(pkg) === rule.ruleId)
+      return refuse('linkedStep');
     if (
       pkg.operations.some(
         (op) =>

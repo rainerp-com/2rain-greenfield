@@ -14,6 +14,7 @@ import {
   postingRuleProblem,
   postingRulesOf,
   POSTING_RULE_CUSTOMER_DECISION_REFUSAL,
+  POSTING_RULE_LINKED_STEP_REFUSAL,
   type AccountDesignation,
   type PostingBooks,
   type PostingDocumentSnapshot,
@@ -23,7 +24,9 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
 import { customerDecisionRefusal } from '../../packages/compiler/src/documents.js';
+import { linkedStepProblem } from '../../packages/compiler/src/linked-step-admission.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
@@ -34,6 +37,8 @@ import {
   TRANSFER_LINES,
   deposit,
   forfeitMember,
+  handoffPatches,
+  handoffStep,
   postingRuleCustomized,
   role,
   state,
@@ -445,6 +450,63 @@ test('a customer decision never takes a ruled step or touches the posted state (
   );
 });
 
+test('a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)', () => {
+  // Orchestrator ruling 1 (refuse): a linked step runs the Deposit's move by
+  // the press's shared preparation and never calls the posting kernel.
+  // Deposit: Held -Forfeit-> Forfeited (posted); Restore is the reverse step;
+  // Recheck leaves the posted state by another edge; Return never touches it.
+  const refusedMoves = ['forfeit', 'restore', 'recheck'] as const;
+  for (const move of refusedMoves) {
+    for (const [order, members] of [
+      ['rule first', [forfeitMember, ...handoffPatches, handoffStep(move)]],
+      ['step first', [...handoffPatches, handoffStep(move), forfeitMember]],
+    ] as const) {
+      const { authored, bindings } = customized(members);
+      const definition = normalized(authored);
+      assert.equal(
+        postingRuleProblem(definition, permissive)?.reason,
+        'postingRule.linkedStep',
+        `the model admitted a linked step on ${move} (${order})`,
+      );
+      assert.equal(
+        linkedStepProblem(definition as never, undefined, {
+          progressOperationIds: new Set(),
+          revision: definition,
+        })?.rule,
+        POSTING_RULE_LINKED_STEP_REFUSAL,
+        `the linked-step check admitted a step on ${move} (${order})`,
+      );
+      // Saved through Customize, the candidate's compile refuses it by the
+      // plain sentence.
+      assert.ok(
+        compileRule(authored, bindings).includes(
+          POSTING_RULE_LINKED_STEP_REFUSAL,
+        ),
+        `the compiler admitted a linked step on ${move} (${order}): ${compileRule(authored, bindings).join(' | ')}`,
+      );
+    }
+  }
+  // Admitted: the step on Return (Held to Returned) never meets the rule.
+  const { authored, bindings } = customized([
+    forfeitMember,
+    ...handoffPatches,
+    handoffStep('return'),
+  ]);
+  const clear = normalized(authored);
+  assert.equal(postingRuleProblem(clear, permissive), undefined);
+  assert.notEqual(
+    linkedStepProblem(clear as never, undefined, {
+      progressOperationIds: new Set(),
+      revision: clear,
+    })?.rule,
+    POSTING_RULE_LINKED_STEP_REFUSAL,
+  );
+  assert.deepEqual(compileRule(authored, bindings), []);
+  // Without a rule the step on Forfeit is an ordinary linked move.
+  const unruled = customized([...handoffPatches, handoffStep('forfeit')]);
+  assert.deepEqual(compileRule(unruled.authored, unruled.bindings), []);
+});
+
 test('a type whose machine a platform engine moves never carries a rule (fourth review census)', () => {
   // The sales order, purchase order and bookkeeping draft machines are moved
   // by engine writers that declare no moves and never meet the kernel.
@@ -603,6 +665,18 @@ test('the drafter states the same rule the visual builder records, with its targ
   assert.deepEqual(
     drafted.patch,
     customization.CustomizationPatchSchema.parse(forfeitMember),
+  );
+});
+
+test('the drafter keeps its posting-rule sentences (POSTING-RULES-2, review M3)', () => {
+  const kinds = DRAFTER_KINDS as Record<string, { readonly guidance: string }>;
+  const add = kinds.addPostingRule!.guidance;
+  assert.match(add, /post to the books when it takes a named step/u);
+  assert.match(add, /Debits and credits must read the same amounts/u);
+  assert.match(add, /No linked step, customer decision or capability/u);
+  assert.match(
+    kinds.endPostingRule!.guidance,
+    /its reverse step still reverses what it posted/u,
   );
 });
 

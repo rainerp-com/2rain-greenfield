@@ -322,3 +322,47 @@ export const transferMember = {
     },
   ],
 } as const;
+
+/**
+ * POSTING-RULES-2 (batch-246 review H1): a company-owned Handoff linked to
+ * its Deposit; completing a Handoff also does one move on that Deposit (a
+ * linked move step). The step on Forfeit, Restore or Recheck would move a
+ * ruled Deposit without the posting kernel and is refused at compile; on
+ * Return (Held to Returned) it never touches the posted state and is admitted.
+ */
+export const HANDOFF = entity('handoff');
+export const HANDOFF_DEPOSIT = relation('handoff_deposit');
+export const depositAction = (local: string) =>
+  `${NS}:operation.custom_deposit_action_${local}`;
+
+export const handoffPatches = [
+  {
+    kind: 'addRecordType',
+    label: 'Handoff',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addLink',
+    entity: HANDOFF,
+    label: 'Deposit',
+    target: DEPOSIT,
+    required: true,
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: HANDOFF,
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Done' }],
+    transitions: [{ label: 'Complete', from: 'Open', to: 'Done' }],
+  },
+];
+
+/** The linked step: completing a Handoff also does `move` on its Deposit. */
+export const handoffStep = (move: string) => ({
+  kind: 'addLinkedStep',
+  entity: HANDOFF,
+  action: 'Complete',
+  link: HANDOFF_DEPOSIT,
+  operation: depositAction(move),
+});
