@@ -413,14 +413,13 @@ export class PostgresModuleStorageMaterializer {
       for (const element of transition.elements) {
         await registerElement(client, command, element);
       }
-      // A pending key rebuild leaves the column as the live set built it: the
-      // union over every live root before this target joins (design 3.6).
-      // Both reads come before any DDL: what a refused change left behind
-      // decides how this one is applied (STORAGE-RETIRE-2).
-      const liveBeforeTarget = mergeExpectedTables(
-        await loadAccountedLiveTargets(client, command.context, [
-          source.target,
-        ]),
+      // Read before any DDL: what a refused change left behind decides how
+      // this one is applied (STORAGE-RETIRE-2). The live roots are read
+      // unmerged here; their merge (and its conflicts) runs where it did.
+      const accountedBeforeTarget = await loadAccountedLiveTargets(
+        client,
+        command.context,
+        [source.target],
       );
       const retired = await loadRetiredStorage(
         client,
@@ -431,7 +430,7 @@ export class PostgresModuleStorageMaterializer {
         client,
         target.target,
         prepared,
-        liveBeforeTarget,
+        accountedBeforeTarget,
         retired.targets,
       );
       for (const element of prepared) {
@@ -449,6 +448,9 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         command.context,
       );
+      // A pending key rebuild leaves the column as the live set built it: the
+      // union over every live root before this target joins (design 3.6).
+      const liveBeforeTarget = mergeExpectedTables(accountedBeforeTarget);
       await persistRootMembership(
         client,
         command,
@@ -543,7 +545,7 @@ export class PostgresModuleStorageMaterializer {
       });
     } catch (error) {
       await rollbackQuietly(client);
-      throw error;
+      throw withPlainNextStep(error);
     } finally {
       client.release();
     }
@@ -1758,11 +1760,21 @@ async function planInertPreparation(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   prepared: readonly StorageTransitionElement[],
-  liveBeforeTarget: ReadonlyMap<string, StorageEntityTarget>,
+  accountedRoots: readonly StorageTargetPayloadV1[],
   retired: readonly StorageTargetPayloadV1[],
 ): Promise<InertPreparation> {
   if (retired.length === 0) return NO_INERT_PREPARATION;
+  const liveBeforeTarget = new Set(
+    accountedRoots.flatMap((root) =>
+      root.entities.map((entity) => entity.physicalTableName),
+    ),
+  );
+  // Abandoned means named only by retired plans: an option any accounted
+  // root admits is live, and a target without it narrows (refused).
   const abandonedEnumOptions = abandonedEnumOptionsOf(retired);
+  for (const [key, options] of abandonedEnumOptionsOf(accountedRoots)) {
+    for (const option of options) abandonedEnumOptions.get(key)?.delete(option);
+  }
   const retiredEntities = new Map<string, StorageEntityTarget[]>();
   for (const plan of retired) {
     for (const entity of plan.entities) {
@@ -4337,6 +4349,14 @@ async function verifyCatalogOnClient(
       )
       .digest(),
   );
+  if (
+    (retired.unreadable?.length ?? 0) > 0 &&
+    drift.some((entry) => entry.startsWith('surplus '))
+  ) {
+    drift.push(
+      `surplus objects may be left by ${retired.unreadable!.join(', ')}; an operator restores a reader for that plan, or re-baselines the lineage (ADR-0066)`,
+    );
+  }
   return Object.freeze({ digest, drift: Object.freeze(drift.toSorted()) });
 }
 
@@ -4367,6 +4387,9 @@ async function verifyCatalogOnClient(
 interface RetiredStorage {
   readonly drift: readonly string[];
   readonly targets: readonly StorageTargetPayloadV1[];
+  /** retired plans that could not be read; named only when something they
+   *  may have left is unaccounted */
+  readonly unreadable?: readonly string[];
 }
 
 interface InertCatalogCollection {
@@ -4419,6 +4442,7 @@ async function loadRetiredStorage(
     [[...RETIRED_GENERATION_STATES]],
   );
   const drift: string[] = [];
+  const unreadable: string[] = [];
   const targets: StorageTargetPayloadV1[] = [];
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
@@ -4443,20 +4467,46 @@ async function loadRetiredStorage(
           )
         ).rows.map((root) => root.release_id),
       );
+      // Review L6: a target the activation history shows was ever swapped in
+      // (or may have been) was live, whatever its generation's state says.
+      const everActive = new Set(
+        (
+          await client.query<{ release_id: string }>(
+            `SELECT release_id
+               FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+            [tenantId, environmentId],
+          )
+        ).rows.map((release) => release.release_id),
+      );
       const loaded = new Map<string, string>();
       for (const row of rows) {
         if (roots.has(row.target_release_id)) continue;
+        if (everActive.has(row.target_release_id)) continue;
         const recordedRoot = Buffer.from(row.target_manifest_root).toString(
           'hex',
         );
         const seen = loaded.get(row.target_release_id);
         if (seen === recordedRoot) continue;
-        const storage = await loadVerifiedReleaseStorage(
-          client,
-          tenantId,
-          environmentId,
-          row.target_release_id,
-        );
+        let storage: VerifiedReleaseStorage;
+        try {
+          storage = await loadVerifiedReleaseStorage(
+            client,
+            tenantId,
+            environmentId,
+            row.target_release_id,
+          );
+        } catch (error) {
+          // Review L2: a retired plan this code can no longer read (a renderer
+          // or payload version bump, damaged bytes) explains nothing, so its
+          // leftovers stay unaccounted and are reported as surplus, but it no
+          // longer aborts every other scope's check.
+          if (!(error instanceof ModuleStorageMaterializationError)) throw error;
+          unreadable.push(
+            `retired generation ${row.generation_id} cannot be read (${error.code})`,
+          );
+          loaded.set(row.target_release_id, recordedRoot);
+          continue;
+        }
         if (storage.manifestRoot !== recordedRoot) {
           drift.push(
             `retired generation ${row.generation_id} does not match its stored plan`,
@@ -4470,7 +4520,7 @@ async function loadRetiredStorage(
   } finally {
     await setMaterializerScope(client, restoreContext);
   }
-  return { drift, targets };
+  return { drift, targets, unreadable };
 }
 
 function isLiveSetShapeConflict(error: unknown): boolean {
@@ -4602,7 +4652,9 @@ function buildInertCatalog(
       relations = new Map(accountedRelations);
     }
     try {
-      for (const [label, items] of expectedCatalogCollections(
+      for (const [label, items] of retiredPlanAdditions(
+        accountedTables,
+        accountedRelations,
         tables,
         relations,
       )) {
@@ -4662,6 +4714,113 @@ function buildInertCatalog(
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
+
+/**
+ * STORAGE-RETIRE-2 (review M2): what one retired plan adds to the accepted
+ * catalog, computed only over the tables it changes. The full computation
+ * (every expected object of the whole merged schema, once per retired plan)
+ * made each check cost (abandoned changes) x (all managed objects).
+ *
+ * A table's expected objects depend only on its own entity, the relations
+ * that start or end at it, and the engine tables a few builders look up (the
+ * legal-entity master, the posted-stock pair, fact and period-lock tables).
+ * So the plan's additions are the objects of the merged subset (changed
+ * tables, their relation neighbours and those engine tables) that the same
+ * subset without the plan does not already expect with the same shape. That
+ * is exactly the difference the full computation contributed: an unchanged
+ * table yields the same objects either way. Any doubt (a builder refusing the
+ * subset) falls back to the full computation, so nothing is accepted that the
+ * full computation would not accept.
+ */
+function retiredPlanAdditions(
+  accountedTables: ReadonlyMap<string, StorageEntityTarget>,
+  accountedRelations: ReadonlyMap<string, StorageRelationTarget>,
+  mergedTables: ReadonlyMap<string, StorageEntityTarget>,
+  mergedRelations: ReadonlyMap<string, StorageRelationTarget>,
+): Map<string, Map<string, string>> {
+  const entityTable = new Map(
+    [...mergedTables.values()].map((entity) => [
+      entity.entityId,
+      entity.physicalTableName,
+    ]),
+  );
+  const touched = new Set<string>();
+  for (const [name, entity] of mergedTables) {
+    const prior = accountedTables.get(name);
+    if (!prior || canonicalize(prior) !== canonicalize(entity))
+      touched.add(name);
+  }
+  for (const [key, relation] of mergedRelations) {
+    const prior = accountedRelations.get(key);
+    if (prior && canonicalize(prior) === canonicalize(relation)) continue;
+    for (const id of [relation.sourceEntityId, relation.targetEntityId]) {
+      const table = entityTable.get(id);
+      if (table) touched.add(table);
+    }
+  }
+  if (touched.size === 0) return new Map();
+  const subset = new Set(touched);
+  for (const relation of mergedRelations.values()) {
+    const ends = [relation.sourceEntityId, relation.targetEntityId].map((id) =>
+      entityTable.get(id),
+    );
+    if (ends.some((table) => table !== undefined && touched.has(table))) {
+      for (const table of ends) if (table) subset.add(table);
+    }
+  }
+  for (const entity of mergedTables.values()) {
+    if (
+      entity.legalEntityMaster ||
+      entity.factStorage ||
+      entity.periodLock ||
+      isPostedStockBalanceEntity(entity) ||
+      entity.entityId.endsWith(':entity.inventory_movement')
+    )
+      subset.add(entity.physicalTableName);
+  }
+  const pick = (
+    tables: ReadonlyMap<string, StorageEntityTarget>,
+    relations: ReadonlyMap<string, StorageRelationTarget>,
+  ): {
+    relations: Map<string, StorageRelationTarget>;
+    tables: Map<string, StorageEntityTarget>;
+  } => {
+    const ids = new Set(
+      [...subset]
+        .map((name) => tables.get(name)?.entityId)
+        .filter((id): id is string => id !== undefined),
+    );
+    return {
+      relations: new Map(
+        [...relations].filter(
+          ([, relation]) =>
+            ids.has(relation.sourceEntityId) && ids.has(relation.targetEntityId),
+        ),
+      ),
+      tables: new Map([...tables].filter(([name]) => subset.has(name))),
+    };
+  };
+  let plan: Map<string, Map<string, string>>;
+  let without: Map<string, Map<string, string>>;
+  try {
+    const merged = pick(mergedTables, mergedRelations);
+    const prior = pick(accountedTables, accountedRelations);
+    plan = expectedCatalogCollections(merged.tables, merged.relations);
+    without = expectedCatalogCollections(prior.tables, prior.relations);
+  } catch (error) {
+    if (isLiveSetShapeConflict(error)) throw error;
+    return expectedCatalogCollections(mergedTables, mergedRelations);
+  }
+  const result = new Map<string, Map<string, string>>();
+  for (const [label, items] of plan) {
+    const known = without.get(label);
+    const added = new Map(
+      [...items].filter(([key, shape]) => known?.get(key) !== shape),
+    );
+    if (added.size > 0) result.set(label, added);
+  }
+  return result;
+}
 
 interface ExpectedColumnShape {
   collation: string | null;
@@ -7859,6 +8018,33 @@ export function isAmbiguousModuleStorageDatabaseError(error: unknown): boolean {
   }
   return /(?:connection terminated due to connection timeout|timeout exceeded when trying to connect|(?:connection|socket) (?:ended|closed|lost|terminated|was terminated) unexpectedly)/i.test(
     error.message,
+  );
+}
+
+/**
+ * STORAGE-RETIRE-2: every preparation refusal ends with a plain sentence that
+ * says what to do next. The code and the original text are kept (callers and
+ * controls match them); the sentence is appended.
+ */
+const PLAIN_NEXT_STEP: Readonly<Record<string, string>> = Object.freeze({
+  CATALOG_DRIFT:
+    'Nothing was changed. The stored tables differ from every released and refused design; an operator compares them with the design, or, before the first tenant, re-baselines the lineage (ADR-0066).',
+  ENUM_DOMAIN_NARROWING_REJECTED:
+    'Nothing was changed. A choice field already admits an option that no released or refused design names; an operator compares the stored check with the design before this field\'s options change.',
+  MIGRATION_LOCK_TIMEOUT:
+    'Nothing was changed. Another storage change was being prepared at the same moment; send the change again.',
+  SEARCH_KEY_REBUILD_CEILING_EXCEEDED:
+    'Nothing was changed. The search for this record type is rebuilt only in a maintenance window; ask an operator to schedule one.',
+});
+
+function withPlainNextStep(error: unknown): unknown {
+  if (!(error instanceof ModuleStorageMaterializationError)) return error;
+  const sentence = PLAIN_NEXT_STEP[error.code];
+  if (!sentence || error.message.endsWith(sentence)) return error;
+  return new ModuleStorageMaterializationError(
+    error.code,
+    `${error.message}. ${sentence}`,
+    error.reportIndex,
   );
 }
 
