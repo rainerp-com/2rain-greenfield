@@ -155,6 +155,11 @@
           "file": "test/postgres/field-id-choice-shared.test.ts",
           "name": "a record type abandoned with another shape goes live again under a numbered identity",
           "expected": "unchanged"
+        },
+        {
+          "file": "test/postgres/field-id-choice-shared.test.ts",
+          "name": "a second company adding a field of the same shape shares its identity, unnumbered or numbered",
+          "expected": "\\{\"status\":\"unchanged\"\\}"
         }
       ]
     },
@@ -244,7 +249,7 @@
     },
     {
       "name": "catalog-type-normalised",
-      "claim": "Review F1: the compiled plan's types are compared in the catalog's spelling through the materializer's own catalogType, so a text column (varchar(n) compiled, character varying(n) in the catalog) of the same shape is never numbered. The mutant drops the normaliser.",
+      "claim": "Review F1: the compiled plan's types are compared in the catalog's spelling through the materializer's own catalogType, so a text column (varchar(n) compiled, character varying(n) in the catalog) of the same shape is never numbered. The mutant drops the normaliser. Through the staff path the ordinary purchase document set drafted again after a lapse is then refused instead of stored unchanged.",
       "file": "packages/postgres-provider/src/label-key-choice.ts",
       "original": "      postgresqlType: catalogType(column.postgresqlType),\n",
       "replacement": "      postgresqlType: column.postgresqlType,\n",
@@ -274,7 +279,7 @@
         {
           "file": "test/postgres/staff-label-key-review.test.ts",
           "name": "review fixes: same shape keeps its identity, a numbered column is shared, two steps asked plainly, document sets get no number",
-          "expected": "a text field of the same shape is never numbered"
+          "expected": "expected a saved purchase again"
         }
       ]
     },

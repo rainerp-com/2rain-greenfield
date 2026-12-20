@@ -406,6 +406,7 @@ test('a second company adding a field of the same shape shares its identity, unn
       { type: 'decimal', scale: 2 },
       asSent.compiled,
     );
+    assert.equal(chosen.status, 'keyed', JSON.stringify(chosen));
     assert.equal(
       (chosen as { change: { key?: string } }).change.key,
       'amount_2',
