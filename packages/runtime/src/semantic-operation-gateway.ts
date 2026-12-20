@@ -273,6 +273,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
+    /** CANCEL-EFFECTS-1: the owner marked this move as cancelling the record. */
+    readonly cancels?: true;
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -3219,6 +3221,7 @@ export function assertPinnedOperationDefinition(
         ...(Object.hasOwn(value.effect, 'argumentFieldIds')
           ? ['argumentFieldIds']
           : []),
+        ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -3230,6 +3233,12 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // CANCEL-EFFECTS-1: present only as the literal true.
+    if (
+      Object.hasOwn(value.effect, 'cancels') &&
+      (value.effect as { cancels?: unknown }).cancels !== true
+    )
+      throw invalid('a cancelling move is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
     // step on a move that also needs an approval.
     if (

@@ -32,6 +32,10 @@ import {
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
 import {
+  CANCELLING_MOVE_OPERATION_READER,
+  declaresCancellingMoves,
+} from './cancel-effects.js';
+import {
   declaresOrderActions,
   declaresOrderStockLines,
   declaresOrderReceiptCost,
@@ -180,6 +184,10 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_OPERATION_READER);
   if (hasLineStockTakeIn(revision))
     declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
+  // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
+  // leave the record's bookings open.
+  if (declaresCancellingMoves(revision))
+    declared.push(CANCELLING_MOVE_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.

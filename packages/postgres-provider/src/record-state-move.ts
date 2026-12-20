@@ -25,6 +25,11 @@ import {
   CAPABILITY_WRITE_UNBOUND,
 } from '../../canonical-model/src/capability-moves.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import {
+  CANCEL_EFFECT_SENTENCES,
+  MOVE_CANCEL_BOOKINGS_OPEN,
+  type OpenBooking,
+} from '../../canonical-model/src/cancel-effects.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -115,6 +120,7 @@ export async function assertRecordStateMove(
       'This action moves the record by a transition it does not declare.',
       writer.operationId,
     );
+  await refuseCancelWithOpenBookings(client, catalog, writer, move);
   for (const operation of approved) {
     if (
       effect.kind === 'transitionStateEffect' &&
@@ -143,6 +149,95 @@ export async function assertRecordStateMove(
         writer.operationId,
       );
   }
+}
+
+/**
+ * CANCEL-EFFECTS-1 (effect 1): the generic move the owner marked as
+ * cancelling the record (`cancels` on its compiled effect) whose edge this
+ * write makes: the writer's own move, or for a capability the marked generic
+ * move on the same edge. Null for every unmarked move.
+ */
+function cancellingMove(
+  catalog: Catalog,
+  writer: RegisteredOperationDefinition,
+  move: RecordStateMove,
+) {
+  const sameEdge = (operation: RegisteredOperationDefinition) =>
+    operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.cancels === true &&
+    operation.effect.entity.targetId === move.entityId &&
+    operation.effect.stateFieldId === move.stateFieldId &&
+    operation.effect.fromStateId === move.fromStateId &&
+    operation.effect.toStateId === move.toStateId;
+  if (writer.effect.kind === 'transitionStateEffect')
+    return sameEdge(writer) ? writer : null;
+  return (
+    catalog.find(
+      (operation) => operation.lifecycle !== 'retired' && sameEdge(operation),
+    ) ?? null
+  );
+}
+
+/** A booking role's name: its Hold's label without the verb, else its slot. */
+function roleName(catalog: Catalog, entityId: string, slotId: string) {
+  const hold = catalog.find(
+    (operation) =>
+      'booking' in operation &&
+      operation.booking?.ownerEntity === entityId &&
+      operation.booking.slotId === slotId &&
+      operation.booking.operation === 'hold',
+  );
+  const label = hold?.label?.replace(/^Hold /u, '') ?? '';
+  return label || (slotId.split('.').at(-1) ?? slotId).replace(/_/gu, ' ');
+}
+
+/** The move's label for the sentence, from its operation. */
+function moveLabel(operation: RegisteredOperationDefinition) {
+  return operation.label || 'This move';
+}
+
+/**
+ * CANCEL-EFFECTS-1 (effect 1, orchestrator ruling 1): a cancelling move is
+ * refused while the record still has an open booking, so a cancelled record
+ * never keeps a resource's capacity. Read under the record's row lock (the
+ * caller's), which booking_apply also takes before it writes a booking.
+ * Only for a record type that owns booking roles in this release; an
+ * unmarked move is never read.
+ */
+async function refuseCancelWithOpenBookings(
+  client: PoolClient,
+  catalog: Catalog,
+  writer: RegisteredOperationDefinition,
+  move: RecordStateMove,
+): Promise<void> {
+  const cancelling = cancellingMove(catalog, writer, move);
+  if (!cancelling) return;
+  const owns = catalog.some(
+    (operation) =>
+      operation.lifecycle !== 'retired' &&
+      'booking' in operation &&
+      operation.booking?.ownerEntity === move.entityId,
+  );
+  if (!owns) return;
+  const read = await client.query<{
+    open: { slotId: string; state: OpenBooking['state'] }[];
+  }>('SELECT north_star_internal.booking_owner_open($1, $2) AS open', [
+    move.entityId,
+    move.recordId,
+  ]);
+  const open = read.rows[0]?.open ?? [];
+  if (!open.length) return;
+  refused(
+    MOVE_CANCEL_BOOKINGS_OPEN,
+    CANCEL_EFFECT_SENTENCES.bookingsOpen(
+      moveLabel(cancelling),
+      open.map((b) => ({
+        role: roleName(catalog, move.entityId, b.slotId),
+        state: b.state,
+      })),
+    ),
+    writer.operationId,
+  );
 }
 
 /** One gated field a capability is about to write, under the row's lock. */

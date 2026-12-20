@@ -18,6 +18,7 @@ import {
   lineStockUnheldTakePath,
   lineStockWaitingStates,
 } from '../../../canonical-model/src/line-stock.js';
+import { CANCEL_EFFECT_SENTENCES } from '../../../canonical-model/src/cancel-effects.js';
 import { type Json, list } from './shared.js';
 
 /** The labels that read like a cancellation, for a suggestion only. */
@@ -35,8 +36,7 @@ export function looksLikeCancellation(label: string): boolean {
 
 export const MOVE_KIND_SENTENCES = Object.freeze({
   /** The one sentence the Customize checkbox explains itself with. */
-  cancels:
-    'A move that cancels the record means its work will not go ahead: stock the record holds is released on this move, even if a later move can reopen it, and declining a request for it never releases anything.',
+  cancels: `A move that cancels the record means its work will not go ahead: stock the record holds is released on this move, even if a later move can reopen it, and declining a request for it never releases anything. ${CANCEL_EFFECT_SENTENCES.bookings} ${CANCEL_EFFECT_SENTENCES.notYet}`,
   suggest: (move: string) =>
     `${move} reads like a cancellation. If its work will not go ahead, tick “This move cancels the record”; it is not set for you.`,
   noAction: (move: string) =>

@@ -421,6 +421,7 @@ export function refusalForMoveCode(
     case 'MODULE_TRANSITION_GUARD_REFUSED':
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_DRAFT_REFUSED':
+    case 'MODULE_MOVE_CANCEL_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: says why.
       return 'rule';
     case 'MODULE_MOVE_APPROVAL_REQUIRED':
     case 'MODULE_OPERATION_PRECONDITION_UNSUPPORTED':

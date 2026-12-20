@@ -121,7 +121,23 @@ function ownerLifecycle(source: unknown, ownerEntity: string) {
       stateId: String(s.stateId),
       label: String(s.label),
     })),
+    cancelledOnly: cancelledOnlyStates(machine),
   };
+}
+
+/**
+ * CANCEL-EFFECTS-1 (ruling 1): the states every way into which is a move the
+ * owner marked as cancelling the record. A booking there would belong to a
+ * cancelled record, so they are not offered as states to book in.
+ */
+function cancelledOnlyStates(machine: Row): ReadonlySet<string> {
+  const into = new Map<string, boolean>();
+  for (const t of rows(machine, 'transitions')) {
+    const to = target(t.toState);
+    if (!to) continue;
+    into.set(to, (into.get(to) ?? true) && t.meaning === 'cancels');
+  }
+  return new Set([...into].filter(([, only]) => only).map(([id]) => id));
 }
 
 const labelOf = (source: unknown, entityId: string) =>
@@ -148,6 +164,8 @@ export interface BookingStatesTarget {
     readonly stateId: string;
     readonly label: string;
   }[];
+  /** CANCEL-EFFECTS-1: states reached only by cancelling, not offered. */
+  readonly cancelledOnly: readonly string[];
   /** The states the role is limited to now; null when booking is open. */
   readonly current: readonly string[] | null;
   /** Whether the role has Change hours (its sentences then say "moved"). */
@@ -178,7 +196,16 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
       ownerLabel: labelOf(source, owner),
       roleLabel: roleOf(source, hold),
       stateField: lifecycle.stateField,
-      states: lifecycle.states,
+      // A state an existing limit already names stays listed (so it can be
+      // taken out); any other state reached only by cancelling is not offered.
+      states: lifecycle.states.filter(
+        (s) =>
+          !lifecycle.cancelledOnly.has(s.stateId) ||
+          (limit?.states.includes(s.stateId) ?? false),
+      ),
+      cancelledOnly: lifecycle.states
+        .filter((s) => lifecycle.cancelledOnly.has(s.stateId))
+        .map((s) => s.label),
       current: limit ? [...limit.states] : null,
       moves: movable(source, slotId),
     });
@@ -246,10 +273,16 @@ export function draftBookingStates(
     const found = t.states.find(
       (s) => s.stateId === word || s.label.toLowerCase() === word.toLowerCase(),
     );
-    if (!found)
-      throw new Error(
-        `${word} is not a state of ${t.ownerLabel}. Choose from: ${t.states.map((s) => s.label).join(', ')}.`,
+    if (!found) {
+      const cancelled = t.cancelledOnly.find(
+        (label) => label.toLowerCase() === word.toLowerCase(),
       );
+      throw new Error(
+        cancelled
+          ? `${cancelled} is reached only by a move that cancels the ${t.ownerLabel}, so ${t.roleLabel} cannot be booked there. Choose from: ${t.states.map((s) => s.label).join(', ')}.`
+          : `${word} is not a state of ${t.ownerLabel}. Choose from: ${t.states.map((s) => s.label).join(', ')}.`,
+      );
+    }
     return found.stateId;
   });
   if (new Set(states).size !== states.length)
@@ -369,8 +402,11 @@ export function applyBookingStates(
   if (!lifecycle) return { cause: 'noLifecycle', subject: owner, words };
   if (patch.choices.stateField !== lifecycle.stateField)
     return { cause: 'stateField', subject: patch.choices.stateField, words };
+  // CANCEL-EFFECTS-1: a state reached only by cancelling is not one to book in.
   const unknown = patch.choices.states.find(
-    (s) => !lifecycle.states.some((x) => x.stateId === s),
+    (s) =>
+      !lifecycle.states.some((x) => x.stateId === s) ||
+      lifecycle.cancelledOnly.has(s),
   );
   if (
     unknown !== undefined ||
@@ -379,7 +415,14 @@ export function applyBookingStates(
     return {
       cause: 'unknownState',
       subject: unknown ?? patch.slotId,
-      words: { ...words, states: either(lifecycle.states.map((x) => x.label)) },
+      words: {
+        ...words,
+        states: either(
+          lifecycle.states
+            .filter((x) => !lifecycle.cancelledOnly.has(x.stateId))
+            .map((x) => x.label),
+        ),
+      },
     };
   for (const op of targets)
     if (bookingStateLimit(op.precondition ?? TRUE_PRECONDITION) !== null)
@@ -436,17 +479,29 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     const listed = either(names);
     lines.push(
       `${role} can be ${verbs} only while a ${owner} is ${listed}. Cancel is always allowed.`,
-      `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
+      `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.${cancelling(to, String((op.booking as Row).ownerEntity)) ? ` A move that cancels the ${owner} is refused while it is booked.` : ''}`,
     );
   }
   return lines;
+}
+
+/** CANCEL-EFFECTS-1: whether the owner's lifecycle has a cancelling move. */
+function cancelling(source: unknown, ownerEntity: string) {
+  return rows(source, 'stateMachines').some(
+    (m) =>
+      active(m) &&
+      target(m.entity) === ownerEntity &&
+      rows(m, 'transitions').some((t) => t.meaning === 'cancels'),
+  );
 }
 
 /** The form's and the drafter's sentence for a listed role. */
 export function bookingStatesSentence(t: BookingStatesTarget): string {
   const verbs = verbsOf(t.moves);
   if (!t.current)
-    return `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be ${verbs}; Cancel is always allowed.`;
+    return t.cancelledOnly.length
+      ? `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}, even ${either(t.cancelledOnly)}, which only a cancelling move reaches. Choose the states in which it may be ${verbs}; Cancel is always allowed.`
+      : `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be ${verbs}; Cancel is always allowed.`;
   const names = t.current.map(
     (s) => t.states.find((x) => x.stateId === s)?.label ?? s,
   );

@@ -1,0 +1,152 @@
+// postgres-suite: postgres-111 (estimate 90 s)
+/**
+ * CANCEL-EFFECTS-1, effect 1 on PostgreSQL: a move the owner marked as
+ * cancelling the record (Drop, Contract -> Dropped) is refused while the
+ * visit still has an open booking, by the single state writer's check under
+ * the record's row lock (record-state-move.ts, migration 0184). The refusal
+ * names the booking's role and state, and nothing is half applied: the visit
+ * stays at Contract and the booking keeps its capacity. Once the person has
+ * cancelled the booking, Drop goes ahead. An ordinary move (Reopen) is never
+ * checked and leaves a booking as it is.
+ *
+ * Controls (test/evidence/CANCEL-EFFECTS-1.expected-red.json): a cancelled
+ * record whose booking still holds capacity; a cancellation half applied; an
+ * unmarked move that cancels something.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import pg from 'pg';
+
+import {
+  CANCEL_MOVE,
+  CANCEL_STATE,
+  cancellingBookingRelease,
+} from '../helpers/cancel-effects-fixture.js';
+import {
+  hold,
+  verb,
+  visitWorld,
+  type World,
+} from '../helpers/booking-slot-ui-world.js';
+
+const STATE_FIELD = 'northstar.app:derived_state_field.machine.custom_visit';
+const move = async (
+  w: World,
+  recordId: string,
+  name: 'accept' | 'sign' | 'reopen' | 'drop',
+) => {
+  try {
+    await w.invoke(CANCEL_MOVE(name), {
+      recordId,
+      expectedRevision: (await w.read('custom_visit', recordId)).revision,
+    });
+    return 'succeeded';
+  } catch (error) {
+    const e = error as { code?: string; message?: string };
+    return `${String(e.code)}: ${String(e.message)}`;
+  }
+};
+const stateOf = async (w: World, recordId: string) =>
+  (await w.read('custom_visit', recordId)).values[STATE_FIELD];
+const live = (admin: pg.Pool, recordId: string) =>
+  admin
+    .query<{ state: string }>(
+      `SELECT c.state FROM platform.booking_commitments c
+         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        WHERE o.record_id=$1 AND c.state IN ('hold','confirmed','inUse')
+        ORDER BY c.state`,
+      [recordId],
+    )
+    .then((r) => r.rows.map((row) => row.state));
+
+test('CANCEL-EFFECTS-1: a cancelling move is refused while the record has an open booking; an ordinary move is not', async (t) => {
+  const { world: w, unit } = await visitWorld(
+    'cancel-effects',
+    cancellingBookingRelease(),
+  );
+  const admin = new pg.Pool({ connectionString: w.databaseUrl });
+  try {
+    const u7 = await unit('U-7');
+    const u9 = await unit('U-9');
+    const signed = async (name: string) => {
+      const v = await w.create('custom_visit', { name });
+      assert.equal(await move(w, v.recordId, 'accept'), 'succeeded');
+      assert.equal(await move(w, v.recordId, 'sign'), 'succeeded');
+      return v.recordId;
+    };
+
+    await t.test(
+      'Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead',
+      async () => {
+        const a = await signed('Visit A');
+        const held = await hold(
+          w,
+          await w.read('custom_visit', a),
+          u7.recordId,
+          '09:00',
+          '12:00',
+        );
+        assert.equal(held.state, 'hold');
+        const revision = (await w.read('custom_visit', a)).revision;
+        assert.equal(
+          await move(w, a, 'drop'),
+          'MODULE_MOVE_CANCEL_BOOKINGS_OPEN: Drop cancels this record, but it still has an open booking: Equipment (held). Cancel the booking on the record first, then Drop again. Nothing was changed.',
+        );
+        // Nothing half applied: the visit, its revision and the booking.
+        assert.equal(await stateOf(w, a), CANCEL_STATE('contract'));
+        assert.equal((await w.read('custom_visit', a)).revision, revision);
+        assert.deepEqual(await live(admin, a), ['hold']);
+        // The capacity is still the visit's: another visit cannot take U-7.
+        const b = await signed('Visit B');
+        await assert.rejects(
+          hold(
+            w,
+            await w.read('custom_visit', b),
+            u7.recordId,
+            '10:00',
+            '11:00',
+          ),
+        );
+        // The person cancels the booking; Drop then goes ahead.
+        await verb(w, 'cancel', a, held.bookingId, held.revision);
+        assert.deepEqual(await live(admin, a), []);
+        assert.equal(await move(w, a, 'drop'), 'succeeded');
+        assert.equal(await stateOf(w, a), CANCEL_STATE('dropped'));
+      },
+    );
+
+    await t.test(
+      'a confirmed booking is named too; Reopen (unmarked) keeps it as it is',
+      async () => {
+        const c = await signed('Visit C');
+        const held = await hold(
+          w,
+          await w.read('custom_visit', c),
+          u9.recordId,
+          '13:00',
+          '15:00',
+        );
+        await verb(w, 'confirm', c, held.bookingId, held.revision);
+        assert.deepEqual(await live(admin, c), ['confirmed']);
+        assert.equal(
+          await move(w, c, 'drop'),
+          'MODULE_MOVE_CANCEL_BOOKINGS_OPEN: Drop cancels this record, but it still has an open booking: Equipment (confirmed). Cancel the booking on the record first, then Drop again. Nothing was changed.',
+        );
+        assert.equal(await stateOf(w, c), CANCEL_STATE('contract'));
+        // An ordinary move: no check, and the booking is untouched.
+        assert.equal(await move(w, c, 'reopen'), 'succeeded');
+        assert.equal(await stateOf(w, c), CANCEL_STATE('quote'));
+        assert.deepEqual(await live(admin, c), ['confirmed']);
+      },
+    );
+
+    await t.test('Drop of a visit with no booking goes ahead', async () => {
+      const d = await signed('Visit D');
+      assert.equal(await move(w, d, 'drop'), 'succeeded');
+      assert.equal(await stateOf(w, d), CANCEL_STATE('dropped'));
+    });
+  } finally {
+    await admin.end();
+    await w.close();
+  }
+});
