@@ -815,14 +815,16 @@ const CLASSIFIED = 1377;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 6 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
+ * round 1): 7 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
  * 3 INSERT seed rows, 1 ALTER
- * FUNCTION, 1 ALTER ROLE ... SET, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * FUNCTION, 2 ALTER ROLE ... SET, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
  * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0204 issuer log parameters; nothing later resets them)
+  'confirmation-grant-runtime-login-issues', // GRANT (0204 confirmation_grant_issue to the approval issuer only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
@@ -837,7 +839,7 @@ const PINNED_UNCLASSIFIED = [
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
-  'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0204 log_parameter_max_length; nothing later resets it)
+  'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0204 runtime log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)
   'tax-no-table-grant', // DO-block dynamic SQL (0072)

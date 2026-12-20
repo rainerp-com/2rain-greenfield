@@ -536,10 +536,13 @@ export async function boardTask(
   if (form.boardAction === 'choose') {
     const grant =
       operation.confirmation === 'humanRequired'
-        ? c.gateways.operationMediation.issueOrdinaryGrant(
+        ? await c.gateways.operationMediation.renderConfirmationGrant(
             c.view,
-            operation.operationId,
-            { recordId, expectedRevision: revision },
+            c.gateways.operationMediation.issueOrdinaryGrant(
+              c.view,
+              operation.operationId,
+              { recordId, expectedRevision: revision },
+            ),
           )
         : null;
     return task(

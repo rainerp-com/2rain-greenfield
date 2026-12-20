@@ -51,6 +51,8 @@ export async function createPilotApplication(options: {
   >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
+  /** TASKS-SURVIVE-2: `'issue'` (needs the approval login) writes rendered grants as rows. */
+  confirmationGrantRows?: 'accept' | 'issue';
   /** Draft capability only. The ERP listener has no release administration credentials. */
   draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
   prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
@@ -79,7 +81,8 @@ export async function createPilotApplication(options: {
     new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
   );
   const approvalPool = options.approvalDatabaseUrl
-    ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
+    ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
+      new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 })
     : undefined;
   const scanner =
     options.scanner &&
@@ -118,6 +121,9 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.confirmationGrantRows
+          ? { confirmationGrantRows: options.confirmationGrantRows }
+          : {}),
         ...(options.queryPolicyNarrowing !== undefined
           ? { queryPolicyNarrowing: options.queryPolicyNarrowing }
           : {}),

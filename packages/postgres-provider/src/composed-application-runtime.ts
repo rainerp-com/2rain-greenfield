@@ -179,6 +179,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly authenticateRequest?: AuthenticateRequest;
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: see `composeServingGateways`; default `'accept'`. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documents?: {
     readonly scanner?: DocumentScanner;
     readonly stagedScanner?: StagedDocumentScanner;
@@ -409,7 +411,7 @@ export async function createComposedApplicationRuntime(
     approvalPool = rolePool(
       options.databaseUrl,
       'north_star_approval_issuer',
-      2,
+      4,
     );
     const runtimeContext = await trustedContext(identities.runtime);
     const selected = await withReleaseScopeLock(

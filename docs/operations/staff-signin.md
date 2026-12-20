@@ -20,7 +20,9 @@ company scope on those roles using the existing policy grants before serving bus
 
 Provide each process its own `STAFF_TLS_CERT_FILE` and `STAFF_TLS_KEY_FILE` for its hostname.
 Configure PostgreSQL client authentication separately for each service login. Give the ERP
-process only `STAFF_RUNTIME_DATABASE_URL` as `north_star_runtime`. When the identity host uses a
+process `STAFF_RUNTIME_DATABASE_URL` as `north_star_runtime` and `STAFF_APPROVAL_DATABASE_URL` as
+`north_star_approval_issuer` (without it, no invoice, stock, journal or booking can be confirmed),
+and no other login. When the identity host uses a
 private CA, set the ERP’s `STAFF_IDENTITY_CA_FILE` to the trusted CA certificate. Give the identity
 process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
@@ -44,6 +46,21 @@ channels. Record the reason and delivery reference. The replacement keeps the sa
 For sole-owner recovery, the installer verifies the saved contact, supplies the same contact,
 `STAFF_OWNER_PRINCIPAL`, `STAFF_RECOVERY_REASON` and a new invitation file, then runs
 `corepack pnpm --filter @north-star/api staff recover-owner`.
+
+## Confirmation pages across servers and restarts
+
+A confirmation page (Archive, Issue, Receive stock, a payment review and the like) is bound to the
+ERP process that drew it until `STAFF_CONFIRMATION_GRANTS=issue` is set. Turn it on in two deploys:
+first deploy this version to every ERP server with the setting unset (each server then accepts the
+stored pages of the next one), then set `STAFF_CONFIRMATION_GRANTS=issue` (it needs
+`STAFF_APPROVAL_DATABASE_URL`; the ERP refuses to start without it). From then on a page drawn on one
+server is confirmed on any other and after a restart, for 60 minutes; signing out and in again
+expires open pages. Rolling back past this version refuses each open stored page once; the person
+reviews again. Board moves, unsaved document drafts, assistant conversations, Task pages and
+"more" links still belong to one process: keep sticky routing for them, and a restart still loses them.
+The database holds a stored page's reviewed values until the workflow worker's sweep erases them,
+a day after the page expires; the staff deployment does not run that sweep yet, so they stay until
+it does. WAL archives, backups and replicas keep them until their own retention ends.
 
 ## Approvals and activation
 

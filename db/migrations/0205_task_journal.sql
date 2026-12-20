@@ -228,9 +228,5 @@ DECLARE n integer; BEGIN
 REVOKE ALL ON FUNCTION platform.task_journal_sweep(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_sweep(integer) TO north_star_workflow_worker;
 
--- Bind parameters (typed values, reviewed inputs) never reach the server log
--- from the two logins that carry them, on success or on error.
-ALTER ROLE north_star_runtime SET log_parameter_max_length = 0;
-ALTER ROLE north_star_runtime SET log_parameter_max_length_on_error = 0;
-ALTER ROLE north_star_approval_issuer SET log_parameter_max_length = 0;
-ALTER ROLE north_star_approval_issuer SET log_parameter_max_length_on_error = 0;
+-- Bind parameters (typed values) never reach the server log from the ERP
+-- login: the ALTER ROLE lines are in 0204_confirmation_grants.sql, once.

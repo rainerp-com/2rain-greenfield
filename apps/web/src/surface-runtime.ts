@@ -3482,10 +3482,13 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        fill.id,
-        preview.input,
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          fill.id,
+          preview.input,
+        ),
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -4178,6 +4181,11 @@ async function submitSurfaceRuntimeIntentInContext(
       return showMoveReview(undefined, moveArguments);
     }
     try {
+      // TASKS-SURVIVE-2: a stored (`g2.`) grant is read before its input.
+      await gateways.operationMediation.resolveConfirmationGrant(
+        view,
+        submission.confirmationGrant,
+      );
       input = gateways.operationMediation.reviewedInput(
         view,
         operation.operationId,
@@ -4235,10 +4243,13 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueOrdinaryGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        operation.operationId,
-        input,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operation.operationId,
+          input,
+        ),
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -6724,6 +6735,7 @@ async function submitPayment(
     if (confirm) {
       // The signed line ID is also the retry key. Let the gateway recover an
       // accepted result even when that application has settled the payment.
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       gateways.operationMediation.assertConfirmationGrant(
         view,
         route.definition,
@@ -6773,11 +6785,15 @@ async function submitPayment(
       !paymentAmountFits(amount, available, selected.balance, source.scale)
     )
       return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -6913,6 +6929,7 @@ async function submitUnapply(
       'applied',
     );
     if (confirm) {
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       const releaseKey = gateways.operationMediation.assertConfirmationGrant(
         view,
         unapply.definition,
@@ -6957,11 +6974,15 @@ async function submitUnapply(
     if (!rows) return denied();
     const line = rows.find((row) => row.recordId === applicationId);
     if (!line) return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -9278,14 +9299,17 @@ async function bookingSetTask(
               groupId: s.groupId,
               members,
             });
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        d.op.operationId,
-        {
-          recordId,
-          expectedRevision: owner.revision,
-          arguments: args as RuntimeViewContract.ImmutableJsonValue,
-        },
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          d.op.operationId,
+          {
+            recordId,
+            expectedRevision: owner.revision,
+            arguments: args as RuntimeViewContract.ImmutableJsonValue,
+          },
+        ),
       );
       const agreed =
         'calendar' in args
