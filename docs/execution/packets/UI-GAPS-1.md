@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/UI-GAPS-1` from `origin/claude/batch-246b` at `816ec676e`. No Critical path (§4 list); `document-stock-executor.ts` (stock, Critical by the brief) changes only the review's shown rows and summary. No migration, permission, grant, role or rung. Stops: none.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 
 ## What exists, what was missing, what this slice builds (≤ 20 lines)
 - Item 1. Exists: the stock review (Receive stock, Take from stock, put back) returns rows of raw ids (`document-stock-executor.ts:287`). The confirmation grant binds `review.input` only (`semantic-operation-gateway.ts` `prepareIssueConfirmation` → `issueConfirmationGrant(view, op, review.input)`), so the shown rows and summary are in no digest: no pending confirmation changes. Every owner-built type declares its title (advisory key) and code (identifier key) on its resolve query (`canonical-model/src/record-expansion.ts` `recordOperations`). Built: `record-labels.ts`, one helper: each linked record (item, location, cost record, and the put back's original issue in the summary) is named "Title (CODE)" through the type's own get, read as the person; a refused read or withheld title is "a record you cannot open"; a readable record with no title is "a record with no title". Input, digests, planning and posting are untouched.

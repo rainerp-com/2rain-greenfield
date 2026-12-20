@@ -1,7 +1,7 @@
 # SOLE-OWNER-APPROVAL-1 — A sole owner can approve their own design; every other approval keeps a second person
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 No workflow dispatched (hosted runners scarce): sandbox PostgreSQL 16 is the evidence. Branch `packet/SOLE-OWNER-APPROVAL-1` from `origin/packet/STAFF-APPROVAL-MERGE-1` at `7c49eda02`. Migration `0209_staff_sole_owner_approval` (provisional number; unavoidable: the rule lives in SQL). Tier: Critical (approval authority, migration, release approval). No new permission or grant; stops taken: none.
 
 ## Start (what exists, what is missing, the slice)

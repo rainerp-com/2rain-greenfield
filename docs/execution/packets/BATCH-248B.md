@@ -1,7 +1,7 @@
 # BATCH-248B — integration batch on top of 248A
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 Branch `packet/BATCH-248B` from `origin/packet/BATCH-248A` at `7d5fecbbd`. No workflow dispatched (hosted runners scarce): sandbox PostgreSQL 16 is the evidence. Node 22.23.5 (the image's; the 22.22.2 pin was not available).
 
 ## What is in it (one merge commit each)
@@ -23,15 +23,15 @@ Branch `packet/BATCH-248B` from `origin/packet/BATCH-248A` at `7d5fecbbd`. No wo
 
 ## Gates (final tree)
 
-GATES_PLACEHOLDER
+This lane's own gate counts were never written down. The evidence for this tree is in `BATCH-248.md`: the lane gates there ran on a tree that contains this branch's tip `7b7e30a63`, and the pull request's full runs.
 
 ## Controls to run on GitHub (on-demand expected-red job)
 
-CONTROLS_PLACEHOLDER
+The manifests SOLE-OWNER-APPROVAL-1, STAFF-APPROVAL-MERGE-1, STAFF-DRAFTS-1, POSTED-FREEZE-1 and the two narrowed controls `author-reviews-own-design` and `role-self-approval-accepted`. Owed: no run of them on the merged tree is recorded.
 
 ## Not proven
 
-NOTPROVEN_PLACEHOLDER
+The controls above on the merged tree; hosted timings of shards 157 to 162.
 
 ## Test it yourself
 

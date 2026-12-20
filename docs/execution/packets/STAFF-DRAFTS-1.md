@@ -1,7 +1,7 @@
 # STAFF-DRAFTS-1 — signed-in drafting on the ERP's runtime login, reviews prepared by the staff worker
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 Branch `packet/STAFF-DRAFTS-1` from `origin/packet/STAFF-DRAFTS-DESIGN-1` at `9afe94553`. Vertical A (P1+P2) of `docs/execution/designs/STAFF-DRAFTS-DESIGN-1.md`, option B with review R1-R6 (design §6 says what was built). Migration 0204 (provisional), shard `postgres-140` (provisional). Stops: none.
 
 ## Before / missing / built / left

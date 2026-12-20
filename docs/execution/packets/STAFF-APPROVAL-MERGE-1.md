@@ -1,7 +1,7 @@
 # STAFF-APPROVAL-MERGE-1 — OWNER-SEAT-3 and STAFF-DRAFTS-1 merged by hand; both reviews and the merge review fixed
 
 Status: BUILT (r2 fixes done)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 Branch `packet/STAFF-APPROVAL-MERGE-1`: `claude/batch-246b` (816ec676e) + OWNER-SEAT-3 (957912d6f) + STAFF-DRAFTS-1 (26a98b43e), then `claude/batch-246b` again at 8e8f0bb0 (HOLD-WRITERS-1's 0203, shards to 155). Tier: Critical (approvals, grants, migrations). No workflow dispatched. Migrations edited in place (none is on main), renumbered after batch's 0203: `0207_staff_review_requests` (STAFF-DRAFTS-1 + fixes), `0208_staff_approver_raise` (OWNER-SEAT-3). Shards 156 (staff-review-requests, 600 s), 157 (staff-approver-raise), 158 (staff-review-recovery), 159 (new staff-storage-refusal). Stops: none.
 
 ## Start

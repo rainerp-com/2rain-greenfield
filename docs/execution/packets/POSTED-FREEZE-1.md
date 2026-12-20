@@ -1,7 +1,7 @@
 # POSTED-FREEZE-1 — once issued or posted, no value it was computed from changes, on any route
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 Branch `packet/POSTED-FREEZE-1` from `packet/CALCULATIONS-JOINT-1` at `a4c0c7efd`; merged `claude/batch-246b` (f835d1172) and `packet/UI-GAPS-1` (3ec8de4c9). Critical: money. No migration, no permission or grant change. MRI = `module-runtime-interpreter.ts`, PA = `posted-amounts.ts`.
 
 ## Today, missing, slice

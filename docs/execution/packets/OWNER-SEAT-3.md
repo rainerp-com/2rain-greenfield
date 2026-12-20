@@ -1,7 +1,7 @@
 # OWNER-SEAT-3 — An owner really gets a platform upgrade approved and live with no operator
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 No workflow dispatched (repository moved; runners scarce): sandbox PostgreSQL 16 is the evidence. Branch `packet/OWNER-SEAT-3` from `packet/OWNER-SEAT-2` at `6571e075e`. Migration `0208_staff_approver_raise` (provisional number); PostgreSQL shard `postgres-140` (provisional). Tier: Critical (approval authority). No new permission, grant or login; stops taken: none.
 
 ## Start (what exists, what is missing, the slice)

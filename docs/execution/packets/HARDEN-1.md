@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Base: `c47003ed9`; merged `origin/claude/batch-246b` at `f835d1172` (orchestrator ruling 1), so the claim's base is that tip. No migration. No grant or permission added or widened.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
 
 ## What exists, what was missing, the slice
 
