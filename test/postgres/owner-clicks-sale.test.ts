@@ -19,6 +19,7 @@ import {
 import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
+  openDecisionsFromCustomize,
   clickBillDesign,
   clickRecordDesign,
   clickSettlementDesign,
@@ -84,13 +85,9 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
           if (design.kind === 'record') await clickRecordDesign(o, design);
           else if (design.kind === 'bill') await clickBillDesign(o, design);
           else await clickSettlementDesign(o, design);
-          await approveOnDecisions(
-            page,
-            realm.identityOrigin,
-            design.row,
-            true,
-          );
-          await waitUntilLive(o, design.entry);
+          await openDecisionsFromCustomize(o, design.name);
+          await approveOnDecisions(page, design.name, true);
+          await waitUntilLive(o, design.name, design.entry);
         }
         clock.mark('designs');
 

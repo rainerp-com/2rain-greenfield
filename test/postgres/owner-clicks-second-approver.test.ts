@@ -12,6 +12,8 @@ import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
   clickRecordDesign,
+  openDecisionsFromAccount,
+  openDecisionsFromCustomize,
   pendingRow,
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
@@ -130,9 +132,16 @@ test('with a second approver chosen by name, the owner’s design is approved by
         const [design] = SUPPLY_DESIGNS;
         assert.ok(design?.kind === 'record');
         await clickRecordDesign(o, design);
-        // Once the second approver sees it pending, the owner does not.
-        await pendingRow(second, identity, design.row);
-        await page.goto(identity + '/decisions');
+        // Once the second approver sees it pending (from their account menu,
+        // no address typed), by the same words as the owner's request line,
+        // the owner does not: they follow their line's link to Decisions.
+        await openDecisionsFromAccount(second);
+        await pendingRow(second, design.name);
+        await openDecisionsFromCustomize(
+          o,
+          design.name,
+          'Ready for a reviewer on Decisions',
+        );
         await page
           .getByRole('button', { name: 'Find pending decisions' })
           .click();
@@ -151,8 +160,8 @@ test('with a second approver chosen by name, the owner’s design is approved by
           0,
           'the owner was offered their own change beside a second approver',
         );
-        await approveOnDecisions(second, identity, design.row, false);
-        await waitUntilLive(o, design.entry);
+        await approveOnDecisions(second, design.name, false);
+        await waitUntilLive(o, design.name, design.entry);
         clock.mark('design approved by the second person and live');
 
         // Read only: the approval is the second person's, not an own one.

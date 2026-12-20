@@ -3,8 +3,8 @@ import type { ClickedRecordDesign } from './owner-clicks-designs.js';
 /**
  * OWNER-JOURNEYS-5. The purchase's four designs as the owner clicks them on
  * Customize: every value is a word the owner types or an option they pick by
- * its visible text. `row` is the words that name the change on its row on
- * Decisions (its record type, in quotes);
+ * its visible text (its request line and Decisions row are named by
+ * `designTitle(name)`);
  * `entry` is the sidebar entry that appears once it is live.
  */
 const DECIMAL = 'Decimal (up to 20 whole digits and 9 decimal places)';
@@ -12,7 +12,7 @@ export const CODE_FORMAT = 'Case-sensitive code (up to 32 characters)';
 export const DECIMAL_FORMAT = 'Exact decimal (38 digits, 18 decimal places)';
 export const MONEY_FORMAT = 'Money in the record’s currency';
 
-type Placed = { readonly row: string; readonly entry: string };
+type Placed = { readonly entry: string };
 export type ClickedDesign = Placed &
   (
     | ({ readonly kind: 'record' } & ClickedRecordDesign)
@@ -44,7 +44,6 @@ export type ClickedDesign = Placed &
 export const SUPPLY_DESIGNS: readonly ClickedDesign[] = [
   {
     kind: 'record',
-    row: '"Source requests"',
     entry: 'Source requests',
     name: 'Source requests',
     header: { type: 'Party', name: 'Supplier' },
@@ -61,7 +60,6 @@ export const SUPPLY_DESIGNS: readonly ClickedDesign[] = [
   },
   {
     kind: 'record',
-    row: '"Arrivals"',
     entry: 'Arrivals',
     name: 'Arrivals',
     header: { type: 'Source requests', name: 'Source' },
@@ -77,7 +75,6 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
   ...SUPPLY_DESIGNS,
   {
     kind: 'bill',
-    row: 'Supplier bill',
     entry: 'Supplier bill',
     name: 'Supplier bill',
     receipt: 'Arrivals · Source requests',
@@ -89,7 +86,6 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
   },
   {
     kind: 'settlement',
-    row: 'Outgoing funds',
     entry: 'Outgoing funds',
     button: 'Preview settlement',
     nameLabel: 'Payment record name',
@@ -111,7 +107,6 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
 export const SALE_DESIGNS: readonly ClickedDesign[] = [
   {
     kind: 'record',
-    row: '"Dispatch orders"',
     entry: 'Dispatch orders',
     name: 'Dispatch orders',
     header: { type: 'Party', name: 'Customer' },
@@ -129,7 +124,6 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
   },
   {
     kind: 'settlement',
-    row: 'Customer receipt',
     entry: 'Customer receipt',
     section: 'New customer receipt',
     button: 'Preview receipt',

@@ -39,32 +39,60 @@ export async function openBuilder(o: OwnerClicks) {
   assert.equal(await o.heading(), 'Customize');
 }
 
-/** Save draft, then Send for review, on the previewed design. */
-async function saveAndSend(o: OwnerClicks, what: string) {
+/**
+ * The words that name a design on its request line on Customize and on its
+ * row on Decisions (review round, ruling 4): the record type it creates and
+ * what changes.
+ */
+export const designTitle = (name: string) => name + ': new record type';
+
+/**
+ * Save draft, then Send for review, on the previewed design; then wait on
+ * the design's request line, which changes by itself (review round, ruling
+ * 6: nothing is reloaded, Decisions is not asked), until it says it is ready
+ * on Decisions. What it waits for is said on the line.
+ */
+async function saveAndSend(o: OwnerClicks, name: string) {
+  const title = designTitle(name);
   await o.press('Save draft');
   const saved = await o.text();
-  assert.match(saved, /Draft saved for review/u, what + ' not saved: ' + saved);
+  assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
   await o.press('Send for review');
   const sent = await o.text();
-  assert.match(sent, /Sent for review/u, what + ' not sent: ' + sent);
-  // The change's line on Customize says when the staff worker has prepared
-  // it for review; the owner opens the page again until it does (Decisions
-  // is not asked meanwhile: its requests share a small allowance).
+  assert.match(sent, /Sent for review/u, name + ' not sent: ' + sent);
+  // The page was read before the change was sent: its list says the change
+  // appears in a moment and fills itself in.
+  assert.match(
+    sent,
+    /The change you just sent appears here in a moment; this list changes by itself\./u,
+    name + ': the sent page does not say the list fills itself in: ' + sent,
+  );
+  let line: string | undefined;
   for (const deadline = Date.now() + 90_000; ;) {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    await o.reload();
-    const shown = await o.text();
-    const line =
-      /Your review requests (.*?)(?:Changes approved by their own author|$)/u.exec(
-        shown,
-      )?.[1];
-    assert.ok(line, what + ': Customize shows no review requests: ' + shown);
-    // The newest request is the first line.
-    const newest = line.split(/(?=Linked change: )/u)[0] ?? '';
-    if (/Ready (?:on|for a reviewer on) Decisions/u.test(newest)) return;
-    assert.doesNotMatch(newest, /Refused: /u, what + ' was refused: ' + newest);
-    assert.ok(Date.now() < deadline, what + ' not prepared in 90 s: ' + newest);
+    line = await o.requestLine(title);
+    assert.ok(
+      line || Date.now() < deadline,
+      name + ': Customize shows no request line ' + title + ' within 90 s',
+    );
+    if (!line) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      continue;
+    }
+    if (/^\S.*?: Ready (?:on|for a reviewer on) Decisions/u.test(line)) break;
+    assert.doesNotMatch(line, /Refused: /u, name + ' was refused: ' + line);
+    assert.match(
+      line,
+      /Waiting for: the staff worker to (?:finish )?prepar/u,
+      name + ': the line does not say what it waits for: ' + line,
+    );
+    assert.ok(Date.now() < deadline, name + ' not prepared in 90 s: ' + line);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  assert.match(
+    line,
+    /Waiting for: an approval on Decisions\./u,
+    name + ': the ready line does not say what it waits for: ' + line,
+  );
 }
 
 export async function clickRecordDesign(
@@ -177,58 +205,85 @@ export async function clickSettlementDesign(
 }
 
 /**
- * The approver opens Decisions (the identity service's page, by its
- * address), finds the pending decisions, picks the change by the words its
- * row shows, reviews the exact terms and approves with the passkey. For the
- * author who is the only person who may approve, the button reads "Approve
- * my own change" and the review says so.
+ * The owner, on Customize, follows "Ready on Decisions" on the design's
+ * request line (review round, ruling 5: a link to the configured Decisions
+ * page; no address is typed).
  */
-/**
- * Decisions (the identity service's page, by its address): Find pending
- * decisions, again until the change's row appears, and the one row that
- * names `row`. A pending change's row reads "customize · " and what it
- * changes, which names the record type (for example: Entries of "Source
- * requests" ...). The staff worker prepares a sent change within seconds.
- */
-export async function pendingRow(
-  page: Page,
-  identityOrigin: string,
-  row: string,
+export async function openDecisionsFromCustomize(
+  o: OwnerClicks,
+  name: string,
+  words:
+    | 'Ready on Decisions'
+    | 'Ready for a reviewer on Decisions' = 'Ready on Decisions',
 ) {
-  await page.goto(identityOrigin + '/decisions');
+  await o.followRequestLine(designTitle(name), words);
+}
+
+/**
+ * Anyone signed in to the ERP reaches Decisions from the account menu:
+ * Manage sign-in, then Review a decision (no address is typed).
+ */
+export async function openDecisionsFromAccount(page: Page) {
+  await page.getByLabel('Account and diagnostics', { exact: true }).click();
+  await page.getByRole('link', { name: 'Manage sign-in', exact: true }).click();
+  await page
+    .getByRole('link', { name: 'Review a decision', exact: true })
+    .click();
+  await page.getByRole('heading', { name: 'Review a decision' }).waitFor();
+}
+
+/**
+ * On Decisions: Find pending decisions, and the one row that reads exactly
+ * "customize · " and the design's title (the record type and what changes,
+ * ruling 4), never a cut diff text. The design is already prepared when its
+ * request line says so; a second approver who was told may look before the
+ * worker is done, so the list is asked again (at most 90 s, a few times).
+ */
+export async function pendingRow(page: Page, name: string) {
+  const title = designTitle(name);
   const rows = page.getByRole('button').filter({ hasText: /^customize · / });
-  const pick = rows.filter({ hasText: row });
+  const pick = rows.filter({
+    hasText: new RegExp(
+      '^customize · ' + title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&') + '$',
+      'u',
+    ),
+  });
   for (const deadline = Date.now() + 90_000; ;) {
     await page.getByRole('button', { name: 'Find pending decisions' }).click();
     await page.waitForTimeout(1000);
     if ((await pick.count()) > 0) break;
     assert.ok(
       Date.now() < deadline,
-      'no pending change naming ' +
-        row +
+      'no pending change named ' +
+        title +
         ' within 90 s; the page shows ' +
         JSON.stringify(await page.getByRole('button').allInnerTexts()),
     );
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(8000);
   }
   assert.equal(
     await pick.count(),
     1,
-    'expected one pending change naming ' +
-      row +
+    'expected one pending change named ' +
+      title +
       '; the page shows ' +
       JSON.stringify(await rows.allInnerTexts()),
   );
   return pick;
 }
 
+/**
+ * The approver, on Decisions, picks the design's row by its words, reviews
+ * the exact terms and approves with the passkey. For the author who is the
+ * only person who may approve, the button reads "Approve my own change" and
+ * the review says so.
+ */
 export async function approveOnDecisions(
   page: Page,
-  identityOrigin: string,
-  row: string,
+  name: string,
   own: boolean,
 ) {
-  const pick = await pendingRow(page, identityOrigin, row);
+  const pick = await pendingRow(page, name);
   await pick.click();
   await page.getByRole('button', { name: 'Review terms' }).click();
   await page
@@ -252,15 +307,36 @@ export async function approveOnDecisions(
 }
 
 /**
- * The owner sees the design live: the record type's entry appears in the
- * sidebar of the signed-in home page, which the owner opens again until it
- * does (the staff worker makes approved designs live within seconds).
+ * The owner sees the design live. Back from Decisions on home (typed, as
+ * home is), then Customize, where the design's request line changes by
+ * itself until it says Live (review round, ruling 6: nothing is reloaded);
+ * then the record type's entry is in the sidebar of home.
  */
-export async function waitUntilLive(o: OwnerClicks, entry: string) {
+export async function waitUntilLive(
+  o: OwnerClicks,
+  name: string,
+  entry: string,
+) {
+  await openBuilder(o);
+  const title = designTitle(name);
   for (const deadline = Date.now() + 90_000; ;) {
-    await o.home();
-    if (await o.hasSidebarEntry(entry)) return;
-    assert.ok(Date.now() < deadline, entry + ' did not go live within 90 s');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const line = await o.requestLine(title);
+    assert.ok(line, name + ': Customize shows no request line ' + title);
+    if (/^\S.*?: Live: /u.test(line)) break;
+    assert.match(
+      line,
+      /Waiting for: the staff worker to make it live\./u,
+      name + ': the approved line does not say what it waits for: ' + line,
+    );
+    assert.ok(
+      Date.now() < deadline,
+      entry + ' did not go live within 90 s: ' + line,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  await o.home();
+  assert.ok(
+    await o.hasSidebarEntry(entry),
+    entry + ' is live on Customize but not in the sidebar',
+  );
 }

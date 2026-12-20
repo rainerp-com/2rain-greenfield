@@ -462,6 +462,42 @@ export function ownerClicks(
       await box.check();
     },
 
+    /**
+     * OWNER-JOURNEYS-5 (review round, rulings 4-6): the newest of the
+     * author's request lines on Customize named `title`, as a person reads
+     * it, or undefined while there is none. Read as shown: the list changes
+     * by itself, nothing is reloaded.
+     */
+    async requestLine(title: string) {
+      await settled();
+      const line = main
+        .locator('[data-review-request]')
+        .filter({
+          has: page.locator('strong').filter({ hasText: exactly(title) }),
+        })
+        .first();
+      return (await line.count()) > 0
+        ? text(await line.innerText())
+        : undefined;
+    },
+
+    /** OWNER-JOURNEYS-5: the link `name` on the request line named `title`. */
+    async followRequestLine(title: string, name: string) {
+      note('follow ' + name + ' on ' + title);
+      await settled();
+      const line = main
+        .locator('[data-review-request]')
+        .filter({
+          has: page.locator('strong').filter({ hasText: exactly(title) }),
+        })
+        .first();
+      const link = await one(
+        line.locator('a').filter({ hasText: exactly(name) }),
+        'link "' + name + '" on the request line ' + title,
+      );
+      await navigation(() => link.click());
+    },
+
     /** The link on a list or page whose visible text is `name`. */
     async open(name: string) {
       note('open ' + name);
