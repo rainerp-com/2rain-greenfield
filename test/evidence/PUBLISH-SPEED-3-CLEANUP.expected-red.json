@@ -24,7 +24,7 @@
       "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
       "claim": "No probe record is left live after a verification: every record verification created is handed to the archive exactly once, and a scheduler that drops one leaves a live probe row the PostgreSQL check finds.",
       "original": "    queues[group]!.push(record);",
-      "replacement": "    if (i !== records.length - 1) queues[group]!.push(record);",
+      "replacement": "    if (i !== 0) queues[group]!.push(record);",
       "test": {
         "files": ["test/postgres/verification-cleanup-order.test.ts"]
       },
