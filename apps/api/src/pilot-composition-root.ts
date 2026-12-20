@@ -6,6 +6,7 @@ import {
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -215,6 +216,9 @@ export async function createPilotApplication(options: {
         recordApprovals,
         // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step.
         taskInputReview: stockSetupTaskInputReview(pool),
+        // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
+        // signed-in person too; the journal runs on the ERP's own login.
+        taskJournal: createTaskJournal(pool),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

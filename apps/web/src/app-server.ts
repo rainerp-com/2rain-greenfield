@@ -855,19 +855,15 @@ async function handleRequest(
     posted: Readonly<Record<string, string>>,
     fragment: boolean,
   ) => {
-    // TASKS-SURVIVE-1: Finish on a record page presents the Task's token
-    // from the cookie the reviewing browser holds.
-    const submission = withTaskCookieToken(
-      posted,
-      url.href,
-      request.headers.cookie,
-    );
+    const submission = posted;
     const submit = () =>
       entry.run({ headers: request.headers }, (view) =>
         submitSurfaceRuntimeIntent(
           view,
           url.href,
-          submission,
+          // TASKS-SURVIVE-1: Finish on a record page presents the Task's
+          // token from the cookie this person's reviewing browser holds.
+          withTaskCookieToken(view, posted, url.href, request.headers.cookie),
           gateways!,
           fragment ? 'task-fragment' : 'page',
           sameOriginRequest(request),
@@ -1976,10 +1972,14 @@ function writeHtml(
   const secure =
     (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===
     true;
+  // TASKS-SURVIVE-3 (L1): behind the staff ingress a Task cookie is
+  // `__Host-` and always Secure, as the staff session cookies are.
   for (const cookie of result.cookies ?? [])
     response.appendHeader(
       'set-cookie',
-      `${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
+      staff
+        ? `__Host-${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict; Secure`
+        : `${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
     );
   const serverTiming = serverTimings.get(response);
   if (serverTiming) response.setHeader('server-timing', serverTiming());

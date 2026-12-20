@@ -5,9 +5,18 @@
 -- steps. Nothing is written before Confirm.
 --
 -- Session state, not business data: a journal row is erased when its Task
--- finishes, and by the sweep when no step was ever started. A journal with a
--- step started and steps still to run is never swept. WAL archives, base
--- backups and replicas keep erased rows until their own retention ends.
+-- finishes, when its first step is refused before anything committed, when it
+-- is dismissed, and by the sweep when no step was ever started (or its first
+-- step provably never committed). A journal with a step that committed, or
+-- whose outcome is unknown, is never swept: only Finish or Dismiss ends it.
+-- One-step Tasks write no journal. WAL archives, base backups and replicas
+-- keep erased rows (with the confirmed values) until their own retention ends.
+--
+-- TASKS-SURVIVE-3: the frame keeps, per run, whether that run's door writes
+-- its receipt under the request key in the same transaction as its business
+-- write (`receipted`); only for such a run is "no receipt" read as "nothing
+-- happened". Dismissed Tasks leave an audit line (who, when, which steps were
+-- done, which never will be, which are unknown), never a typed value.
 --
 -- No role holds a table privilege. The ERP login (north_star_runtime) uses
 -- the functions below; the private part (`frame`, step inputs and results)
@@ -18,6 +27,9 @@
 
 CREATE TABLE platform.task_journals (
   token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32),
+  -- What the record page names a journal by (Dismiss); not a secret, and not
+  -- enough to claim the journal or read a value.
+  journal_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
   principal_id uuid NOT NULL,
@@ -59,6 +71,31 @@ CREATE TABLE platform.task_journal_steps (
   FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id)
 );
 
+-- A dismissed Task: who started it, who dismissed it and when, its step
+-- labels by outcome. Insert-only through task_journal_dismiss; no values.
+CREATE TABLE platform.task_journal_dismissals (
+  dismissal_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  record_id text NOT NULL,
+  action_id text NOT NULL,
+  task_label text NOT NULL,
+  starter_principal_id uuid NOT NULL,
+  starter_name text,
+  started_at timestamptz NOT NULL,
+  dismissed_by uuid NOT NULL,
+  dismisser_name text,
+  dismissed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  steps_done jsonb NOT NULL CHECK (jsonb_typeof(steps_done) = 'array'),
+  steps_never jsonb NOT NULL CHECK (jsonb_typeof(steps_never) = 'array'),
+  steps_unknown jsonb NOT NULL CHECK (jsonb_typeof(steps_unknown) = 'array'),
+  FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id)
+);
+CREATE INDEX task_journal_dismissals_record ON platform.task_journal_dismissals (tenant_id, environment_id, record_id);
+ALTER TABLE platform.task_journal_dismissals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.task_journal_dismissals FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.task_journal_dismissals FROM PUBLIC;
+
 ALTER TABLE platform.task_journals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.task_journals FORCE ROW LEVEL SECURITY;
 ALTER TABLE platform.task_journal_steps ENABLE ROW LEVEL SECURITY;
@@ -99,6 +136,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RAISE EXCEPTION 'taskJournal.tooLarge' USING ERRCODE = '54000'; END IF;
   IF (SELECT count(*) FROM platform.task_journals WHERE tenant_id = t AND environment_id = e AND principal_id = p) >= 50 THEN
     RAISE EXCEPTION 'taskJournal.limit' USING ERRCODE = '54000'; END IF;
+  -- TASKS-SURVIVE-3: never a second journal while one with a started step
+  -- exists for this record and action (anyone's): that one is finished or
+  -- dismissed first.
+  IF EXISTS (SELECT FROM platform.task_journals j
+              WHERE j.tenant_id = t AND j.environment_id = e AND j.record_id = record AND j.action_id = action
+                AND EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest)) THEN
+    RAISE EXCEPTION 'taskJournal.started' USING ERRCODE = '55000'; END IF;
   INSERT INTO platform.task_journals (token_digest, tenant_id, environment_id, principal_id, staff_session, starter_name,
       release_id, fence, surface_id, action_id, record_id, task_label, run_labels, frame, run_count)
     VALUES (sha256(convert_to(token, 'UTF8')), t, e, p, handle IS NOT NULL, starter, release, release_fence, surface,
@@ -189,17 +233,70 @@ DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); BEGIN
 REVOKE ALL ON FUNCTION platform.task_journal_close(text, bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_close(text, bytea) TO north_star_runtime;
 
+-- TASKS-SURVIVE-3 (M3): Dismiss. The person who started the Task, or one the
+-- caller says may edit the record (the application checks that permission
+-- under policy before it calls; the ERP login is trusted with the principal as
+-- everywhere), ends an unfinished Task. A step whose outcome is unknown is
+-- resolved first by its receipt: a receipt makes it done; none makes it never
+-- done when its door writes its receipt with its business write, and unknown
+-- otherwise. Nothing is undone. An audit line is written (who, when, labels
+-- by outcome), and the journal with its typed values is erased, which frees
+-- the starter's count. Returns the audit line's labels; NULL when there is no
+-- such journal or the caller may not dismiss it.
+CREATE FUNCTION platform.task_journal_dismiss(journal uuid, handle bytea, may_edit boolean, dismisser text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  p uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; j platform.task_journals%ROWTYPE;
+  pending platform.task_journal_steps%ROWTYPE; done_to integer; unknown_run integer; labels jsonb; BEGIN
+  IF t IS NULL OR e IS NULL OR p IS NULL OR journal IS NULL THEN RETURN NULL; END IF;
+  IF handle IS NOT NULL AND platform.staff_session_principal(t, e, handle, false, false) IS DISTINCT FROM p THEN
+    RETURN NULL; END IF;
+  SELECT * INTO j FROM platform.task_journals WHERE journal_id = journal AND tenant_id = t AND environment_id = e FOR UPDATE;
+  IF NOT FOUND OR j.next_run >= j.run_count THEN RETURN NULL; END IF;
+  IF j.principal_id <> p AND may_edit IS NOT TRUE THEN RETURN NULL; END IF;
+  done_to := j.next_run;
+  SELECT * INTO pending FROM platform.task_journal_steps s
+   WHERE s.token_digest = j.token_digest AND s.run = j.next_run AND s.committed_at IS NULL;
+  IF FOUND THEN
+    IF EXISTS (SELECT FROM platform.semantic_operation_receipts receipt
+                WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id
+                  AND receipt.principal_id = j.principal_id
+                  AND receipt.idempotency_key::text = j.frame -> 'keys' ->> pending.run) THEN
+      done_to := pending.run + 1;
+    ELSIF j.frame -> 'receipted' -> pending.run IS DISTINCT FROM 'true'::jsonb THEN
+      unknown_run := pending.run;
+    END IF;
+  END IF;
+  labels := jsonb_build_object(
+    'label', j.task_label,
+    'done', coalesce((SELECT jsonb_agg(l ORDER BY n) FROM jsonb_array_elements(j.run_labels) WITH ORDINALITY x(l, n)
+                       WHERE n <= done_to), '[]'),
+    'unknown', coalesce((SELECT jsonb_agg(l ORDER BY n) FROM jsonb_array_elements(j.run_labels) WITH ORDINALITY x(l, n)
+                       WHERE n - 1 = unknown_run), '[]'),
+    'never', coalesce((SELECT jsonb_agg(l ORDER BY n) FROM jsonb_array_elements(j.run_labels) WITH ORDINALITY x(l, n)
+                       WHERE n > done_to AND n - 1 IS DISTINCT FROM unknown_run), '[]'));
+  INSERT INTO platform.task_journal_dismissals (tenant_id, environment_id, record_id, action_id, task_label,
+      starter_principal_id, starter_name, started_at, dismissed_by, dismisser_name, steps_done, steps_never, steps_unknown)
+    VALUES (j.tenant_id, j.environment_id, j.record_id, j.action_id, j.task_label, j.principal_id, j.starter_name,
+      j.started_at, p, dismisser, labels -> 'done', labels -> 'never', labels -> 'unknown');
+  DELETE FROM platform.task_journals WHERE token_digest = j.token_digest;
+  RETURN labels; END $$;
+REVOKE ALL ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text) TO north_star_runtime;
+
 -- What anyone who may open the record sees: who started each unfinished Task
 -- on it, when, and which steps are done. Labels only, never a typed value.
 CREATE FUNCTION platform.task_journal_on_record(record text)
-RETURNS TABLE (action_id text, task_label text, starter_name text, started_by_me boolean, started_at timestamptz,
-  release_id text, fence bigint, run_labels jsonb, next_run integer, run_count integer, uncertain boolean)
+RETURNS TABLE (journal_id uuid, action_id text, task_label text, starter_name text, started_by_me boolean,
+  started_at timestamptz, release_id text, fence bigint, run_labels jsonb, next_run integer, run_count integer,
+  uncertain boolean, started boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT j.action_id, j.task_label, j.starter_name,
+  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,
          j.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid,
          j.started_at, j.release_id, j.fence, j.run_labels, j.next_run, j.run_count,
          EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest
-                  AND s.run = j.next_run AND s.committed_at IS NULL)
+                  AND s.run = j.next_run AND s.committed_at IS NULL),
+         EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest)
     FROM platform.task_journals j
    WHERE j.tenant_id = north_star_internal.trusted_tenant_id()
      AND j.environment_id = north_star_internal.trusted_environment_id()
@@ -209,9 +306,12 @@ REVOKE ALL ON FUNCTION platform.task_journal_on_record(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_on_record(text) TO north_star_runtime;
 
 -- The sweep, for the workflow worker only: erases journals no step of which
--- ever started, an hour after their last touch, and finished journals whose
--- erase was cut. A journal with a step started and steps still to run is
--- never erased here. Bounded batches; returns a count, never a value.
+-- ever started, an hour after their last touch; finished journals whose erase
+-- was cut; and (TASKS-SURVIVE-3) a journal whose first step was written and
+-- never committed, a week after its last touch (the Task cookie's life): only
+-- when that step's door writes its receipt with its business write and no
+-- receipt under its key exists. A journal with a committed step, or with an
+-- unknown outcome, is never erased here. Bounded batches; returns a count.
 CREATE FUNCTION platform.task_journal_sweep(batch integer)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE n integer; BEGIN
@@ -220,6 +320,12 @@ DECLARE n integer; BEGIN
      WHERE j.next_run = j.run_count
         OR (j.touched_at < clock_timestamp() - interval '1 hour'
             AND NOT EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest))
+        OR (j.next_run = 0 AND j.touched_at < clock_timestamp() - interval '7 days'
+            AND j.frame -> 'receipted' -> 0 = 'true'::jsonb
+            AND NOT EXISTS (SELECT FROM platform.semantic_operation_receipts receipt
+                             WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id
+                               AND receipt.principal_id = j.principal_id
+                               AND receipt.idempotency_key::text = j.frame -> 'keys' ->> 0))
      ORDER BY j.touched_at LIMIT greatest(1, least(coalesce(batch, 100), 1000))
      FOR UPDATE SKIP LOCKED)
   DELETE FROM platform.task_journals j USING doomed WHERE j.token_digest = doomed.token_digest;

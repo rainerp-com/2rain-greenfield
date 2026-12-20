@@ -1,5 +1,5 @@
 /**
- * TASKS-SURVIVE-1 S1: the Task journal store (migration 0204). A confirmed
+ * TASKS-SURVIVE-1 S1: the Task journal store (migration 0205). A confirmed
  * Task writes its plan before the first step, each step's exact input before
  * the step, and what the step produced after it commits, so the person who
  * started it can finish it on any server after a restart. Every call runs in
@@ -47,6 +47,8 @@ export interface ClaimedTaskJournal {
 }
 
 export interface TaskJournalStatus {
+  /** Names the journal for Dismiss; not a secret. */
+  readonly journalId: string;
   readonly actionId: string;
   readonly label: string;
   readonly starterName: string | null;
@@ -59,13 +61,28 @@ export interface TaskJournalStatus {
   readonly runCount: number;
   /** The next step's input was written and its outcome is not recorded. */
   readonly uncertain: boolean;
+  /** A step's input was written: a new Task on this record and action waits. */
+  readonly started: boolean;
+}
+
+/** What a Dismiss wrote to the audit line, by step label. */
+export interface TaskJournalDismissal {
+  readonly label: string;
+  readonly done: readonly string[];
+  readonly never: readonly string[];
+  readonly unknown: readonly string[];
 }
 
 /** A refusal of the journal itself (size, the per-person cap, the database). */
 export class TaskJournalRefusal extends Error {
   override readonly name = 'TaskJournalRefusal';
   constructor(
-    readonly reason: 'tooLarge' | 'limit' | 'refused' | 'unavailable',
+    readonly reason:
+      | 'tooLarge'
+      | 'limit'
+      | 'started'
+      | 'refused'
+      | 'unavailable',
   ) {
     super(`task journal ${reason}`);
   }
@@ -78,9 +95,11 @@ function refusal(error: unknown): TaskJournalRefusal {
       ? 'tooLarge'
       : message === 'taskJournal.limit'
         ? 'limit'
-        : message === 'taskJournal.refused'
-          ? 'refused'
-          : 'unavailable',
+        : message === 'taskJournal.started'
+          ? 'started'
+          : message === 'taskJournal.refused'
+            ? 'refused'
+            : 'unavailable',
   );
 }
 
@@ -137,7 +156,11 @@ export function createTaskJournal(pool: Pool) {
     ): Promise<ClaimedTaskJournal | null> {
       const context = trustedContextForRequestRuntimeView(view);
       try {
-        return await withTrustedRequestRead(
+        // Read-write on purpose (TASKS-SURVIVE-3, B3): a staff journal's
+        // owner check verifies the live session, which publishes a database
+        // clock observation (setval); a request's read-only snapshot refuses
+        // it.
+        return await withTrustedRequestTransaction(
           pool,
           context,
           async (client) =>
@@ -220,6 +243,30 @@ export function createTaskJournal(pool: Pool) {
         (context) => [token, staffSessionHandleParameter(context)],
       );
     },
+    /**
+     * TASKS-SURVIVE-3 (M3): the starter, or a person the caller found may
+     * edit the record, dismisses an unfinished Task. Null when there is no
+     * such unfinished journal or the person may not dismiss it.
+     */
+    async dismiss(
+      view: RequestRuntimeView,
+      journalId: string,
+      mayEdit: boolean,
+      dismisserName: string | null,
+    ): Promise<TaskJournalDismissal | null> {
+      return (
+        (await write<TaskJournalDismissal | null>(
+          view,
+          'SELECT platform.task_journal_dismiss($1,$2,$3,$4) AS value',
+          (context) => [
+            journalId,
+            staffSessionHandleParameter(context),
+            mayEdit,
+            dismisserName,
+          ],
+        )) ?? null
+      );
+    },
     async onRecord(
       view: RequestRuntimeView,
       recordId: string,
@@ -231,6 +278,7 @@ export function createTaskJournal(pool: Pool) {
         async (client) =>
           (
             await client.query<{
+              journal_id: string;
               action_id: string;
               task_label: string;
               starter_name: string | null;
@@ -242,10 +290,12 @@ export function createTaskJournal(pool: Pool) {
               next_run: number;
               run_count: number;
               uncertain: boolean;
+              started: boolean;
             }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
           ).rows,
       );
       return rows.map((row) => ({
+        journalId: row.journal_id,
         actionId: row.action_id,
         label: row.task_label,
         starterName: row.starter_name,
@@ -257,9 +307,29 @@ export function createTaskJournal(pool: Pool) {
         nextRun: row.next_run,
         runCount: row.run_count,
         uncertain: row.uncertain,
+        started: row.started,
       }));
     },
   });
 }
 
 export type TaskJournalStore = ReturnType<typeof createTaskJournal>;
+
+/**
+ * TASKS-SURVIVE-3 (M4): the Task journal's retention sweep, on the workflow
+ * worker login, at most once a minute, in bounded batches. The staff worker
+ * calls it beside the confirmation grant sweep; it returns only a count.
+ */
+export function registerTaskJournalSweep(workerPool: Pool) {
+  let next = 0;
+  return {
+    async poll(): Promise<number | null> {
+      if (Date.now() < next) return null;
+      next = Date.now() + 60_000;
+      const result = await workerPool.query<{ swept: number }>(
+        'SELECT platform.task_journal_sweep(500) AS swept',
+      );
+      return result.rows[0]?.swept ?? 0;
+    },
+  };
+}
