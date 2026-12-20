@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "packet": "SHARED-RECORD-TYPE-1",
+  "entries": [
+    {
+      "name": "incompatible-field-mapped",
+      "claim": "An incoming field is never mapped onto an existing field that differs in kind, unit, currency, scale, choices, required or unique (wrong amount or quantity read through the wrong field). Without the check the owner's map choice is taken as is.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    // Never silently: a mapped field must be compatible in every setting.\n    const reasons = fieldDifferences(field, onto.field);\n",
+      "replacement": "    // Never silently: a mapped field must be compatible in every setting.\n    const reasons: string[] = [];\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a conflicting unit is refused by name; an incompatible field is never mapped silently",
+          "expected": "an incompatible field was mapped silently"
+        }
+      ]
+    },
+    {
+      "name": "rule-dropped-unlisted",
+      "claim": "An incoming rule of a reused record type is never dropped without being listed: a rule already there is reported as same. Without the report line it is dropped silently, and the every-part check refuses the resolution.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    if (comparable(rewritten) === comparable(same)) {\n      parts.push({ part: 'rule', name, outcome: 'same' });\n",
+      "replacement": "    if (comparable(rewritten) === comparable(same)) {\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "every incoming part is listed, including the rules that are already there",
+          "expected": "does not list every incoming part"
+        }
+      ]
+    },
+    {
+      "name": "left-out-reference",
+      "claim": "A later incoming member that refers to a part the owner left out is refused by name; without the check it silently points at the existing part with the same identity (a reference left pointing at the unmapped part).",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "            forbidden.get(s) ??\n",
+      "replacement": "            undefined ??\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a reference to a part the owner left out is refused, not pointed at the existing part",
+          "expected": "resolved"
+        }
+      ]
+    },
+    {
+      "name": "unmapped-type-reference",
+      "claim": "No incoming reference is left pointing at the incoming type after it was mapped onto (or renamed beside) an existing one. Without the rewrite the last guard refuses each stale reference by name.",
+      "file": "packages/customization/src/record-type-reuse.ts",
+      "original": "    const to = found && locals.get(found.owner);\n",
+      "replacement": "    const to = found && undefined;\n",
+      "test": {
+        "files": ["test/unit/record-type-reuse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "a differently named type maps onto the existing one and every reference follows",
+          "expected": "still refers to"
+        },
+        {
+          "file": "test/unit/record-type-reuse.test.ts",
+          "name": "keep both renames the incoming type and every reference to it",
+          "expected": "still refers to"
+        }
+      ]
+    }
+  ]
+}
