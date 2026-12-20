@@ -123,11 +123,80 @@ export const chargeLineStages = () => [
     kind: 'declareLifecycle',
     entity: lines('charge_note'),
     initial: 'Planned',
-    states: [{ label: 'Planned' }, { label: 'Recounted' }],
-    transitions: [{ label: 'Recount', from: 'Planned', to: 'Recounted' }],
+    states: [
+      { label: 'Planned' },
+      { label: 'Recounted' },
+      { label: 'Renamed' },
+    ],
+    transitions: [
+      { label: 'Recount', from: 'Planned', to: 'Recounted' },
+      { label: 'Rename', from: 'Planned', to: 'Renamed' },
+    ],
   },
   ...argumentMove('charge_note', 'Recount', [
     lineField('charge_note', 'quantity'),
+  ]),
+  ...argumentMove('charge_note', 'Rename', [lineField('charge_note', 'item')]),
+];
+
+/**
+ * Review M1: the charge calculation's next version, approved after a note
+ * was issued (a handling charge doubles every amount).
+ */
+export const CHARGE_BLOCK_REVISED = {
+  ...CHARGE_BLOCK,
+  label: 'Charge line amount with handling',
+  body: 'return { amount: Math.round(input.quantity * input.price * 2 / 1000) };',
+  examples: [
+    {
+      label: 'Two at 10.00, doubled',
+      input: { quantity: 2000, price: 1000 },
+      output: { amount: 4000 },
+    },
+  ],
+};
+
+const ledgerRole = (name: string) => 'northstar.ledger:role.' + name;
+
+/**
+ * Review R1: an invoice whose lines choose their account (the platform adds
+ * the line's "Posting role") and are recognized over time (it adds
+ * "Recognize from" and "Recognize until"), the invoice's shape otherwise.
+ */
+export const serviceInvoice = () => {
+  const patches = JSON.parse(
+    JSON.stringify(pricedDocument('priced_invoice'))
+      .replaceAll('priced_invoice', 'service_invoice')
+      .replaceAll('Priced invoice', 'Service invoice')
+      .replaceAll('"PI"', '"SI"'),
+  ) as Record<string, unknown>[];
+  const posting = patches.find(
+    (patch) => patch.kind === 'declareOpenItemPosting',
+  )!;
+  posting.allowedRoleIds = [ledgerRole('other_income'), ledgerRole('revenue')];
+  posting.defaultRoleId = ledgerRole('revenue');
+  posting.lineChoosesAccount = true;
+  posting.recognizeOverTime = 'endDate';
+  return patches;
+};
+
+/** Its lines' stages: "Retype" carries the role, "Extend" the end date. */
+export const serviceLineStages = () => [
+  {
+    kind: 'declareLifecycle',
+    entity: lines('service_invoice'),
+    initial: 'Planned',
+    states: [{ label: 'Planned' }, { label: 'Retyped' }, { label: 'Extended' }],
+    transitions: [
+      { label: 'Retype', from: 'Planned', to: 'Retyped' },
+      { label: 'Extend', from: 'Planned', to: 'Extended' },
+    ],
+  },
+  ...argumentMove('service_invoice', 'Retype', [
+    lineField('service_invoice', 'posting_role'),
+  ]),
+  ...argumentMove('service_invoice', 'Extend', [
+    lineField('service_invoice', 'recognize_until'),
   ]),
 ];
 

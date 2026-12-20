@@ -2098,6 +2098,28 @@ for (const [name, failure, shown] of [
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
   ],
   [
+    // POSTED-FREEZE-1: the freeze of an issued value says its sentence.
+    'the freeze of an issued value',
+    Object.assign(
+      new Error(
+        '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+      ),
+      {
+        name: 'ModuleRuntimeInterpreterError',
+        code: 'MODULE_POSTED_VALUE_FROZEN',
+      },
+    ),
+    '“Amount” was issued and cannot change. To correct it, void it and issue it again, or issue a credit.',
+  ],
+  [
+    'another interpreter refusal in words',
+    Object.assign(new Error('Another record already uses this.'), {
+      name: 'ModuleRuntimeInterpreterError',
+      code: 'MODULE_UNIQUE_VIOLATION',
+    }),
+    null,
+  ],
+  [
     'a refusal named only by a key',
     Object.assign(new Error('booking.endpointUnavailable'), {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',

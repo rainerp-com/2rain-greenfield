@@ -142,6 +142,141 @@
           "expected": "POSTED-FREEZE-1 F3: a calculation reads the record state"
         }
       ]
+    },
+    {
+      "name": "freeze-line-account-role",
+      "claim": "Review R1 (ruling 1): an issued invoice line's account role, which the issue reads to pick the journal account, is frozen; a line move carrying a new role is refused by its label and the line, the journal and the schedule keep what was issued.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  lineRoleFieldId: 'frozen',",
+      "replacement": "  lineRoleFieldId: 'free',",
+      "test": {
+        "files": [
+          "test/unit/posted-freeze.test.ts",
+          "test/postgres/posted-freeze.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/posted-freeze.test.ts",
+          "name": "every value an issued line posts from is frozen: account role, recognition dates, stock flag and quantity (review R1)",
+          "expected": "POSTED-FREEZE-1 R1: x\\.y:field\\.line_role \\(read by the issue\\) is not frozen"
+        },
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 R1 role: an issued line's account role changed"
+        }
+      ]
+    },
+    {
+      "name": "freeze-line-recognition-end",
+      "claim": "Review R1 (ruling 1): an issued invoice line's recognition end date, which the issue reads to build the recognition schedule, is frozen; a line move carrying a new end date is refused by its label and nothing stored or posted moves.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  endFieldId: 'frozen',",
+      "replacement": "  endFieldId: 'free',",
+      "test": {
+        "files": [
+          "test/unit/posted-freeze.test.ts",
+          "test/postgres/posted-freeze.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/posted-freeze.test.ts",
+          "name": "every value an issued line posts from is frozen: account role, recognition dates, stock flag and quantity (review R1)",
+          "expected": "POSTED-FREEZE-1 R1: x\\.y:field\\.line_end \\(read by the issue\\) is not frozen"
+        },
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 R1 dates: an issued line's recognition end changed"
+        }
+      ]
+    },
+    {
+      "name": "freeze-reference-classified",
+      "claim": "Review R1 (ruling 1): every field reference of the posting and open-item schemas is classified frozen, free or structural, so a reference a later schema adds cannot be left out silently.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  stockLineFieldId: 'frozen',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/posted-freeze.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/posted-freeze.test.ts",
+          "name": "every field reference of the posting and open-item schemas is classified",
+          "expected": "neither frozen nor explicitly free"
+        }
+      ]
+    },
+    {
+      "name": "freeze-revised-calculation-keeps-issued",
+      "claim": "Review M1 (ruling 2): after a calculation is revised, a move on an issued line that touches none of its inputs goes through and the issued amount stands.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (prior)\n    await keepIssuedCalculatedValues(",
+      "replacement": "  if (false)\n    await keepIssuedCalculatedValues(",
+      "test": {
+        "files": ["test/postgres/posted-freeze.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 M1: a revised calculation blocked an unrelated change of an issued line"
+        }
+      ]
+    },
+    {
+      "name": "freeze-refusal-names-label",
+      "claim": "Review L1 (ruling 3): the freeze refusal names the field by its label on a record type no calculation is used on.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    pinned.fieldLabels?.get(fieldId) ??",
+      "replacement": "    undefined ??",
+      "test": {
+        "files": ["test/postgres/posted-freeze.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 L1: the refusal does not name the field's label"
+        }
+      ]
+    },
+    {
+      "name": "freeze-cache-per-version",
+      "claim": "Review L2 (ruling 5): the frozen set is computed once per release and calculation version, not once per write.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const versionKey: object | string = pinned.definitionDigest ?? definition;",
+      "replacement": "  const versionKey: object | string = {};",
+      "test": {
+        "files": ["test/postgres/posted-freeze.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posted-freeze.test.ts",
+          "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
+          "expected": "POSTED-FREEZE-1 L2: the frozen set was computed again"
+        }
+      ]
+    },
+    {
+      "name": "freeze-refusal-reaches-page",
+      "claim": "Ruling 4: MODULE_POSTED_VALUE_FROZEN reaches the page as its sentence, through the one plain-refusal mechanism.",
+      "file": "apps/web/src/plain-refusals.ts",
+      "original": "    code === 'MODULE_POSTED_VALUE_FROZEN'",
+      "replacement": "    code === 'MODULE_POSTED_VALUE_NEVER'",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: the freeze of an issued value on the page",
+          "expected": "data-plain-refusal"
+        }
+      ]
     }
   ]
 }

@@ -175,12 +175,13 @@ export interface FrozenValueCalculation {
  * `postedAmountRules`, a write that changes one of these is refused on every
  * route.
  *
- * Seeds:
- * - a document posting: every field and link its roles and options name,
- *   and its cost object and dimension links;
- * - an open item: its currency, number, amounts (subtotal, total, applied,
- *   balance), counterparty link, entered amount or line amount and posting
- *   date; its tax block's date, tax point, tax total and line tax fields.
+ * Seeds: EVERY field and link reference the posting and open-item
+ * declarations make (`postingFieldReferences`), walked from the parsed
+ * binding itself, so a reference a later schema adds is frozen unless it is
+ * classified free in `POSTING_REFERENCE_CLASS` (review R1: a line's account
+ * role, its recognition dates, the stock-line flag and quantity were missed
+ * by a hand-written list). The unit test fails on a schema key that is not
+ * classified.
  * Closed over what computes a frozen value: a stored formula's every
  * operand (its expression, pricing inputs, totals with their filters and
  * windows: every field ID it names), and a calculation's inputs when it
@@ -192,51 +193,20 @@ export function frozenValueIds(
   calculations: readonly FrozenValueCalculation[] = [],
 ): ReadonlySet<string> {
   const frozen = new Set<string>();
-  const add = (value: unknown) => {
-    if (typeof value === 'string' && value.length) frozen.add(value);
-  };
   const formulas: { readonly fieldId: string; readonly reads: Set<string> }[] =
     [];
   for (const op of catalog) {
     if (!isRecord(op)) continue;
-    if (op.documentPosting !== undefined) {
-      const posting = DocumentPostingBinding.parse(op.documentPosting);
-      for (const id of Object.values(posting.roles)) add(id);
-      for (const id of Object.values(posting.options)) add(id);
-      if ('costObject' in posting) add(posting.costObject.relationId);
-      if ('dimensions' in posting)
-        for (const dimension of posting.dimensions) add(dimension.relationId);
-    }
-    if ('openItem' in op && op.openItem !== undefined) {
-      const binding = OpenItemOperationBinding.parse(op.openItem);
-      for (const item of openItemTypesOf(binding)) {
-        add(item.currencyFieldId);
-        add(item.numberFieldId);
-        add(item.subtotalFieldId);
-        add(item.totalFieldId);
-        add(item.appliedFieldId);
-        add(item.balanceFieldId);
-        add(item.counterpartyRelationId);
-        add(item.amountFieldId);
-        add(item.lines?.amountFieldId);
-        add(item.posting?.documentDateFieldId);
-      }
-      const taxes = [
-        'tax' in binding ? binding.tax : undefined,
-        'issue' in binding && 'tax' in binding.issue
-          ? binding.issue.tax
-          : undefined,
-      ];
-      for (const tax of taxes)
-        if (tax) {
-          add(tax.documentDateFieldId);
-          add(tax.taxPointFieldId);
-          add(tax.taxTotalFieldId);
-          add(tax.lineTaxCodeFieldId);
-          add(tax.lineExemptionReasonFieldId);
-          add(tax.lineExemptComponentsFieldId);
-        }
-    }
+    if (op.documentPosting !== undefined)
+      for (const reference of postingFieldReferences(
+        DocumentPostingBinding.parse(op.documentPosting),
+      ))
+        if (reference.class === 'frozen') frozen.add(reference.id);
+    if ('openItem' in op && op.openItem !== undefined)
+      for (const reference of postingFieldReferences(
+        OpenItemOperationBinding.parse(op.openItem),
+      ))
+        if (reference.class === 'frozen') frozen.add(reference.id);
     const contract = isRecord(op.inputContract) ? op.inputContract : null;
     if (contract && Array.isArray(contract.derivedFields))
       for (const field of contract.derivedFields)
@@ -293,4 +263,121 @@ function namedFieldIds(value: unknown, out: Set<string>, top = false): void {
       for (const id of entry) if (typeof id === 'string') out.add(id);
     } else namedFieldIds(entry, out);
   }
+}
+
+/**
+ * POSTED-FREEZE-1 fix (review R1, orchestrator ruling 1): how each key of a
+ * posting or open-item declaration that holds an ID is treated. `frozen`: a
+ * field or link of the document or its lines that the issue, the posting or
+ * the recognition schedule reads. `free`: a field reference the core alone
+ * moves, or one nothing posts (named, so leaving it editable is a decision).
+ * `structural`: not a record field at all (a record type, an operation, a
+ * state, a ledger role, a number sequence, a rule's own ID). A key missing
+ * here is treated as frozen at runtime and fails the unit test.
+ * `roles` and `options` are maps: each of their values takes the map's class.
+ */
+export const POSTING_REFERENCE_CLASS: Readonly<
+  Record<string, 'frozen' | 'free' | 'structural'>
+> = Object.freeze({
+  // Open item: the document's figures, number, currency and counterparty.
+  currencyFieldId: 'frozen',
+  numberFieldId: 'frozen',
+  subtotalFieldId: 'frozen',
+  totalFieldId: 'frozen',
+  appliedFieldId: 'frozen',
+  balanceFieldId: 'frozen',
+  counterpartyRelationId: 'frozen',
+  amountFieldId: 'frozen',
+  relationId: 'frozen',
+  documentDateFieldId: 'frozen',
+  // Its posting rule's line reads (0083, 0102, 0155, 0198).
+  lineRoleFieldId: 'frozen',
+  stockLineFieldId: 'frozen',
+  itemFieldId: 'frozen',
+  quantityFieldId: 'frozen',
+  receiptLink: 'frozen',
+  costObjectLink: 'frozen',
+  startFieldId: 'frozen',
+  endFieldId: 'frozen',
+  periodsFieldId: 'frozen',
+  creditsRelationId: 'frozen',
+  // Its tax block.
+  taxPointFieldId: 'frozen',
+  taxTotalFieldId: 'frozen',
+  lineTaxCodeFieldId: 'frozen',
+  lineExemptionReasonFieldId: 'frozen',
+  lineExemptComponentsFieldId: 'frozen',
+  // Application ends (no posted rule of their own; frozen for completeness).
+  sourceRelationId: 'frozen',
+  targetRelationId: 'frozen',
+  // Document posting: its roles, options, line link, cost and dimensions.
+  roles: 'frozen',
+  options: 'frozen',
+  relation: 'frozen',
+  // Moved only by the cores (issue, settle, void, post), never a figure.
+  stateFieldId: 'free',
+  field: 'free',
+  // Carry-in only: a due date and the old system's gross, never posted.
+  dueDateFieldId: 'free',
+  legacyGrossFieldId: 'free',
+  // Not record fields.
+  entityId: 'structural',
+  entity: 'structural',
+  engine: 'structural',
+  id: 'structural',
+  from: 'structural',
+  to: 'structural',
+  draft: 'structural',
+  open: 'structural',
+  partiallySettled: 'structural',
+  settled: 'structural',
+  void: 'structural',
+  sequenceId: 'structural',
+  defaultRoleId: 'structural',
+  allowedRoleIds: 'structural',
+  issueOperation: 'structural',
+  applyOperationId: 'structural',
+  receiptIssue: 'structural',
+  receiptRead: 'structural',
+  invoiceRead: 'structural',
+});
+
+const DECLARED_ID =
+  /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
+const MAP_KEYS = new Set(['roles', 'options']);
+
+/**
+ * Every ID a parsed posting or open-item binding holds, with the class of
+ * the key that holds it (an unclassified key counts as frozen).
+ */
+export function postingFieldReferences(binding: unknown): readonly {
+  readonly key: string;
+  readonly id: string;
+  readonly class: 'frozen' | 'free' | 'structural';
+}[] {
+  const out: {
+    key: string;
+    id: string;
+    class: 'frozen' | 'free' | 'structural';
+  }[] = [];
+  const visit = (value: unknown, key: string, inMap: boolean): void => {
+    if (typeof value === 'string') {
+      if (DECLARED_ID.test(value))
+        out.push({
+          key,
+          id: value,
+          class: POSTING_REFERENCE_CLASS[key] ?? 'frozen',
+        });
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, key, false);
+      return;
+    }
+    if (!isRecord(value)) return;
+    for (const [name, entry] of Object.entries(value))
+      visit(entry, inMap ? key : name, !inMap && MAP_KEYS.has(name));
+  };
+  visit(binding, '', false);
+  return out;
 }

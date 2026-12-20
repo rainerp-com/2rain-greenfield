@@ -381,6 +381,7 @@ import {
   applyLogicBlockUses,
   LogicBlockUseRefusal,
   logicBlocksUsedOn,
+  type LogicBlockBound,
   type LogicBlockDefinitionSlice,
   type LogicBlockFieldShape,
 } from './logic-block-binding.js';
@@ -3957,6 +3958,13 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
    * they bind, from the pinned, digest-checked definition; empty when none.
    */
   logicBlockDefinition: LogicBlockDefinitionSlice;
+  /**
+   * POSTED-FREEZE-1 fix (L1, L2): every field's and link's label in the
+   * pinned definition, and that definition's digest (the calculation
+   * version the frozen set is cached under).
+   */
+  fieldLabels?: ReadonlyMap<string, string>;
+  definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
 }
@@ -5505,7 +5513,11 @@ async function refuseFrozenValueWrite(
   input: MutationInput,
   prior: RawRecord | null,
 ): Promise<void> {
-  const rules = postedRulesFor(request.view, entity.entityId);
+  const rules = applicableRules(
+    storage,
+    entity,
+    postedRulesFor(request.view, entity.entityId),
+  );
   if (!rules.length) return;
   const frozen = frozenValuesFor(request.view, storage);
   const kind = request.definition.effect.kind;
@@ -5541,15 +5553,13 @@ async function refuseFrozenValueWrite(
   if (!subject) return;
   if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
     return;
-  const label =
-    (
-      storage as Partial<PinnedStorageTarget>
-    ).logicBlockDefinition?.fields?.find((field) => field.fieldId === subject)
-      ?.label ?? 'This value';
+  // Review L1: the field's label from the pinned definition, whatever
+  // record type it is on (not only the types a calculation is used on).
+  const label = frozenFieldLabel(storage, subject);
   const issued = rules.some((rule) => rule.draft !== undefined);
   throw failure(
     'MODULE_POSTED_VALUE_FROZEN',
-    `${label === 'This value' ? label : `“${label}”`} was ${issued ? 'issued' : 'posted'} and cannot change. To correct it, ${
+    `“${label}” was ${issued ? 'issued' : 'posted'} and cannot change. To correct it, ${
       issued
         ? 'void it and issue it again, or issue a credit'
         : 'post a reversing document and enter it again'
@@ -5570,14 +5580,18 @@ function frozenValuesFor(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const definition =
-    (storage as Partial<PinnedStorageTarget>).logicBlockDefinition ?? NO_BLOCKS;
+  const pinned = storage as Partial<PinnedStorageTarget>;
+  const definition = pinned.logicBlockDefinition ?? NO_BLOCKS;
+  // Review L2: once per release (its catalog, parsed once per content) and
+  // calculation version (the pinned definition's digest); a target without
+  // a digest (built by hand) falls back to the definition object.
+  const versionKey: object | string = pinned.definitionDigest ?? definition;
   let byDefinition = frozenByCatalog.get(catalog);
   if (!byDefinition) {
-    byDefinition = new WeakMap();
+    byDefinition = new Map();
     frozenByCatalog.set(catalog, byDefinition);
   }
-  const known = byDefinition.get(definition);
+  const known = byDefinition.get(versionKey);
   if (known) return known;
   const frozen = frozenValueIds(
     catalog,
@@ -5589,14 +5603,54 @@ function frozenValuesFor(
       })),
     ),
   );
-  byDefinition.set(definition, frozen);
+  if (byDefinition.size >= 32) byDefinition.clear();
+  byDefinition.set(versionKey, frozen);
+  frozenValueComputations.count += 1;
   return frozen;
 }
 const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
 const frozenByCatalog = new WeakMap<
   object,
-  WeakMap<object, ReadonlySet<string>>
+  Map<object | string, ReadonlySet<string>>
 >();
+/** Review L2: how many times the frozen set was computed (tests read it). */
+export const frozenValueComputations = { count: 0 };
+
+/**
+ * Review L2: the rules that can apply to a write of `entity`: its own, and a
+ * line rule only when that link starts at the entity. A record type that is
+ * neither posted nor a posted document's line skips the frozen set.
+ */
+function applicableRules(
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rules: readonly PostedAmountRule[],
+): readonly PostedAmountRule[] {
+  return rules.filter(
+    (rule) =>
+      rule.relationId === null ||
+      storage.relations.some(
+        (relation) =>
+          relation.relationId === rule.relationId &&
+          relation.sourceEntityId === entity.entityId,
+      ),
+  );
+}
+
+/** Review L1: a frozen field's label, never its ID or a bare "This value". */
+function frozenFieldLabel(
+  storage: StorageTargetPayloadV1,
+  fieldId: string,
+): string {
+  const pinned = storage as Partial<PinnedStorageTarget>;
+  return (
+    pinned.fieldLabels?.get(fieldId) ??
+    pinned.logicBlockDefinition?.fields?.find(
+      (field) => field.fieldId === fieldId,
+    )?.label ??
+    fieldId
+  );
+}
 
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(
@@ -5753,6 +5807,24 @@ async function applyLogicBlocksToWrite(
       throw failure(error.code, error.message, error.fieldId);
     throw error;
   }
+  // POSTED-FREEZE-1 fix (review M1, orchestrator ruling 2): on an issued or
+  // posted document a calculation revised after the issue never replaces a
+  // frozen value it set before, unless the person's change touches one of
+  // its inputs. Untouched, the issued value stands and the write goes on;
+  // touched, the freeze refuses it by that input's label (an input of a
+  // calculation that sets a frozen value is frozen with it).
+  if (prior)
+    await keepIssuedCalculatedValues(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      prior,
+      bound,
+      stateFieldId,
+      added,
+    );
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -5771,6 +5843,53 @@ async function applyLogicBlocksToWrite(
       ]),
     ),
   };
+}
+
+/**
+ * POSTED-FREEZE-1 fix (review M1): drop from `added` each frozen value a
+ * calculation would change on an issued or posted record when none of the
+ * calculations that set it read a value this write changes. The stored
+ * (issued) value stands; nothing else of the write changes.
+ */
+async function keepIssuedCalculatedValues(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord,
+  bound: readonly LogicBlockBound[],
+  stateFieldId: string | undefined,
+  added: Record<string, string | boolean>,
+): Promise<void> {
+  const rules = applicableRules(
+    storage,
+    entity,
+    postedRulesFor(request.view, entity.entityId),
+  );
+  if (!rules.length) return;
+  const frozen = frozenValuesFor(request.view, storage);
+  const changes = (fieldId: string) =>
+    fieldId === stateFieldId ||
+    (Object.hasOwn(input.patch, fieldId) &&
+      !sameStoredOperand(
+        prior.values[fieldId] ?? null,
+        input.patch[fieldId] ?? null,
+      ));
+  const stale = Object.keys(added).filter(
+    (fieldId) =>
+      frozen.has(fieldId) &&
+      !sameStoredOperand(prior.values[fieldId] ?? null, added[fieldId]) &&
+      !bound.some(
+        ({ use }) =>
+          (use.sets ?? []).some((set) => set.fieldId === fieldId) &&
+          use.inputs.some((port) => changes(port.fieldId)),
+      ),
+  );
+  if (!stale.length) return;
+  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
+    return;
+  for (const fieldId of stale) delete added[fieldId];
 }
 
 /**
@@ -16334,16 +16453,19 @@ export async function loadPinnedStorageTarget(
     retired = declaredDateTimeFields(bytes).retired;
     if (guarded) guardLabels = guardMoveLabels(bytes);
   }
-  const logicBlockDefinition = await pinnedLogicBlockDefinition(
-    client,
-    request,
-    manifest.normalizedDefinitionDigest,
-  );
+  const { slice: logicBlockDefinition, fieldLabels } =
+    await pinnedLogicBlockDefinition(
+      client,
+      request,
+      manifest.normalizedDefinitionDigest,
+    );
   observeValidation('schemaValidated');
   return {
     ...validated,
     retiredDateTimeFields: retired,
     logicBlockDefinition,
+    fieldLabels,
+    definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
 }
@@ -16358,7 +16480,10 @@ async function pinnedLogicBlockDefinition(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   digest: unknown,
-): Promise<LogicBlockDefinitionSlice> {
+): Promise<{
+  readonly slice: LogicBlockDefinitionSlice;
+  readonly fieldLabels: ReadonlyMap<string, string>;
+}> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
        JOIN platform.app_package_revisions AS revision
@@ -16376,24 +16501,54 @@ async function pinnedLogicBlockDefinition(
       'MODULE_STORAGE_TARGET_MALFORMED',
       'the pinned definition is missing or does not match its release',
     );
+  // Review L2: the definition is content-addressed (its digest was checked
+  // just above), so one parse serves every request of that version.
+  const known = pinnedDefinitions.get(digest as string);
+  if (known) return known;
   const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
     logicBlocks?: LogicBlockDefinition[];
     fields?: LogicBlockFieldShape[];
+    relations?: { relationId?: unknown; label?: unknown }[];
   };
+  const fieldLabels = new Map<string, string>();
+  for (const shape of [...(parsed.fields ?? []), ...(parsed.relations ?? [])])
+    if (
+      typeof shape.label === 'string' &&
+      typeof ('fieldId' in shape ? shape.fieldId : shape.relationId) ===
+        'string'
+    )
+      fieldLabels.set(
+        String('fieldId' in shape ? shape.fieldId : shape.relationId),
+        shape.label,
+      );
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
-  if (!blocks.length) return Object.freeze({});
   const used = new Set(
     blocks.flatMap((block) => block.uses!.map(({ entityId }) => entityId)),
   );
-  return Object.freeze({
-    logicBlocks: blocks,
-    fields: (parsed.fields ?? []).filter((field) =>
-      used.has(field.entity.targetId),
-    ),
+  const result = Object.freeze({
+    slice: blocks.length
+      ? Object.freeze({
+          logicBlocks: blocks,
+          fields: (parsed.fields ?? []).filter((field) =>
+            used.has(field.entity.targetId),
+          ),
+        })
+      : NO_BLOCKS,
+    fieldLabels,
   });
+  if (pinnedDefinitions.size >= 32) pinnedDefinitions.clear();
+  pinnedDefinitions.set(digest as string, result);
+  return result;
 }
+const pinnedDefinitions = new Map<
+  string,
+  {
+    readonly slice: LogicBlockDefinitionSlice;
+    readonly fieldLabels: ReadonlyMap<string, string>;
+  }
+>();
 
 /** CROSS-RECORD-RULES S1: the slice of the pinned definition a guard names with. */
 type GuardMoveLabels = Readonly<

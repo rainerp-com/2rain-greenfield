@@ -1,4 +1,4 @@
-// postgres-suite: postgres-102 (estimate 200 s)
+// postgres-suite: postgres-153 (estimate 300 s)
 /**
  * POSTED-FREEZE-1: once a document is issued, no value its posting or its
  * open item was computed from changes, on any route (orchestrator ruling 1).
@@ -43,13 +43,17 @@ import {
 } from '../helpers/line-pricing-fixture.js';
 import {
   CHARGE_BLOCK,
+  CHARGE_BLOCK_REVISED,
   billLineApproval,
   chargeLineStages,
   chargeNote,
   invoiceLineStages,
   job,
   pieceNote,
+  serviceInvoice,
+  serviceLineStages,
 } from '../helpers/posted-freeze-fixture.js';
+import { frozenValueComputations } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -94,6 +98,25 @@ test(
           user: 'north_star_runtime',
         });
         try {
+          const saveWith = async (
+            service: Awaited<
+              ReturnType<typeof openCustomizeService>
+            >['service'],
+            change: unknown,
+          ) => {
+            const drafted = await service.draft(
+              change as Parameters<typeof service.draft>[0],
+              'visualBuilder',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await service.approve(drafted.patchId);
+            const activated = await service.activate(drafted.patchId);
+            assert.equal(
+              activated.status,
+              'activated',
+              JSON.stringify(activated),
+            );
+          };
           const opened = await openCustomizeService({
             databaseUrl,
             tenantSlug,
@@ -120,6 +143,8 @@ test(
               invoiceLineStages(),
               chargeLineStages(),
               job(),
+              serviceInvoice(),
+              serviceLineStages(),
             ])
               await save(
                 patches.length === 1
@@ -187,6 +212,8 @@ test(
             ['2000', role('payable')],
             ['4000', role('revenue')],
             ['5000', role('expense')],
+            ['2200', role('deferred_revenue')],
+            ['4100', role('other_income')],
           ])
             await pool.query(
               'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
@@ -450,6 +477,168 @@ test(
             'POSTED-FREEZE-1 F1: a totals refresh obeyed the header edit approval',
           );
           assert.equal(await hoursDone(), '5');
+
+          // Review R1: every value the issue and its recognition schedule
+          // read from a line is frozen: its account role and its dates.
+          const service = await issued(
+            'service_invoice',
+            {
+              item: 'Support',
+              quantity: '1',
+              unit_price: '900',
+              amount: '900',
+              posting_role: role('revenue'),
+              recognize_from: '2026-01-01',
+              recognize_until: '2026-03-31',
+            },
+            '900',
+          );
+          const servicePosted = await ledger();
+          const schedule = async () =>
+            (
+              await pool.query(
+                `SELECT * FROM platform.ledger_recognition_schedule
+                  WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                [tenantId, environmentId, service.document.recordId],
+              )
+            ).rows;
+          const servicePlan = await schedule();
+          assert.ok(servicePlan.length > 0, 'the issue built a schedule');
+          const serviceLine = async () =>
+            (
+              await pool.query(
+                `SELECT ${column('service_invoice_lines_posting_role')} AS role,
+                        ${column('service_invoice_lines_recognize_until')}::text AS until
+                   FROM ${table('service_invoice_lines')} WHERE record_id=$1`,
+                [service.line.recordId],
+              )
+            ).rows[0] as { role: string; until: string };
+          const refusedBy = async (
+            local: string,
+            args: Record<string, string>,
+          ) =>
+            move(local, service.line, args).then(
+              (result) => ({ code: result.outcome }) as Record<string, string>,
+              (error: Record<string, string>) => error,
+            );
+          const retyped = await refusedBy(
+            'custom_service_invoice_lines_action_retype',
+            {
+              [field('service_invoice_lines_posting_role')]:
+                role('other_income'),
+            },
+          );
+          assert.ok(
+            retyped.code === FROZEN &&
+              retyped.subjectId === field('service_invoice_lines_posting_role'),
+            `POSTED-FREEZE-1 R1 role: an issued line's account role changed ${JSON.stringify(retyped)}`,
+          );
+          // Review L1: the refusal names the field by its label, on a type
+          // no calculation is used on.
+          assert.match(
+            String(retyped.message),
+            /^“Posting role” was issued and cannot change\. To correct it, void it and issue it again, or issue a credit\.$/u,
+            "POSTED-FREEZE-1 L1: the refusal does not name the field's label",
+          );
+          // Review L2: a second write on the same release and calculation
+          // version computes no frozen set.
+          const computed = frozenValueComputations.count;
+          const extended = await refusedBy(
+            'custom_service_invoice_lines_action_extend',
+            { [field('service_invoice_lines_recognize_until')]: '2026-06-30' },
+          );
+          assert.ok(
+            extended.code === FROZEN &&
+              extended.subjectId ===
+                field('service_invoice_lines_recognize_until'),
+            `POSTED-FREEZE-1 R1 dates: an issued line's recognition end changed ${JSON.stringify(extended)}`,
+          );
+          assert.match(
+            String(extended.message),
+            /^“Recognize until” was issued/u,
+          );
+          assert.equal(
+            frozenValueComputations.count,
+            computed,
+            'POSTED-FREEZE-1 L2: the frozen set was computed again for the same release and calculation version',
+          );
+          assert.deepEqual(await serviceLine(), {
+            role: role('revenue'),
+            until: '2026-03-31',
+          });
+          assert.deepEqual(await ledger(), servicePosted);
+          assert.deepEqual(await schedule(), servicePlan);
+
+          // Review M1: the charge calculation is revised after the note was
+          // issued. A move that touches none of its inputs goes through and
+          // the issued amount stands; one that touches an input is refused
+          // by that input's label.
+          const reopened = await openCustomizeService({
+            databaseUrl,
+            tenantSlug,
+            compiledApplication: compiledApplication as never,
+          });
+          try {
+            await saveWith(reopened.service, {
+              kind: 'saveLogicBlock',
+              block: CHARGE_BLOCK_REVISED,
+            });
+          } finally {
+            await reopened.close();
+          }
+          const chargeLedger = await ledger();
+          const chargeLine = await world.read(
+            'custom_charge_note_lines',
+            charge.line.recordId,
+          );
+          const renamed = await move(
+            'custom_charge_note_lines_action_rename',
+            chargeLine,
+            { [field('charge_note_lines_item')]: 'B renamed' },
+          ).catch((error: { code?: string; message?: string }) => ({
+            outcome: `${String(error.code)} ${String(error.message)}`,
+          }));
+          assert.equal(
+            renamed.outcome,
+            'succeeded',
+            'POSTED-FREEZE-1 M1: a revised calculation blocked an unrelated change of an issued line',
+          );
+          assert.deepEqual(await lineRow('charge_note', charge.line.recordId), {
+            item: 'B renamed',
+            quantity: '2',
+            amount: '20',
+          });
+          assert.deepEqual(
+            await headerRow('charge_note', charge.document.recordId),
+            { total: '20', balance: '20' },
+          );
+          assert.deepEqual(await ledger(), chargeLedger);
+          // A second issued note, its line still Planned: a recount touches
+          // the calculation's input and is refused by its label.
+          const second = await issued(
+            'charge_note',
+            { item: 'C', quantity: '1', unit_price: '10' },
+            '20',
+          );
+          const recount = await move(
+            'custom_charge_note_lines_action_recount',
+            second.line,
+            { [field('charge_note_lines_quantity')]: '3' },
+          ).then(
+            (result) => ({ code: result.outcome }) as Record<string, string>,
+            (error: Record<string, string>) => error,
+          );
+          assert.ok(
+            recount.code === FROZEN &&
+              recount.subjectId === field('charge_note_lines_quantity'),
+            `POSTED-FREEZE-1 M1 input: ${JSON.stringify(recount)}`,
+          );
+          assert.match(String(recount.message), /^“Quantity” was issued/u);
+          assert.deepEqual(await lineRow('charge_note', second.line.recordId), {
+            item: 'C',
+            quantity: '1',
+            amount: '20',
+          });
         } finally {
           await runtimePool.end();
           await runtime.close();
