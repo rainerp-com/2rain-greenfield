@@ -201,8 +201,6 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
-    // STAFF-APPROVAL-MERGE-1 (batch 248): Withdraw a requested review.
-    '<button type="submit" class="secondary-action">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
   },
