@@ -570,11 +570,8 @@ test(
             // the record (or a type no longer marked a cost object).
             await archiveRefused();
             const [hold] = await held();
-            const refusal = await release(
-              hold!.tx,
-              hold!.at,
-              randomUUID(),
-            ).then(
+            assert.ok(hold, 'the take was no longer held');
+            const refusal = await release(hold.tx, hold.at, randomUUID()).then(
               () => undefined,
               (error: unknown) => error,
             );
@@ -596,7 +593,8 @@ test(
           'released by a person who may read it, the cost posts on the record',
           async () => {
             const [hold] = await held();
-            await release(hold!.tx, hold!.at);
+            assert.ok(hold, 'the take was no longer held');
+            await release(hold.tx, hold.at);
             assert.deepEqual(
               await stockLines(pool, scope),
               [
