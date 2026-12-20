@@ -40,11 +40,12 @@ import {
   committedIntervalId,
   serviceUseCoverage,
 } from '../../packages/domain/src/billing/service-use.js';
-import {
-  compileRatePlan,
-  digest,
-} from '../../packages/domain/src/billing/terms.js';
+import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { agreedQuantity } from '../../packages/postgres-provider/src/billing-quote.js';
+import {
+  quoteUnder2025c,
+  reviewUnder2025c,
+} from '../helpers/billing-zone-data-label.js';
 
 // BILLING-1 slice 3a-i: rate rules (B1), per-quantity fees (B7), early
 // return (B9) and the checks the slice 2 review found without a test.
@@ -1607,53 +1608,15 @@ test('B2: timing selects calculation v5 and the timing reader; plans without it 
 // ---- BILLING-1 slice 3a-ii-b: the minimum charge from the agreed start ----
 // Measured before s3a-ii-b under Node 22.22.2 (zone data 2025c): later slices
 // must leave a v4 quote and a slice-a v5 review byte for byte.
-//
-// TIME-ZONE-DATA-1: a quote records the zone data it was computed under
-// (calendar.zoneData, process.versions.tz), now 2026f. These quotes fall where
-// 2025c and 2026f give the same offsets, so every other byte is unchanged: the
-// digests below are recomputed with only that label put back to 2025c.
-function resultUnder2025c(quote: {
-  readonly inputs: unknown;
-  readonly inputDigest: string;
-  readonly resultDigest: string;
-  readonly calendar: { readonly zoneData: string };
-}) {
-  const { inputs, inputDigest, resultDigest, ...result } = quote;
-  void inputs;
-  void inputDigest;
-  assert.equal(result.calendar.zoneData, process.versions.tz);
-  assert.equal(digest(result), resultDigest);
-  return digest({
-    ...result,
-    calendar: { ...result.calendar, zoneData: '2025c' },
-  });
-}
-function reviewUnder2025c(review: {
-  readonly cycle: unknown;
-  readonly quote: Parameters<typeof resultUnder2025c>[0];
-  readonly quoteDigest: string;
-}) {
-  assert.equal(
-    digest({
-      cycle: review.cycle,
-      inputDigest: review.quote.inputDigest,
-      resultDigest: review.quote.resultDigest,
-    }),
-    review.quoteDigest,
-  );
-  return digest({
-    cycle: review.cycle,
-    inputDigest: review.quote.inputDigest,
-    resultDigest: resultUnder2025c(review.quote),
-  });
-}
+// TIME-ZONE-DATA-1: the quotes record their zone data, now 2026f; the
+// goldens compare the bytes with that label put back (billing-zone-data-label).
 test('s3a-ii-b leaves v4 quotes and slice-a v5 reviews byte for byte', () => {
   const v4 = timePlan({
     combination: { rule: 'ladder', capAtNextTier: false },
   });
   const quote = quoteBillingService(v4, evidence(v4, 10, daily20weekly100));
   assert.equal(
-    resultUnder2025c(quote),
+    quoteUnder2025c(quote).resultDigest,
     '4c1e4ae3e8c4b6ce334fc885e3425ce696a62a5be530913b969391bdc37f1918',
   );
   const agreed = reviewArrearsCharges(
@@ -1662,13 +1625,13 @@ test('s3a-ii-b leaves v4 quotes and slice-a v5 reviews byte for byte', () => {
   );
   assert.ok(agreed.status === 'due');
   assert.equal(
-    resultUnder2025c(agreed.quote),
+    quoteUnder2025c(agreed.quote).resultDigest,
     '99c2bbca94fd3ce269e7a183f3d96bf28c07e032a57a1bc3f2cedcfafcf69544',
   );
   const late = useReview('2027-08-05T06:00:00.000Z');
   assert.ok(late.status === 'due');
   assert.equal(
-    reviewUnder2025c(late),
+    reviewUnder2025c(late).quoteDigest,
     'b8c37a9a8f8e7bf7cb64d0d1070673c3bd917fe933ce29d40f1e4f56babb3fa1',
   );
 });
@@ -2435,7 +2398,7 @@ test('s3a-ii-c leaves s3a-ii-b discount, percentage and term reviews byte for by
     evidence(planInput, 20, { ...e3Values, waiver: '12' }),
   );
   assert.equal(
-    resultUnder2025c(quote),
+    quoteUnder2025c(quote).resultDigest,
     'ea93db595e65462efe71298fdf137cdde3e497059cbada1c38c29cc5988cb588',
   );
   const e1m = useReview(
@@ -2446,7 +2409,7 @@ test('s3a-ii-c leaves s3a-ii-b discount, percentage and term reviews byte for by
   );
   assert.ok(e1m.status === 'due');
   assert.equal(
-    reviewUnder2025c(e1m),
+    reviewUnder2025c(e1m).quoteDigest,
     '3f41f964a27f5d0a42ab9a8ba5ee3d453fc772eb3c9b2a4ca45b723a33119988',
   );
 });
