@@ -253,9 +253,10 @@ test('only the Task journal and confirmation grant erase statements and their sn
     assert.deepEqual(lines('db/schema.snapshot.json'), [5, 6]);
     // Each migration may delete only with its own statement.
     assert.deepEqual(lines('db/migrations/0205_task_journal.sql'), [4, 5, 6]);
-    assert.deepEqual(lines('db/migrations/0204_confirmation_grants.sql'), [
-      1, 2, 3, 5, 6,
-    ]);
+    assert.deepEqual(
+      lines('db/migrations/0204_confirmation_grants.sql'),
+      [1, 2, 3, 5, 6],
+    );
     assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6]);
   } finally {
     removeArchitectureFixture(root);

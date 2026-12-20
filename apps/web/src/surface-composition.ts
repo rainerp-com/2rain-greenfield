@@ -3671,7 +3671,9 @@ async function submitTaskStage(
       )
       .catch(() => undefined);
     if (dismissed === undefined)
-      return say('The task could not be dismissed. Nothing changed; try again.');
+      return say(
+        'The task could not be dismissed. Nothing changed; try again.',
+      );
     if (dismissed === null) return say('This task is no longer unfinished.');
     return taskDocument(
       () =>

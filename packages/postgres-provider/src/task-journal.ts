@@ -78,11 +78,7 @@ export class TaskJournalRefusal extends Error {
   override readonly name = 'TaskJournalRefusal';
   constructor(
     readonly reason:
-      | 'tooLarge'
-      | 'limit'
-      | 'started'
-      | 'refused'
-      | 'unavailable',
+      'tooLarge' | 'limit' | 'started' | 'refused' | 'unavailable',
   ) {
     super(`task journal ${reason}`);
   }

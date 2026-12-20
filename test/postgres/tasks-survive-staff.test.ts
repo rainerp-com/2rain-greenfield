@@ -224,7 +224,10 @@ test(
         const session = (handle: string) => `__Host-erp-session=${handle}`;
 
         // ---- items, through the owner's signed-in gateway ----
-        const { invoke } = await staffStockCommands(f, ownerHandle);
+        // Setup writes run in a session of their own: the cases below end the
+        // owner's Task sessions on purpose (idle, sign-out).
+        const setupHandle = await sessionFor(f, ownerId);
+        const { invoke } = await staffStockCommands(f, setupHandle);
         const target = await governedStorageTarget();
         const itemEntity = target.entities.find(
           (value) => value.entityId === `${ns}:entity.item`,
@@ -767,7 +770,7 @@ test(
 
         // ---- Review 2, before STAFF_CONFIRMATION_GRANTS=issue: the processes
         // here run with issuing on (the second deploy). ----
-        const { create } = await staffStockCommands(f, ownerHandle);
+        const { create } = await staffStockCommands(f, setupHandle);
         let parties = 0;
         const party = () => {
           parties += 1;
