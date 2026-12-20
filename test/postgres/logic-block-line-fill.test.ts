@@ -1,4 +1,4 @@
-// postgres-suite: postgres-142 (estimate 120 s)
+// postgres-suite: postgres-34 (estimate 120 s)
 /**
  * SANDBOXED-LOGIC-2 on PostgreSQL, line fill: an approved calculation is used
  * on the line record type a line fill creates. It reads the amount the fill
