@@ -175,6 +175,40 @@ test('Customize shows a drafted instant in local display format and retains the 
   );
 });
 
+test('Customize history says a change was approved by its own author (SOLE-OWNER-APPROVAL-1 ruling 5)', async () => {
+  const service = fakeService([]);
+  const response = await renderCustomizeScreen(
+    {
+      ...service,
+      async status() {
+        return {
+          ...(await service.status()),
+          patches: [
+            {
+              createdAt: '2026-12-20T07:00:00.000Z',
+              patchId,
+              kind: 'addField',
+              displayLabel: 'Reference',
+              state: 'live',
+              ownApproval: true,
+            },
+          ],
+        };
+      },
+    },
+    '/?customize',
+    null,
+  );
+  const row = response.html.match(
+    /<tr[^>]+data-patch-state="live"[^>]*>.*?<\/tr>/su,
+  )?.[0];
+  assert.ok(row);
+  assert.match(
+    row,
+    /data-own-approval>· approved by its own author; nobody else checked it/u,
+  );
+});
+
 test('Customize shows bound workflow source and grants read-only', async () => {
   const response = await renderCustomizeScreen(
     {

@@ -81,6 +81,12 @@ import type {
   ReportTarget,
 } from '@north-star/customization';
 import {
+  describeReuseReport,
+  type ReuseProposal,
+} from '../../../packages/customization/src/record-type-reuse.js';
+import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
+import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
+import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
@@ -181,6 +187,10 @@ interface PatchSummary {
 interface ScreenPatch extends PatchSummary {
   readonly createdAt: string;
   readonly state: 'live' | 'approved' | 'drafted' | 'stale';
+  /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
+  readonly reuse?: readonly ReuseReport[];
+  /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
+  readonly ownApproval?: true;
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -334,15 +344,36 @@ type DraftOutcome =
       readonly patchId: string;
       readonly renderedDiff: string;
       readonly workflowReviewDigest?: string;
+      readonly changeSet?: ChangeSetReview;
+      /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
+      readonly reuse?: readonly ReuseReport[];
       readonly status: 'drafted';
     }
   | {
       readonly code?: string;
       readonly issues?: readonly string[];
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly message: string;
       readonly missingCapability?: string;
       readonly status: 'invalid' | 'refused' | 'rejected' | 'unsupported';
     };
+/** PUBLISH-SET-1: the draft's member sections (`ChangeSetPreview`). */
+interface ChangeSetReview {
+  readonly memberCount: number;
+  readonly effects: readonly {
+    readonly memberIndex: number;
+    readonly title: string;
+    readonly effect: string;
+    readonly detail: string;
+  }[];
+  readonly members: readonly {
+    readonly memberIndex: number;
+    readonly title: string;
+    readonly effects: readonly string[];
+    readonly lines: readonly string[];
+  }[];
+}
 interface ApprovalOutcome {
   readonly deferredStartsToDiscard?: number;
   readonly renderedDiff: string;
@@ -409,6 +440,16 @@ export interface CustomizeScreenService {
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
   approve(patchId: string, reviewedDigest?: string): Promise<ApprovalOutcome>;
+  /** A drafted set again: its effects, member sections and sharing report. */
+  reviewChange?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
+  /** SHARED-RECORD-TYPE-1: what sharing a colliding record type would do. */
+  proposeRecordTypeReuse?(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<readonly ReuseProposal[]>;
   draft(
     input: unknown,
     channel: 'visualBuilder' | 'conversationalAi',
@@ -1366,6 +1407,16 @@ export async function renderCustomizeScreen(
               'visualBuilder',
             ),
           );
+        // SHARED-RECORD-TYPE-1 (owner ruling 1): a record type whose name
+        // exists is offered as "use the existing one or keep both".
+        if (submission.kind === 'addRecordType') {
+          const offer = await sharingOffer(
+            service,
+            patchFromForm(submission),
+            actor,
+          );
+          if (offer) return page('Share a record type', offer);
+        }
         return drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
@@ -1443,6 +1494,50 @@ export async function renderCustomizeScreen(
             actor,
           ),
         );
+      case 'reviewChange':
+        if (!service.reviewChange)
+          return failure('Reviewing a set of changes is unavailable.');
+        return drafted(
+          await service.reviewChange(String(submission.patchId), actor),
+        );
+      // SHARED-RECORD-TYPE-1 (owner ruling 1): a set brought in by hand, or
+      // a record type that already exists: the owner chooses per type.
+      case 'shareImport': {
+        let change: unknown;
+        try {
+          change = JSON.parse(String(submission.change ?? ''));
+        } catch {
+          return failure(
+            'The set of changes is not readable: paste it exactly as exported.',
+          );
+        }
+        const offer = await sharingOffer(service, change, actor);
+        if (offer) return page('Share a record type', offer);
+        return drafted(
+          await service.draft(change, 'visualBuilder', undefined, actor),
+        );
+      }
+      case 'shareDraft': {
+        let change: unknown;
+        try {
+          change = JSON.parse(String(submission.change ?? ''));
+        } catch {
+          return failure('The set of changes is no longer readable.');
+        }
+        return drafted(
+          await service.draft(
+            {
+              ...((change as { kind?: string }).kind === 'changeSet'
+                ? (change as object)
+                : { kind: 'changeSet', patches: [change] }),
+              reuse: reuseFromForm(submission),
+            },
+            'visualBuilder',
+            undefined,
+            actor,
+          ),
+        );
+      }
       case 'reviewWorkflow':
         if (!service.reviewWorkflow)
           return failure('Workflow review is unavailable.');
@@ -1565,15 +1660,35 @@ async function overview(
             ? button('reviewWorkflow', 'Review workflow', {
                 patchId: patch.patchId,
               })
-            : button('approve', 'Approve', { patchId: patch.patchId })
+            : // BATCH-247 (247A review M1): every drafted set opens its review
+              // page, the only place that lists all of its effects.
+              (patch.kind === 'changeSet' || patch.reuse?.length) &&
+                service.reviewChange
+              ? button(
+                  'reviewChange',
+                  patch.reuse?.length ? 'Review sharing' : 'Review the set',
+                  { patchId: patch.patchId },
+                )
+              : button('approve', 'Approve', { patchId: patch.patchId })
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
             : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
-          escapeHtml(describe(patch)),
-          stateLabel(patch.state),
+          escapeHtml(describe(patch)) +
+            (patch.reuse?.length
+              ? `<ul data-customize-reuse-list>${describeReuseReport(
+                  patch.reuse,
+                )
+                  .map((r) => `<li>${escapeHtml(r.heading)}</li>`)
+                  .join('')}</ul>`
+              : ''),
+          // SOLE-OWNER-APPROVAL-1 (ruling 5): said in the history to everyone.
+          stateLabel(patch.state) +
+            (patch.ownApproval
+              ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
+              : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action,
         ],
@@ -1635,6 +1750,7 @@ function overviewGroups(
       title: 'Record types and fields',
       content:
         recordTypeForm(targets) +
+        bringInForm(service) +
         extendRecordTypeForm(targets) +
         moveKindForms(targets.moveKinds ?? []) +
         laterLinkForm(targets) +
@@ -3038,7 +3154,11 @@ function renderDraft(
           ? 'This change is not supported yet'
           : 'This change cannot be drafted',
         outcome.status === 'unsupported' ? 'Not supported yet' : 'Not drafted',
-      )}<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
+      )}${
+        outcome.memberIndex === undefined
+          ? ''
+          : `<p data-customize-refused-member="${String(outcome.memberIndex)}">Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${escapeHtml(outcome.memberTitle)})` : ''} was refused, so none of the set was drafted. Edit or remove that change and draft the set again.</p>`
+      }<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
         outcome.issues && outcome.issues.length > 0
           ? `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
           : ''
@@ -3049,9 +3169,151 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
+}
+
+/**
+ * SHARED-RECORD-TYPE-1 (owner ruling 1): every part of each incoming record
+ * type and what it became: the existing type by name, each part's target,
+ * every part added or left out, so nothing is merged or dropped unseen.
+ */
+function reuseSummary(reuse: readonly ReuseReport[] | undefined): string {
+  if (!reuse?.length) return '';
+  const described = describeReuseReport(reuse);
+  return reuse
+    .map(
+      (type, index) =>
+        `<section class="panel" data-customize-reuse="${escapeHtml(type.incoming)}" data-reuse-entity="${escapeHtml(type.entity)}"><h2>${escapeHtml(described[index]!.heading)}</h2><ul>${type.parts
+          .map(
+            (p, at) =>
+              `<li data-reuse-outcome="${escapeHtml(p.outcome)}"${p.to ? ` data-reuse-to="${escapeHtml(p.to)}"` : ''}>${escapeHtml(described[index]!.lines[at]!)}</li>`,
+          )
+          .join('')}</ul></section>`,
+    )
+    .join('');
+}
+
+/** SHARED-RECORD-TYPE-1: bring in a set of changes made elsewhere. */
+function bringInForm(service: CustomizeScreenService): string {
+  if (!service.proposeRecordTypeReuse) return '';
+  return `<form method="post" data-customize-form="shareImport"><fieldset class="panel"><legend>Bring in a set of changes</legend><p>Paste a set of changes exported from another setup or starter. A record type whose name already exists is not refused: you choose to use the existing one or keep both.</p><label>Set of changes<textarea name="change" rows="4" cols="60" required></textarea></label><input type="hidden" name="action" value="shareImport"><p><button class="primary-action" type="submit">Check and choose</button></p></fieldset></form>`;
+}
+
+/**
+ * SHARED-RECORD-TYPE-1 (owner ruling 1): the owner's own form over the
+ * proposal: per incoming type, use the existing one or keep both; per part,
+ * as proposed, map onto another, add as new or leave out. Every question
+ * must be answered. Null when no incoming type collides.
+ */
+async function sharingOffer(
+  service: CustomizeScreenService,
+  change: unknown,
+  actor?: TrustedRequestContext,
+): Promise<string | null> {
+  if (!service.proposeRecordTypeReuse) return null;
+  const proposals = await service.proposeRecordTypeReuse(change, actor);
+  if (!proposals.length) return null;
+  const said: Record<string, string> = {
+    same: 'already there as',
+    mapped: 'mapped onto',
+    added: 'added as',
+    leftOut: 'left out',
+  };
+  const types = proposals
+    .map((proposal, i) => {
+      const parts = proposal.parts
+        .map((part, j) => {
+          const question = !('outcome' in part);
+          const what = `${part.part === 'lineTable' ? 'lines' : part.part} ${part.name}`;
+          const now = question
+            ? part.reasons.join('; ')
+            : `${said[part.outcome] ?? part.outcome} ${part.toLabel ?? ''}`;
+          const maps =
+            part.part === 'field'
+              ? proposal.targets.fields
+              : part.part === 'link'
+                ? proposal.targets.links
+                : [];
+          const options = [
+            ...(question
+              ? [`<option value="">Choose…</option>`]
+              : [`<option value="">As proposed</option>`]),
+            ...maps.map(
+              (t) =>
+                `<option value="map:${escapeHtml(t.id)}">Map onto ${escapeHtml(t.label)}</option>`,
+            ),
+            part.part === 'rule'
+              ? `<option value="add">Apply it to ${escapeHtml(proposal.label)}</option>`
+              : part.part === 'recordType'
+                ? ''
+                : `<option value="add">Add as new</option>`,
+            part.part === 'recordType'
+              ? ''
+              : `<option value="leaveOut">Leave out</option>`,
+          ].join('');
+          if (part.part === 'recordType')
+            return `<li data-reuse-question="${escapeHtml(part.name)}">${escapeHtml(`${part.name}: ${now}`)}</li>`;
+          return `<li${question ? ` data-reuse-question="${escapeHtml(part.name)}"` : ''}><input type="hidden" name="part:${String(i)}:${String(j)}" value="${escapeHtml(JSON.stringify({ part: part.part, name: part.name }))}"><label>${escapeHtml(`${what}: ${now}`)} <select name="choice:${String(i)}:${String(j)}"${question ? ' required' : ''}>${options}</select></label>${part.part === 'rule' ? '' : `<label>New label (for Add as new)<input name="label:${String(i)}:${String(j)}" maxlength="120"></label>`}</li>`;
+        })
+        .join('');
+      return `<fieldset class="panel" data-customize-share="${escapeHtml(proposal.incoming)}"><legend>${escapeHtml(`Incoming ${proposal.incoming}: ${proposal.label} already exists`)}</legend><input type="hidden" name="incoming:${String(i)}" value="${escapeHtml(proposal.incoming)}"><input type="hidden" name="entity:${String(i)}" value="${escapeHtml(proposal.entity)}"><label><input type="radio" name="use:${String(i)}" value="existing" checked> Use the existing ${escapeHtml(proposal.label)}</label><ul>${parts}</ul><label><input type="radio" name="use:${String(i)}" value="keepBoth"> Keep both: name the incoming one</label><label>Name for the incoming record type<input name="keep:${String(i)}" maxlength="120"></label></fieldset>`;
+    })
+    .join('');
+  return `${pageHeading('Share a record type', 'Nothing is drafted yet')}<form method="post" data-customize-form="shareDraft"><input type="hidden" name="action" value="shareDraft"><input type="hidden" name="change" value="${escapeHtml(JSON.stringify(change))}">${types}<p><button class="primary-action" type="submit">Draft with these choices</button></p></form>${backLink()}`;
+}
+
+/** The owner's answers on the sharing form, as the change set's `reuse`. */
+export function reuseFromForm(form: CustomizeScreenSubmission): unknown[] {
+  const out: unknown[] = [];
+  for (let i = 0; form[`incoming:${String(i)}`] !== undefined; i += 1) {
+    const incoming = form[`incoming:${String(i)}`]!;
+    if (form[`use:${String(i)}`] === 'keepBoth') {
+      out.push({
+        incoming,
+        use: {
+          kind: 'keepBoth',
+          label: (form[`keep:${String(i)}`] ?? '').trim(),
+        },
+      });
+      continue;
+    }
+    const parts: unknown[] = [];
+    for (
+      let j = 0;
+      form[`part:${String(i)}:${String(j)}`] !== undefined;
+      j += 1
+    ) {
+      const chosen = form[`choice:${String(i)}:${String(j)}`] ?? '';
+      if (!chosen) continue;
+      const { part, name } = JSON.parse(
+        form[`part:${String(i)}:${String(j)}`]!,
+      ) as {
+        part: string;
+        name: string;
+      };
+      const label = (form[`label:${String(i)}:${String(j)}`] ?? '').trim();
+      parts.push({
+        part,
+        name,
+        choice: chosen.startsWith('map:')
+          ? { kind: 'map', to: chosen.slice(4) }
+          : chosen === 'add'
+            ? { kind: 'add', ...(label ? { label } : {}) }
+            : { kind: 'leaveOut' },
+      });
+    }
+    out.push({
+      incoming,
+      use: {
+        kind: 'existing',
+        entity: form[`entity:${String(i)}`],
+        ...(parts.length ? { parts } : {}),
+      },
+    });
+  }
+  return out;
 }
 
 async function liveLinks(loadTargets: LoadTargets): Promise<string> {
@@ -3169,6 +3431,39 @@ function stateLabel(state: string): string {
       stale: 'Out of date — draft it again',
     }[state] ?? state
   );
+}
+
+/**
+ * PUBLISH-SET-1: every member's detected permission, posting, stock, stage
+ * and price or customer-access effects, above the whole-set diff, so none
+ * hides in a long diff. Never claims a set has no effect (review M3).
+ */
+export function changeSetEffects(set: ChangeSetReview | undefined): string {
+  if (!set) return '';
+  const words: Readonly<Record<string, string>> = {
+    permission: 'Permissions',
+    posting: 'Postings',
+    stock: 'Stock',
+    lifecycle: 'Stages',
+    price: 'Prices and customer access',
+    unclassified: 'Effects not checked',
+  };
+  return `<section class="panel" data-customize-set-effects><h2>Check these first</h2><p>This set publishes ${String(set.memberCount)} changes together. If one is refused, none is published.</p>${
+    set.effects.length === 0
+      ? `<p data-customize-set-effects-none>${escapeHtml(NO_EFFECT_DETECTED)}</p>`
+      : `<ul>${set.effects.map((line) => `<li data-member="${String(line.memberIndex)}" data-effect="${escapeHtml(line.effect)}">${escapeHtml(words[line.effect] ?? line.effect)} · change ${String(line.memberIndex + 1)} (${escapeHtml(line.title)}): ${escapeHtml(line.detail)}</li>`).join('')}</ul>`
+  }</section>`;
+}
+
+/** PUBLISH-SET-1: one collapsible section per member, in order, never cut. */
+function changeSetMembers(set: ChangeSetReview | undefined): string {
+  if (!set) return '';
+  return `<section class="panel" data-customize-set-members><h2>Change by change</h2>${set.members
+    .map(
+      (member) =>
+        `<details data-member="${String(member.memberIndex)}"><summary>Change ${String(member.memberIndex + 1)} of ${String(set.memberCount)}: ${escapeHtml(member.title)}${member.effects.length ? ` · ${escapeHtml(member.effects.join(', '))}` : ''}</summary><pre>${escapeHtml(member.lines.join('\n'))}</pre></details>`,
+    )
+    .join('')}</section>`;
 }
 
 function diffBlock(text: string): string {
@@ -4006,6 +4301,24 @@ function options(
  * that was reviewed and approved the same way goes live automatically
  * (Recommended) or waits for an operator. Only a staff owner may change it.
  */
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M2): what the status line's Withdraw button
+ * did, in one sentence, with the way back.
+ */
+export function renderStaffReviewWithdrawn(
+  withdrawn: boolean,
+  stylesheetHref: string,
+) {
+  return renderPage(
+    stylesheetHref,
+    'Review request',
+    pageHeading('Review request') +
+      (withdrawn
+        ? '<p class="panel" role="status" data-review-withdrawn>Withdrawn. It no longer counts against your limit, and nobody can approve it. Open the change again and choose Send for review to send it again.</p>'
+        : '<p class="panel" role="status" data-review-not-withdrawn>Nothing was withdrawn: the request was already decided, refused or lapsed.</p>'),
+  );
+}
+
 export function renderStaffActivationSettings(
   settings: {
     readonly upgrades: 'automatic' | 'hold';

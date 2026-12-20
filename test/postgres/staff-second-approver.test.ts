@@ -15,13 +15,11 @@ import { bootstrapStaff } from '../../apps/api/src/staff-identity.js';
 import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { csrf, type StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
-import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -390,6 +388,9 @@ test('the owner names a second approver, who approves a platform upgrade the own
         const compiled: unknown = readCompiledRelease(
           'apps/web/release/app.compiled',
         );
+        // STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M2): the new platform
+        // release carries a higher package version; older or newer is judged
+        // by it.
         const next = platformLabelVariant(
           'Upgraded stock code',
           false,
@@ -397,7 +398,13 @@ test('the owner names a second approver, who approves a platform upgrade the own
           compiled,
           false,
           false,
-          authored,
+          {
+            ...authored,
+            package: {
+              ...(authored.package as Record<string, unknown>),
+              version: '1.0.1',
+            },
+          },
         );
         const booted = await createComposedApplicationRuntime({
           authenticateRequest: async () => null,
@@ -418,29 +425,71 @@ test('the owner names a second approver, who approves a platform upgrade the own
         await booted.close();
         assert.equal(drafted?.status, 'drafted', JSON.stringify(drafted));
         assert.ok(drafted?.status === 'drafted');
-        const stager = await openCustomizationService({
-          activationKernel: () =>
-            new PostgresReleaseActivationService(verifier, {
-              transaction: withActivationVerifierTransaction,
-            }),
+        // OWNER-SEAT-3: the staff worker of the new release stages it (the
+        // upgrade changes no storage: the no-storage branch).
+        const release = {
+          authored: next.authored,
+          compiled: next.envelope,
           acknowledgement: next.acknowledgement,
-          firstPartyAuthored: next.authored,
-          compiledApplication: next.envelope,
-          databaseUrl: review.databaseUrl('postgres'),
-          tenantSlug: 'staff-browser',
-          migrationsDirectory: 'db/migrations',
-          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-          writeInvariants: INVENTORY_WRITE_INVARIANTS,
-        });
-        let upgradePrep: MintedUuid;
-        try {
-          upgradePrep = (
-            await stager.service.prepareUpgradeReview(drafted.upgradeId)
-          ).preparationId;
-        } finally {
-          await stager.close();
-        }
+        };
+        // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1): pilot mode, and
+        // the runtime login cannot insert a preparation or its receipt; the
+        // worker stages the upgrade through the verifier-only inserter.
+        assert.deepEqual(
+          (
+            await pool.query<Record<string, unknown>>(
+              `SELECT (SELECT mode FROM north_star_internal.staff_store_mode) AS mode,
+                 has_table_privilege('north_star_runtime','platform.release_activation_preparations','INSERT') AS prepares,
+                 has_table_privilege('north_star_runtime','platform.transition_preparation_receipts','INSERT') AS receipts,
+                 has_function_privilege('north_star_runtime','platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS runtime_stages,
+                 has_function_privilege('north_star_activation_verifier','platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb)','EXECUTE') AS verifier_stages`,
+            )
+          ).rows[0],
+          {
+            mode: 'pilot',
+            prepares: false,
+            receipts: false,
+            runtime_stages: false,
+            verifier_stages: true,
+          },
+          'the runtime login can still put an upgrade in front of reviewers',
+        );
+        assert.deepEqual(await review.activations({ release }), []);
+        // A second pass stages nothing new (same upgrade, pointer and fence):
+        // it reports the one staged decision as found, never a refusal (review
+        // r2 R3: what the pass reports is what the owner reads; measured, the
+        // honest pass reports that one preparation, not an empty list).
+        const secondPass: { status?: string; preparationId?: string }[] = [];
+        assert.deepEqual(
+          await review.activations({ release, staged: secondPass }),
+          [],
+        );
+        assert.deepEqual(
+          secondPass.map((each) => each.status),
+          ['prepared'],
+          'the second pass did not find the one staged decision of this upgrade',
+        );
+        const staged = (
+          await pool.query<{ preparation_id: MintedUuid }>(
+            `SELECT p.preparation_id FROM platform.release_activation_preparations p
+               JOIN platform.customization_upgrades u
+                 ON (u.tenant_id,u.environment_id,u.source_release_id,u.candidate_release_id)
+                  =(p.tenant_id,p.environment_id,p.expected_release_id,p.target_release_id)
+              WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.upgrade_id=$3`,
+            [tenantId, environmentId, drafted.upgradeId],
+          )
+        ).rows.map((row) => row.preparation_id);
+        assert.equal(
+          staged.length,
+          1,
+          'the worker did not stage the upgrade once',
+        );
+        const upgradePrep = staged[0]!;
+        assert.equal(
+          secondPass[0]!.preparationId,
+          upgradePrep,
+          'the second pass did not find the one staged decision of this upgrade',
+        );
         // The upgrade replays the owner's patch: its terms name the owner as
         // an author, and the runtime (not a person) as the release's maker.
         const { rows: upgradeTerms } = await pool.query<{
@@ -606,6 +655,73 @@ test('the owner names a second approver, who approves a platform upgrade the own
           )
         ).rows[0]!.target;
         assert.equal(upgraded.release, candidate, 'the upgrade is live');
+
+        // OWNER-SEAT-3 review fix 6: the older release starts again after the
+        // upgrade went live (a rollback of the deployment, or a straggler). It
+        // drafts the replay back onto its own base (nothing here changes
+        // storage, so the downgrade drafts), and its staff worker never
+        // stages that downgrade for a decision.
+        const older = await createComposedApplicationRuntime({
+          authenticateRequest: async () => null,
+          compiledApplication: compiled,
+          customization: {
+            acknowledgement: readUnboundPermissionAcknowledgementFor(
+              'apps/web/release/app.authored.json',
+              (authored as { package: { packageId: string } }).package
+                .packageId,
+            ),
+            firstPartyAuthored: authored,
+          },
+          databaseUrl: review.databaseUrl('postgres'),
+          tenantSlug: 'staff-browser',
+          migrationsDirectory: 'db/migrations',
+          providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+          writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+          capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+        });
+        const downgrade = older.customizationUpgrade;
+        await older.close();
+        assert.equal(
+          downgrade?.status,
+          'drafted',
+          'the older release did not draft the downgrade: ' +
+            JSON.stringify(downgrade),
+        );
+        const allPreparations = async () =>
+          (
+            await pool.query<{ n: number }>(
+              'SELECT count(*)::integer AS n FROM platform.release_activation_preparations WHERE tenant_id=$1 AND environment_id=$2',
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.n;
+        const preparedBefore = await allPreparations();
+        const olderStaged: { code?: string }[] = [];
+        assert.deepEqual(await review.activations({ staged: olderStaged }), []);
+        assert.equal(
+          await allPreparations(),
+          preparedBefore,
+          'an older release worker staged a downgrade',
+        );
+        assert.deepEqual(
+          olderStaged.map((row) => row.code),
+          ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
+          'the older release worker did not refuse the downgrade: ' +
+            JSON.stringify(olderStaged),
+        );
+        // M2: the refused downgrade is recorded for the owner's Customize page.
+        assert.equal(
+          (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::integer AS n FROM platform.customization_upgrade_refusals
+                WHERE tenant_id=$1 AND environment_id=$2 AND NOT resolved
+                  AND diagnostic->>'staging'='true' AND diagnostic->>'code'='CUSTOMIZE_UPGRADE_DOWNGRADE'`,
+              [tenantId, environmentId],
+            )
+          ).rows[0]!.n,
+          1,
+          'a refused downgrade is not shown on Customize',
+        );
 
         // 7. Another company: its owner cannot name this company's person,
         // and this company's appointment gives that person nothing there.

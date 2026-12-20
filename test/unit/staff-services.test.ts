@@ -4,6 +4,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import {
   SERVICE_DATABASE_SETTINGS,
+  SHARED_ACCOUNT_ACCEPTANCE,
+  StaffServicesRefusal,
+  assertSeparateWorkerAccount,
+  noWorkerNotice,
   serviceEnvironment,
   staffServices,
 } from '../../apps/api/src/staff-services.js';
@@ -38,11 +42,161 @@ test('each staff service process receives only its own database credentials', ()
   assert.equal(erp.STAFF_ACTIVATION_DATABASE_URL, undefined);
 });
 
-test('the deployed composition starts identity, ERP and the worker by default', () => {
-  assert.deepEqual(staffServices(undefined), ['identity', 'erp', 'worker']);
+test('the deployed composition starts identity and ERP by default, never the worker', () => {
+  assert.deepEqual(staffServices(undefined), ['identity', 'erp']);
   assert.deepEqual(staffServices(' worker '), ['worker']);
   assert.throws(() => staffServices('worker,worker'));
   assert.throws(() => staffServices('installer'));
+});
+
+// HARDEN-1 (M1): the environment filter is not isolation, so the supervisor
+// refuses to put the worker's schema-owner login within reach of an
+// internet-facing process on one account, unless the one named setting says so.
+test('staff services refuses the worker beside an internet-facing service unless explicitly accepted', () => {
+  const refused =
+    /will not start .* under one operating-system account|while its environment holds STAFF_/u;
+  for (const listed of [
+    'identity,erp,worker',
+    'worker,erp',
+    'identity,worker',
+    'contact,worker',
+    // HARDEN-1 review (owner ruling 5): the scanner parses uploaded
+    // documents and may not share an account with the worker.
+    'scanner,worker',
+  ])
+    assert.throws(
+      () => assertSeparateWorkerAccount(staffServices(listed), {}),
+      refused,
+      listed + ' started the worker beside an internet-facing service',
+    );
+  // The worker's logins in the supervisor's own environment are just as
+  // readable by its children as the worker's.
+  assert.throws(
+    () =>
+      assertSeparateWorkerAccount(staffServices(undefined), {
+        STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer@db/postgres',
+      }),
+    /holds STAFF_PUBLISHING_DATABASE_URL: a privileged database login/u,
+  );
+  // Any other value accepts nothing, and says so.
+  assert.throws(
+    () =>
+      assertSeparateWorkerAccount(staffServices('identity,erp,worker'), {
+        STAFF_SERVICES_SHARED_ACCOUNT: 'yes',
+      }),
+    /set to another value and accepts nothing/u,
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('identity,erp,worker'), {
+      STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+    }),
+  );
+  // The recommended shape: the worker alone on its account, and the
+  // internet-facing services without the worker's logins on theirs.
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('worker'), {
+      STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer@db/postgres',
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/postgres',
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices(undefined), {
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/postgres',
+      STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/postgres',
+    }),
+  );
+});
+
+// HARDEN-1 review M1 (owner ruling 3): every privileged database setting,
+// not only the worker's five, from one list that fails closed for a new name.
+test('staff services refuses any privileged database setting beside an internet-facing service', () => {
+  for (const [key, value] of [
+    ['STAFF_INSTALLER_DATABASE_URL', 'postgresql://installer@db/postgres'],
+    ['STAFF_MATERIALIZER_DATABASE_URL', 'postgresql://materializer@db/x'],
+    ['STAFF_ACTIVATION_DATABASE_URL', 'postgresql://verifier@db/x'],
+    ['STAFF_WORKER_RUNTIME_DATABASE_URL', 'postgresql://worker@db/x'],
+    ['PGPASSWORD', 'secret-value'],
+    ['PGUSER', 'pg_installer_login'],
+    ['PGPASSFILE', '/home/installer/.pgpass'],
+    ['PGSERVICEFILE', '/home/installer/.pg_service.conf'],
+    // A name no service owns yet is refused until a service names it.
+    ['STAFF_SOMETHING_NEW_DATABASE_URL', 'postgresql://someone@db/x'],
+    // Another service's login beside a service that does not own it.
+    ['CONTACT_READER_DATABASE_URL', 'postgresql://contact@db/x'],
+  ] as const)
+    assert.throws(
+      () =>
+        assertSeparateWorkerAccount(staffServices('identity,erp'), {
+          STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/postgres',
+          [key]: value,
+        }),
+      (error: unknown) =>
+        error instanceof StaffServicesRefusal &&
+        error.message.includes(`while its environment holds ${key}:`) &&
+        !error.message.includes(value),
+      key + ' accepted beside an internet-facing service',
+    );
+  // Each listed service's own settings are accepted, explicitly named.
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('identity,erp,contact,scanner'), {
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/x',
+      STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/x',
+      STAFF_APPROVAL_DATABASE_URL: 'postgresql://approval@db/x',
+      CONTACT_READER_DATABASE_URL: 'postgresql://contact@db/x',
+      DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
+    }),
+  );
+  // The worker on its own account may hold every privileged login.
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('worker'), {
+      STAFF_INSTALLER_DATABASE_URL: 'postgresql://installer@db/postgres',
+      PGPASSWORD: 'secret-value',
+    }),
+  );
+  // The child filter uses the same list: a new name is withheld too.
+  assert.equal(
+    serviceEnvironment('erp', {
+      STAFF_SOMETHING_NEW_DATABASE_URL: 'x',
+      PGPASSWORD: 'y',
+      STAFF_RUNTIME_DATABASE_URL: 'z',
+    }).STAFF_SOMETHING_NEW_DATABASE_URL,
+    undefined,
+  );
+});
+
+// HARDEN-1 review B2: the operator who runs the documented command reads the
+// refusal's own sentence, not the generic setup line.
+test('the staff services command prints the refusal sentence the operator can act on', () => {
+  const run = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'services'],
+    {
+      env: {
+        PATH: process.env.PATH,
+        STAFF_SERVICES: 'identity,erp,worker',
+        STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer:hunter2@db/x',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  );
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+  assert.match(
+    run.stderr,
+    /^staff services will not start the worker beside identity, erp under one operating-system account: .*Run the worker as its own service under its own account .*STAFF_SERVICES_SHARED_ACCOUNT=accept-worker-beside-internet-facing to accept the risk\.\n$/u,
+    'the operator was not told why staff services refused',
+  );
+  assert.doesNotMatch(run.stderr, /hunter2|Check the configured realm/u);
+});
+
+test('the supervisor refuses the unsafe combination before it starts any process', async () => {
+  const { superviseStaffServices } =
+    await import('../../apps/api/src/staff-services.js');
+  await assert.rejects(
+    superviseStaffServices({ STAFF_SERVICES: 'identity,erp,worker' }),
+    /will not start the worker beside identity, erp/u,
+  );
 });
 
 // OWNER-ACTIVATION-3 (review D1): the supervisor stays alive while a restart
@@ -175,4 +329,50 @@ test('RELEASE-SIZE-1: the old single-file release setting stops the staff servic
       mode,
     );
   }
+});
+
+// HARDEN-1 r2 M2 (BATCH-248A): libpq's password and service files in the
+// account's home are refused beside an internet-facing service, by name.
+test('a libpq password or service file in the home refuses an internet-facing service, naming the file', () => {
+  const seen = new Set(['/home/erp/.pgpass']);
+  const refusal = () =>
+    assertSeparateWorkerAccount(['identity', 'erp'], {}, '/home/erp', (path) =>
+      seen.has(path),
+    );
+  assert.throws(
+    refusal,
+    (error: Error) =>
+      error instanceof StaffServicesRefusal &&
+      error.message.includes('/home/erp/.pgpass') &&
+      !error.message.includes('.pg_service.conf'),
+    'a libpq password file beside an internet-facing service was accepted',
+  );
+  seen.add('/home/erp/.pg_service.conf');
+  assert.throws(refusal, /\/home\/erp\/\.pg_service\.conf/u);
+  // The worker's own account may keep them; so may an accepted shared one.
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(['worker'], {}, '/home/erp', () => true),
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(
+      ['erp'],
+      { STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE },
+      '/home/erp',
+      () => true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(['erp'], {}, '/home/erp', () => false),
+  );
+});
+
+// HARDEN-1 r2 M1 (BATCH-248A): with no worker listed the supervisor says at
+// start that nothing approved goes live until a worker runs.
+test('a composition without the worker says that nothing goes live until one runs', () => {
+  assert.match(
+    noWorkerNotice(['identity', 'erp']) ?? '',
+    /^STAFF_SERVICES_NO_WORKER .*nothing goes live, until STAFF_SERVICES=worker runs/u,
+  );
+  assert.equal(noWorkerNotice(['worker']), undefined);
+  assert.equal(noWorkerNotice(['identity', 'erp', 'worker']), undefined);
 });

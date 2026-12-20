@@ -26,6 +26,10 @@ import {
 } from '../../packages/compiler/src/documents.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
+import {
+  draftMoveKinds,
+  moveKindTargets,
+} from '../../packages/customization/src/move-kind.js';
 import { lineStockHoldMoveFeedsLines } from '../../packages/postgres-provider/src/line-stock-guard.js';
 import { refusalForMoveCode } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import {
@@ -375,5 +379,78 @@ test('review B2: a hold move that sets a value a chain of line values feeds into
       { [UNITS]: '0' },
     ),
     false,
+  );
+});
+
+test('BATCH-247: marking a move a decide link names as cancelling is refused with the stock sentence while a hold would release on it', () => {
+  // The hold names neither linked move until Decline is marked: a cancelling
+  // move always joins the hold's release moves. Declined has a way back, so
+  // the hold does not have to name Decline before that.
+  const link = decide(PLACE, CANCEL) as { purpose: object };
+  const linked = applied(
+    [
+      {
+        ...link,
+        purpose: { ...link.purpose, declineOperationId: move('decline') },
+      },
+    ],
+    applied(
+      [
+        lineStockMember(
+          { noun: 'parts' },
+          {
+            hold: {
+              on: [move('done')],
+              releaseOn: [move('cancel'), move('invoice'), move('reopen')],
+            },
+          },
+        ),
+      ],
+      applied(
+        [
+          {
+            kind: 'extendLifecycle',
+            entity: ENTITY,
+            states: [{ label: 'Declined' }],
+            transitions: [
+              { label: 'Decline', from: 'Open', to: 'Declined' },
+              { label: 'Revisit', from: 'Declined', to: 'Open' },
+            ],
+          },
+        ],
+        shareable(),
+      ),
+    ),
+  );
+  const target = moveKindTargets(linked).find((t) => t.entity === ENTITY)!;
+  assert.equal(
+    target.moves.find((m) => m.label === 'Decline')!.blocked,
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+    'the form let a move a customer decides cancel a record that holds stock',
+  );
+  assert.throws(() => draftMoveKinds([target], ENTITY, ['Decline']), {
+    message: CUSTOMER_DECISION_STOCK_REFUSAL,
+  });
+  const result = applyChain(
+    [
+      {
+        kind: 'extendLifecycle',
+        entity: ENTITY,
+        states: [],
+        transitions: [],
+        meanings: [{ action: 'Decline', cancels: true }],
+      },
+    ],
+    linked,
+  );
+  assert.equal(result.status, 'refused');
+  assert.equal(
+    (result as { message?: string }).message,
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+  // A move no link names may still be marked.
+  assert.equal(
+    target.moves.find((m) => m.label === 'Invoice')!.blocked,
+    undefined,
   );
 });

@@ -27,6 +27,12 @@ export async function staffBookedIssue(
       onHand: number,
     ) => Promise<void>;
   },
+  // UI-GAPS-1: how the review names the item, location and demand record.
+  names: { item: string; location: string; record: string } = {
+    item: 'Seal kit (PART-AX19)',
+    location: 'North depot (NORTH)',
+    record: 'Order 1',
+  },
 ): Promise<void> {
   const { entry, operationGateway, operationMediation } =
     await staffDocumentGateway(f, handle);
@@ -163,11 +169,11 @@ export async function staffBookedIssue(
       review.rows,
       [
         [
-          item,
-          f.locationId,
+          names.item,
+          names.location,
           String(quantity),
           'EA',
-          recordId,
+          names.record,
           'complete',
           'CAD ' + (issue ? '-' : '') + (cents / 100).toFixed(2),
           '0/1',

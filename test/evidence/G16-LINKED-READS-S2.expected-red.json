@@ -522,8 +522,8 @@
       "name": "rechecked-once-per-save",
       "claim": "The save re-check binds the final candidate once per save, not once per change before it, so a save's cost does not grow with the number of changes (round 2, item 1).",
       "file": "packages/customization/src/apply.ts",
-      "original": "      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });\n      previous.push(effectivePatch);",
-      "replacement": "      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });\n      recheckHeaderReads(authored);\n      previous.push(effectivePatch);",
+      "original": "          patchIndex: index,\n          ...memberOf(change, memberIndex),\n        });\n      previous.push(effectivePatch);",
+      "replacement": "          patchIndex: index,\n          ...memberOf(change, memberIndex),\n        });\n      recheckHeaderReads(authored);\n      previous.push(effectivePatch);",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },

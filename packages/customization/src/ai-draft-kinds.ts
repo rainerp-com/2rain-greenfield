@@ -2,6 +2,7 @@ import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
   ResourceBlockDraft,
@@ -350,7 +351,7 @@ export const DRAFTER_KINDS = {
   extendLifecycle: {
     input: member('extendLifecycle'),
     guidance:
-      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases.',
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking.',
   },
   requireApproval: {
     input: member('requireApproval'),
@@ -553,7 +554,7 @@ export const DRAFTER_KINDS = {
   saveLogicBlock: {
     input: member('saveLogicBlock'),
     guidance:
-      'A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version.',
+      "A calculation the platform has no setting for (special rates, minimum durations, customer discounts, a condition, proposed lines): declared inputs and outputs (integer, text, boolean, date, or rows of those columns; money is an integer in minor units, never a fraction), a plain-language description, a TypeScript body that is ONLY the statements inside `function compute(input: Input): Output { ... }` and returns the outputs, and one to sixteen examples (input -> expected output) that must pass. The body cannot use Date, Math.random, globalThis, Function, eval, Promise or any I/O; it can only return values. Saving the same logicBlockId again is its next version. A calculation that reads a value computed from the record's lines may not set a value the lines read, nor one a formula reads together with a linked record's value. It never reads the record's state. Once a document is issued or posted, a write whose calculation would change a value it was issued or posted from is refused.",
   },
   changeSet: {
     input: z.strictObject({
@@ -564,8 +565,11 @@ export const DRAFTER_KINDS = {
         )
         .min(2)
         .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+      // SHARED-RECORD-TYPE-1: the same "use an existing record type" choice
+      // the Customize screen sends; resolved before drafting.
+      reuse: RecordTypeReuseListSchema.optional(),
     }),
-    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets.`,
+    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets. When a record type the set adds already exists under the same label, propose reuse: use the existing record type (entity is its listed ID) or keep both under another label; the owner sees the mapping in the preview.`,
   },
 } as const satisfies Partial<Record<CustomizationPatchKind, DrafterKind>>;
 
@@ -916,6 +920,7 @@ export function drafterToolSchema(
               minItems: 2,
               maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
             },
+            reuse: sanitize(jsonSchema(RecordTypeReuseListSchema)),
           }
         : {}),
       ...(selection ? { selection: sanitize(jsonSchema(selection)) } : {}),

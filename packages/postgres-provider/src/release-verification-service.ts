@@ -2,6 +2,7 @@ import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { withoutEdges } from '../../canonical-model/src/linear-text.js';
 import type {
   CompiledDerivedField,
   CompiledResolvedValue,
@@ -138,8 +139,25 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  deadlockRetryNotice,
+  withTrustedRequestTransaction,
+} from './request-context.js';
 import { runThenCleanup } from './run-then-cleanup.js';
+import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
+import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
+import { fulfillmentBinding } from './fulfillment.js';
+import {
+  archiveInDependencyOrder,
+  cleanupReports,
+  cleanupWorkers,
+  serialVerificationCleanup,
+  verificationCleanupFault,
+  verificationCleanupOrder,
+  watchConnectionWaits,
+  type CleanupFacts,
+  type CleanupPool,
+} from './verification-cleanup-order.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 type ResultSetVersion =
@@ -333,12 +351,20 @@ export class PostgresReleaseVerificationService {
     private readonly writeInvariants: readonly ModuleWriteInvariantProvider[] = [],
   ) {}
 
-  async #executeAndPersist(
+  /**
+   * Runs the scenarios and returns the step that persists their evidence.
+   * Review H1 (PUBLISH-SPEED-3-CLEANUP): the caller runs that step only after
+   * the probe cleanup has succeeded, so a failed cleanup leaves no evidence a
+   * second approval could replay; and a second approval refuses by name while
+   * a probe record an earlier attempt created for this release is still live.
+   */
+  async #executeForPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
     executor: VerificationScenarioExecutor,
     view?: IssuedRequestRuntimeView,
-  ): Promise<DurableReleaseVerificationEvidence> {
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
+  ): Promise<() => Promise<DurableReleaseVerificationEvidence>> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
     assertUuid(command.releaseId, 'releaseId');
@@ -349,7 +375,8 @@ export class PostgresReleaseVerificationService {
       command.evidenceId,
       command.compiledRelease,
     );
-    if (existing) return existing;
+    if (existing) return () => Promise.resolve(existing);
+    await this.#refuseLiveProbeRecords(context, command);
 
     const workflowPool = binding.workflows
       ? this.workflowVerifierPool
@@ -395,6 +422,32 @@ export class PostgresReleaseVerificationService {
       );
     }
 
+    // STAFF-APPROVAL-MERGE-1 (BATCH-248A port): the staff worker's witness
+    // is written inside the persisting step, so only for a run whose probe
+    // cleanup succeeded and whose evidence is about to be stored. An existing
+    // evidence row returns above without calling it.
+    return async () => {
+      await beforePersist?.(executed);
+      return this.#persistEvidence(
+        context,
+        command,
+        binding,
+        executed,
+        workflows,
+      );
+    };
+  }
+
+  async #persistEvidence(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+    binding: ReleaseVerificationBinding,
+    executed: ExecutedVerificationResultSet,
+    workflows: Awaited<ReturnType<typeof verifyWorkflowDefinitions>> | null,
+  ): Promise<DurableReleaseVerificationEvidence> {
+    const workflowPool = binding.workflows
+      ? this.workflowVerifierPool
+      : undefined;
     const persist = async (client: PoolClient) => {
       if (workflowPool) await client.query('SET LOCAL ROLE north_star_runtime');
       const candidate = await client.query<{ content_hash: string }>(
@@ -439,6 +492,52 @@ export class PostgresReleaseVerificationService {
     return stored;
   }
 
+  /**
+   * Review H1: a record verification created for this candidate release
+   * (its first change document is written under the release id) whose last
+   * change document is not its archive is a probe row an earlier, failed
+   * attempt left live. It is reported by name and the approval refused;
+   * it is never admitted.
+   */
+  async #refuseLiveProbeRecords(
+    context: TrustedRequestContext,
+    command: ExecuteReleaseVerificationCommand,
+  ): Promise<void> {
+    const left = await withTrustedRequestTransaction(
+      this.pool,
+      context,
+      (client) =>
+        client.query<{ record_type: string; record_id: string }>(
+          `WITH created AS (
+             SELECT record_type, record_id
+               FROM platform.trust_business_change_documents
+              WHERE tenant_id = $1 AND environment_id = $2
+                AND release_id = $3 AND revision = 1),
+           last AS (
+             SELECT DISTINCT ON (d.record_type, d.record_id)
+                    d.record_type, d.record_id, d.changes
+               FROM platform.trust_business_change_documents d
+               JOIN created USING (record_type, record_id)
+              WHERE d.tenant_id = $1 AND d.environment_id = $2
+              ORDER BY d.record_type, d.record_id, d.revision DESC,
+                       d.recorded_at DESC)
+           SELECT record_type, record_id FROM last
+            WHERE NOT changes @> '[{"fieldId": "archiveStatus", "newState": {"state": "VALUE", "value": true}}]'::jsonb
+            ORDER BY record_type, record_id
+            LIMIT 21`,
+          [context.tenantId, context.environmentId, command.releaseId],
+        ),
+    );
+    if (!left.rows.length) return;
+    throw failure(
+      'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
+      `an earlier verification of this release left probe records live, so it cannot be approved again: ${left.rows
+        .slice(0, 20)
+        .map((row) => `${row.record_id} of ${row.record_type}`)
+        .join('; ')}${left.rows.length > 20 ? '; and more' : ''}`,
+    );
+  }
+
   #candidatePolicy(compiled: CompileSuccess): CurrentPolicyGateway {
     if (!compiled.normalizedDefinitionBytes)
       return new VerificationAllowPolicy();
@@ -462,6 +561,13 @@ export class PostgresReleaseVerificationService {
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): called with the
+     * executed result set after it conforms and before it is persisted, so
+     * the staff worker can record the digest it produced where the runtime
+     * login cannot write. Not called when evidence already exists.
+     */
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
@@ -482,6 +588,7 @@ export class PostgresReleaseVerificationService {
       snapshot,
       interpreter,
       actorIssuer,
+      beforePersist,
     );
   }
 
@@ -526,22 +633,26 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const binding = releaseVerificationBinding(command.compiledRelease);
-    return this.#executeSemanticCandidateWithExecutor(
+    const persist = await this.#executeSemanticCandidateWithExecutor(
       context,
       command,
       binding,
       executorProvider,
       actorIssuer,
       (executor, view) =>
-        this.#executeAndPersist(
+        this.#executeForPersist(
           context,
           command,
           (scenario) => executor.execute(scenario),
           view,
+          beforePersist,
         ),
     );
+    // Review H1: reached only once the probe cleanup has succeeded.
+    return persist();
   }
 
   async #executeSemanticCandidateWithExecutor<TResult>(
@@ -1652,6 +1763,25 @@ function assertFormulaScenarioCoverage(
   }
 }
 
+interface ObservedFixture {
+  record: VerificationRecord;
+  result: { positiveProbe: unknown; negativeProbe: unknown };
+  clear: Record<string, unknown>;
+}
+
+/** The catalog index key: entity and effect kind (or query type). */
+function effectKey(entityId: string, kind: string): string {
+  return `${entityId}\u0000${kind}`;
+}
+
+/** A record's identity for the cleanup's indexes: entity and record id. */
+function recordKey(record: {
+  readonly entityId: string;
+  readonly recordId: string;
+}): string {
+  return `${record.entityId}\u0000${record.recordId}`;
+}
+
 class SemanticVerificationExecutor {
   readonly #formulaFixtures = new Map<string, FormulaFixtures>();
   readonly #probeableUniqueFields = new Set<string>();
@@ -1665,22 +1795,32 @@ class SemanticVerificationExecutor {
   readonly #excludedFieldsByEntity = new Map<string, Set<string>>();
   readonly #operations: readonly VerificationOperationContract[];
   readonly #queries: readonly VerificationQueryContract[];
+  // A2: the catalog lookups, indexed once. Each keeps the first match in
+  // catalog order, as the linear searches did.
+  readonly #operationById = new Map<string, VerificationOperationContract>();
+  readonly #operationByEffect = new Map<
+    string,
+    VerificationOperationContract
+  >();
+  readonly #queryById = new Map<string, VerificationQueryContract>();
+  readonly #plainQueriesByEntity = new Map<
+    string,
+    VerificationQueryContract[]
+  >();
   readonly #relations: readonly VerificationRelationContract[];
   readonly #requiredLegalEntityScopeQueryIds: readonly string[];
   readonly #storageEntities: readonly StorageTargetPayloadV1['entities'][number][];
   readonly #fixtures = new Map<string, CoupledRecordWitness>();
-  readonly #observedFixtures = new Map<
-    string,
-    {
-      record: VerificationRecord;
-      result: { positiveProbe: unknown; negativeProbe: unknown };
-      clear: Record<string, unknown>;
-    }
-  >();
+  readonly #observedFixtures = new Map<string, ObservedFixture>();
   readonly #fixtureEntities = new Set<string>();
   readonly #coupledPlans = new Map<string, VerificationScenario>();
   readonly #sharedArrangements = new Map<string, VerificationRecord>();
   readonly #systemInputValues = new Map<string, Promise<string>>();
+  #fixtureIndex = new Map<string, ObservedFixture>();
+  #fixtureClears = 0;
+  readonly #storage: StorageTargetPayloadV1;
+  /** Each quantity entry's subject, unit, conversion and owner entities. */
+  readonly #quantityEntrySets: string[][] = [];
   #ordinal = 0;
 
   constructor(
@@ -1710,12 +1850,45 @@ class SemanticVerificationExecutor {
         queries: readonly VerificationQueryContract[];
       }
     ).queries;
+    for (const operation of this.#operations) {
+      if (!this.#operationById.has(operation.operationId))
+        this.#operationById.set(operation.operationId, operation);
+      if (operation.effect.kind === 'registeredCapabilityEffect') continue;
+      const key = effectKey(
+        operation.effect.entity.targetId,
+        operation.effect.kind,
+      );
+      if (!this.#operationByEffect.has(key))
+        this.#operationByEffect.set(key, operation);
+    }
+    for (const query of this.#queries) {
+      if (!this.#queryById.has(query.queryId))
+        this.#queryById.set(query.queryId, query);
+      if (query.readModel !== undefined) continue;
+      const key = effectKey(query.sourceEntityId, query.queryType);
+      const list = this.#plainQueriesByEntity.get(key);
+      if (list) list.push(query);
+      else this.#plainQueriesByEntity.set(key, [query]);
+    }
     const storage = compiledProjectionPayload<StorageTargetPayloadV1>(
       compiled,
       PROJECTION_FAMILY_IDS.storageTarget,
     );
     this.#relations = storage.relations;
     this.#storageEntities = storage.entities;
+    this.#storage = storage;
+    if (compiled.normalizedDefinitionBytes)
+      for (const entry of quantityEntries(
+        parseNormalizedApplicationPackageJson(
+          compiled.normalizedDefinitionBytes,
+        ),
+      ))
+        this.#quantityEntrySets.push([
+          entry.entityId,
+          entry.unit.entityId,
+          entry.conversion.entityId,
+          ...(entry.owner ? [entry.owner.entityId] : []),
+        ]);
     // Construct headers that their declared ranked tables can match, including
     // headers arranged separately by archive-restriction and relation probes.
     for (const operation of this.#operations) {
@@ -1783,6 +1956,16 @@ class SemanticVerificationExecutor {
           scenario.subjectId,
           scenario.witness as CoupledRecordWitness,
         );
+        // The witness names the subject, unit, conversion and owner too.
+        const witness = scenario.witness as CoupledRecordWitness;
+        this.#quantityEntrySets.push([
+          ...witness.defaults.flatMap((d) => [
+            d.entityId,
+            ...d.arrange.map((a) => a.entityId),
+          ]),
+          ...witness.prerequisites.map((p) => p.entityId),
+          witness.prerequisite.entityId,
+        ]);
       }
       if (scenario.kind === 'uniquenessFold')
         this.#probeableUniqueFields.add(scenario.subjectId);
@@ -1889,91 +2072,257 @@ class SemanticVerificationExecutor {
   }
 
   /**
-   * Archives every record verification created, newest first, reading each
-   * through its entity's first plain get that returns any live record by id
+   * Archives every record verification created, reading each through its
+   * entity's first plain get that returns any live record by id
    * (`returnsAnyLiveRecordById`). A record it cannot read -- no such get, or an
    * answer that is neither the record nor `not-found` -- is refused by name,
    * not skipped, once every record that can be read is archived.
+   *
+   * PUBLISH-SPEED-3-CLEANUP: records are archived in dependency order
+   * (`cleanupPlan`: children before parents along every compiled storage
+   * relation, strongly connected and guard-coupled entities as one group,
+   * newest first inside a group) on at most three workers. Each record takes
+   * exactly the serial steps (`#archiveProbeRecord`). Nothing is retried: the
+   * first refusal or timeout stops the hand-out, the archives in flight
+   * settle, and then it is thrown.
    */
   async archiveProbeRecords(): Promise<void> {
-    const unreadable: string[] = [];
-    for (const record of [...this.#createdRecords].reverse()) {
-      const get = this.#findQueryForEntity(
-        record.entityId,
-        'get',
-        returnsAnyLiveRecordById,
-      );
-      if (!get) {
-        unreadable.push(
-          `${record.recordId} of ${record.entityId}, which has no get that returns any live record by id`,
-        );
-        continue;
-      }
-      const current = await this.#invokeQuery(
-        get,
-        { recordId: record.recordId },
-        record,
-      );
-      // The get runs, so it finds a live record by id: `not-found` means a
-      // probe archived the record already, and nothing else does. Any other
-      // answer is no evidence of that.
-      if (
-        isRecord(current) &&
-        current.outcome === 'not-found' &&
-        Array.isArray(current.records) &&
-        current.records.length === 0
-      ) {
-        continue;
-      }
-      const row =
-        isRecord(current) &&
-        current.outcome === 'exact' &&
-        Array.isArray(current.records)
-          ? current.records.find(
-              (candidate) =>
-                isRecord(candidate) && candidate.recordId === record.recordId,
-            )
-          : null;
-      if (!isRecord(row) || !Number.isSafeInteger(row.revision)) {
-        unreadable.push(
-          `${record.recordId} of ${record.entityId} through ${get.queryId} (${queryAnswer(current)})`,
-        );
-        continue;
-      }
-      let revision = Number(row.revision);
-      const fixture = [...this.#observedFixtures.values()].find(
-        (f) =>
-          f.record.recordId === record.recordId &&
-          f.record.entityId === record.entityId,
-      );
-      if (fixture) {
-        const cleared = await this.#invokeEffect(
-          record.entityId,
-          'updateRecordEffect',
-          {
-            recordId: record.recordId,
-            expectedRevision: revision,
-            patch: fixture.clear,
-          },
-        );
-        if (cleared.outcome !== 'succeeded')
-          throw failure(
-            'VERIFICATION_FIXTURE_MISMATCH',
-            'Fixture cleanup failed',
+    const records = [...this.#createdRecords];
+    const entityIds = [
+      ...this.#storageEntities.map((entity) => entity.entityId),
+      ...records.map((record) => record.entityId),
+    ];
+    const order = verificationCleanupOrder(
+      {
+        entityIds,
+        relations: this.#relations,
+        surfacePayload: this.view.projections.surface.payload,
+        masterEntityId:
+          this.#storageEntities.find(
+            (entity) => entity.legalEntityMaster !== undefined,
+          )?.entityId ?? null,
+        companyEntityIds: this.#storageEntities
+          .filter((entity) => Boolean(entity.legalEntity))
+          .map((entity) => entity.entityId),
+        quantityEntries: this.#quantityEntrySets,
+        fixtureEntityIds: [...this.#observedFixtures.values()].map(
+          (fixture) => fixture.record.entityId,
+        ),
+        stockHolds: this.#stockHolds(),
+        totalled: this.#totalledHeaders(),
+      },
+      serialVerificationCleanup.getStore() === true,
+    );
+    const workers =
+      order.serialReason === null
+        ? cleanupWorkers(this.pool as unknown as CleanupPool, order.nested)
+        : 1;
+    // A2: the fixture each record clears, indexed once (the first observed
+    // fixture of the record, as the linear search found it).
+    this.#fixtureIndex = new Map();
+    for (const fixture of this.#observedFixtures.values()) {
+      const key = recordKey(fixture.record);
+      if (!this.#fixtureIndex.has(key)) this.#fixtureIndex.set(key, fixture);
+    }
+    this.#fixtureClears = 0;
+    const unreadable: { at: number; reason: string }[] = [];
+    let at = records.length;
+    const slots = new Map<VerificationRecord, number[]>();
+    for (const record of [...records].reverse()) {
+      at--;
+      const seen = slots.get(record);
+      if (seen) seen.push(at);
+      else slots.set(record, [at]);
+    }
+    const fault = verificationCleanupFault.getStore();
+    const watch = watchConnectionWaits(this.pool as unknown as CleanupPool);
+    let archived = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let deadlockRetries = 0;
+    try {
+      await deadlockRetryNotice.run(
+        (error) => {
+          deadlockRetries++;
+          console.warn(
+            `VERIFICATION_CLEANUP_DEADLOCK_RETRY: an archive was a deadlock victim and its whole transaction was retried once with the same idempotency key (${error.message})`,
           );
-        revision++;
-      }
-      await this.#invokeEffect(record.entityId, 'archiveRecordEffect', {
-        expectedRevision: revision,
-        recordId: record.recordId,
-      });
+        },
+        () =>
+          archiveInDependencyOrder(
+            records,
+            order.plan,
+            workers,
+            async (record) => {
+              inFlight++;
+              maxInFlight = Math.max(maxInFlight, inFlight);
+              try {
+                fault?.(archived);
+                const reason = await Promise.race([
+                  this.#archiveProbeRecord(record),
+                  watch.wait,
+                ]);
+                const slot = slots.get(record)!.shift()!;
+                if (reason !== null) unreadable.push({ at: slot, reason });
+                archived++;
+              } finally {
+                inFlight--;
+              }
+            },
+          ),
+      );
+    } finally {
+      watch.stop();
+      cleanupReports.getStore()?.push(
+        Object.freeze({
+          serialReason: order.serialReason,
+          groups: order.plan.groups.length,
+          workers,
+          created: records.length,
+          archived,
+          fixtureClears: this.#fixtureClears,
+          maxInFlight,
+          deadlockRetries,
+        }),
+      );
     }
     if (unreadable.length > 0) {
+      // Newest first, as the serial cleanup named them.
+      unreadable.sort((a, b) => b.at - a.at);
       throw failure(
         'VERIFICATION_PROBE_RECORD_UNREADABLE',
-        `verification could not read its probe records to archive them: ${unreadable.join('; ')}`,
+        `verification could not read its probe records to archive them: ${unreadable.map((entry) => entry.reason).join('; ')}`,
       );
     }
+    // Review M4: every record verification created went through the archive.
+    if (archived !== records.length)
+      throw failure(
+        'VERIFICATION_CLEANUP_INCOMPLETE',
+        `verification archived ${archived} of the ${records.length} probe records it created`,
+      );
+  }
+
+  /** Each stock-holding binding's host, line and reservation entity. */
+  #stockHolds(): CleanupFacts['stockHolds'] {
+    const holding = lineStockBindings(this.view.projections.operation.payload)
+      .map(({ binding }) => binding)
+      .filter((binding) => binding.host.hold !== undefined);
+    if (!holding.length) return [];
+    let reservation: string | null = null;
+    try {
+      reservation =
+        fulfillmentBinding(this.#storage)?.reservation.entityId ?? null;
+    } catch {
+      reservation = null;
+    }
+    return holding.map((binding) => ({
+      host: binding.host.entity,
+      line: binding.host.lineEntity,
+      reservation,
+    }));
+  }
+
+  /** Each line entity's totalled header entities (`lockTotalledParents`). */
+  #totalledHeaders(): CleanupFacts['totalled'] {
+    const byLine = new Map<string, Set<string> | null>();
+    for (const operation of this.#operations) {
+      if (operation.effect.kind === 'registeredCapabilityEffect') continue;
+      const totalled = (
+        operation.inputContract as
+          | { totalledRelations?: readonly { relationId?: unknown }[] }
+          | undefined
+      )?.totalledRelations;
+      if (!totalled?.length) continue;
+      const line = operation.effect.entity.targetId;
+      let headers: Set<string> | null = byLine.has(line)
+        ? byLine.get(line)!
+        : new Set<string>();
+      for (const { relationId } of totalled) {
+        const relation = this.#relations.find(
+          (candidate) =>
+            candidate.relationId === relationId &&
+            candidate.sourceEntityId === line,
+        );
+        if (!relation) headers = null;
+        else headers?.add(relation.targetEntityId);
+      }
+      byLine.set(line, headers);
+    }
+    return [...byLine].map(([lineEntityId, headers]) => ({
+      lineEntityId,
+      headerEntityIds: headers ? [...headers].sort() : null,
+    }));
+  }
+
+  /**
+   * One probe record's cleanup, the serial steps unchanged: the readability
+   * get, the fixture clear, the audited archive. Returns why the record could
+   * not be read, or null once it is archived (or a probe already archived it).
+   */
+  async #archiveProbeRecord(
+    record: VerificationRecord,
+  ): Promise<string | null> {
+    const get = this.#findQueryForEntity(
+      record.entityId,
+      'get',
+      returnsAnyLiveRecordById,
+    );
+    if (!get) {
+      return `${record.recordId} of ${record.entityId}, which has no get that returns any live record by id`;
+    }
+    const current = await this.#invokeQuery(
+      get,
+      { recordId: record.recordId },
+      record,
+    );
+    // The get runs, so it finds a live record by id: `not-found` means a
+    // probe archived the record already, and nothing else does. Any other
+    // answer is no evidence of that.
+    if (
+      isRecord(current) &&
+      current.outcome === 'not-found' &&
+      Array.isArray(current.records) &&
+      current.records.length === 0
+    ) {
+      return null;
+    }
+    const row =
+      isRecord(current) &&
+      current.outcome === 'exact' &&
+      Array.isArray(current.records)
+        ? current.records.find(
+            (candidate) =>
+              isRecord(candidate) && candidate.recordId === record.recordId,
+          )
+        : null;
+    if (!isRecord(row) || !Number.isSafeInteger(row.revision)) {
+      return `${record.recordId} of ${record.entityId} through ${get.queryId} (${queryAnswer(current)})`;
+    }
+    let revision = Number(row.revision);
+    const fixture = this.#fixtureIndex.get(recordKey(record));
+    if (fixture) {
+      const cleared = await this.#invokeEffect(
+        record.entityId,
+        'updateRecordEffect',
+        {
+          recordId: record.recordId,
+          expectedRevision: revision,
+          patch: fixture.clear,
+        },
+      );
+      if (cleared.outcome !== 'succeeded')
+        throw failure(
+          'VERIFICATION_FIXTURE_MISMATCH',
+          'Fixture cleanup failed',
+        );
+      this.#fixtureClears++;
+      revision++;
+    }
+    await this.#invokeEffect(record.entityId, 'archiveRecordEffect', {
+      expectedRevision: revision,
+      recordId: record.recordId,
+    });
+    return null;
   }
 
   async #declaredEvidence(scenario: VerificationScenario, token: string) {
@@ -3683,11 +4032,8 @@ class SemanticVerificationExecutor {
     effectKind: string,
     input: Record<string, unknown>,
   ) {
-    const operation = this.#operations.find(
-      (candidate) =>
-        candidate.effect.kind !== 'registeredCapabilityEffect' &&
-        candidate.effect.entity.targetId === entityId &&
-        candidate.effect.kind === effectKind,
+    const operation = this.#operationByEffect.get(
+      effectKey(entityId, effectKind),
     );
     if (!operation) {
       throw failure(
@@ -3905,11 +4251,8 @@ class SemanticVerificationExecutor {
   }
 
   #createOperation(entityId: string): VerificationOperationContract {
-    const operation = this.#operations.find(
-      (candidate) =>
-        candidate.effect.kind !== 'registeredCapabilityEffect' &&
-        candidate.effect.entity.targetId === entityId &&
-        candidate.effect.kind === 'createRecordEffect',
+    const operation = this.#operationByEffect.get(
+      effectKey(entityId, 'createRecordEffect'),
     );
     if (!operation) {
       throw failure(
@@ -3921,9 +4264,7 @@ class SemanticVerificationExecutor {
   }
 
   #requiredOperation(operationId: string): VerificationOperationContract {
-    const operation = this.#operations.find(
-      (candidate) => candidate.operationId === operationId,
-    );
+    const operation = this.#operationById.get(operationId);
     if (!operation) {
       throw failure(
         'VERIFICATION_OPERATION_MISSING',
@@ -3962,9 +4303,7 @@ class SemanticVerificationExecutor {
   }
 
   #requiredQuery(queryId: string): VerificationQueryContract {
-    const query = this.#queries.find(
-      (candidate) => candidate.queryId === queryId,
-    );
+    const query = this.#queryById.get(queryId);
     if (!query) {
       throw failure(
         'VERIFICATION_QUERY_MISSING',
@@ -4005,13 +4344,9 @@ class SemanticVerificationExecutor {
     // query of the same type, such as an order read with its totals, presents
     // the same records; it sorts wherever its id falls and is never the read.
     // Nor is a query `admits` refuses, wherever it sorts.
-    return this.#queries.find(
-      (candidate) =>
-        candidate.sourceEntityId === entityId &&
-        admits(candidate) &&
-        candidate.queryType === queryType &&
-        candidate.readModel === undefined,
-    );
+    return this.#plainQueriesByEntity
+      .get(effectKey(entityId, queryType))
+      ?.find((candidate) => admits(candidate));
   }
 
   #token(label: string): string {
@@ -4376,7 +4711,7 @@ function booleanPredicateValue(
 ): boolean | null {
   const normalizedTerms = predicate
     .split(/\s+AND\s+/iu)
-    .map((term) => term.trim().replace(/^\(+|\)+$/gu, ''));
+    .map((term) => withoutEdges(term.trim(), '(', ')'));
   const fieldTerm = normalizedTerms.find(
     (term) =>
       term.split(/\s+/u)[0]?.toLowerCase() === physicalColumnName.toLowerCase(),

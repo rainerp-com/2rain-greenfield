@@ -112,11 +112,11 @@
       "original": "        .filter((m) => m.cancels)\n",
       "replacement": "        .filter((m) => m.cancels && Date.now() < 0)\n",
       "test": {
-        "files": ["test/postgres/move-kind.test.ts"]
+        "files": ["test/postgres/move-kind-marked.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/move-kind.test.ts",
+          "file": "test/postgres/move-kind-marked.test.ts",
           "name": "marked: an approved Withdraw releases although Revive leads back to Parts used, and only Revive holds again",
           "expected": "'3'"
         }

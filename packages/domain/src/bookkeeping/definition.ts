@@ -17,6 +17,10 @@ import {
   bookkeepingRecognitionIds,
 } from './recognition.js';
 import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
+import {
+  FIXED_ASSET_CAPABILITY_IDS,
+  bookkeepingFixedAssetIds,
+} from './fixed-assets.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -124,6 +128,7 @@ export function bookkeepingModuleDefinition(
   const intercompanyIds = bookkeepingIntercompanyIds(namespace);
   const recognitionIds = bookkeepingRecognitionIds(namespace);
   const bankIds = bookkeepingBankIds(namespace);
+  const fixedAssetIds = bookkeepingFixedAssetIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -178,6 +183,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
         LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
         ...Object.values(BANK_CAPABILITY_IDS),
+        ...Object.values(FIXED_ASSET_CAPABILITY_IDS),
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -285,6 +291,15 @@ export function bookkeepingModuleDefinition(
           op.permissionId,
         ),
       ),
+      // FIXED-ASSETS-WIRING-1: the fixed-asset register, three permissions.
+      ...fixedAssetIds.operations.map((op) =>
+        ledgerOperation(
+          op.operationId,
+          op.label,
+          op.capabilityId,
+          op.permissionId,
+        ),
+      ),
       ...draft.operations,
     ],
     package: {
@@ -322,6 +337,9 @@ export function bookkeepingModuleDefinition(
       ),
       ledgerPermission(recognitionIds.permissionId, 'Recognize revenue'),
       ...bankIds.permissions.map((p) =>
+        ledgerPermission(p.permissionId, p.label),
+      ),
+      ...fixedAssetIds.permissions.map((p) =>
         ledgerPermission(p.permissionId, p.label),
       ),
       ...draft.permissions,

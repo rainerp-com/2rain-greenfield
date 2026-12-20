@@ -11,6 +11,8 @@
  * existing move) and compile requires it there (`lineStock.cancelKeepsHold`).
  */
 import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
   lineStockApprovedMoves,
   lineStockCancellingMoves,
   lineStockDeclineMoves,
@@ -18,6 +20,12 @@ import {
   lineStockUnheldTakePath,
   lineStockWaitingStates,
 } from '../../../canonical-model/src/line-stock.js';
+import {
+  CANCEL_EFFECT_SENTENCES,
+  customerDecisionBookingRefusal,
+} from '../../../canonical-model/src/cancel-effects.js';
+import { bookingStateLimit } from '../../../canonical-model/src/booking.js';
+import { cancelledOnlyStates } from '../booking-states.js';
 import { type Json, list } from './shared.js';
 
 /** The labels that read like a cancellation, for a suggestion only. */
@@ -35,8 +43,7 @@ export function looksLikeCancellation(label: string): boolean {
 
 export const MOVE_KIND_SENTENCES = Object.freeze({
   /** The one sentence the Customize checkbox explains itself with. */
-  cancels:
-    'A move that cancels the record means its work will not go ahead: stock the record holds is released on this move, even if a later move can reopen it, and declining a request for it never releases anything.',
+  cancels: `A move that cancels the record means its work will not go ahead: stock the record holds is released on this move, even if a later move can reopen it, and declining a request for it never releases anything. ${CANCEL_EFFECT_SENTENCES.bookings} ${CANCEL_EFFECT_SENTENCES.notYet}`,
   suggest: (move: string) =>
     `${move} reads like a cancellation. If its work will not go ahead, tick “This move cancels the record”; it is not set for you.`,
   noAction: (move: string) =>
@@ -67,6 +74,13 @@ export const MOVE_KIND_SENTENCES = Object.freeze({
     after: readonly string[],
   ) =>
     `Marking ${move} as cancelling makes it release the held stock, and then the way ${way.join(' → ')} reaches ${step}, where Take works, with nothing held. ${after.length ? `${after.join(' or ')} would have to hold stock for that` : 'A move after it would have to hold stock for that'}, and the moves an existing hold names cannot be changed yet, so ${move} cannot be marked as cancelling for now; leave it unmarked.`,
+  /**
+   * CANCEL-EFFECTS-1 (ruling 6): a role's state limit already names a state
+   * only cancelling moves would reach; a booking there would belong to a
+   * cancelled record.
+   */
+  limitNamesCancelled: (role: string, owner: string, state: string) =>
+    `${role} may be booked while a ${owner} is ${state}, which only a move that cancels the ${owner} would then reach. Take ${state} out of ${role}'s booking states first, then mark the move.`,
   // Rule B(i): the way, by move labels, that reaches a take step unheld.
   unheldTake: (step: string, way: readonly string[]) =>
     `${way.length ? `On the way ${way.join(' → ')}` : 'From the start'}, the record reaches ${step}, where Take works, with nothing held. Name a move on that way, after its last release, as a move that holds stock, or stop releasing on it.`,
@@ -229,6 +243,87 @@ export function rederiveHoldsForMeanings(
       releaseMoves,
       takeStates,
     );
+  }
+  return null;
+}
+
+/**
+ * CANCEL-EFFECTS-1 (rulings 4 and 6): what keeps the moves of `entityId`
+ * from meaning what they now say, once the meanings are applied: a booking
+ * role whose state limit names a state that only cancelling moves reach, or
+ * a customer decide link on a move that now cancels while the record type
+ * has booking roles or a stock hold (BATCH-247: a cancelling move always
+ * releases the hold, HOLD-WRITERS-1's rule keeps such a move to staff).
+ * Apply refuses with the sentence; the form's draft reads the same answer
+ * before the owner reviews it.
+ */
+export function cancelMarkProblem(
+  authored: Json,
+  entityId: string,
+): string | null {
+  const machine = list(authored, 'stateMachines').find(
+    (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
+  );
+  if (!machine) return null;
+  const only = cancelledOnlyStates(machine);
+  const owner = String(
+    list(authored, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+  const stateLabel = (id: string) =>
+    String(
+      (machine.states as Json[]).find((st) => st.stateId === id)?.label ?? id,
+    );
+  for (const op of list(authored, 'operations')) {
+    const b = op.booking as Json | undefined;
+    if (
+      op.lifecycle === 'retired' ||
+      b?.operation !== 'hold' ||
+      b.ownerEntity !== entityId
+    )
+      continue;
+    const named = bookingStateLimit(op.precondition ?? true)?.states.find(
+      (state) => only.has(state),
+    );
+    if (named !== undefined)
+      return MOVE_KIND_SENTENCES.limitNamesCancelled(
+        String(op.label ?? b.slotId).replace(/^Hold /u, ''),
+        owner,
+        stateLabel(named),
+      );
+  }
+  const operations = list(authored, 'operations');
+  const cancelling = lineStockCancellingMoves(machine, operations);
+  // The form asks before apply has put the move among the release moves.
+  const held = operations.some((op) => {
+    const host = (op.lineStock as Json | undefined)?.host as Json | undefined;
+    return (
+      op.lifecycle !== 'retired' &&
+      host?.entity === entityId &&
+      host.hold !== undefined
+    );
+  });
+  const links = Array.isArray(authored.customerLinks)
+    ? (authored.customerLinks as Json[])
+    : [];
+  for (const link of links) {
+    const purpose = link.purpose as Json | undefined;
+    if (link.entityId !== entityId || purpose?.kind !== 'decide') continue;
+    const moves = [
+      String(purpose.approveOperationId),
+      String(purpose.declineOperationId),
+    ];
+    if (
+      moves.some(
+        (m) =>
+          cancelling.includes(m) &&
+          (held ||
+            customerDecisionStaffOnly(authored, entityId, m) === 'stock'),
+      )
+    )
+      return CUSTOMER_DECISION_STOCK_REFUSAL;
+    const refused = customerDecisionBookingRefusal(authored, entityId, moves);
+    if (refused) return refused;
   }
   return null;
 }

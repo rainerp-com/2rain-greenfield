@@ -39,6 +39,7 @@ import {
   composeBusinesses,
   installableRelease,
   publishBatches,
+  publishSets,
 } from './combined-business.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -61,6 +62,21 @@ export function combinedBatches(): readonly CustomizationPatch[] {
   return memo.batches;
 }
 
+let setsMemo: readonly CustomizationPatch[] | undefined;
+/**
+ * PUBLISH-SET-1: the same chain packed under the shared member cap (100):
+ * three reviewed sets instead of fifteen changes.
+ */
+export function combinedSets(): readonly CustomizationPatch[] {
+  setsMemo ??= publishSets(composeBusinesses(createChainApplier()).chain);
+  return setsMemo;
+}
+
+/** Which packing a shard publishes: the fifteen-step chain or the sets. */
+export type Packing = 'fifteen' | 'sets';
+const packed = (packing: Packing) =>
+  packing === 'sets' ? combinedSets() : combinedBatches();
+
 /** One published batch: its total, and draft and approve-plus-activate. */
 export interface PublishedBatch {
   readonly batch: number;
@@ -76,6 +92,8 @@ export interface CombinedWorld {
   readonly databaseUrl: string;
   /** Milliseconds per published batch, for the record. */
   readonly published: readonly PublishedBatch[];
+  /** PUBLISH-SET-1: each published batch's draft outcome, in order. */
+  readonly drafts: readonly Record<string, unknown>[];
 }
 
 /**
@@ -86,10 +104,14 @@ export async function withCombinedBusiness(
   label: string,
   range: { readonly from: number; readonly to: number },
   run: (w: CombinedWorld) => Promise<void>,
+  packing: Packing = 'fifteen',
 ) {
-  const batches = combinedBatches();
+  const began = performance.now();
+  const batches = packed(packing);
   assert.ok(range.to <= batches.length && range.from <= range.to);
-  const setup: Record<string, number> = { compose: memo!.ms };
+  const setup: Record<string, number> = {
+    compose: memo?.ms ?? Math.round(performance.now() - began),
+  };
   let mark = performance.now();
   const lap = (phase: string) => {
     const now = performance.now();
@@ -124,6 +146,7 @@ export async function withCombinedBusiness(
       console.log(`${label} setup`, JSON.stringify(setup));
       try {
         const published: PublishedBatch[] = [];
+        const drafts: Record<string, unknown>[] = [];
         for (let batch = range.from; batch < range.to; batch++) {
           const began = performance.now();
           const drafted = await opened.service.draft(
@@ -136,6 +159,7 @@ export async function withCombinedBusiness(
             `batch ${String(batch)}: ${JSON.stringify(drafted).slice(0, 800)}`,
           );
           const draftedAt = performance.now();
+          drafts.push(drafted as unknown as Record<string, unknown>);
           const patchId = (drafted as { patchId: string }).patchId;
           await opened.service.approve(patchId);
           const activated = await opened.service.activate(patchId);
@@ -165,6 +189,7 @@ export async function withCombinedBusiness(
           database,
           databaseUrl,
           published,
+          drafts,
         });
       } finally {
         await opened.close();
@@ -176,11 +201,15 @@ export async function withCombinedBusiness(
 }
 
 /** Entity ids the batches [from, to) add to the application. */
-export function entitiesAddedBy(from: number, to: number): string[] {
+export function entitiesAddedBy(
+  from: number,
+  to: number,
+  packing: Packing = 'fifteen',
+): string[] {
   const ids = (n: number) => {
     const applied = applyCustomizationPatches(
       base,
-      combinedBatches().slice(0, n),
+      packed(packing).slice(0, n),
     );
     assert.equal(applied.status, 'applied');
     return new Set(
@@ -212,20 +241,28 @@ export async function publishShard(
   label: string,
   from: number,
   to: number,
+  packing: Packing = 'fifteen',
+  check?: (w: CombinedWorld) => void | Promise<void>,
 ): Promise<void> {
-  const added = entitiesAddedBy(from, to);
+  const added = entitiesAddedBy(from, to, packing);
   assert.ok(added.length > 0);
-  await withCombinedBusiness(label, { from, to }, async (w) => {
-    assert.deepEqual(
-      w.published.map((p) => p.batch),
-      Array.from({ length: to - from }, (_, i) => from + i),
-    );
-    const live = await activeOperations(w);
-    const missing = added.filter(
-      (entity) =>
-        !live.has(entity.replace(':entity.', ':operation.') + '_create'),
-    );
-    assert.deepEqual(missing, [], 'record types without a live create');
-    console.log(`${label} published`, JSON.stringify(w.published));
-  });
+  await withCombinedBusiness(
+    label,
+    { from, to },
+    async (w) => {
+      assert.deepEqual(
+        w.published.map((p) => p.batch),
+        Array.from({ length: to - from }, (_, i) => from + i),
+      );
+      const live = await activeOperations(w);
+      const missing = added.filter(
+        (entity) =>
+          !live.has(entity.replace(':entity.', ':operation.') + '_create'),
+      );
+      assert.deepEqual(missing, [], 'record types without a live create');
+      console.log(`${label} published`, JSON.stringify(w.published));
+      await check?.(w);
+    },
+    packing,
+  );
 }

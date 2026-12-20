@@ -8,7 +8,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   assertTrustedRequestContext,
 } from '@north-star/runtime';
-import { Client, type Pool, type PoolClient } from 'pg';
+import { Client, type Pool, type PoolClient, type QueryResultRow } from 'pg';
 
 import type { TrustedRequestContext } from '@north-star/runtime';
 
@@ -86,9 +86,19 @@ export async function withIdempotentTransaction<T>(
         ? error.providerMetadata.sqlstate
         : 'code' in error && error.code;
     if (state !== '40P01') throw error;
+    deadlockRetryNotice.getStore()?.(error);
   }
   return withTrustedRequestTransaction(pool, context, run);
 }
+
+/**
+ * PUBLISH-SPEED-3-CLEANUP (review M1): told of each deadlock retry above, so
+ * a caller that runs writes concurrently (release verification cleanup) can
+ * log and count it. It observes only; the retry is unchanged.
+ */
+export const deadlockRetryNotice = new AsyncLocalStorage<
+  (error: Error) => void
+>();
 
 /** Only the separately provisioned verifier process has this login. */
 export async function withActivationVerifierTransaction<T>(
@@ -986,6 +996,31 @@ export async function recordStaffCustomizationProposal(
     [context.tenantId, context.environmentId, session.digest, proposal],
   );
   return rows[0]!.patch_id;
+}
+
+/**
+ * STAFF-DRAFTS-1: call one of the session-bound review functions with the
+ * private session binding. The database derives the person from it; null
+ * identifies a context issued outside staff request entry.
+ */
+export async function callStaffReviewFunction<R extends QueryResultRow>(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call:
+    | 'staff_request_customize_review'
+    | 'staff_review_request_status'
+    | 'staff_withdraw_review_request'
+    | 'staff_role_holder_losses',
+  args: readonly unknown[],
+): Promise<R[] | null> {
+  const session = staffSessions.get(context);
+  if (!session) return null;
+  const placeholders = args.map((_, index) => '$' + (index + 4)).join(',');
+  const { rows } = await client.query<R>(
+    `SELECT * FROM platform.${call}($1,$2,$3${placeholders ? ',' + placeholders : ''})`,
+    [context.tenantId, context.environmentId, session.digest, ...args],
+  );
+  return rows;
 }
 
 export async function setTrustedIdentity(

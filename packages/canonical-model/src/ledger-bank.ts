@@ -23,7 +23,7 @@ export const BANK_STEPS: readonly BankStep[] = Object.freeze(
 
 /**
  * The page's text arguments made into the ledger's arguments: optional empty
- * inputs dropped, the receipt, match and outstanding-item lists and
+ * inputs (empty text or null) dropped, the receipt, match and outstanding-item lists and
  * statement line numbers parsed, the statement CSV read (amounts stay decimal text). Returns a
  * refusal reason instead of throwing. Values the ledger resolves (account
  * codes, entry numbers, decimal amounts) pass through unchanged.
@@ -36,8 +36,13 @@ export function bankArgumentsFromPage(
   | { readonly arguments: Record<string, unknown> }
   | { readonly refusal: string } {
   const out: Record<string, unknown> = {};
+  // ACCOUNTING-WIRING-1: the company page sends an optional input left empty
+  // as null (not ''); before this, an empty optional currency reached the
+  // ledger as null and every step named by bank account was refused
+  // `ledger.invalidOperation` from the page.
   for (const [key, value] of Object.entries(args))
-    if (!(typeof value === 'string' && value.trim() === '')) out[key] = value;
+    if (!(value === null || (typeof value === 'string' && value.trim() === '')))
+      out[key] = value;
   const line = (text: string) => {
     const match = /^(\d{1,18})(?::(\d{1,9}))?$/u.exec(text.trim());
     return match
@@ -56,6 +61,9 @@ export function bankArgumentsFromPage(
         return { refusal: 'bank.receiptsInvalid' };
       out.receipts = parsed;
     }
+    // ACCOUNTING-WIRING-2 (1b): which page of items the review shows; never
+    // the ledger's.
+    if (step === 'complete') delete out.reviewPage;
     if (step === 'complete' && typeof out.outstanding === 'string') {
       const parsed = list(out.outstanding).map(line);
       if (parsed.some((p) => p === null))

@@ -36,6 +36,8 @@ pilot	add	north_star_activation_verifier	platform.tenant_releases	SELECT	*	Verif
 pilot	add	north_star_activation_verifier	platform.transition_preparation_receipts	SELECT	*	Verifier reads the scoped release kernel and immutable evidence
 pilot	remove	north_star_runtime	platform.active_release_pointers	UPDATE	*	Pilot decision writes belong to the verifier
 pilot	remove	north_star_runtime	platform.customization_patches	INSERT	*	Pilot authoring uses staff_propose_customization
+pilot	remove	north_star_runtime	platform.release_activation_preparations	INSERT	*	Only the staff worker inserts a review, through staff_insert_review_preparation (STAFF-DRAFTS-1 R1)
+pilot	remove	north_star_runtime	platform.transition_preparation_receipts	INSERT	*	Only the staff worker inserts a review receipt, through staff_insert_review_preparation (STAFF-DRAFTS-1 R1)
 pilot	remove	north_star_runtime	platform.release_activation_attempt_outcomes	INSERT	*	Pilot decision writes belong to the verifier
 pilot	remove	north_star_runtime	platform.release_activation_attempts	INSERT	*	Pilot decision writes belong to the verifier
 pilot	remove	north_star_runtime	platform.release_activation_history	INSERT	*	Pilot decision writes belong to the verifier

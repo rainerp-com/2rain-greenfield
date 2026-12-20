@@ -857,7 +857,7 @@ for (const profile of [
     // One-property admission neighbour: only the newline becomes a space.
     await updateOptionalNotes(multiline, 'After multiline preservation', true);
     await updateOptionalNotes(
-      multiline.replace('\n', ' '),
+      multiline.replaceAll('\n', ' '),
       'After one-line admission',
       false,
     );

@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "SOLE-OWNER-APPROVAL-1",
+  "entries": [
+    {
+      "name": "sole-owner-seat",
+      "claim": "Rule 1, owner seat: an author who does not hold this tenant's owner seat never approves their own design, even alone (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "  IF (platform.staff_has_role(t,e,p,'staff-owner') AND NOT platform.is_ai_employee(t,e,p)",
+      "replacement": "  IF (NOT platform.is_ai_employee(t,e,p)",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "an author who is not the owner approved their own design alone"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-nobody-else",
+      "claim": "Rule 1, nobody else: with one enrolled approver the owner is refused their own design and it waits for that person (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    AND north_star_internal.staff_design_approvers(t,e,p,target) = 0) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "    ) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "the owner with an enrolled approver reviewed their own design"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-verifier-recheck",
+      "claim": "Rule 2: the verifier asks again in the transaction that records the approval; a press a second approver overtook is refused for good, never recorded (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    facts := north_star_internal.staff_decision_terms(t,e,proof.principal_id,proof.company_id,proof.decision_kind,proof.target_ids,proof.outcome);",
+      "replacement": "    facts := proof.terms;",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "a press a second approver overtook was not refused for good"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-row-recheck",
+      "claim": "Rule 2: the approval row itself re-asks the sole-owner question under the approver lock; a copy of an own approval once another person could approve is refused (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    OR north_star_internal.staff_sole_owner(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id) IS NULL\n",
+      "replacement": "    OR false\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "the approval row did not recheck the sole owner"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-recorded-reason",
+      "claim": "Rule 6: the release history records the own approval for ever with its reason, the number of approvers, the author and the proof (missing audit row).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    'draftedBy',granted->>'draftedBy','departures',coalesce(granted->'departures','[]'::jsonb),\n    'author',NEW.approving_human_id,'proof',NEW.staff_proof_id);",
+      "replacement": "    'draftedBy',granted->>'draftedBy');",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "the release history does not record the own approval and its reason"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-no-upgrade",
+      "claim": "Rule 4: a platform upgrade replaying the sole owner's own patches is still refused to them (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    IF kind='customize' AND company IS NULL AND item->>'upgrade' IS NULL\n",
+      "replacement": "    IF kind='customize' AND company IS NULL\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "a sole owner was offered a platform upgrade of their own patches"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-own-patches-only",
+      "claim": "Rule 1: only the owner's own design: a release carrying a patch someone else authored is never the owner's to approve as their own (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "      AND NOT EXISTS (SELECT FROM jsonb_array_elements(item->'patches') patch WHERE patch->>'author' IS DISTINCT FROM p::text)",
+      "replacement": "      AND true",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "a sole owner approved a patch someone else authored"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-recovery-counts",
+      "claim": "Ruling 3 (review M1, owner question 2): a person who could approve and is re-enrolling a lost passkey still counts as the second person, so the owner is refused their own design (release approved that should be refused).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "        AND (a.status='active' OR (a.status='pending' AND (",
+      "replacement": "        AND (a.status='active' OR (false AND (",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "a person re-enrolling a lost passkey did not count as the second person"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-departures-named",
+      "claim": "Ruling 4 (review M1): the own approval names every person who could approve and was removed, deactivated or sent to recovery in the last 30 days, with who did it and when (missing audit row).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    'departures',north_star_internal.staff_approver_departures(t,e,p)); END",
+      "replacement": "    'departures','[]'::jsonb); END",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "sole owner may approve"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver",
+          "expected": "the own approval does not name a person removed as approver"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-history-shown",
+      "claim": "Ruling 5 (review L5, owner question 3): the drafting screens, Customize in the staff deployment, tell everybody who may open them which changes were approved by their own author (missing audit row).",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "        AND approval.staff_own_approval IS NOT NULL\n",
+      "replacement": "        AND false\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
+        "namePattern": "blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-approval.test.ts",
+          "name": "a blank company with one person: draft, send, review and approve alone on the served pages, and the worker makes it live",
+          "expected": "the Customize history does not say the change was self-approved"
+        }
+      ]
+    },
+    {
+      "name": "publisher-own-approval-record",
+      "claim": "Review M3: the publishing service accepts an approval by the change's own author only when the row carries the database's own-approval record; a forged author-approved row without it never goes live (release activated that should be refused).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "(a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL",
+      "replacement": "(true AND a.customization_upgrade_id IS NULL",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "author-approved change went live"
+        }
+      ]
+    }
+  ]
+}
