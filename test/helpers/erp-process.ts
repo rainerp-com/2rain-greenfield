@@ -8,7 +8,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 export interface ErpProcess {
   readonly baseUrl: string;
@@ -22,7 +22,12 @@ export async function startErpProcess(
 ): Promise<ErpProcess> {
   const child = spawn(
     process.execPath,
-    ['--import', 'tsx', fileURLToPath(import.meta.url), '--serve-erp-process'],
+    [
+      '--import',
+      'tsx',
+      join(__dirname, 'erp-process.ts'),
+      '--serve-erp-process',
+    ],
     {
       env: {
         ...process.env,
