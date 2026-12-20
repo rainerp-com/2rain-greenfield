@@ -17,6 +17,7 @@ import {
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/composed-application-runtime';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -82,14 +83,20 @@ export async function createPilotApplication(options: {
   validateRealm(options.realm);
   const r = options.realm;
   const pool = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
+    survivePoolClientErrors(
+      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
+    ),
   );
   const evidence = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    survivePoolClientErrors(
+      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    ),
   );
   const approvalPool = options.approvalDatabaseUrl
     ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
-      new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 })
+      survivePoolClientErrors(
+        new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 }),
+      )
     : undefined;
   const scanner =
     options.scanner &&

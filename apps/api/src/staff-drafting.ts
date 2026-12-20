@@ -1,5 +1,8 @@
 import pg from 'pg';
-import { scopeIdentitiesFor } from '@north-star/postgres-provider/composed-application-runtime';
+import {
+  scopeIdentitiesFor,
+  survivePoolClientErrors,
+} from '@north-star/postgres-provider/composed-application-runtime';
 import {
   PostgresCustomizationService,
   type DraftOutcome,
@@ -76,11 +79,9 @@ export async function openStaffDraftingService(
    */
   options: { readonly storageReviews?: boolean } = {},
 ): Promise<{ drafting: StaffDrafting; close(): Promise<void> }> {
-  const runtimePool = new pg.Pool({
-    connectionString: runtimeDatabaseUrl,
-    max: 3,
-  });
-  runtimePool.on('error', () => undefined);
+  const runtimePool = survivePoolClientErrors(
+    new pg.Pool({ connectionString: runtimeDatabaseUrl, max: 3 }),
+  );
   try {
     await assertPilotDatabase(runtimePool, 'north_star_runtime', realm);
     const service = new PostgresCustomizationService(

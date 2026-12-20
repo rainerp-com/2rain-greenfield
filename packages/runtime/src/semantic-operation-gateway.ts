@@ -2232,6 +2232,7 @@ export class SemanticOperationGateway {
           definition.lineFill,
           operationTargetBinding(request.input).targetRecordId,
         );
+        decisionRead.door();
         return await this.executor.executeLineFill(
           context,
           request,

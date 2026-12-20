@@ -17,6 +17,7 @@ import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/composed-application-runtime';
 import {
   assertPilotDatabase,
   check,
@@ -537,11 +538,13 @@ async function main() {
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));
-    const reader = new pg.Pool({
-      connectionString: setting('CONTACT_READER_DATABASE_URL'),
-      max: 4,
-      statement_timeout: 10000,
-    });
+    const reader = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: setting('CONTACT_READER_DATABASE_URL'),
+        max: 4,
+        statement_timeout: 10000,
+      }),
+    );
     try {
       check(
         (
@@ -600,10 +603,12 @@ async function main() {
     }
   } else {
     check(mode === 'identity' && rateKey);
-    const pool = new pg.Pool({
-      connectionString: setting('STAFF_IDENTITY_DATABASE_URL'),
-      max: 6,
-    });
+    const pool = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: setting('STAFF_IDENTITY_DATABASE_URL'),
+        max: 6,
+      }),
+    );
     try {
       await assertPilotDatabase(pool, 'north_star_identity', realm);
       const { identityHandler } = await import('./staff-identity-http.js');
