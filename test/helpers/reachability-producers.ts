@@ -248,6 +248,7 @@ export const reachabilityProducers = [
     'test/unit/hold-writers.test.ts',
     'test/unit/linear-text.test.ts',
     'test/unit/staff-activation-failure-text.test.ts',
+    'test/unit/visible-text.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -1,4 +1,5 @@
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
+import { scriptElements } from '../../../test/helpers/visible-text.js';
 import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
 import { BusinessWriteFenceError } from '../../../packages/postgres-provider/src/write-fence.js';
 import assert from 'node:assert/strict';
@@ -131,13 +132,11 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
   try {
     const response = await fetch(baseUrl);
     const html = await response.text();
-    assert.doesNotMatch(html, /<script\b/u);
+    assert.doesNotMatch(html, /<script\b/iu);
     const assertPinned = (document: string, csp: string) => {
-      const scripts = [
-        ...document.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
-      ];
+      const scripts = scriptElements(document);
       assert.equal(scripts.length, 1);
-      const hash = `sha256-${createHash('sha256').update(scripts[0]![1]!).digest('base64')}`;
+      const hash = `sha256-${createHash('sha256').update(scripts[0]!.body).digest('base64')}`;
       assert.equal(csp.match(/script-src ([^;]+)/)?.[1], `'${hash}'`);
       assert.equal(hash, SURFACE_CLIENT_CSP_HASH);
     };
@@ -164,6 +163,13 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
     );
     assert.throws(() =>
       assertPinned(enhanced.replace('<script>', '<script>void 0;'), csp),
+    );
+    // A second script in another case, closed with a space, still counts.
+    assert.throws(() =>
+      assertPinned(
+        enhanced.replace('</body>', '<SCRIPT>void 0</script >\n</body>'),
+        csp,
+      ),
     );
     assert.throws(() =>
       assertPinned(

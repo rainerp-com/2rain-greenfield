@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   withoutEdges,
+  withoutLeading,
   withoutTrailing,
 } from '../../packages/canonical-model/src/linear-text.js';
+import { compareDecimal } from '../../packages/canonical-model/src/document-generation.js';
 import { canonicalDecimalText } from '../../packages/canonical-model/src/line-totals.js';
 import { logicalUnitId } from '../../packages/canonical-model/src/logical-field.js';
 import {
@@ -44,6 +46,46 @@ test('the linear trims give the old regular expressions’ results', () => {
       text,
     );
   }
+});
+
+// CODE-SCAN-CLEAN-1: the same scans now serve the rate-table decimal compare
+// and the release verifier's parenthesis trim.
+test('the leading trim and the two-character edge trim give the old results', () => {
+  for (const text of inputs([...ALPHABET, '(', '(', ')', ')'], 20_000, 19)) {
+    assert.equal(withoutLeading(text, '0'), text.replace(/^0+/u, ''), text);
+    assert.equal(
+      withoutEdges(text, '(', ')'),
+      text.replaceAll(/^\(+|\)+$/gu, ''),
+      text,
+    );
+  }
+});
+
+test('the rate-table decimal compare gives the old results', () => {
+  const oldDecimal = (value: string) => {
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
+    if (!match) return undefined;
+    const fraction = (match[3] ?? '').replace(/0+$/u, '');
+    const units = BigInt(match[2]! + fraction);
+    return { units: match[1] ? -units : units, scale: fraction.length };
+  };
+  const oldCompare = (a: string, b: string) => {
+    const x = oldDecimal(a);
+    const y = oldDecimal(b);
+    if (!x || !y) return undefined;
+    const scale = Math.max(x.scale, y.scale);
+    const left = x.units * 10n ** BigInt(scale - x.scale);
+    const right = y.units * 10n ** BigInt(scale - y.scale);
+    return left < right ? -1 : left > right ? 1 : 0;
+  };
+  const values = [
+    ...inputs(['0', '0', '1', '5', '9', '.', '-', ' ', 'e'], 600, 23),
+  ];
+  for (const a of values)
+    for (const b of values.slice(0, 60))
+      assert.equal(compareDecimal(a, b), oldCompare(a, b), a + ' | ' + b);
+  assert.equal(compareDecimal('10.10', '10.1'), 0);
+  assert.equal(compareDecimal('2.500', '2.49'), 1);
 });
 
 test('the rewritten callers give the old results', () => {
@@ -111,6 +153,8 @@ test('the linear forms stay fast on long input', () => {
   const cases = [
     () => withoutTrailing('0'.repeat(long) + '1', '0'),
     () => withoutEdges('a' + '_'.repeat(long) + 'a', '_'),
+    () => withoutEdges('(' + ')'.repeat(long) + '(', '(', ')'),
+    () => compareDecimal('1.' + '0'.repeat(long) + '1', '1'),
     () => logicalUnitId('ns', 'a' + '_'.repeat(long) + 'a'),
     () => canonicalDecimalText(10n ** 5000n + 1n, 4000),
     () => withGuideTourBanner({ html: '<body'.repeat(long) + '</body>' }, ''),

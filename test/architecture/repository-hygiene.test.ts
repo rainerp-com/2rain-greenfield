@@ -249,6 +249,7 @@ const suiteDefinitions = [
       'test/unit/universal-calculations.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/viewer-filters.test.ts',
+      'test/unit/visible-text.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/work-log-customize.test.ts',

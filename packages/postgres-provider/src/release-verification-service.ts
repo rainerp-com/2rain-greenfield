@@ -2,6 +2,7 @@ import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { withoutEdges } from '../../canonical-model/src/linear-text.js';
 import type {
   CompiledDerivedField,
   CompiledResolvedValue,
@@ -4376,7 +4377,7 @@ function booleanPredicateValue(
 ): boolean | null {
   const normalizedTerms = predicate
     .split(/\s+AND\s+/iu)
-    .map((term) => term.trim().replace(/^\(+|\)+$/gu, ''));
+    .map((term) => withoutEdges(term.trim(), '(', ')'));
   const fieldTerm = normalizedTerms.find(
     (term) =>
       term.split(/\s+/u)[0]?.toLowerCase() === physicalColumnName.toLowerCase(),
