@@ -61,6 +61,11 @@ import {
   expandPostgresShardStep,
   readGeneralShards,
 } from '../../scripts/postgres-shards.mjs';
+import {
+  ciPartNumbers,
+  expandUnitPartStep,
+  PART_ID,
+} from '../../scripts/unit-parts.mjs';
 
 const workflowPath = '.github/workflows/ci.yml';
 const rootScriptCiAllowlist = {
@@ -227,7 +232,7 @@ test("the ledger gives a helper module's nested passes to the test file that ran
 });
 
 test('filtered commands cannot produce evidence', () => {
-  const producer = getReachabilityProducer('unit');
+  const producer = getReachabilityProducer('unit-1');
   assert.throws(
     () =>
       assertUnfilteredNodeArguments(
@@ -237,7 +242,7 @@ test('filtered commands cannot produce evidence', () => {
           '--test',
           '--test-name-pattern=only-one-test',
           '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',
-          '--test-reporter-destination=test-results/reachability/unit.json',
+          '--test-reporter-destination=test-results/reachability/unit-1.json',
           '--test-reporter=tap',
           '--test-reporter-destination=stdout',
         ],
@@ -312,7 +317,7 @@ test('filtered commands cannot produce evidence', () => {
 });
 
 test('node reachability accepts positive scheduling concurrency without accepting filters', () => {
-  const producer = getReachabilityProducer('unit');
+  const producer = getReachabilityProducer('unit-1');
   const context = {
     suiteId: producer.id,
     workingDirectory: process.cwd(),
@@ -325,7 +330,7 @@ test('node reachability accepts positive scheduling concurrency without acceptin
     '--test',
     ...additionalArguments,
     '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',
-    '--test-reporter-destination=test-results/reachability/unit.json',
+    '--test-reporter-destination=test-results/reachability/unit-1.json',
     '--test-reporter=tap',
     '--test-reporter-destination=stdout',
   ];
@@ -476,6 +481,29 @@ test('aggregator fails closed on incomplete or invalid evidence', () => {
 const postgresShardIds = reachabilityProducers
   .map(({ id }) => id)
   .filter((id) => /^postgres-\d+$/u.test(id));
+// CI-SPEED-4: the unit parts, unit-1..N without a gap, all in the `unit` job.
+const unitPartIds = reachabilityProducers
+  .map(({ id }) => id)
+  .filter((id) => PART_ID.test(id));
+
+test('the unit parts are numbered 1..N without a gap and all run in the unit matrix', () => {
+  assert.ok(unitPartIds.length >= 2, 'the unit suite runs as one part');
+  assert.deepEqual(
+    unitPartIds,
+    unitPartIds.map((_, index) => `unit-${String(index + 1)}`),
+  );
+  assert.deepEqual(
+    reachabilityProducers
+      .filter(({ ciJob }) => ciJob === 'unit')
+      .map(({ id }) => id),
+    unitPartIds,
+  );
+  assert.deepEqual(
+    ciPartNumbers(readFileSync(workflowPath, 'utf8')),
+    unitPartIds.map((_, index) => index + 1),
+    'the ci.yml unit matrix lists a different set of parts',
+  );
+});
 
 test('declared unfiltered producers are wired to CI and their evidence paths', () => {
   const workflow = readFileSync(workflowPath, 'utf8');
@@ -528,6 +556,28 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
         `corepack pnpm test:postgres:${shard}`,
       );
       job = job.replaceAll('${{ matrix.shard }}', shard);
+    }
+    if (producer.ciJob === 'unit') {
+      // CI-SPEED-4: the `unit` matrix lists exactly the unit-<n> producers,
+      // and one step runs the job's own part.
+      const part = PART_ID.exec(producer.id)?.[1];
+      assert.ok(part, `${producer.id} runs in the unit matrix but is no part`);
+      assert.deepEqual(
+        ciPartNumbers(workflow).map((n) => `unit-${String(n)}`),
+        unitPartIds,
+        'the unit matrix lists exactly the unit part producers',
+      );
+      assert.ok(
+        job.includes(
+          '      - name: Run unit tests part ${{ matrix.part }}\n        run: corepack pnpm test:unit:core:${{ matrix.part }}\n',
+        ),
+      );
+      assert.deepEqual(
+        [...job.matchAll(/test:unit:[^\s'"]+/gu)].map(([m]) => m),
+        ['test:unit:core:${{ matrix.part }}'],
+        'a unit part step names a fixed part',
+      );
+      job = job.replaceAll('${{ matrix.part }}', part);
     }
     assert.ok(
       job.includes(producer.ciInvocation),
@@ -1026,10 +1076,9 @@ test('CI assigns each executed-file artifact to one bounded download', () => {
   ].map(([, pattern]) => artifactForAttempt(pattern!, 12));
   const uploads = new Set<string>();
   for (const { ciJob, id } of reachabilityProducers) {
-    const job = extractWorkflowJob(workflow, ciJob).replaceAll(
-      '${{ matrix.shard }}',
-      id.slice('postgres-'.length),
-    );
+    const job = extractWorkflowJob(workflow, ciJob)
+      .replaceAll('${{ matrix.shard }}', id.slice('postgres-'.length))
+      .replaceAll('${{ matrix.part }}', id.slice('unit-'.length));
     const names = [...job.matchAll(/^ +name: (reachability-.*)$/gmu)];
     assert.ok(names.length, 'no evidence upload in ' + ciJob);
     for (const [, name] of names) {
@@ -1068,11 +1117,23 @@ test('language coverage downloads only the current attempt for each suite', () =
     ),
   ].map(([, template]) => artifactForAttempt(template!, 12));
   assert.equal(downloads.length, 4);
-  for (const job of ['unit', 'unit-walkthroughs', 'node-suites']) {
+  // CI-SPEED-4: each unit matrix part uploads its own two artifacts.
+  const jobs = [
+    ...ciPartNumbers(workflow).map((part) => ({
+      job: 'unit',
+      part: String(part),
+    })),
+    { job: 'unit-walkthroughs', part: '' },
+    { job: 'node-suites', part: '' },
+  ];
+  assert.ok(jobs.length >= 4);
+  for (const { job, part } of jobs) {
     const uploads = [
-      ...extractWorkflowJob(workflow, job).matchAll(
-        /^ +name: ((?:reachability|language-coverage-receipts)-.*)$/gmu,
-      ),
+      ...extractWorkflowJob(workflow, job)
+        .replaceAll('${{ matrix.part }}', part)
+        .matchAll(
+          /^ +name: ((?:reachability|language-coverage-receipts)-.*)$/gmu,
+        ),
     ];
     assert.equal(uploads.length, 2, job);
     for (const [, template] of uploads) {
@@ -1166,9 +1227,13 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
 });
 
 test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
-  // The two unit jobs run three producers: unit-compile-perf is the
-  // walkthroughs job's own serial step.
-  const unitProducers = ['unit', 'unit-walkthroughs', 'unit-compile-perf'];
+  // The two unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4) and
+  // the walkthroughs; unit-compile-perf is the walkthroughs job's own step.
+  const unitProducers = [
+    ...unitPartIds,
+    'unit-walkthroughs',
+    'unit-compile-perf',
+  ];
   for (const id of unitProducers)
     assert.ok(
       ['unit', 'unit-walkthroughs'].includes(getReachabilityProducer(id).ciJob),
@@ -1207,7 +1272,9 @@ test('quick CI requires both unit suites and their combined inventory covers eve
 
 test('every root test/check script is CI-invoked or explicitly justified', () => {
   // CI-SPEED-1: the generic shard step stands for each matrix shard.
-  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(
@@ -1238,7 +1305,9 @@ test('every root test/check script is CI-invoked or explicitly justified', () =>
 
 test('root test aggregate includes every CI-invoked test command and reachability checks', () => {
   // CI-SPEED-1: the generic shard step stands for each matrix shard.
-  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(

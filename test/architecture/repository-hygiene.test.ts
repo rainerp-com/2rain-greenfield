@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { expandPostgresShardStep } from '../../scripts/postgres-shards.mjs';
+import { expandUnitPartStep, partProblems } from '../../scripts/unit-parts.mjs';
 import {
   postgresGeneralShardNumbers,
   readPostgresSuiteMembers,
@@ -259,6 +260,7 @@ const suiteDefinitions = [
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
+      'test/unit/unit-parts.test.ts',
       'test/unit/universal-calculations-2.test.ts',
       'test/unit/universal-calculations.test.ts',
       'test/unit/upgrade-staging-retry.test.ts',
@@ -279,6 +281,9 @@ const suiteDefinitions = [
       'test/unit/x30-capability-moves.test.ts',
       'test/unit/xlsx-writer.test.ts',
     ],
+    // CI-SPEED-4: one ci.yml `unit` matrix job runs each part; every file
+    // runs in exactly one, and test:unit:core runs them all in order.
+    parts: ['test:unit:core:1', 'test:unit:core:2', 'test:unit:core:3'],
     script: 'test:unit:core',
   },
   {
@@ -505,7 +510,18 @@ test('suite commands exactly cover all independently discovered test files', () 
   const scripts = packageJson.scripts ?? {};
 
   for (const suite of suiteDefinitions) {
-    const scriptNames: readonly string[] = [suite.script];
+    const scriptNames: readonly string[] =
+      'parts' in suite ? suite.parts : [suite.script];
+    if ('parts' in suite) {
+      // The aggregate runs each part once, in order, and nothing else.
+      assert.equal(
+        scripts[suite.script],
+        `node scripts/run-with-test-lock.mjs shared -- bash -c '${suite.parts
+          .map((part) => `corepack pnpm ${part}`)
+          .join(' && ')}'`,
+        `${suite.script} does not run exactly its parts`,
+      );
+    }
     const command = scriptNames
       .map((script) => {
         assert.ok(scripts[script], `package.json is missing ${script}`);
@@ -529,6 +545,15 @@ test('suite commands exactly cover all independently discovered test files', () 
       `${suite.discoveryPattern} diverges from its reviewed inventory`,
     );
 
+    if ('parts' in suite) {
+      // CI-SPEED-4: every discovered file runs in exactly one part.
+      const partFiles = suite.parts.map((part) =>
+        shellTokens(scripts[part]!)
+          .map((token) => token.value)
+          .filter((value) => value.endsWith('.test.ts')),
+      );
+      assert.deepEqual(partProblems(partFiles, discoveredFiles), []);
+    }
     const commandFiles = shellTokens(command)
       .filter((token) => /\.(?:spec|test)\.ts$/u.test(token.value))
       .flatMap((token) =>
@@ -988,7 +1013,9 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 
 test('CI runs every scaffold gate from a frozen install', () => {
   // CI-SPEED-1: the generic shard step stands for each matrix shard.
-  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',
@@ -996,7 +1023,9 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
-    'corepack pnpm test:unit:core',
+    'corepack pnpm test:unit:core:1',
+    'corepack pnpm test:unit:core:2',
+    'corepack pnpm test:unit:core:3',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
