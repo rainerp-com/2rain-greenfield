@@ -796,10 +796,17 @@ test(
       );
       assert.ok(access.events.some((e) => e.event === 'refuse'));
       const slipName = waiting.name;
+      // Both moves of the link now leave the take steps from Open.
       assert.deepEqual(access.notices, [
         customerDecisionHeldBySlip(
           'Approve repair',
           'approve',
+          'parts',
+          slipName,
+        ),
+        customerDecisionHeldBySlip(
+          'Approve repair',
+          'decline',
           'parts',
           slipName,
         ),
