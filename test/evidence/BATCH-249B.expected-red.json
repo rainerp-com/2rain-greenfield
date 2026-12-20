@@ -55,10 +55,10 @@
     },
     {
       "name": "b249b-oversized-task-refused-before-posting",
-      "claim": "A Task whose journal frame is over the 256 KB limit is refused at Confirm before any step is posted (the form admits 100 lines; 100 counter-sale lines are over it).",
-      "file": "db/migrations/0214_task_journal.sql",
-      "original": "  IF octet_length(task_frame::text) + octet_length(labels::text) > 262144 THEN",
-      "replacement": "  IF false THEN",
+      "claim": "A Task whose journal frame is over the 256 KB limit is refused at Confirm before any step is posted, never run without its journal (the form admits 100 lines; 100 counter-sale lines are over it).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "            : null;\n        return taskDocument(\n          () =>\n            `<div role=\"alert\" data-task-journal-refusal><p>${\n              reason === 'tooLarge'",
+      "replacement": "            : null;\n        if (reason === 'tooLarge') current.journaled = false;\n        else return taskDocument(\n          () =>\n            `<div role=\"alert\" data-task-journal-refusal><p>${\n              reason === 'tooLarge'",
       "test": {
         "files": ["test/postgres/tasks-survive-today.test.ts"]
       },
