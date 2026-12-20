@@ -796,7 +796,7 @@ test('a blank company with one person: draft, send, review and approve alone on 
         'form',
       );
       const before = await session.active();
-      const { patch, preparation } = await sendDesign(f, session, 'Orders');
+      const { preparation } = await sendDesign(f, session, 'Orders');
 
       // While it waits, the author is told they can approve it themself.
       const waiting = await session.visit(session.builder);
