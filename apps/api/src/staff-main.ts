@@ -183,7 +183,8 @@ async function main() {
         },
       );
       closePublisher = opened.close;
-      const { runStaffWorkerPass } = await import('./staff-decisions.js');
+      const { runStaffWorkerPass, workerLogDetail } =
+        await import('./staff-decisions.js');
       const worker = {
         verifier,
         publisher: opened.publisher,
@@ -241,7 +242,7 @@ async function main() {
           process.stderr.write(
             'STAFF_WORKER_PASS_FAILED ' +
               JSON.stringify({
-                reason: error instanceof Error ? error.message : String(error),
+                reason: workerLogDetail(error),
                 retryInMilliseconds: delay,
               }) +
               '\n',

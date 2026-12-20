@@ -18,6 +18,7 @@ import {
   type TemporalRead,
   type TemporalValue,
 } from './date-maths.js';
+import { withoutTrailing } from './linear-text.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
 import {
   bindingMinorUnit,
@@ -1029,7 +1030,7 @@ export function canonicalDecimalText(
     '0',
   );
   if (!scale) return sign + digits;
-  const fraction = digits.slice(-scale).replace(/0+$/u, '');
+  const fraction = withoutTrailing(digits.slice(-scale), '0');
   const text = digits.slice(0, -scale) + (fraction ? `.${fraction}` : '');
   return text === '0' ? '0' : sign + text;
 }

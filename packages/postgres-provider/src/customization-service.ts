@@ -3253,12 +3253,16 @@ export class PostgresCustomizationService {
         client.query<{ patch: MintedUuid; self_approved: boolean }>(
           `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
                   (a.approving_human_id = a.initiating_human_id
-                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text) AS self_approved
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
              LEFT JOIN platform.customization_patches patch
                ON patch.tenant_id = a.tenant_id AND patch.environment_id = a.environment_id
               AND patch.patch_id = prep.staff_review_patch_id
+             LEFT JOIN platform.customization_upgrades upgrade
+               ON upgrade.tenant_id = a.tenant_id AND upgrade.environment_id = a.environment_id
+              AND upgrade.upgrade_id = a.customization_upgrade_id
             WHERE a.tenant_id = $1 AND a.environment_id = $2
               AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`,
           [context.tenantId, context.environmentId, activationAttemptId],
@@ -3272,6 +3276,9 @@ export class PostgresCustomizationService {
       );
     // OWNER-ACTIVATION-2 (L7): the approver is neither the release's maker nor
     // the change's author, here as well as in the worker's discovery.
+    // HARDEN-1: nor an upgrade's own author, which can differ from the
+    // candidate release's maker (an upgrade reuses a release already staged
+    // for its root, whoever staged it).
     if (found.rows[0]!.self_approved !== false)
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_NOT_APPROVED',

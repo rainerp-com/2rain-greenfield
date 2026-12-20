@@ -285,8 +285,20 @@ export type ActivationResult =
       attempt: MintedUuid;
       status: 'REFUSED' | 'FAILED' | 'GAVE_UP';
       reason: string;
+      /** HARDEN-1 (L1): the worker log's redacted detail; never stored. */
+      detail?: string;
       failures: number;
     };
+
+/**
+ * HARDEN-1 (L1): what is stored, and shown on Customize, for an unexpected
+ * failure. The raw error stays in the worker's log only (`detail`), redacted.
+ */
+export const UNEXPECTED_ACTIVATION_FAILURE =
+  'an unexpected error stopped this change from going live; the staff worker log has the detail';
+/** HARDEN-1 (L3): a give-up that could not be written; reported, never thrown. */
+export const GIVE_UP_NOT_RECORDED =
+  'the staff worker could not record that it gave this change up; it will try again on its next pass';
 
 /**
  * OWNER-ACTIVATION-1/2: one worker tick that makes independently approved staff
@@ -373,7 +385,20 @@ export async function runApprovedActivations(
   for (const { attempt, swapped } of approved) {
     const failed = worker.failures.get(attempt);
     if (failed && failed.count >= limit) {
-      await recordGiveUp(worker.verifier, system, attempt, failed);
+      // HARDEN-1 (L3): a give-up that cannot be written is reported and kept
+      // for the next pass; it never stops the pass for the other attempts.
+      try {
+        await recordGiveUp(worker.verifier, system, attempt, failed);
+      } catch (error) {
+        results.push({
+          attempt,
+          status: 'FAILED',
+          reason: GIVE_UP_NOT_RECORDED,
+          detail: workerLogDetail(error),
+          failures: failed.count,
+        });
+        continue;
+      }
       worker.failures.delete(attempt);
       results.push({
         attempt,
@@ -383,7 +408,7 @@ export async function runApprovedActivations(
       });
       continue;
     }
-    let refusal: { status: 'REFUSED' | 'FAILED' | 'WAITING'; reason: string };
+    let refusal: ReturnType<typeof describeRefusal>;
     try {
       if (swapped) await resumeVerification(worker.verifier, system, attempt);
       else await worker.publisher.activateApprovedAttempt(attempt);
@@ -406,11 +431,13 @@ export async function runApprovedActivations(
       continue;
     }
     const count = (failed?.count ?? 0) + 1;
-    worker.failures.set(attempt, { count, reason: refusal.reason });
+    const reason = refusal.reason.trim() || UNEXPECTED_ACTIVATION_FAILURE;
+    worker.failures.set(attempt, { count, reason });
     results.push({
       attempt,
       status: refusal.status,
-      reason: refusal.reason,
+      reason,
+      ...(refusal.detail !== undefined && { detail: refusal.detail }),
       failures: count,
     });
   }
@@ -440,7 +467,8 @@ async function recordGiveUp(
     client.query(
       `INSERT INTO platform.staff_activation_give_ups
          (tenant_id, environment_id, activation_attempt_id, failures, reason)
-       VALUES ($1, $2, $3, $4, left($5, 2000)) ON CONFLICT DO NOTHING`,
+       VALUES ($1, $2, $3, $4, coalesce(nullif(btrim(left($5, 2000)), ''), 'no reason given'))
+       ON CONFLICT DO NOTHING`,
       [
         system.tenantId,
         system.environmentId,
@@ -499,11 +527,44 @@ function transient(code: unknown, message: string) {
   );
 }
 
+/**
+ * HARDEN-1 (L1): the worker log's line for an unexpected error. Addresses
+ * (connection strings carry logins), password-like settings and every quoted
+ * value (PostgreSQL and Node quote the data and paths they echo) are removed;
+ * PostgreSQL's schema fields (table, constraint, column, routine) are kept.
+ */
+export function workerLogDetail(error: unknown): string {
+  const message = (error instanceof Error ? error.message : String(error))
+    .slice(0, 2000)
+    .replace(/'[^']*'|"[^"]*"|`[^`]*`/gu, '<value>')
+    .replace(/\b[a-z][\w+.-]{0,30}:\/\/\S*/giu, '<address>')
+    .replace(
+      /\b(password|passwd|secret|token|key)\b\s*[=:]\s*\S+/giu,
+      '$1=<redacted>',
+    )
+    .slice(0, 500);
+  const fields =
+    error instanceof Error
+      ? (['code', 'table', 'constraint', 'column', 'routine'] as const)
+          .map((name) => [name, (error as Record<string, unknown>)[name]])
+          .filter(
+            (entry): entry is [string, string] =>
+              typeof entry[1] === 'string' &&
+              /^[\w.$-]{1,128}$/u.test(entry[1]),
+          )
+          .map(([name, value]) => ` ${name}=${value}`)
+          .join('')
+      : '';
+  return (message.trim() || 'no message') + fields;
+}
+
 // A refusal is an error the publishing service or the storage worker raised
-// on purpose; anything else is unexpected and reported as FAILED.
+// on purpose; anything else is unexpected and reported as FAILED with a fixed
+// sentence (HARDEN-1, L1): its redacted detail goes to the worker's log only.
 export function describeRefusal(error: unknown): {
   status: 'REFUSED' | 'FAILED' | 'WAITING';
   reason: string;
+  detail?: string;
 } {
   const message = error instanceof Error ? error.message : String(error);
   const code =
@@ -516,7 +577,11 @@ export function describeRefusal(error: unknown): {
   return error instanceof CustomizationServiceRefusal ||
     error instanceof ModuleStorageMaterializationError
     ? { status: 'REFUSED', reason: String(code) + ': ' + message }
-    : { status: 'FAILED', reason: message };
+    : {
+        status: 'FAILED',
+        reason: UNEXPECTED_ACTIVATION_FAILURE,
+        detail: workerLogDetail(error),
+      };
 }
 
 /**
