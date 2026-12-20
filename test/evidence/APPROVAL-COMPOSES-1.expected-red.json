@@ -278,8 +278,8 @@
       "name": "approval-composes-keeps-between-steps",
       "claim": "Review round 4, rule B: a move that is neither a declared hold nor a declared release keeps what the record holds (a move between two steps, Review, Quote, Cover, Done). The mutant makes every undeclared move release in the graph walk: the take step Done is then reached holding nothing and the declared shapes are refused or derive other holding steps.",
       "file": "packages/canonical-model/src/line-stock.ts",
-      "original": "            : at.held,\n",
-      "replacement": "            : false,\n",
+      "original": "            : at.held;\n",
+      "replacement": "            : false;\n",
       "test": {
         "files": [
           "test/unit/approval-composes.test.ts",

@@ -337,22 +337,6 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   // stand that a record of the new rule never reaches (one whose hold a
   // declined Withdraw released before it cancelled, at Requested).
   const { inFlight, ...derived } = hold;
-  assert.deepEqual(inFlight, {
-    held: [
-      state('done'),
-      state('open'),
-      PARTS_USED,
-      state('requested'),
-      state('withdrawn'),
-    ],
-    unheld: [
-      state('cancelled'),
-      state('invoiced'),
-      state('open'),
-      state('withdrawn'),
-    ],
-    declined: [state('requested')],
-  });
   assert.deepEqual(
     derived,
     holdOf(applied([...lifecycle(true), stock()])),
@@ -382,6 +366,23 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   assert.equal(Object.hasOwn(transitionOf(back, 'Withdraw'), 'meaning'), false);
   assert.ok((holdOf(back).releaseMoves as string[]).includes(move('withdraw')));
   clean(back);
+  // The remembered steps (asserted last, so the checks above keep their order).
+  assert.deepEqual(inFlight, {
+    held: [
+      state('done'),
+      state('open'),
+      PARTS_USED,
+      state('requested'),
+      state('withdrawn'),
+    ],
+    unheld: [
+      state('cancelled'),
+      state('invoiced'),
+      state('open'),
+      state('withdrawn'),
+    ],
+    declined: [state('requested')],
+  });
 });
 
 test('the kind change refuses what the hold rules refuse, in plain words', () => {
