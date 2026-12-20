@@ -434,6 +434,12 @@ function scanPlainAuthorityViolations(
   const loginRetention =
     /^db\/migrations\/\d{4}_staff_login_creation\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // TASKS-SURVIVE-2: confirmation grant rows are session state holding a
+  // review's values; only their retention sweep (a day after expiry) and its
+  // generated schema definition may delete rows.
+  const grantRetention =
+    /^db\/migrations\/\d{4}_confirmation_grants\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -441,6 +447,14 @@ function scanPlainAuthorityViolations(
       loginRetention &&
       source.startsWith(
         'DELETE FROM platform.staff_login_transactions WHERE binding IN (',
+        match.index,
+      )
+    )
+      continue;
+    if (
+      grantRetention &&
+      source.startsWith(
+        'DELETE FROM platform.confirmation_grants g USING doomed WHERE',
         match.index,
       )
     )

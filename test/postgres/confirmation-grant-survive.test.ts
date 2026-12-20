@@ -200,7 +200,12 @@ test(
               confirm.action,
               confirm.fields,
             );
-            assert.match(onOther.html, /Archive complete/u, said(onOther.html));
+            assert.match(
+              onOther.html,
+              /Archive complete/u,
+              'a stored page was not confirmed on another server: ' +
+                said(onOther.html),
+            );
             assert.equal((await row(across)).revision, '2');
             t.diagnostic(
               `reviewed on the issuer, confirmed on another server: "${said(onOther.html)}"`,
@@ -220,7 +225,11 @@ test(
               confirm.action,
               confirm.fields,
             );
-            assert.match(after.html, /Archive complete/u, said(after.html));
+            assert.match(
+              after.html,
+              /Archive complete/u,
+              'a stored page did not survive a restart: ' + said(after.html),
+            );
             assert.equal((await row(restart)).revision, '2');
           },
         );
@@ -235,12 +244,22 @@ test(
               confirm.action,
               confirm.fields,
             );
-            assert.match(first.html, /Archive complete/u);
+            assert.match(
+              first.html,
+              /Archive complete/u,
+              'a stored page was not confirmed on another server: ' +
+                said(first.html),
+            );
             // The answer was lost; the person presses again, on whichever
             // server the request reaches, including after a restart.
             for (const base of [A, other.baseUrl]) {
               const again = await post(base, confirm.action, confirm.fields);
-              assert.match(again.html, /Archive complete/u, said(again.html));
+              assert.match(
+                again.html,
+                /Archive complete/u,
+                'a second press was not answered from the receipt: ' +
+                  said(again.html),
+              );
             }
             await issuer.kill();
             issuer = await start('issue');
@@ -252,7 +271,8 @@ test(
             assert.match(
               afterRestart.html,
               /Archive complete/u,
-              said(afterRestart.html),
+              'a second press was not answered from the receipt: ' +
+                said(afterRestart.html),
             );
             const stored = await row(lost);
             assert.equal(stored.revision, '2', 'the archive was written twice');
@@ -316,7 +336,12 @@ test(
               confirm.action,
               confirm.fields,
             );
-            assert.match(own.html, /Archive complete/u, said(own.html));
+            assert.match(
+              own.html,
+              /Archive complete/u,
+              'the reviewer could not confirm their own page: ' +
+                said(own.html),
+            );
             assert.equal((await row(target)).revision, '2');
           },
         );
@@ -346,7 +371,12 @@ test(
               again.confirm.action,
               again.confirm.fields,
             );
-            assert.match(done.html, /Archive complete/u);
+            assert.match(
+              done.html,
+              /Archive complete/u,
+              'a fresh review was not confirmed on another server: ' +
+                said(done.html),
+            );
           },
         );
 
@@ -373,7 +403,8 @@ test(
             assert.match(
               onAcceptOnly.html,
               /Archive complete/u,
-              said(onAcceptOnly.html),
+              'an accept-only server refused a stored page: ' +
+                said(onAcceptOnly.html),
             );
             assert.equal((await row(own)).revision, '2');
             assert.equal((await row(stored)).revision, '2');

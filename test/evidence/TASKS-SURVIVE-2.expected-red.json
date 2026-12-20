@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-2",
+  "entries": [
+    {
+      "name": "confirmation-grant-runtime-login-issues",
+      "claim": "The runtime login cannot write a confirmation grant row (no wider grant): only north_star_approval_issuer executes the issue function.",
+      "file": "db/migrations/0204_confirmation_grants.sql",
+      "original": "jsonb,uuid) TO north_star_approval_issuer;",
+      "replacement": "jsonb,uuid) TO north_star_approval_issuer, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "the runtime login cannot issue a grant; the approval issuer can",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-principal-compare",
+      "claim": "Another person in the same tenant cannot read, and so cannot confirm with, someone else's stored grant.",
+      "file": "db/migrations/0204_confirmation_grants.sql",
+      "original": "AND g.environment_id = e AND g.principal_id = p",
+      "replacement": "AND g.environment_id = e",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "a read returns the row only to its tenant, environment and person",
+          "expected": "another person read the grant"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-session-compare",
+      "claim": "A grant issued in a staff session is not read without that session (signing out expires open reviews).",
+      "file": "db/migrations/0204_confirmation_grants.sql",
+      "original": "      AND g.session_digest IS NOT DISTINCT FROM session AND g.expires_at",
+      "replacement": "      AND g.expires_at",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "a grant bound to a staff session is read only with that live session",
+          "expected": "a session-bound grant was read without its session"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-expiry",
+      "claim": "An expired grant (database clock) is not read, so an expired review cannot confirm.",
+      "file": "db/migrations/0204_confirmation_grants.sql",
+      "original": "IS NOT DISTINCT FROM session AND g.expires_at > clock_timestamp(); END $$;",
+      "replacement": "IS NOT DISTINCT FROM session; END $$;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "an expired grant is not read; the sweep is the worker's and waits a day after expiry",
+          "expected": "an expired grant was read"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-issuer-log-parameters",
+      "claim": "The reviewed input bound to an issue statement never reaches the PostgreSQL log.",
+      "file": "db/migrations/0204_confirmation_grants.sql",
+      "original": "ALTER ROLE north_star_approval_issuer SET log_parameter_max_length = 0;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-rows.test.ts",
+          "name": "an oversized or refused write leaves no typed value in the server log or the error",
+          "expected": "a typed value appeared in the database log"
+        }
+      ]
+    },
+    {
+      "name": "confirmation-grant-rendered-is-stored",
+      "claim": "With issuing on, every grant a page renders is a stored g2 grant, never a process token (ruling 2, control vii).",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "    if (!this.storedGrants?.issue) return token;",
+      "replacement": "    if (this.storedGrants) return token;",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-survive.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "confirmation-grant-single-use-id",
+      "claim": "A stored grant carries the stable single-use id the attest functions key on, so a re-pressed stock page posts once.",
+      "file": "packages/postgres-provider/src/confirmation-grant-store.ts",
+      "original": "        grantId: row.single_use_id,",
+      "replacement": "        grantId: crypto.randomUUID(),",
+      "test": {
+        "files": ["test/postgres/confirmation-grant-stock.test.ts"]
+      },
+      "kills": []
+    }
+  ]
+}
