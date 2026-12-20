@@ -1,0 +1,783 @@
+// postgres-suite: postgres-156 (estimate 420 s)
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+import { bootstrapStaff, scoped } from '../../apps/api/src/staff-identity.js';
+import {
+  csrf,
+  digest,
+  type StaffRealm,
+} from '../../apps/api/src/staff-protocol.js';
+import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
+import {
+  launchStaffBrowser,
+  ownerPageFor,
+} from '../helpers/staff-browser-sign-in.js';
+import { staffStartBooks } from '../helpers/staff-books-start.js';
+import { pending } from '../helpers/staff-passkey-review.js';
+import {
+  planningSession,
+  planningSessionFor,
+} from '../helpers/staff-planning-session.js';
+import {
+  createLocation,
+  field,
+  ownerSession,
+} from '../helpers/staff-preview-client.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { startStaffWorkerProcess } from '../helpers/staff-worker-process.js';
+
+// SOLE-OWNER-APPROVAL-1 (ADR-0006 amendment, owner decision 2026-12-20:
+// "Allow sole owner"). The author may approve their own design when, at the
+// moment of the decision, they hold the tenant's owner seat and no other
+// active person could approve it; the verifier asks again in the transaction
+// that records the approval, under the approver lock. Nothing else loosens.
+
+const ns = 'northstar.app:';
+const SENTENCE =
+  'You are the only person who can approve changes, so you are approving your own change. Nobody else has checked it. To have a second person check changes, name a reviewer.';
+
+type Session = Awaited<ReturnType<typeof planningSession>>;
+
+/** The owner drafts one design on the served Builder and sends it for review. */
+async function sendDesign(
+  f: BrowserStaffFixture,
+  session: Pick<Session, 'visit' | 'builder' | 'handle'>,
+  label: string,
+) {
+  const { visit, builder, handle } = session;
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    previewBase: field((await visit(builder)).html, 'previewBase'),
+    previewHeaderLink: ns + 'entity.party',
+    previewLink: ns + 'entity.item',
+    previewLinkLabel: 'Product',
+    previewLines: 'Entries',
+    previewValue: 'Requested',
+    previewType: 'exactDecimal',
+    previewLabel: label,
+    previewHeaderLinkLabel: 'Customer',
+    previewStock: 'demandAndTakeWithCost',
+  });
+  const proposal = await visit(builder, form);
+  assert.equal(proposal.status, 200, 'expected a stock proposal');
+  form.set('previewSave', field(proposal.html, 'previewSave'));
+  const saved = await visit(builder, form);
+  assert.equal(saved.status, 200, 'expected a saved plan');
+  form.delete('previewSave');
+  const reviewToken = field(saved.html, 'previewReview');
+  form.set('previewReview', reviewToken);
+  const sent = await visit(builder, form);
+  assert.match(sent.html, /Sent for review/u);
+  const patch = reviewToken.split('.')[0]!;
+  const preparation = (
+    await f.pool.query<{ preparation_id: MintedUuid }>(
+      `SELECT preparation_id FROM platform.release_activation_preparations
+        WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+      [f.realm.tenantId, f.realm.environmentId, patch],
+    )
+  ).rows[0]?.preparation_id;
+  assert.ok(preparation, 'the staff worker prepared no review');
+  return { patch, preparation };
+}
+
+test('a sole owner may approve their own design only while nobody else could; every other case keeps the separate approver', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { realm: r, pool, review } = f;
+      assert.ok(review);
+      const { tenantId, environmentId } = r;
+      const { invoke } = await staffStockCommands(f, await ownerSession(f));
+      const locationId = randomUUID();
+      await invoke('location_create', {
+        recordId: locationId,
+        relations: {},
+        values: {
+          [ns + 'field.location_code']: 'NORTH',
+          [ns + 'field.location_name']: 'North depot',
+          [ns + 'field.location_type']: ns + 'option.warehouse',
+        },
+      });
+      f.locationId = locationId;
+      const session = await planningSession(f);
+      const owner = session.actor.principalId;
+      await staffStartBooks(
+        f,
+        session.handle,
+        owner,
+        f.company,
+        '2026-01-01',
+        [{ code: '1300', kind: 'inventory_asset', label: 'Inventory' }],
+        'form',
+      );
+      const { patch, preparation } = await sendDesign(f, session, 'Dispatch');
+
+      // The owner's identity session (as the passkey sign-in stores it).
+      const handle = randomBytes(32).toString('base64url');
+      await pool.query(
+        `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
+         VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+        [
+          tenantId,
+          environmentId,
+          owner,
+          digest(handle),
+          randomBytes(32),
+          randomBytes(32),
+        ],
+      );
+      const choice = { kind: 'customize', company: null, targets: [preparation] };
+      /** What the Decisions page's review shows (the registered terms reader). */
+      const reviewTerms = () =>
+        f.identity.review(choice, handle).then(
+          (reviewed) =>
+            (
+              reviewed as {
+                terms: { targets: { ownApproval?: unknown }[] };
+              }
+            ).terms.targets[0]!.ownApproval ?? 'offered without own approval',
+          (error: Error) => error.message,
+        );
+      /** The press: the signing re-reads the terms under the approver lock. */
+      const press = async () => {
+        const reviewed = await f.identity.review(choice, handle);
+        return scoped(f.identity.pool, r, async (client) =>
+          (
+            await client.query<{ id: MintedUuid }>(
+              `SELECT platform.staff_issue_decision($1,$2,$3,$4,NULL,'customize',$5,$6,
+                 clock_timestamp()+interval '5 minutes') AS id`,
+              [
+                tenantId,
+                environmentId,
+                digest(handle),
+                owner,
+                [preparation],
+                reviewed.digest,
+              ],
+            )
+          ).rows[0]!.id,
+        );
+      };
+      const verifier = new pg.Pool({
+        ...pool.options,
+        user: 'north_star_activation_verifier',
+      });
+      const verify = async (proof: string) =>
+        (await runDecisionVerifier(verifier, r))
+          .filter((row) => 'proof' in row && row.proof === proof)
+          .map((row) => row.status);
+      const receipt = async (proof: string) =>
+        (
+          await pool.query<{ refusal: string | null; reason: string | null }>(
+            'SELECT refusal, refusal_reason AS reason FROM platform.staff_decision_receipts WHERE proof_id=$1',
+            [proof],
+          )
+        ).rows[0] ?? null;
+      const approvals = async () =>
+        (
+          await pool.query<{
+            approver: string;
+            own: Record<string, unknown> | null;
+            proof: string;
+          }>(
+            `SELECT approving_human_id::text AS approver, staff_own_approval AS own, staff_proof_id::text AS proof
+               FROM platform.release_approvals WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+            [tenantId, environmentId, preparation],
+          )
+        ).rows;
+      const sole = (principal: string, scope = { tenantId, environmentId }) =>
+        pool
+          .query<{ answer: unknown }>(
+            'SELECT north_star_internal.staff_sole_owner($1,$2,$3,$4) AS answer',
+            [scope.tenantId, scope.environmentId, principal, preparation],
+          )
+          .then(({ rows }) => rows[0]!.answer);
+
+      // A second person, signed up the operator's way (rows only): an
+      // account in a status, an all-companies membership and eligibility.
+      const person = async (status: 'pending' | 'active' | 'inactive') => {
+        const principal = randomUUID();
+        await pool.query(
+          `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+           VALUES($1,$2,$3,$4,'Second person','attended',$5)`,
+          [tenantId, environmentId, principal, randomBytes(32), status],
+        );
+        const role = randomUUID();
+        await pool.query(
+          'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+          [tenantId, environmentId, role, 'decision-' + role],
+        );
+        await pool.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES($1,$2,gen_random_uuid(),$3,$4)',
+          [tenantId, environmentId, principal, role],
+        );
+        return principal;
+      };
+      const eligibility = (principal: string, eligible: boolean) =>
+        pool.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,$3,$4,$5)',
+          [tenantId, principal, eligible, owner, randomUUID()],
+        );
+      const setStatus = (principal: string, status: string) =>
+        pool.query(
+          'UPDATE platform.staff_accounts SET status=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+          [tenantId, environmentId, principal, status],
+        );
+      /** A fixture row change past triggers and rules, rolled back. */
+      const rolledBack = async <T>(
+        work: (client: pg.PoolClient) => Promise<T>,
+      ) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL session_replication_role = replica');
+          return await work(client);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      };
+      const targetAs = (client: pg.PoolClient | pg.Pool, principal: string) =>
+        client
+          .query<{ item: { ownApproval?: unknown } | null }>(
+            `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4) AS item`,
+            [tenantId, environmentId, principal, preparation],
+          )
+          .then(
+            ({ rows }) =>
+              rows[0]!.item?.ownApproval ?? 'offered without own approval',
+            (error: Error) => error.message,
+          );
+
+      // 1. Alone, the seated owner is offered their own design, said plainly.
+      const offered = {
+        reason: 'sole-owner',
+        approvers: 1,
+        draftedBy: 'author',
+        sentence: SENTENCE,
+      };
+      assert.deepEqual(await reviewTerms(), offered, 'the sole owner');
+
+      // 2. One enrolled approver: refused, and the design waits for them.
+      const second = await person('active');
+      await eligibility(second, true);
+      assert.equal(
+        await reviewTerms(),
+        'decision waits for another approver',
+        'the owner with an enrolled approver reviewed their own design',
+      );
+      assert.equal(
+        await targetAs(pool, owner),
+        'decision waits for another approver',
+        'the owner with an enrolled approver',
+      );
+      assert.equal(await sole(owner), null);
+      // Suspended, the approver no longer counts; active again, they do.
+      await setStatus(second, 'inactive');
+      assert.deepEqual(await reviewTerms(), offered, 'approver suspended');
+      await setStatus(second, 'active');
+      assert.equal(
+        await targetAs(pool, owner),
+        'decision waits for another approver',
+        'the approver active again',
+      );
+      // Removed (eligibility withdrawn), they no longer count.
+      await eligibility(second, false);
+      assert.deepEqual(await reviewTerms(), offered, 'approver removed');
+      // Invited but not enrolled, with every grant: does not count.
+      const invited = await person('pending');
+      await eligibility(invited, true);
+      assert.deepEqual(await reviewTerms(), offered, 'invited, not enrolled');
+
+      // 3. The owner of another tenant, and this owner in another
+      // environment, are never this tenant's sole owner.
+      const other: StaffRealm = {
+        ...r,
+        tenantId: randomUUID(),
+        environmentId: randomUUID(),
+      };
+      await pool.query(
+        'INSERT INTO platform.tenants(id,slug) VALUES($1,$1::uuid::text)',
+        [other.tenantId],
+      );
+      await pool.query(
+        'INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,$2::uuid::text)',
+        [other.tenantId, other.environmentId],
+      );
+      await bootstrapStaff(pool, other, {
+        name: 'Other owner',
+        contact: 'attended channel',
+      });
+      const otherOwner = (
+        await pool.query<{ principal_id: string }>(
+          `SELECT principal_id::text FROM platform.staff_accounts
+            WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Other owner'`,
+          [other.tenantId, other.environmentId],
+        )
+      ).rows[0]!.principal_id;
+      assert.equal(await sole(otherOwner), null, 'another tenant owner');
+      assert.notEqual(await sole(otherOwner, other), null);
+      assert.equal(
+        await sole(owner, other),
+        null,
+        'this owner in another tenant',
+      );
+      const otherEnvironment = randomUUID();
+      await pool.query(
+        'INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,$2::uuid::text)',
+        [tenantId, otherEnvironment],
+      );
+      assert.equal(
+        await sole(owner, { tenantId, environmentId: otherEnvironment }),
+        null,
+        'this owner in another environment',
+      );
+      assert.equal(
+        await pool
+          .query(
+            `SELECT set_config('north_star.tenant_id',$1,false), set_config('north_star.environment_id',$2,false),
+                    north_star_internal.staff_decision_terms($1,$2,$3,NULL,'customize',$4,'approve')`,
+            [tenantId, environmentId, otherOwner, [preparation]],
+          )
+          .then(
+            () => 'offered',
+            (error: Error) => error.message,
+          ),
+        'decision authority refused',
+        'another tenant owner decided this design',
+      );
+
+      // 4. An author who is not the owner and is alone: refused. The owner
+      // keeps an all-companies approver membership, loses only the seat.
+      const seat = await pool.query<{ membership_id: string }>(
+        `SELECT m.membership_id::text FROM platform.current_policy_memberships m
+           JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
+          WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+            AND role.role_key='staff-owner' AND m.revoked_at IS NULL`,
+        [tenantId, environmentId, owner],
+      );
+      assert.equal(seat.rowCount, 1, 'the owner seat');
+      const notOwner = await rolledBack(async (client) => {
+        await client.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE membership_id=$1',
+          [seat.rows[0]!.membership_id],
+        );
+        const role = randomUUID();
+        await client.query(
+          'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+          [tenantId, environmentId, role, 'decision-' + role],
+        );
+        await client.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES($1,$2,gen_random_uuid(),$3,$4)',
+          [tenantId, environmentId, owner, role],
+        );
+        return targetAs(client, owner);
+      });
+      assert.equal(
+        notOwner,
+        'decision requires a separate approver',
+        'an author who is not the owner approved their own design alone',
+      );
+
+      // 5. A design someone else made and authored: the owner approves it as
+      // before, with no own approval in its terms.
+      assert.equal(
+        await rolledBack(async (client) => {
+          const someone = randomUUID();
+          await client.query(
+            `UPDATE platform.tenant_releases r SET created_by=$4 FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)
+                AND (r.tenant_id,r.environment_id,r.release_id)=(p.tenant_id,p.environment_id,p.target_release_id)`,
+            [tenantId, environmentId, preparation, someone],
+          );
+          await client.query(
+            'UPDATE platform.customization_patches SET authored_by=$4 WHERE (tenant_id,environment_id,patch_id)=($1,$2,$3)',
+            [tenantId, environmentId, patch, someone],
+          );
+          return targetAs(client, owner);
+        }),
+        'offered without own approval',
+        "someone else's design changed for the owner",
+      );
+
+      // 6. A platform upgrade with a sole owner: still refused. The upgrade
+      // replays the owner's patch onto a new platform base (the preparation
+      // as an upgrade of the same pair).
+      assert.equal(
+        await rolledBack(async (client) => {
+          await client.query(
+            `UPDATE platform.release_activation_preparations SET staff_review_patch_id=NULL
+              WHERE (tenant_id,environment_id,preparation_id)=($1,$2,$3)`,
+            [tenantId, environmentId, preparation],
+          );
+          const payload = Buffer.from(JSON.stringify({ patchIds: [patch] }));
+          await client.query(
+            `INSERT INTO platform.customization_upgrades(tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,
+               candidate_release_id,candidate_revision_id,payload,payload_digest,authored_by)
+             SELECT p.tenant_id,p.environment_id,gen_random_uuid(),p.expected_release_id,p.expected_release_id,
+                    p.target_release_id,gen_random_uuid(),$4,encode(sha256($4),'hex'),$5
+               FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)=($1,$2,$3)`,
+            [tenantId, environmentId, preparation, payload, owner],
+          );
+          return targetAs(client, owner);
+        }),
+        'decision requires a separate approver',
+        'a sole owner was offered a platform upgrade of their own patches',
+      );
+
+      // 7. The runtime login, claiming to be the sole owner, reaches none of it.
+      const runtime = new pg.Pool({
+        ...pool.options,
+        user: 'north_star_runtime',
+      });
+      try {
+        for (const sql of [
+          'SELECT north_star_internal.staff_sole_owner($1,$2,$3,$4)',
+          `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4)`,
+          `SELECT * FROM platform.staff_review_decision($1,$2,'\\x00'::bytea,NULL,'customize',ARRAY[$4::uuid],'approve') WHERE $3::uuid IS NOT NULL`,
+        ])
+          await assert.rejects(
+            runtime.query(sql, [tenantId, environmentId, owner, preparation]),
+            /permission denied/u,
+            'the runtime login called ' + sql,
+          );
+        await assert.rejects(
+          runtime.query(
+            `INSERT INTO platform.release_approvals(tenant_id,environment_id,approval_id,staff_own_approval)
+             VALUES($1,$2,gen_random_uuid(),'{"reason":"sole-owner","approvers":1}')`,
+            [tenantId, environmentId],
+          ),
+          /permission denied|violates|null value/u,
+        );
+      } finally {
+        await runtime.end();
+      }
+
+      // 8. The press and an appointment at the same moment, both orders,
+      // from two sessions. Press first: the appointment waits for it.
+      const third = await person('active');
+      const pressing = await pool.connect();
+      const appointing = await pool.connect();
+      const blocked = async (work: Promise<unknown>) =>
+        Promise.race([
+          work.then(() => 'finished'),
+          new Promise((resolve) => setTimeout(() => resolve('waiting'), 1500)),
+        ]);
+      try {
+        await pressing.query('BEGIN');
+        assert.deepEqual(await targetAs(pressing, owner), offered);
+        await appointing.query('BEGIN');
+        const appointment = appointing.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [tenantId, third, owner, randomUUID()],
+        );
+        assert.equal(
+          await blocked(appointment),
+          'waiting',
+          'an appointment did not wait for a press in flight',
+        );
+        await pressing.query('COMMIT');
+        await appointment;
+        await appointing.query('COMMIT');
+        assert.equal(await targetAs(pool, owner), 'decision waits for another approver');
+        // Appointment first (a removal, then an appointment in flight): the
+        // press waits for it and then sees the new approver.
+        await eligibility(third, false);
+        await appointing.query('BEGIN');
+        await appointing.query(
+          'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+          [tenantId, third, owner, randomUUID()],
+        );
+        await pressing.query('BEGIN');
+        const late = targetAs(pressing, owner);
+        assert.equal(
+          await blocked(late),
+          'waiting',
+          'a press did not wait for an appointment in flight',
+        );
+        await appointing.query('COMMIT');
+        assert.equal(
+          await late,
+          'decision waits for another approver',
+          'a press in flight missed the appointment',
+        );
+        await pressing.query('COMMIT');
+      } finally {
+        pressing.release();
+        appointing.release();
+      }
+
+      // 9. Between the review and the press: the press is refused plainly.
+      await eligibility(third, false);
+      const reviewed = await f.identity.review(choice, handle);
+      await eligibility(third, true);
+      await assert.rejects(
+        scoped(f.identity.pool, r, (client) =>
+          client.query(
+            `SELECT platform.staff_issue_decision($1,$2,$3,$4,NULL,'customize',$5,$6,clock_timestamp()+interval '5 minutes')`,
+            [
+              tenantId,
+              environmentId,
+              digest(handle),
+              owner,
+              [preparation],
+              reviewed.digest,
+            ],
+          ),
+        ),
+        /decision waits for another approver/u,
+      );
+      // After the press, before the verifier: terminally not applied, with
+      // the reason, and the design keeps waiting for the other approver.
+      await eligibility(third, false);
+      const late = await press();
+      await eligibility(third, true);
+      assert.deepEqual(await verify(late), ['refused']);
+      assert.deepEqual(await receipt(late), {
+        refusal: 'not-applied',
+        reason: 'decision waits for another approver',
+      });
+      assert.deepEqual(await approvals(), []);
+      await eligibility(third, false);
+
+      // 10. An owner who lost the seat after the press: not applied.
+      const unseated = await press();
+      await pool.query(
+        'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE membership_id=$1',
+        [seat.rows[0]!.membership_id],
+      );
+      try {
+        assert.deepEqual(await verify(unseated), ['refused']);
+        assert.equal((await receipt(unseated))?.refusal, 'not-applied');
+        assert.deepEqual(await approvals(), []);
+      } finally {
+        await pool.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=NULL WHERE membership_id=$1',
+          [seat.rows[0]!.membership_id],
+        );
+      }
+
+      // 11. Two presses while alone: the first records the approval, for
+      // ever, with its reason; the second and a replay record nothing more.
+      const first = await press();
+      const twice = await press();
+      const results = await runDecisionVerifier(verifier, r);
+      const status = (proof: string) =>
+        results
+          .filter((row) => 'proof' in row && row.proof === proof)
+          .map((row) => row.status);
+      assert.deepEqual(status(first), ['recorded']);
+      assert.deepEqual(status(twice), ['refused']);
+      assert.equal((await receipt(twice))?.refusal, 'not-applied');
+      const recorded = await approvals();
+      assert.deepEqual(recorded, [
+        {
+          approver: owner,
+          own: {
+            reason: 'sole-owner',
+            approvers: 1,
+            draftedBy: 'author',
+            author: owner,
+            proof: first,
+          },
+          proof: first,
+        },
+      ]);
+      const signed = await pool.query<{ own: unknown }>(
+        "SELECT terms#>'{targets,0,ownApproval}' AS own FROM platform.staff_decision_proofs WHERE proof_id=$1",
+        [first],
+      );
+      assert.deepEqual(signed.rows[0]!.own, offered, 'the signed reason');
+      assert.deepEqual(await verify(first), [], 'a replayed proof');
+      assert.equal(
+        await replay(verifier, r, first),
+        'receipt',
+        'a replayed proof was applied again',
+      );
+      assert.equal((await approvals()).length, 1, 'a replay approved twice');
+
+      // 12. An approval row the trigger did not allow is refused, even from
+      // the verifier's own path with a forged own approval flag.
+      assert.equal(
+        await rolledBack(async (client) => {
+          await client.query(
+            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
+          );
+          await client.query('SAVEPOINT forge');
+          return client
+            .query(
+              `INSERT INTO platform.release_approvals
+               SELECT (jsonb_populate_record(NULL::platform.release_approvals, to_jsonb(a) || $2::jsonb)).*
+                 FROM platform.release_approvals a WHERE a.staff_proof_id=$1`,
+              [
+                first,
+                JSON.stringify({
+                  approval_id: randomUUID(),
+                  activation_attempt_id: randomUUID(),
+                  staff_proof_id: twice,
+                }),
+              ],
+            )
+            .then(
+              () => 'stored',
+              (error: Error) => error.message,
+            );
+        }),
+        'decision requires a separate approver',
+        'an own approval stored without a proof that allowed it',
+      );
+      await verifier.end();
+    },
+    { drafts: true, blank: true },
+  );
+});
+
+/** A direct verifier replay of one proof: only its receipt comes back. */
+async function replay(
+  verifier: pg.Pool,
+  r: StaffRealm,
+  proof: string,
+): Promise<'receipt' | 'applied'> {
+  const client = await verifier.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)",
+      [r.tenantId, r.environmentId],
+    );
+    const { rows } = await client.query<{ facts: { receipt?: unknown } }>(
+      `SELECT platform.staff_apply_decision($1,$2,NULL,'customize',$3,gen_random_uuid()) AS facts`,
+      [r.tenantId, r.environmentId, proof],
+    );
+    await client.query('ROLLBACK');
+    return 'receipt' in rows[0]!.facts ? 'receipt' : 'applied';
+  } finally {
+    client.release();
+  }
+}
+
+test('a blank company with one person: draft, send, review and approve alone on the served pages, and the worker makes it live', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { realm: r, pool, review } = f;
+      assert.ok(review);
+      const { tenantId, environmentId } = r;
+      const worker = startStaffWorkerProcess(f);
+      const browser = await launchStaffBrowser(f);
+      review.onClose(() => browser.close());
+      const { context, page } = await ownerPageFor(browser, f);
+      const cookie = (await context.cookies(r.erpOrigin)).find(
+        (entry) => entry.name === '__Host-erp-session',
+      );
+      assert.ok(cookie?.value);
+      f.locationId = await createLocation(f, cookie.value);
+      const session = await planningSessionFor(f, cookie.value);
+      const owner = session.actor.principalId;
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT FROM platform.staff_accounts WHERE tenant_id=$1 AND environment_id=$2 AND status IN ('active','pending')",
+            [tenantId, environmentId],
+          )
+        ).rowCount,
+        1,
+        'the company has one person',
+      );
+      await staffStartBooks(
+        f,
+        session.handle,
+        owner,
+        f.company,
+        '2026-01-01',
+        [{ code: '1300', kind: 'inventory_asset', label: 'Inventory' }],
+        'form',
+      );
+      const before = await session.active();
+      const { patch, preparation } = await sendDesign(f, session, 'Orders');
+
+      // While it waits, the author is told they can approve it themself.
+      const waiting = await session.visit(session.builder);
+      assert.match(
+        waiting.html,
+        /you can approve this yourself/u,
+        'the waiting line still says nobody else can approve',
+      );
+
+      // The owner finds their own change on Decisions, reviews the exact
+      // prepared content and approves it with a fresh passkey proof.
+      const choices = await pending(page, r.identityOrigin);
+      const index = choices
+        .filter((row) => row.kind === 'customize')
+        .findIndex((row) => row.target === preparation);
+      assert.ok(index >= 0, 'the sole owner cannot find their own change');
+      await page
+        .getByRole('button', { name: /^customize ·/u })
+        .nth(index)
+        .click();
+      await page.getByRole('button', { name: 'Review terms' }).click();
+      const note = page.locator('#terms [data-own-approval]');
+      await note.waitFor();
+      assert.equal(
+        (await note.textContent())?.trim(),
+        SENTENCE,
+        'the review does not say it is their own change',
+      );
+      assert.equal(
+        await note.getByRole('link', { name: 'name a reviewer' }).getAttribute('href'),
+        '/staff',
+      );
+      await page
+        .locator('#terms')
+        .getByText('Proposed changes', { exact: true })
+        .waitFor();
+      await page.getByRole('button', { name: 'Approve my own change' }).click();
+      const confirmed = page.getByText(/Confirmed\. Decision reference /u);
+      await confirmed.waitFor();
+      const proof = (await confirmed.textContent())!
+        .split('Decision reference ')[1]!
+        .trim();
+
+      // The deployed worker records it and makes it live; nobody calls a
+      // publishing service.
+      const live = async () =>
+        (await session.active()).release !== before.release;
+      await worker.until(live, 'the own approval did not go live');
+      const recorded = await pool.query<{ own: Record<string, unknown> }>(
+        `SELECT staff_own_approval AS own FROM platform.release_approvals
+          WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+        [tenantId, environmentId, preparation],
+      );
+      assert.deepEqual(recorded.rows, [
+        {
+          own: {
+            reason: 'sole-owner',
+            approvers: 1,
+            draftedBy: 'author',
+            author: owner,
+            proof,
+          },
+        },
+      ]);
+
+      // The history says so, for ever.
+      const customize = await session.visit('/?customize=');
+      assert.equal(customize.status, 200);
+      const row = customize.html.match(
+        new RegExp(`<tr[^>]*data-patch-id="${patch}"[\\s\\S]*?</tr>`, 'u'),
+      )?.[0];
+      assert.ok(row, 'the change is missing from the history');
+      assert.match(
+        row,
+        /Approved by its own author: you were the owner and the only person who could approve changes \(1 person\)\. Nobody else checked it\./u,
+      );
+    },
+    { drafts: true, blank: true },
+  );
+});

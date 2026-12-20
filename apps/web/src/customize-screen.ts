@@ -181,6 +181,11 @@ interface PatchSummary {
 interface ScreenPatch extends PatchSummary {
   readonly createdAt: string;
   readonly state: 'live' | 'approved' | 'drafted' | 'stale';
+  /** SOLE-OWNER-APPROVAL-1: approved by its own author, the sole owner. */
+  readonly ownApproval?: {
+    readonly approvers: number;
+    readonly draftedBy: 'author' | 'assistant';
+  };
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -1573,7 +1578,7 @@ async function overview(
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
           escapeHtml(describe(patch)),
-          stateLabel(patch.state),
+          stateLabel(patch.state) + ownApprovalNote(patch),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action,
         ],
@@ -3158,6 +3163,17 @@ function describe(patch: PatchSummary): string {
     default:
       return `${patch.kind} (${patch.patchId})`;
   }
+}
+
+/**
+ * SOLE-OWNER-APPROVAL-1: the history says, for ever, that the author approved
+ * their own change and why that was allowed.
+ */
+export function ownApprovalNote(patch: ScreenPatch): string {
+  const own = patch.ownApproval;
+  if (!own) return '';
+  const people = own.approvers === 1 ? '1 person' : `${own.approvers} people`;
+  return `<p data-own-approval>Approved by its own author: you were the owner and the only person who could approve changes (${people}). Nobody else checked it.${own.draftedBy === 'assistant' ? ' The assistant drafted it for you.' : ''}</p>`;
 }
 
 function stateLabel(state: string): string {

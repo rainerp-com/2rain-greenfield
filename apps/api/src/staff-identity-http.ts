@@ -61,6 +61,8 @@ const reasons={'decision target unavailable':'the person can no longer be named 
   'reviewed decision changed':'the terms changed after you reviewed them',
   'decision authority refused':'you no longer have the authority to make this decision',
   'decision requires a separate approver':'nobody may decide about themself',
+  // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
+  'decision waits for another approver':'someone else can now approve changes, so this change waits for them to approve it',
   'release approver eligibility event must change current eligibility':'it would not change what this person may approve'};
 // An unmapped reason is never shown raw (review F8).
 const notApplied=(reason)=>'Not applied, because '+(Object.hasOwn(reasons,reason||'')?reasons[reason]:'the decision was refused')+'. Review the decision again.';
@@ -173,17 +175,29 @@ form.addEventListener('submit',async event=>{
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
+        let own=false;
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
-          preview.append(heading,facts);
+          preview.append(heading);
+          // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
+          if(item.ownApproval){own=true;
+            const note=document.createElement('p');note.setAttribute('data-own-approval','');
+            const strong=document.createElement('strong');strong.textContent=item.ownApproval.sentence.replace(/name a reviewer\.$/,'');
+            const link=document.createElement('a');link.href='/staff';link.textContent='name a reviewer';
+            note.append(strong,link,document.createTextNode('.'));
+            if(item.ownApproval.draftedBy==='assistant')note.append(document.createTextNode(' The assistant drafted this change for you; it counts as your own.'));
+            preview.append(note);}
+          preview.append(facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
-            if(key!=='diff' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
+            if(key!=='diff' && key!=='ownApproval' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
           }
         }
         reviewed={...choice,reviewed:result.digest};
-        document.querySelector('[value=decision]').disabled=false;
+        const confirmButton=document.querySelector('[value=decision]');
+        confirmButton.textContent=own?'Approve my own change':'Confirm with passkey';
+        confirmButton.disabled=false;
         return;
       }
       if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,outcome:reviewed.outcome,company:reviewed.company,targets:reviewed.targets}))
@@ -559,6 +573,20 @@ export function identityHandler(
       res.statusCode = 404;
       res.end();
     } catch (error) {
+      // SOLE-OWNER-APPROVAL-1: a second approver appeared between the review
+      // and the press; say so plainly. Nothing else of a database error shows.
+      if (
+        error instanceof Error &&
+        (error as { code?: unknown }).code === 'P0001' &&
+        error.message === 'decision waits for another approver'
+      ) {
+        res.statusCode = 409;
+        json(res, {
+          message:
+            'Not approved: someone else can now approve changes, so this change waits for them to approve it on Decisions.',
+        });
+        return;
+      }
       // S2: a Request signature refusal names its cause (C12, C13, C13g).
       if (error instanceof ContactRequestRefused) {
         res.statusCode = 409;
