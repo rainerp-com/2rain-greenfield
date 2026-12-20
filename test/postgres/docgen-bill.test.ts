@@ -105,9 +105,27 @@ test(
           // The posting target belongs to this change. Check the stored
           // payload independently of the later reads and actual posting.
           const [posting, tax] = docgenBillPosting();
+          // STORAGE-RETIRE-2 (review F9): the invoice line's Item, which the
+          // bill copies each work-order line's Part into, is required here, so
+          // a blank Part is refused by the application before its column.
+          const types = docgenBillTypes().patches.map((patch) =>
+            (patch as { kind: string; entity?: string }).kind ===
+              'addLineTable' &&
+            (patch as { entity?: string }).entity === b.invoice
+              ? {
+                  ...patch,
+                  fields: (patch as { fields: { label: string }[] }).fields.map(
+                    (field) =>
+                      field.label === 'Item'
+                        ? { ...field, required: true }
+                        : field,
+                  ),
+                }
+              : patch,
+          );
           const patchId = await ship({
             kind: 'changeSet',
-            patches: [...docgenBillTypes().patches, tax, posting],
+            patches: [...types, tax, posting],
           });
           const {
             rows: [recorded],
@@ -674,6 +692,28 @@ test(
                 /Hose on RP-7 has no choice for its posting role\./u,
               );
               assert.equal(await issue(invoice, '141.75'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'STORAGE-RETIRE-2 (review F9): a line whose Part, copied into the required invoice-line Item, is blank is refused by name before anything is drafted',
+            async () => {
+              const rp = await workOrder(
+                'RP-31',
+                [
+                  ['Hose', 'parts', '85.00', yesterday],
+                  ['Gasket', 'labour', '135.00', yesterday],
+                ],
+                true,
+              );
+              await updateLine(rp.lines[1]!, {
+                [f('work_order_lines_part')]: null,
+              });
+              assert.match(
+                await refusal(rp.id),
+                /Line 2 on RP-31 has no value for [a-z ]*item, which the invoice line requires\./u,
+                'a blank copied into a required invoice-line field was drafted',
+              );
             },
           );
 

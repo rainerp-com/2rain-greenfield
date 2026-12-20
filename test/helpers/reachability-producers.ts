@@ -272,6 +272,7 @@ export const reachabilityProducers = [
     'test/unit/customize-posting-rule.test.ts',
     'test/unit/posting-rule.test.ts',
     'test/unit/task-dismiss-edit.test.ts',
+    'test/unit/retired-plan-cache.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

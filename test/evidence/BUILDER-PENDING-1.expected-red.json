@@ -22,10 +22,10 @@
     },
     {
       "name": "builder-pending-interrupted",
-      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded: since STAFF-DRAFTS-1 the next worker pass retires the interrupted storage before anything stages again on that live release.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      await this.#retireGeneration(orphan.generation_id);\n",
-      "replacement": "",
+      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded: since STAFF-DRAFTS-1 the next worker pass retires the interrupted storage before anything stages again on that live release. STORAGE-RETIRE-2 (review F2) moved the retire into platform.staff_review_generation_released (under the request rows' lock), so the mutant now leaves the generation PREPARED there.",
+      "file": "db/migrations/0215_storage_ever_active_releases.sql",
+      "original": "  UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'\n",
+      "replacement": "  UPDATE north_star_internal.module_storage_generations g SET state=g.state\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"

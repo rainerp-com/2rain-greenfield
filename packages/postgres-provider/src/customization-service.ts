@@ -585,8 +585,10 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
   NOT_REPRODUCIBLE:
     'the staff worker could not rebuild and verify it exactly as saved',
   KIND_NOT_ADMITTED: 'this kind of change cannot be reviewed this way yet',
+  // STORAGE-RETIRE-2 (review F8): the plain next step; the worker log keeps
+  // the materializer's reason, which this screen never shows.
   STORAGE_REFUSED:
-    'its storage could not be prepared (for example, a calculated value on a record type that already holds records)',
+    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
@@ -4121,12 +4123,13 @@ export class PostgresCustomizationService {
       );
     // STAFF-APPROVAL-MERGE-1 (review N3): each orphan in its own try/catch;
     // the SQL marks it released only once its generation is gone or terminal.
+    // STORAGE-RETIRE-2 (review F2): the same SQL expires the generation, under
+    // the request rows' lock and only while no approval holds them.
     for (const orphan of await call<{
       request_id: string;
       generation_id: string;
     }>('SELECT * FROM platform.staff_review_generations_to_release($1,$2)', []))
       try {
-        await this.#retireGeneration(orphan.generation_id);
         await call(
           'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',
           [orphan.request_id, orphan.generation_id],
