@@ -19,6 +19,7 @@ import {
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { provisionLocalDemoAuthorization } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
 import { sha256 } from '../../packages/postgres-provider/src/workflow-execution.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -878,7 +879,7 @@ test('review 5: the record page shows a clocked total with the open-clock note, 
 // same policy). A write to an owner-built record returns the record, so the
 // operation gateway also asks for the record's read: a workflow identity that
 // holds only the create is refused at the live policy, and with the read the
-// same unattended call runs.
+// same unattended call passes it.
 test('review M4: a workflow that only writes an owner-built record needs the record read', async () => {
   const { w } = await world();
   const gateway = new PostgresWorkflowGateway(w.runtimePool, [], null);
@@ -908,29 +909,24 @@ test('review M4: a workflow that only writes an owner-built record needs the rec
   ).find((candidate) => candidate.operationId === CREATE)!;
   assert.equal(operation.confirmation, 'none');
   const automation = randomUUID();
-  const role = randomUUID();
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
-    [w.tenant, w.environment, role, `m4-workflow-${role.slice(0, 8)}`],
-  );
-  const grant = (action: string) =>
-    w.admin.query(
-      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-       VALUES ($1,$2,$3,$4,$5)`,
-      [
-        w.tenant,
-        w.environment,
-        role,
-        `${NS}:permission.${JOB}_${action}`,
-        `${NS}:entity.${JOB}`,
-      ],
+  // Provisioned as the workflow suites provision a workflow identity: the
+  // runtime boundary bindings plus the named application bindings.
+  const provision = (actions: readonly string[]) =>
+    provisionLocalDemoAuthorization(
+      w.admin,
+      {
+        tenantId: w.tenant,
+        environmentId: w.environment,
+        principalId: automation,
+      },
+      actions.map((action) => ({
+        action,
+        permissionId: `${NS}:permission.${JOB}_${action}`,
+        resourceId: `${NS}:entity.${JOB}`,
+      })),
+      `m4-workflow-${automation.slice(0, 8)}`,
     );
-  await grant('create');
-  await w.admin.query(
-    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
-     VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
-    [w.tenant, w.environment, automation, role, COMPANY],
-  );
+  await provision(['create']);
   const pin: WorkflowRunPin = {
     tenant_id: w.tenant,
     environment_id: w.environment,
@@ -995,10 +991,12 @@ test('review M4: a workflow that only writes an owner-built record needs the rec
     'current-policy-refused',
     'a workflow identity that may create but not read the record ran the create',
   );
-  await grant('read');
+  await provision(['create', 'read']);
+  // The live policy now allows it; the executor's next check finds no staged
+  // run (this test pins one without a run row), so it stops there.
   assert.equal(
     await outcome(),
-    'succeeded',
-    'a workflow identity holding the create and the read was refused',
+    'run-not-runnable',
+    'a workflow identity holding the create and the read was refused at the live policy',
   );
 });
