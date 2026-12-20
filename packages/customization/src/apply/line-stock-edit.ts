@@ -154,7 +154,9 @@ export function lostStockAttribute(
       const allDerived = (v: unknown, p: string): boolean =>
         DROPPABLE.has(p) &&
         (!isObject(v) ||
-          Object.entries(v).every(([k, inner]) => allDerived(inner, `${p}.${k}`)));
+          Object.entries(v).every(([k, inner]) =>
+            allDerived(inner, `${p}.${k}`),
+          ));
       if (allDerived(value, at)) continue;
       const inner = isObject(value)
         ? Object.keys(value).find((k) => !DROPPABLE.has(`${at}.${k}`))
@@ -252,8 +254,7 @@ export function redeclareLineStock(
     const said = new Set<string>();
     for (const { action, does } of edit?.moves ?? []) {
       const m = actionId(action);
-      if (m === undefined)
-        return invalid(HOLD_EDIT_SENTENCES.noAction(action));
+      if (m === undefined) return invalid(HOLD_EDIT_SENTENCES.noAction(action));
       if (said.has(m)) return invalid(HOLD_EDIT_SENTENCES.twice(action));
       said.add(m);
       place = place.filter((x) => x !== m);
@@ -276,7 +277,8 @@ export function redeclareLineStock(
           []
         ).map((id) => ({ step: id, id: id as string | undefined }));
     const unknownStep = takeStates.find((st) => st.id === undefined);
-    if (unknownStep) return invalid(HOLD_EDIT_SENTENCES.noState(unknownStep.step));
+    if (unknownStep)
+      return invalid(HOLD_EDIT_SENTENCES.noState(unknownStep.step));
     const take = takeStates.map((st) => st.id!);
     if (new Set(take).size !== take.length)
       return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
@@ -297,7 +299,8 @@ export function redeclareLineStock(
           );
       }
       if (
-        new Set([...place, ...release]).size !== place.length + release.length ||
+        new Set([...place, ...release]).size !==
+          place.length + release.length ||
         [...place, ...release].some((m) => !moves.has(m)) ||
         place.some((m) => moves.get(m) === initial)
       )
@@ -329,8 +332,8 @@ export function redeclareLineStock(
     const named = edit?.beforeApproval
       ? {
           take: (edit.beforeApproval.take ?? []).map((step) => stateId(step)!),
-          hold: (edit.beforeApproval.hold ?? []).map(
-            (action) => actionId(action)!,
+          hold: (edit.beforeApproval.hold ?? []).map((action) =>
+            actionId(action)!,
           ),
         }
       : stored && {
@@ -402,10 +405,7 @@ export function redeclareLineStock(
     if (take.length)
       next.takeIn = {
         ...without(host.takeIn, DERIVED_TAKE_IN),
-        field: String(machine.machineId).replace(
-          ':',
-          ':derived_state_field.',
-        ),
+        field: String(machine.machineId).replace(':', ':derived_state_field.'),
         states: take,
         leaveMoves: lineStockLeaveMoves(
           operations,

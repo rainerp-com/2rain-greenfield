@@ -53,6 +53,7 @@ import {
   draftLineBilling,
   draftLinkedDocument,
   draftMoveKinds,
+  draftLineStockEdit,
   draftPatchFromRequest,
   lineBillingKey,
   parseCustomizationPatch,
@@ -67,6 +68,7 @@ import {
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
+import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
 
 type Row = Record<string, unknown>;
 type Pair = { builder: unknown; ai: unknown };
@@ -741,6 +743,47 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         ns + 'entity.custom_repair_estimate',
         ['Turn down'],
       );
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
+  },
+  // HOLD-EDIT-1: "How <record> holds stock" drafts an extendLifecycle with
+  // stock; the drafter proposes the same member with the same labels.
+  'screen editLineStock': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const authored = appliedOver(
+        appBase,
+        hostChange(),
+        lineStockMember(
+          { noun: 'parts' },
+          {
+            take: {
+              when: 'button',
+              inStates: [ns + 'state.custom_repair_order_parts_used'],
+            },
+            hold: {
+              on: [ns + 'operation.custom_repair_order_action_parts_used'],
+              releaseOn: [
+                ns + 'operation.custom_repair_order_action_cancel',
+                ns + 'operation.custom_repair_order_action_invoice',
+              ],
+            },
+          },
+        ),
+      );
+      const targets = targetsOf(authored);
+      const [target] = targets.lineStockEdits ?? [];
+      const shown = Object.fromEntries(
+        target!.moves.map((m) => [m.label, m.does]),
+      );
+      const builder = draftLineStockEdit(targets.lineStockEdits ?? [], {
+        lines: target!.lines,
+        moves: { ...shown, Reopen: 'releases' },
+        shown,
+      });
       return {
         builder: parsed(builder),
         ai: await aiPatch(targets, 'extendLifecycle', builder),

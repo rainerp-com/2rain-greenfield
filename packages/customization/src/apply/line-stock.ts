@@ -1140,7 +1140,10 @@ function mint(
 }
 
 /** The record's live moves, each with the state it enters. */
-export function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
+export function recordMoves(
+  work: Readonly<Json>,
+  machine: Json,
+): Map<string, string> {
   const into = new Map(
     ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
       String(t.transitionId),
@@ -1162,7 +1165,10 @@ export function recordMoves(work: Readonly<Json>, machine: Json): Map<string, st
 }
 
 /** An operation's label, for a plain sentence. */
-export function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
+export function moveLabelOf(
+  authored: Readonly<Json>,
+  operationId: string,
+): string {
   return String(
     list(authored, 'operations').find((o) => o.operationId === operationId)
       ?.label ?? operationId,

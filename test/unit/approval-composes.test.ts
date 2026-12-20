@@ -401,7 +401,10 @@ test('defect 1 scenario C: a later change that opens a way around the approval, 
     code +
       LINE_STOCK_SENTENCES.takeBeforeApproval('Done', 'Close without parts'),
   );
-  assert.match(compiledFrom(staleCandidate(declared, CLOSE)), /lineStock\.approval/u);
+  assert.match(
+    compiledFrom(staleCandidate(declared, CLOSE)),
+    /lineStock\.approval/u,
+  );
   // The approval taken off later.
   assert.match(
     compiled([...declared, { ...APPROVE, required: false }]),

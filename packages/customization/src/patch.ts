@@ -288,7 +288,6 @@ const extendLifecycle = z
     },
   );
 
-
 /**
  * X30-APPROVAL-BLOCK (X11): put the approval block on, or take it off
  * (`required: false`): one lifecycle `action` of a record type, or the record
