@@ -2,6 +2,7 @@ import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
+import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
   ResourceBlockDraft,
@@ -564,8 +565,11 @@ export const DRAFTER_KINDS = {
         )
         .min(2)
         .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+      // SHARED-RECORD-TYPE-1: the same "use an existing record type" choice
+      // the Customize screen sends; resolved before drafting.
+      reuse: RecordTypeReuseListSchema.optional(),
     }),
-    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets.`,
+    guidance: `Two to ${String(MAX_CUSTOMIZATION_CHANGE_PATCHES)} members, each one of ${CUSTOMIZATION_CHANGE_MEMBER_KINDS.join(', ')}, in dependency order, reviewed and approved together. Do not nest change sets. When a record type the set adds already exists under the same label, propose reuse: use the existing record type (entity is its listed ID) or keep both under another label; the owner sees the mapping in the preview.`,
   },
 } as const satisfies Partial<Record<CustomizationPatchKind, DrafterKind>>;
 
@@ -916,6 +920,7 @@ export function drafterToolSchema(
               minItems: 2,
               maxItems: MAX_CUSTOMIZATION_CHANGE_PATCHES,
             },
+            reuse: sanitize(jsonSchema(RecordTypeReuseListSchema)),
           }
         : {}),
       ...(selection ? { selection: sanitize(jsonSchema(selection)) } : {}),

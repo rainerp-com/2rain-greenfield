@@ -195,6 +195,16 @@ export function applyCustomizationPatches(
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
+    // resolved into ordinary members before drafting; never applied as is.
+    if (change.kind === 'changeSet' && change.reuse)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED' as const,
+        message:
+          'Resolve the "use an existing record type" choice before applying this change set.',
+        patchIndex: index,
+      });
     if (
       checkLinksOnLastChange &&
       index === patches.length - 1 &&
