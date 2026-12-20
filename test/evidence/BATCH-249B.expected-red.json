@@ -6,7 +6,7 @@
       "name": "b249b-dismiss-refuses-running-task",
       "claim": "Dismiss of a Task touched in the last two minutes is refused by the database itself, not only by the page: a step's write still in flight is never recorded as never done.",
       "file": "db/migrations/0214_task_journal.sql",
-      "original": "  IF j.touched_at > clock_timestamp() - interval '2 minutes' THEN",
+      "original": "  IF j.touched_at > clock_timestamp() - interval '2 minutes' AND j.refused_run IS DISTINCT FROM j.next_run THEN",
       "replacement": "  IF false THEN",
       "test": {
         "files": ["test/postgres/tasks-survive-today.test.ts"]
