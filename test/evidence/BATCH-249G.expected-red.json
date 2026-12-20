@@ -23,7 +23,7 @@
       "name": "b249g-door-ends-the-read",
       "claim": "The read taken before an invocation's door is never used after it: a permission withdrawn before a post-door decision is refused.",
       "file": "packages/runtime/src/request-runtime-view.ts",
-      "original": "  door(): void {\n    this.#open = false;\n    this.#read = null;\n  }",
+      "original": "  door(): void {\n    this.#open = false;\n    takenInvocationReads.delete(this);\n  }",
       "replacement": "  door(): void {}",
       "test": {
         "files": ["test/postgres/current-policy.test.ts"]
@@ -40,8 +40,8 @@
       "name": "b249g-read-not-carried-to-next-invocation",
       "claim": "Nothing is carried from one invocation to the next: a permission withdrawn between two invocations of one request is refused in the second.",
       "file": "packages/runtime/src/request-runtime-view.ts",
-      "original": "  const read = new InvocationDecisionRead(view);\n  return invocationDecisionReads.run(read, async () => {\n    try {\n      return await work(read);\n    } finally {\n      read.door();\n    }\n  });",
-      "replacement": "  const carried = ((globalThis as { carriedReads?: WeakMap<object, InvocationDecisionRead> }).carriedReads ??= new WeakMap());\n  const read = carried.get(view) ?? new InvocationDecisionRead(view);\n  carried.set(view, read);\n  return invocationDecisionReads.run(read, () => work(read));",
+      "original": "  #key(): object {\n    return this;\n  }",
+      "replacement": "  #key(): object {\n    return this.view;\n  }",
       "test": {
         "files": ["test/postgres/current-policy.test.ts"]
       },

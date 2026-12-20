@@ -2046,7 +2046,8 @@ export class SemanticOperationGateway {
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
     // BATCH-249G: the decisions before this invocation's door share one live
-    // read taken after it began; the door ends it (`decisionRead.door()`).
+    // read taken after it began, passed to them explicitly; the door ends it
+    // (`decisionRead.door()`). A nested invocation never receives it.
     return withInvocationDecisionRead(view, (decisionRead) =>
       this.#invoke(view, requestInput, invocation, decisionRead),
     );
@@ -2077,6 +2078,7 @@ export class SemanticOperationGateway {
           requestId: view.requestId,
           schemaVersion: OPERATION_POLICY_INPUT_VERSION,
         }),
+        decisionRead,
       );
       policyDecision = boundaryDecision.decision;
       policyVersion = boundaryDecision.policyVersion;
@@ -2308,11 +2310,14 @@ export class SemanticOperationGateway {
         permissionId: string,
         decisionInput: ImmutableJsonValue,
       ) => {
+        // Before the door only: `door()` ends the read, and a decision after
+        // it (inside a record write) is read live as before.
         const decision = await authorizeCurrentPolicy(
           this.currentPolicy,
           view,
           permissionId,
           decisionInput,
+          decisionRead,
         );
         policyDecision = decision.decision;
         policyVersion = decision.policyVersion;

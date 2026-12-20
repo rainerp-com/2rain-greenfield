@@ -27,6 +27,7 @@ import {
   authorizeCurrentPolicy,
   withInvocationDecisionRead,
   type ImmutableJsonValue,
+  type InvocationDecisionRead,
   type LoadedRequestRuntimeDefinition,
   type RequestRuntimeProjectionFamily,
   type RuntimeProjection,
@@ -438,16 +439,18 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
           RECEIPT_AUTHORIZATION_DEPENDENCY_BINDINGS,
         );
         await requestEntry(identity, policy).run({}, async (view) => {
-          const decide = (input: ImmutableJsonValue = Object.freeze({})) =>
-            authorizeCurrentPolicy(policy, view, permissionId, input);
+          const decide = (
+            read?: InvocationDecisionRead,
+            input: ImmutableJsonValue = Object.freeze({}),
+          ) => authorizeCurrentPolicy(policy, view, permissionId, input, read);
 
           // Ordered so each check runs before anything that could hide the
           // next one's failure (a closed read, a restored grant).
           // A withdrawal before the invocation began: refused, as today.
           await grant(true);
-          await withInvocationDecisionRead(view, async () => {
+          await withInvocationDecisionRead(view, async (read) => {
             assert.equal(
-              (await decide()).decision,
+              (await decide(read)).decision,
               'DENY',
               'a withdrawn grant was read as live',
             );
@@ -457,12 +460,12 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
           const carried =
             "the next invocation was answered from the previous one's read";
           await grant(false);
-          await withInvocationDecisionRead(view, async () => {
-            assert.equal((await decide()).decision, 'ALLOW', carried);
+          await withInvocationDecisionRead(view, async (read) => {
+            assert.equal((await decide(read)).decision, 'ALLOW', carried);
           });
           await grant(true);
-          await withInvocationDecisionRead(view, async () => {
-            assert.equal((await decide()).decision, 'DENY', carried);
+          await withInvocationDecisionRead(view, async (read) => {
+            assert.equal((await decide(read)).decision, 'DENY', carried);
           });
 
           // A decision outside any invocation: today's per-decision read.
@@ -474,12 +477,16 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
           let before: Awaited<ReturnType<typeof decide>>[] = [];
           const opened = transactions;
           await withInvocationDecisionRead(view, async (read) => {
-            before = [await decide(), await decide(), await decide()];
+            before = [
+              await decide(read),
+              await decide(read),
+              await decide(read),
+            ];
             assert.equal(transactions - opened, 1, 'one read before the door');
             await grant(true);
-            before.push(await decide());
+            before.push(await decide(read));
             read.door();
-            afterDoor = await decide();
+            afterDoor = await decide(read);
           });
           assert.deepEqual(
             before.map((decision) => decision.decision),
@@ -505,12 +512,13 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
             runtimePool,
             async () => {
               const shown = await decide(
+                undefined,
                 Object.freeze({ kind: 'registeredSemanticQueryPolicyInput' }),
               );
               assert.equal(shown.decision, 'ALLOW');
               await grant(true);
-              await withInvocationDecisionRead(view, async () => {
-                inSnapshot = await decide();
+              await withInvocationDecisionRead(view, async (read) => {
+                inSnapshot = await decide(read);
               });
             },
             { retry: false },
