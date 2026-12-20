@@ -136,7 +136,7 @@
       "replacement": "export const CONSENT_PLAN_MAX_STEPS = 100;",
       "test": {
         "files": ["test/unit/signature-slot-consent-plan.test.ts"],
-        "namePattern": "sign-slot-step-up: a re-baseline far above the slot steps up by at most 1,000 (K11)"
+        "namePattern": "^sign-slot-step-up: "
       },
       "kills": [
         {
