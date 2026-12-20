@@ -62,7 +62,7 @@
         {
           "file": "test/unit/cancel-effects.test.ts",
           "name": "an unmarked move is never checked, whatever the record has booked",
-          "expected": "MODULE_MOVE_CANCEL_BOOKINGS_OPEN"
+          "expected": "Reopen cancels this record, but it still has an open booking"
         }
       ]
     },
