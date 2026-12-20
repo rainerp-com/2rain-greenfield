@@ -9,9 +9,7 @@
       "original": "              withTrustedRequestTransaction(this.pool, context, (client) =>\n                readLiveGrantsAtEpoch(client, context),",
       "replacement": "              withTrustedRequestRead(this.pool, context, (client) =>\n                readLiveGrantsAtEpoch(client, context),",
       "test": {
-        "files": [
-          "test/postgres/current-policy.test.ts"
-        ]
+        "files": ["test/postgres/current-policy.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "  door(): void {\n    this.#open = false;\n    this.#read = null;\n  }",
       "replacement": "  door(): void {}",
       "test": {
-        "files": [
-          "test/postgres/current-policy.test.ts"
-        ]
+        "files": ["test/postgres/current-policy.test.ts"]
       },
       "kills": [
         {
@@ -47,9 +43,7 @@
       "original": "  const read = new InvocationDecisionRead(view);\n  return invocationDecisionReads.run(read, async () => {\n    try {\n      return await work(read);\n    } finally {\n      read.door();\n    }\n  });",
       "replacement": "  const carried = ((globalThis as { carriedReads?: WeakMap<object, InvocationDecisionRead> }).carriedReads ??= new WeakMap());\n  const read = carried.get(view) ?? new InvocationDecisionRead(view);\n  carried.set(view, read);\n  return invocationDecisionReads.run(read, () => work(read));",
       "test": {
-        "files": [
-          "test/postgres/current-policy.test.ts"
-        ]
+        "files": ["test/postgres/current-policy.test.ts"]
       },
       "kills": [
         {
@@ -66,9 +60,7 @@
       "original": "            AND permission_grant.revoked_at IS NULL\n          WHERE membership.tenant_id = $1",
       "replacement": "          WHERE membership.tenant_id = $1",
       "test": {
-        "files": [
-          "test/postgres/current-policy.test.ts"
-        ]
+        "files": ["test/postgres/current-policy.test.ts"]
       },
       "kills": [
         {
@@ -80,16 +72,45 @@
     },
     {
       "name": "b249g-ai-employee-decisions-stay-live",
-      "claim": "An AI employee's decisions are never grouped: each reads its off switch and the person's grants live, one by one.",
+      "claim": "An AI employee's decisions are never grouped: each reads its off switch and the person's grants live, one by one (grouped, the shared-read guard refuses the AI's writes and the off-switch proofs fail).",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "original": "      agent || lockedClient || this.grantCeiling",
       "replacement": "      lockedClient || this.grantCeiling",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 attribution: a plan the setting runs is written as AGENT Rae for the buyer, and a yes names the buyer as approver",
+          "expected": "0 !== 2"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 attribution in SQL: an AGENT row that does not name the issuance person is refused",
+          "expected": "an AGENT row naming another person was accepted"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 off switch: a stopped AI is not issued, and a write recorded after the stop is refused in SQL",
+          "expected": "a write was accepted after the off switch"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 4: no row names an AI as its person, whatever the kind; a stop waits for a write in flight",
+          "expected": "a stop committed while a write was past the off-switch check"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an issuance ended while a write under it was past the check"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 5: company, ended issuance, approving person, disjoint accounts, retire, issuance without membership",
+          "expected": "an AI write into another company was accepted"
+        }
+      ]
     }
   ]
 }
