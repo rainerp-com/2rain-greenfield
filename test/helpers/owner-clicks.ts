@@ -1,4 +1,10 @@
-import type { Locator, Page, Request, Response } from '@playwright/test';
+import type {
+  CDPSession,
+  Locator,
+  Page,
+  Request,
+  Response,
+} from '@playwright/test';
 import assert from 'node:assert/strict';
 
 /**
@@ -11,9 +17,21 @@ import assert from 'node:assert/strict';
  * forbids that, and a test-made console error would hide a real one).
  *
  * `watch` fails the journey on any console error, page error, failed or
- * blocked resource, an error status on anything but the page itself, or a
- * request to another origin. The ERP listener separately sees every request
- * (`onErpRequest`); the journey asserts each came from this browser.
+ * blocked resource, any answer with an error status (the page itself
+ * included: no step of these journeys is answered by a refusal page), or a
+ * request to another origin. While watching, the page keeps its own log of
+ * every request it sends to the ERP (`takeRequests`, browser cache off so each
+ * one reaches the server); the journey compares it one for one with the ERP
+ * listener's log (`onErpRequest`, `assertBrowserOnly`).
+ *
+ * OWNER-JOURNEYS-4 (ruling 8b): a click that loads a page waits for that
+ * page's own load, counted (navigation requests the page starts against the
+ * load events it fires), never for "the next load event", which could be the
+ * late load of a page a script started earlier (the editor repeats a choice
+ * as a whole-page submit when the server asks for it). Each step first waits
+ * until the page is settled: every started page load has loaded and no
+ * script request is in flight. The last steps are kept (`trace`) so a failed
+ * journey prints where it was.
  */
 export type OwnerClicks = ReturnType<typeof ownerClicks>;
 
@@ -36,6 +54,58 @@ export function ownerClicks(page: Page, origin: string) {
   const problems: string[] = [];
   const main = page.locator('main').first();
   let watching = false;
+  let devtools: CDPSession | undefined;
+  const started = Date.now();
+  const steps: string[] = [];
+  const sent: string[] = [];
+  // Page loads started and finished, and script requests in flight; these
+  // listeners stay for the life of the page so no event is missed.
+  let navigations = 0;
+  let loads = 0;
+  const inflight = new Set<Request>();
+  page.on('request', (request) => {
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      !request.redirectedFrom()
+    )
+      navigations++;
+    if (['fetch', 'xhr'].includes(request.resourceType()))
+      inflight.add(request);
+  });
+  page.on('requestfinished', (request) => inflight.delete(request));
+  page.on('requestfailed', (request) => inflight.delete(request));
+  page.on('load', () => loads++);
+  const note = (what: string) => {
+    steps.push(
+      ((Date.now() - started) / 1000).toFixed(1) +
+        's ' +
+        what +
+        ' (loads ' +
+        String(loads) +
+        '/' +
+        String(navigations) +
+        ', ' +
+        page.url() +
+        ')',
+    );
+    if (steps.length > 40) steps.shift();
+  };
+  const until = async (
+    done: () => boolean | Promise<boolean>,
+    what: string,
+  ) => {
+    for (const deadline = Date.now() + 20_000; !(await done());) {
+      assert.ok(Date.now() < deadline, what + ' within 20 s');
+      await page.waitForTimeout(50);
+    }
+  };
+  /** Every page load started has loaded; no script request is in flight. */
+  const settled = () =>
+    until(
+      () => loads >= navigations && inflight.size === 0,
+      'the page did not settle',
+    );
 
   const onConsole = (message: { type(): string; text(): string }) => {
     if (message.type() === 'error')
@@ -51,28 +121,37 @@ export function ownerClicks(page: Page, origin: string) {
         String(request.failure()?.errorText),
     );
   const onRequest = (request: Request) => {
-    if (new URL(request.url()).origin !== origin)
+    const url = new URL(request.url());
+    if (url.protocol === 'data:') return;
+    if (url.origin !== origin)
       problems.push('request to another origin: ' + request.url());
+    else sent.push(request.method() + ' ' + url.pathname + url.search);
   };
   const onResponse = (response: Response) => {
-    // A refused form answers with its page (422); a resource never may.
-    if (
-      response.status() >= 400 &&
-      response.request().resourceType() !== 'document'
-    )
+    // OWNER-JOURNEYS-4 (review M4, ruling 7): no exemption for the page
+    // itself; a refusal page (4xx) or a server error fails the journey.
+    if (response.status() >= 400)
       problems.push(
-        'resource answered ' +
+        'answered ' +
           String(response.status()) +
-          ': ' +
+          ' (' +
+          response.request().resourceType() +
+          '): ' +
           response.url(),
       );
   };
 
-  /** Wait for the full page load a click starts (form posts, links). */
+  /**
+   * The page load a click starts (form posts, links): a new navigation
+   * request after the click, and its load (counted, ruling 8b).
+   */
   const navigation = async (run: () => Promise<unknown>) => {
-    const loaded = page.waitForEvent('load', { timeout: 20_000 });
+    await settled();
+    const before = navigations;
     await run();
-    await loaded;
+    await until(() => navigations > before, 'the click started no page load');
+    await settled();
+    note('  shows ' + (await heading()));
   };
 
   /** One visible, enabled control: a person cannot press anything else. */
@@ -133,19 +212,27 @@ export function ownerClicks(page: Page, origin: string) {
       // The browser's own record of every response, including the ones a
       // page script started; a console "Failed to load resource" names no
       // address, this does.
-      const devtools = await page.context().newCDPSession(page);
-      await devtools.send('Network.enable');
-      devtools.on('Network.responseReceived', (event) => {
-        if (event.response.status >= 400 && event.type !== 'Document')
-          problems.push(
-            'resource answered ' +
-              String(event.response.status) +
-              ' (' +
-              event.type +
-              '): ' +
-              event.response.url,
-          );
-      });
+      // Opened once for the page; it reports only while watching.
+      if (!devtools) {
+        devtools = await page.context().newCDPSession(page);
+        await devtools.send('Network.enable');
+        // Every request the page makes reaches the ERP, so the two logs
+        // (the page's and the listener's) can be compared one for one.
+        await devtools.send('Network.setCacheDisabled', {
+          cacheDisabled: true,
+        });
+        devtools.on('Network.responseReceived', (event) => {
+          if (watching && event.response.status >= 400)
+            problems.push(
+              'answered ' +
+                String(event.response.status) +
+                ' (' +
+                event.type +
+                '): ' +
+                event.response.url,
+            );
+        });
+      }
       page.on('console', onConsole);
       page.on('pageerror', onPageError);
       page.on('requestfailed', onFailed);
@@ -157,6 +244,14 @@ export function ownerClicks(page: Page, origin: string) {
       assert.deepEqual(problems, [], 'the browser reported problems ' + where);
     },
     problems: () => [...problems],
+    /** The ERP requests the page sent since the last call, as method + path. */
+    takeRequests() {
+      return sent.splice(0);
+    },
+    /** The last steps, with seconds, page loads and address, for a failure. */
+    trace() {
+      return [...steps, 'now at ' + page.url()];
+    },
     stop() {
       page.off('console', onConsole);
       page.off('pageerror', onPageError);
@@ -165,9 +260,13 @@ export function ownerClicks(page: Page, origin: string) {
       page.off('response', onResponse);
       watching = false;
     },
-    heading,
+    async heading() {
+      await settled();
+      return heading();
+    },
     /** The visible text of the page's main region. */
     async text() {
+      await settled();
       return text(await main.innerText());
     },
     /** The record the address bar names (what a person can copy). */
@@ -179,6 +278,7 @@ export function ownerClicks(page: Page, origin: string) {
 
     /** The signed-in home page, as typed into the address bar. */
     async home() {
+      note('home');
       await navigation(() => page.goto(origin + '/'));
     },
 
@@ -187,6 +287,8 @@ export function ownerClicks(page: Page, origin: string) {
      * is opened first by clicking the group's heading, as a person does.
      */
     async sidebar(name: string) {
+      note('sidebar ' + name);
+      await settled();
       const sidebar = page.getByRole('navigation', {
         name: 'Release navigation',
       });
@@ -218,6 +320,8 @@ export function ownerClicks(page: Page, origin: string) {
 
     /** Press the one button or link in the main region named `name`. */
     async press(name: string) {
+      note('press ' + name);
+      await settled();
       // By the text a person reads on it (an aria-label such as "Next
       // action: Open" may add to what a screen reader announces).
       const named = main
@@ -249,6 +353,8 @@ export function ownerClicks(page: Page, origin: string) {
 
     /** The link on a list or page whose visible text is `name`. */
     async open(name: string) {
+      note('open ' + name);
+      await settled();
       const link = await one(
         main.locator('a').filter({ hasText: exactly(name) }),
         'link "' + name + '"',
@@ -261,6 +367,8 @@ export function ownerClicks(page: Page, origin: string) {
      * opened by its record link (the row's first link).
      */
     async openRow(...cells: readonly string[]) {
+      note('open row ' + cells.join(', '));
+      await settled();
       let rows = main.locator('tbody tr');
       for (const cell of cells) rows = rows.filter({ hasText: cell });
       const row = await one(rows, 'list row showing ' + cells.join(', '));
@@ -274,6 +382,8 @@ export function ownerClicks(page: Page, origin: string) {
      * text. A select takes the option whose visible text is `value`.
      */
     async fill(label: string, value: string, within: Locator = main) {
+      note('fill ' + label);
+      await settled();
       const field = await one(
         await fieldOf(label, within),
         'field "' + label + '"',
@@ -292,6 +402,11 @@ export function ownerClicks(page: Page, origin: string) {
      * click the one named `option`. The editor keeps the chosen name.
      */
     async choose(label: string, search: string, option: string) {
+      note('choose ' + label + ': ' + option);
+      // The box shows the typed words until a choice is applied, so the
+      // chosen name below can only be read once the choice has landed.
+      assert.notEqual(search, option, 'search with fewer words than ' + option);
+      await settled();
       const box = await one(
         main.getByRole('combobox', { name: label, exact: true }),
         'search box "' + label + '"',
@@ -304,23 +419,34 @@ export function ownerClicks(page: Page, origin: string) {
       await (await one(offered, 'offered ' + option)).click();
       const chosen = main.getByRole('combobox', { name: label, exact: true });
       // A choice that moves priced lines is answered by the whole page
-      // instead (the script repeats it as the ordinary submit).
+      // instead (the script repeats it as the ordinary submit): wait until
+      // the box shows the choice, is no longer busy, and that page (if any)
+      // has loaded.
       for (let wait = 0; ; wait++) {
-        const kept = await chosen
-          .evaluate(
-            (box) =>
-              (box as HTMLInputElement).value +
-              '|' +
-              box.getAttribute('aria-expanded'),
-          )
-          .catch(() => '');
-        if (kept === option + '|false') break;
+        const kept =
+          loads >= navigations &&
+          inflight.size === 0 &&
+          (await chosen
+            .evaluate(
+              (box) =>
+                (box as HTMLInputElement).value +
+                '|' +
+                box.getAttribute('aria-expanded') +
+                '|' +
+                String(
+                  (box as HTMLInputElement).readOnly ||
+                    Boolean(box.closest('[aria-busy="true"]')),
+                ),
+            )
+            .catch(() => ''));
+        if (kept === option + '|false|false') break;
         assert.ok(
-          wait < 100,
+          wait < 200,
           'the editor did not keep ' + option + ' for ' + label,
         );
         await page.waitForTimeout(100);
       }
+      await settled();
     },
 
     /**
@@ -328,6 +454,7 @@ export function ownerClicks(page: Page, origin: string) {
      * label and the value the server resolved for it (codes with names).
      */
     async reviewed() {
+      await settled();
       const shown: Record<string, string> = {};
       const terms = main.locator('dl dt');
       for (let i = 0; i < (await terms.count()); i++) {
@@ -341,6 +468,7 @@ export function ownerClicks(page: Page, origin: string) {
 
     /** The confirmation page a command answered with, as a person reads it. */
     async preview(): Promise<ShownPreview> {
+      await settled();
       const step = page.locator('main[data-confirmation-step="preview"]');
       assert.equal(
         await step.count(),
@@ -371,6 +499,7 @@ export function ownerClicks(page: Page, origin: string) {
      * section headed `heading` when given, else the first.
      */
     async table(heading?: string) {
+      await settled();
       const table = (
         heading
           ? main

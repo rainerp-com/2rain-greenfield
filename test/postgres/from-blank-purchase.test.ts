@@ -299,9 +299,18 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
   );
   t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
-  assertDebts(debts, [
-    'operatorInstallsTenantWithCompany',
-    'operatorInvitesFirstOwner',
-    'fixtureHostsStaffDraftWriter',
-  ]);
+  t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
+  // OWNER-JOURNEYS-4 (ruling 3): every step not done by the owner on a
+  // page, by name and counted. The first two are the hosting company's.
+  // fixtureHostsStaffDraftWriter: on the deployed product an owner cannot
+  // yet save or submit a design; the test runs that service itself, as
+  // database superuser (one save and one submit per design).
+  assertDebts(debts, {
+    operatorInstallsTenantWithCompany: 1,
+    operatorInvitesFirstOwner: 1,
+    fixtureHostsStaffDraftWriter: 8,
+    designsPostedNotClicked: 4,
+    reviewerIdReadFromStorage: 1,
+    designChosenByStoredId: 4,
+  });
 });

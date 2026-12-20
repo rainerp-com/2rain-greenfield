@@ -34,3 +34,37 @@ test('assertDebts refuses an expected name that is not on the debt list', () => 
     /a retired from-blank shortcut was used: serviceSendsOwnerCommand/u,
   );
 });
+
+// OWNER-JOURNEYS-4 (review H3, ruling 3): a debt used more or fewer times
+// than the journey states fails; four designs posted is four, not "some".
+test('assertDebts with counts refuses a debt used a different number of times', () => {
+  const ledger = new DebtLedger();
+  for (let design = 0; design < 4; design++)
+    ledger.record('designsPostedNotClicked');
+  ledger.record('reviewerIdReadFromStorage');
+  assertDebts(ledger, {
+    designsPostedNotClicked: 4,
+    reviewerIdReadFromStorage: 1,
+  });
+  assert.throws(
+    () =>
+      assertDebts(ledger, {
+        designsPostedNotClicked: 3,
+        reviewerIdReadFromStorage: 1,
+      }),
+    /a debt a different number of times/u,
+  );
+  assert.throws(
+    () => assertDebts(ledger, { designsPostedNotClicked: 4 }),
+    /a different set of operator or service steps/u,
+  );
+  assert.throws(
+    () =>
+      assertDebts(ledger, {
+        designsPostedNotClicked: 4,
+        reviewerIdReadFromStorage: 1,
+        serviceSendsOwnerCommand: 1,
+      } as Partial<Record<FromBlankDebt, number>>),
+    /expected a debt that is not on the list/u,
+  );
+});

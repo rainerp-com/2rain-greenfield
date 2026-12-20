@@ -132,17 +132,17 @@ export async function publishSupplyForSale(
       await pages.record('Arrivals', id);
       const received = await pages.command('Receive stock', operationId);
       assert.ok(received.preview, 'Receive stock showed no preview');
-      // OWNER-JOURNEYS-4: each value under its heading; records by name or id.
+      // OWNER-JOURNEYS-4: each value under its heading; records by the label a person reads.
       assertColumns(received.preview.columns, RECEIVE_PREVIEW_COLUMNS);
       assertShownRows(
         received.preview.rows,
         [
           [
-            { id: item, name: 'Seal kit' },
-            { id: f.locationId, name: 'North depot' },
+            'Seal kit (PART-AX19)',
+            'North depot (NORTH)',
             '10',
             'EA',
-            { id: request, name: 'Purchase 1' },
+            'Purchase 1',
             'CAD 2.5',
             'complete',
             'CAD 25.00',

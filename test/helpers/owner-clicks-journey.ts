@@ -83,21 +83,41 @@ export async function clickedDocument(
   return { ...row, state: row.state.replace(ns + 'state.' + type + '_', '') };
 }
 
+/** What remains of `from` after taking out each of `taken` once. */
+const without = (from: readonly string[], taken: readonly string[]) => {
+  const left = [...from];
+  for (const entry of taken) {
+    const at = left.indexOf(entry);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return left.sort();
+};
+
 /**
- * Every request the ERP listener received after the designs went live came
- * from the browser (its own user agent); a request the test sent beside the
- * browser (the Node transport sends none) fails here.
+ * OWNER-JOURNEYS-4 (review M1, ruling 5). The ERP listener's log of one
+ * clicked stretch, compared one for one (method and path) with the owner's
+ * page's own log of the requests it sent. A request the test sends itself
+ * (whatever headers it declares, a browser's user agent included) is in the
+ * first and not the second and fails here; so does a request the page made
+ * that never reached the listener.
  */
 export function assertBrowserOnly(
-  requests: readonly { userAgent: string; method: string; path: string }[],
+  listener: readonly { method: string; path: string }[],
+  browser: readonly string[],
 ) {
-  assert.ok(requests.length > 0, 'the browser sent nothing');
+  assert.ok(browser.length > 0, 'the browser sent nothing');
+  const received = listener.map(
+    (request) => request.method + ' ' + request.path,
+  );
   assert.deepEqual(
-    requests
-      .filter((request) => !/HeadlessChrome|Chrome\//u.test(request.userAgent))
-      .map((request) => request.method + ' ' + request.path),
+    without(received, browser),
     [],
     'a request reached the ERP beside the browser',
+  );
+  assert.deepEqual(
+    without(browser, received),
+    [],
+    'a request the browser sent never reached the ERP listener',
   );
 }
 
@@ -149,6 +169,21 @@ export function stockAccounting(action: string, cost?: string) {
     },
     { 'Stock action to enable': action },
   ] as const;
+}
+
+/**
+ * OWNER-JOURNEYS-4 (review B1, ruling 1): the first warehouse, clicked on
+ * the ordinary Location form (Locations > New), before any design exists.
+ */
+export async function clickFirstLocation(o: Clicks) {
+  await o.home();
+  await o.sidebar('Locations');
+  await o.press('New');
+  await o.fill('Code', 'NORTH');
+  await o.fill('Location name', 'North depot');
+  await o.fill('Location type', 'Warehouse');
+  await o.press('Save');
+  assert.equal(await o.heading(), 'Edit North depot');
 }
 
 /** A product and a party on their ordinary forms. */

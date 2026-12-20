@@ -21,6 +21,8 @@ export async function publishThroughReview(
   const sent = await visit(builder, form);
   assert.equal(sent.status, 200);
   assert.match(sent.html, /Sent for review/u);
+  // OWNER-JOURNEYS-4: the Builder form above was assembled by the test.
+  session.debts?.record('designsPostedNotClicked');
   return activateReviewed(session, token.split('.')[0]!);
 }
 

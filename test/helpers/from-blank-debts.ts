@@ -14,6 +14,9 @@ export const FROM_BLANK_DEBTS = Object.freeze([
   'operatorInstallsTenantWithCompany',
   'operatorInvitesFirstOwner',
   'fixtureHostsStaffDraftWriter',
+  'designsPostedNotClicked',
+  'reviewerIdReadFromStorage',
+  'designChosenByStoredId',
 ] as const);
 
 /**
@@ -70,9 +73,9 @@ export const RETIRED_FROM_BLANK_DEBTS = Object.freeze([
 
 export type RetiredFromBlankDebt = (typeof RETIRED_FROM_BLANK_DEBTS)[number];
 
-/** The debts one journey used, in list order. */
+/** The debts one journey used, in list order, and how often each. */
 export class DebtLedger {
-  readonly #used = new Set<FromBlankDebt>();
+  readonly #used = new Map<FromBlankDebt, number>();
   record(debt: FromBlankDebt | RetiredFromBlankDebt) {
     // OWNER-JOURNEYS-2: a retired shortcut is never silently reused.
     assert.ok(
@@ -83,18 +86,36 @@ export class DebtLedger {
       (FROM_BLANK_DEBTS as readonly string[]).includes(debt),
       'unlisted debt ' + debt,
     );
-    this.#used.add(debt as FromBlankDebt);
+    this.#used.set(
+      debt as FromBlankDebt,
+      (this.#used.get(debt as FromBlankDebt) ?? 0) + 1,
+    );
   }
   used(): FromBlankDebt[] {
     return FROM_BLANK_DEBTS.filter((debt) => this.#used.has(debt));
   }
+  /** OWNER-JOURNEYS-4: each debt used, with the number of times, in list order. */
+  counts(): Partial<Record<FromBlankDebt, number>> {
+    return Object.fromEntries(
+      this.used().map((debt) => [debt, this.#used.get(debt)!]),
+    );
+  }
 }
 
-/** Each journey states the exact set of debts it relied on. */
+/**
+ * Each journey states the exact set of debts it relied on. OWNER-JOURNEYS-4:
+ * given as a count per debt, the number of uses must match as well (four
+ * designs posted means four, not "some").
+ */
 export function assertDebts(
   ledger: DebtLedger,
-  expected: readonly FromBlankDebt[],
+  expectedSetOrCounts:
+    readonly FromBlankDebt[] | Readonly<Partial<Record<FromBlankDebt, number>>>,
 ) {
+  const counted = !Array.isArray(expectedSetOrCounts);
+  const expected = (
+    counted ? Object.keys(expectedSetOrCounts) : expectedSetOrCounts
+  ) as readonly FromBlankDebt[];
   // OWNER-JOURNEYS-4 (review B1): a name that is not on the list (a retired
   // or misspelt debt) is refused, not dropped; the scoreboard is exact.
   assert.deepEqual(
@@ -109,6 +130,21 @@ export function assertDebts(
     FROM_BLANK_DEBTS.filter((debt) => expected.includes(debt)),
     'the journey used a different set of operator or service steps',
   );
+  if (counted)
+    assert.deepEqual(
+      ledger.counts(),
+      Object.fromEntries(
+        FROM_BLANK_DEBTS.filter((debt) => expected.includes(debt)).map(
+          (debt) => [
+            debt,
+            (expectedSetOrCounts as Partial<Record<FromBlankDebt, number>>)[
+              debt
+            ],
+          ],
+        ),
+      ),
+      'the journey used a debt a different number of times',
+    );
 }
 
 type Ledger = DebtLedger | undefined;
@@ -191,8 +227,26 @@ export async function operatorGrantsPublishedPermission(
 export const serviceSendsOwnerCommand = via('serviceSendsOwnerCommand');
 
 // OWNER-JOURNEYS-2. Production's ERP process (`staff erp`, staff-main.ts)
-// opens the Builder without a draft writer, so Save and Send for review exist
-// only where the test hosts the installer-owned customization service and
-// hands its draft and submit methods to the ERP listener. STAFF-DRAFTS-DESIGN-1
-// designs who writes drafts in production.
+// opens the Builder without a draft writer: on the deployed product an owner
+// cannot yet save or submit a design. Save and Send for review exist only
+// where the test runs that service itself, as database superuser (the
+// installer-owned customization service), and hands its draft and submit
+// methods to the ERP listener. Counted once per save or submit it serves.
+// STAFF-APPROVAL-MERGE-1 gives production its own draft writer.
 export const fixtureHostsStaffDraftWriter = via('fixtureHostsStaffDraftWriter');
+
+// OWNER-JOURNEYS-4 (review H3). The designs are not clicked: the test
+// assembles each Builder form (previewLabel, chargeTarget, previewStock, ...)
+// with a token it computes and posts it, preview, save and submit. Counted
+// once per design sent for review.
+export const designsPostedNotClicked = via('designsPostedNotClicked');
+
+// OWNER-JOURNEYS-4 (review H3). The owner names the reviewer by typing the
+// reviewer's principal id, which the test read from storage, into the
+// decision's target box; a person would pick the reviewer by name. Once.
+export const reviewerIdReadFromStorage = via('reviewerIdReadFromStorage');
+
+// OWNER-JOURNEYS-4 (review H3). The reviewer approves the design the test
+// chose: the preparation id is read from storage (staff_release_terms) and
+// the pending row with that id is pressed. Counted once per approval.
+export const designChosenByStoredId = via('designChosenByStoredId');

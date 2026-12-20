@@ -301,18 +301,18 @@ async function receiveOnPages(
     receive.preview.summary,
     /Debit inventory and credit the accrued liability/u,
   );
-  // OWNER-JOURNEYS-4: each value under its heading; records by name or id.
+  // OWNER-JOURNEYS-4: each value under its heading; records by the label a person reads.
   assertColumns(receive.preview.columns, RECEIVE_PREVIEW_COLUMNS);
   // Five units at the delivery's CAD 4, not the request's CAD 7.
   assertShownRows(
     receive.preview.rows,
     [
       [
-        { id: item, name: 'Seal kit' },
-        { id: f.locationId, name: 'North depot' },
+        'Seal kit (PART-AX19)',
+        'North depot (NORTH)',
         '5',
         'EA',
-        { id: order, name: 'Request 1' },
+        'Request 1',
         'CAD 4',
         'complete',
         'CAD 20.00',

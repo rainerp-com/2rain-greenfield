@@ -632,34 +632,25 @@ export function assertColumns(
   );
 }
 
-/** A record as a preview cell may show it: its name, or (today) its id. */
-export interface ShownRecord {
-  readonly id: string;
-  readonly name: string;
-}
+const RECORD_ID =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/iu;
 
 /**
- * OWNER-JOURNEYS-4, the one place that reads a record cell. The stock
- * preview shows record ids today (filed); lane UI-GAPS-1 shows names
- * instead. A cell passes when it shows the record's name, or its id where
- * the page shows no name; any other record fails.
+ * OWNER-JOURNEYS-4, the one place that reads a stock preview row. Since
+ * UI-GAPS-1 the page names each linked record the way a person reads it,
+ * "Title (CODE)" (for example 'Seal kit (PART-AX19)', 'North depot (NORTH)'),
+ * or the title alone for a type with no code ('Request 1'). The expected row
+ * is that full label; a record id is never accepted, in any cell.
  */
 export function assertShownRows(
   rows: readonly (readonly string[])[],
-  expected: readonly (readonly (string | ShownRecord)[])[],
+  expected: readonly (readonly string[])[],
   message: string,
 ) {
   assert.deepEqual(
-    rows.map((row, r) =>
-      row.map((cell, c) => {
-        const want = expected[r]?.[c];
-        return typeof want === 'object' &&
-          (cell === want.name || cell === want.id)
-          ? want
-          : cell;
-      }),
-    ),
-    expected,
-    message,
+    rows.flat().filter((cell) => RECORD_ID.test(cell)),
+    [],
+    message + ': the preview shows a record id where a person reads a name',
   );
+  assert.deepEqual(rows, expected, message);
 }

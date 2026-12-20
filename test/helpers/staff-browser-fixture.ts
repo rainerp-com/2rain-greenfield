@@ -1,6 +1,7 @@
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
+import { closeInOrder } from './close-in-order.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
@@ -746,16 +747,23 @@ export async function withStaffBrowser<T>(
           ...(review ? { review } : {}),
         });
       } finally {
-        for (const server of services) {
-          server.closeAllConnections();
-          await new Promise<void>((resolve) => server.close(() => resolve()));
-        }
-        // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4): the worker process
-        // and the browsers (registered last, through onClose) close first,
-        // and one failing close does not leave the others open.
-        for (const close of cleanup.reverse())
-          await close().catch((error: unknown) => closeFailures.push(error));
-        await rm(dir, { recursive: true });
+        // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4, ruling 6): the
+        // listeners, then the worker process and the browsers (registered
+        // last, through onClose), then the rest in reverse order, then the
+        // TLS directory. No step can throw here, so a failing close never
+        // replaces the journey's error; it fails a passing journey below.
+        closeFailures.push(
+          ...(await closeInOrder([
+            ...services.map((server) => async () => {
+              server.closeAllConnections();
+              await new Promise<void>((resolve) =>
+                server.close(() => resolve()),
+              );
+            }),
+            ...cleanup.reverse(),
+            () => rm(dir, { recursive: true }),
+          ])),
+        );
       }
       if (closeFailures.length) throw closeFailures[0];
       return result as T;
