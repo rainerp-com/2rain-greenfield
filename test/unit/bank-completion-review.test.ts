@@ -4,8 +4,13 @@ import test from 'node:test';
 import { bankArgumentsFromPage } from '../../packages/canonical-model/src/ledger-bank.js';
 import {
   bankDecimal,
+  itemPages,
+  refusalWords,
+  requestedPage,
   SHOWN_ITEMS,
+  shownCandidates,
   shownItems,
+  singleCandidatePairs,
 } from '../../packages/postgres-provider/src/bank-completion-review.js';
 
 // ACCOUNTING-WIRING-1: the bank Complete Task's review text and the page's
@@ -36,7 +41,7 @@ test('minor units read as a decimal in the currency, sign first', () => {
   assert.equal(bankDecimal('123456789012345678', 3), '123456789012345.678');
 });
 
-test('the review names each outstanding item, then counts the rest', () => {
+test('the review names each outstanding item, 50 to a page, every page reachable', () => {
   assert.equal(shownItems([], 2, 'CAD'), 'No outstanding items');
   assert.equal(
     shownItems(
@@ -55,7 +60,79 @@ test('the review names each outstanding item, then counts the rest', () => {
     date: '2026-05-01',
     amount: -1,
   }));
-  const text = shownItems(many, 2, 'CAD');
-  assert.ok(text.startsWith(`${String(SHOWN_ITEMS + 3)} outstanding items: `));
-  assert.ok(text.endsWith('; and 3 more'), text);
+  // ACCOUNTING-WIRING-2 (1b): no item is only counted; page 2 names the rest.
+  const first = shownItems(many, 2, 'CAD');
+  assert.ok(
+    first.startsWith(
+      `${String(SHOWN_ITEMS + 3)} outstanding items (page 1 of 2, items 1 to ${String(SHOWN_ITEMS)}; Edit inputs and type page 2 for the next): entry 1 `,
+    ),
+    first,
+  );
+  assert.ok(!first.includes(`entry ${String(SHOWN_ITEMS + 1)} `), first);
+  const second = shownItems(many, 2, 'CAD', 2);
+  assert.ok(
+    second.startsWith(
+      `${String(SHOWN_ITEMS + 3)} outstanding items (page 2 of 2, items ${String(SHOWN_ITEMS + 1)} to ${String(SHOWN_ITEMS + 3)}): entry ${String(SHOWN_ITEMS + 1)} `,
+    ),
+    second,
+  );
+  assert.ok(
+    second.endsWith(
+      `entry ${String(SHOWN_ITEMS + 3)} · 2026-05-01 · -0.01 CAD`,
+    ),
+  );
+  assert.equal(itemPages(SHOWN_ITEMS + 3), 2);
+  assert.equal(itemPages(0), 1);
+  assert.equal(requestedPage(''), 1);
+  assert.equal(requestedPage(' 2 '), 2);
+  assert.equal(requestedPage('0'), null);
+  assert.equal(requestedPage('two'), null);
+});
+
+test('a review refusal names what it refuses', () => {
+  assert.match(
+    refusalWords('bank.outstandingRefused', '999:2'),
+    /^Entry 999:2 is not an older outstanding item of this bank account\./u,
+  );
+  assert.match(
+    refusalWords('bank.entryUnknown', '12'),
+    /^Entry 12 is not a journal entry of this company\./u,
+  );
+});
+
+test('the Match review lists candidates with date, amount and reference', () => {
+  const review = {
+    minorUnit: 2,
+    lines: [
+      {
+        line: 1,
+        date: '2026-06-02',
+        amount: 1000,
+        description: 'Counter deposit',
+        match: null,
+        candidates: [
+          {
+            entryNumber: 4,
+            lineNumber: 1,
+            date: '2026-06-02',
+            amount: 1000,
+            reference: 'bank.deposit',
+          },
+        ],
+      },
+      {
+        line: 2,
+        date: '2026-06-03',
+        amount: -25,
+        description: 'Fee',
+        match: { entryNumber: 5, lineNumber: 2 },
+        candidates: [],
+      },
+    ],
+  };
+  assert.equal(
+    shownCandidates(review),
+    'Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry 4 · 2026-06-02 · 10.00 · bank.deposit',
+  );
+  assert.equal(singleCandidatePairs(review), '1=4');
 });

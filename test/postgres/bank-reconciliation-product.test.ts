@@ -371,10 +371,30 @@ test('BANK-RECONCILIATION-1: deposits and a reconciliation commit through the ga
             unconfirmed.outcome,
             /bank\.outstandingConfirmationRequired/u,
           );
+          // ACCOUNTING-WIRING-2 (1a): and the review reference (what the
+          // Complete review shows), read here as the review computes it.
+          const reviewed = await pool.connect();
+          let expectedReview: string;
+          try {
+            await reviewed.query(
+              "SELECT set_config('north_star.tenant_id',$1,false), set_config('north_star.environment_id',$2,false)",
+              [tenantId, environmentId],
+            );
+            expectedReview = (
+              await reviewed.query<{ token: string }>(
+                `SELECT north_star_internal.bank_review_token(r, north_star_internal.bank_outstanding(r, '[]')) AS token
+                   FROM platform.bank_reconciliations r WHERE r.company_id = $1 AND r.state = 'open'`,
+                [company],
+              )
+            ).rows[0]!.token;
+          } finally {
+            reviewed.release(true);
+          }
           const done = await bank('complete', {
             bankAccountId: 'B1000',
             expectedOutstandingCount: '0',
             expectedOutstandingTotal: '0.00',
+            expectedReview,
           });
           assert.equal(done.outcome, 'succeeded', done.outcome);
           const events = await pool.query<{ action: string }>(

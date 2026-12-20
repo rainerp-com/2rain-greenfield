@@ -56,7 +56,7 @@
     {
       "name": "bank-match-company",
       "claim": "Crossed company boundary: a match reads the journal line in the reconciliation's own company and on its account; without that predicate another company's bank line with the same amount is matched.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "        AND (j.company_id, j.account_id) = (r.company_id, r.bank_account_id);\n",
       "replacement": "        AND j.account_id IS NOT NULL;\n",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "bank-completed-locked",
       "claim": "Silent change of reconciled facts: a completed reconciliation refuses every match change; without the state check an unmatch on a completed reconciliation is admitted.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0200_bank_completion_review.sql",
       "original": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;\n  FOR n IN",
       "replacement": "  r := north_star_internal.bank_open_reconciliation(head.company, args);\n  FOR n IN",
       "test": {
@@ -168,8 +168,8 @@
     {
       "name": "bank-match-voided-deposit",
       "claim": "Wrong amount (review defect 4): a match locks the deposit row its void locks and refuses a voided deposit's entries; without the check the entry of a voided deposit is matched and could be completed.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
-      "original": "    IF deposit_state = 'voided' THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;\n",
+      "file": "db/migrations/0200_bank_completion_review.sql",
+      "original": "    IF deposit_state = 'voided'\n       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end) THEN\n      RAISE EXCEPTION 'bank.depositVoided'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]

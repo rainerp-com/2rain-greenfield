@@ -61,6 +61,9 @@ export function bankArgumentsFromPage(
         return { refusal: 'bank.receiptsInvalid' };
       out.receipts = parsed;
     }
+    // ACCOUNTING-WIRING-2 (1b): which page of items the review shows; never
+    // the ledger's.
+    if (step === 'complete') delete out.reviewPage;
     if (step === 'complete' && typeof out.outstanding === 'string') {
       const parsed = list(out.outstanding).map(line);
       if (parsed.some((p) => p === null))

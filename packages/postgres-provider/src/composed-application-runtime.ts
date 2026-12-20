@@ -139,6 +139,7 @@ import {
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -579,6 +580,7 @@ export async function createComposedApplicationRuntime(
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
+        bankMatchTaskInputReview(runtimePool),
       ),
       documents,
       recordImports:

@@ -8,6 +8,7 @@ import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankMatchTaskInputReview,
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
@@ -216,6 +217,7 @@ export async function createPilotApplication(options: {
         taskInputReview: composedTaskInputReview(
           stockSetupTaskInputReview(pool),
           bankCompletionTaskInputReview(pool),
+          bankMatchTaskInputReview(pool),
         ),
         ...(hosted
           ? {

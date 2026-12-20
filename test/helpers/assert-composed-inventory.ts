@@ -578,6 +578,8 @@ function assertCompanyBooksComposition(
             ['arguments.outstanding', 'input'],
             ['arguments.expectedOutstandingCount', 'input'],
             ['arguments.expectedOutstandingTotal', 'input'],
+            ['arguments.expectedReview', 'input'],
+            ['arguments.reviewPage', 'input'],
           ],
         ],
       ],

@@ -839,11 +839,25 @@ test(
           // ACCOUNTING-WIRING-1 (F2): a completion carries the outstanding
           // count and total the person confirmed; these flows confirm what
           // the review shows (the F2 test below confirms other values).
+          // ACCOUNTING-WIRING-2 (1a): and the review reference it showed.
+          const reviewToken = async (
+            client: PoolClient,
+            id: string,
+            extra: readonly { entryId: string; lineNumber: number }[] = [],
+          ) =>
+            (
+              await client.query<{ token: string }>(
+                `SELECT north_star_internal.bank_review_token(r, north_star_internal.bank_outstanding(r, $2::jsonb)) AS token
+                   FROM platform.bank_reconciliations r WHERE r.reconciliation_id = $1`,
+                [id, JSON.stringify(extra)],
+              )
+            ).rows[0]!.token;
           const confirmedNow = async (client: PoolClient, id: string) => {
             const { figures } = await review(client, id);
             return {
               expectedOutstandingCount: figures.outstandingItems,
               expectedOutstandingTotal: figures.outstanding,
+              expectedReview: await reviewToken(client, id),
             };
           };
           const complete = async (
@@ -1021,6 +1035,9 @@ test(
                     outstanding: [{ entryId: cheque, lineNumber: 2 }],
                     expectedOutstandingCount: 1,
                     expectedOutstandingTotal: '-1.00',
+                    expectedReview: await reviewToken(client, id, [
+                      { entryId: cheque, lineNumber: 2 },
+                    ]),
                   },
                 );
                 assert.equal(listed.outcome, 'admitted', listed.outcome);
@@ -1716,6 +1733,7 @@ test(
                 );
                 assert.deepEqual(await read({ bankAccountId: 'NOPE' }), {
                   refused: 'bank.accountUnknown',
+                  detail: 'NOPE',
                 });
                 assert.equal(
                   await read({ bankAccountId: '1000' }, depositor),
@@ -1763,9 +1781,294 @@ test(
                     ...base,
                     expectedOutstandingCount: '2',
                     expectedOutstandingTotal: '-1.50',
+                    expectedReview: await reviewToken(client, id),
                   },
                 );
                 assert.equal(done.outcome, 'admitted', done.outcome);
+              });
+            },
+          );
+
+          // ACCOUNTING-WIRING-2 (1a): the completion binds the review the
+          // person confirmed (reconciliation, revision, digest of the items),
+          // not only their count and total.
+          await t.test(
+            'a completion binds the review it confirms: a same-amount swap or a discard and restart is refused',
+            async () => {
+              await flow(async (client) => {
+                const chequeA = await payment(client, '2026-03-24', 100);
+                const chequeB = await payment(client, '2026-03-25', 100);
+                const { id, depositEntry } = await ready(client, {
+                  closingBalance: 3375,
+                  lines: [
+                    ...csv,
+                    { date: '2026-03-26', amount: -100, description: 'Cheque' },
+                  ],
+                });
+                const matched = await match(client, id, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                  { statementLine: 2, entryId: fee, lineNumber: 2 },
+                  { statementLine: 3, entryId: chequeA, lineNumber: 2 },
+                ]);
+                assert.equal(matched.outcome, 'admitted', matched.outcome);
+                // Reviewed: cheque B outstanding. Then the match is swapped to
+                // cheque B: the same count and total, another item.
+                const seen = await reviewToken(client, id);
+                const swapped = await match(
+                  client,
+                  id,
+                  2,
+                  [{ statementLine: 3, entryId: chequeB, lineNumber: 2 }],
+                  [3],
+                );
+                assert.equal(swapped.outcome, 'admitted', swapped.outcome);
+                const confirm = {
+                  reconciliationId: id,
+                  reconciliationRevision: 3,
+                  expectedOutstandingCount: 1,
+                  expectedOutstandingTotal: '-1.00',
+                };
+                const stale = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  { ...confirm, expectedReview: seen },
+                );
+                assert.match(
+                  stale.outcome,
+                  /bank\.reviewChanged/u,
+                  `a month completed with an outstanding item the person did not review: ${stale.outcome}`,
+                );
+                const done = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  { ...confirm, expectedReview: await reviewToken(client, id) },
+                );
+                assert.equal(done.outcome, 'admitted', done.outcome);
+              });
+              await flow(async (client) => {
+                // An empty statement of the second bank account: nothing to
+                // match, no items. Reviewed, discarded, started again.
+                const empty = {
+                  bankAccountId: a.bank2,
+                  closingBalance: 0,
+                  lines: [],
+                };
+                const first = await statement(client, empty);
+                assert.equal(first.outcome, 'admitted', first.outcome);
+                const seen = await reviewToken(
+                  client,
+                  first.result.changes[0].new.reconciliationId,
+                );
+                const discarded = await applyIn(
+                  client,
+                  reconciler,
+                  'discard',
+                  a.id,
+                  { bankAccountId: a.bank2, reason: 'Restarted' },
+                );
+                assert.equal(discarded.outcome, 'admitted', discarded.outcome);
+                const again = await statement(client, empty);
+                assert.equal(again.outcome, 'admitted', again.outcome);
+                const confirm = {
+                  bankAccountId: a.bank2,
+                  expectedOutstandingCount: 0,
+                  expectedOutstandingTotal: 0,
+                };
+                const stale = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  { ...confirm, expectedReview: seen },
+                );
+                assert.match(
+                  stale.outcome,
+                  /bank\.reviewChanged/u,
+                  `a restarted month completed on the review of the discarded one: ${stale.outcome}`,
+                );
+                const done = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  {
+                    ...confirm,
+                    expectedReview: await reviewToken(
+                      client,
+                      again.result.changes[0].new.reconciliationId,
+                    ),
+                  },
+                );
+                assert.equal(done.outcome, 'admitted', done.outcome);
+              });
+            },
+          );
+
+          // ACCOUNTING-WIRING-2 (1c): an entry number the company does not
+          // have is refused by name, never dropped from the listing.
+          await t.test(
+            'an older outstanding item or a match named by an unknown entry number is refused by name',
+            async () => {
+              await flow(async (client) => {
+                const { id } = await ready(client);
+                const current = await pointer();
+                await client.query(
+                  "SELECT set_config('north_star.principal_id',$1,true)",
+                  [reconciler],
+                );
+                const read = async (fn: string, args: unknown) =>
+                  (
+                    await client.query<{ r: unknown }>(
+                      `SELECT platform.${fn}($1,$2,$3,$4) AS r`,
+                      [
+                        a.id,
+                        current.release,
+                        current.fence,
+                        JSON.stringify(args),
+                      ],
+                    )
+                  ).rows[0]!.r;
+                assert.deepEqual(
+                  await read('bank_completion_review', {
+                    bankAccountId: '1000',
+                    outstanding: [{ entryNumber: '999999', lineNumber: 1 }],
+                  }),
+                  { refused: 'bank.outstandingRefused', detail: '999999:1' },
+                  'an unknown older entry number was dropped from the review',
+                );
+                const completed = await applyIn(
+                  client,
+                  reconciler,
+                  'complete',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 1,
+                    outstanding: [{ entryNumber: '999999', lineNumber: 2 }],
+                    expectedOutstandingCount: 0,
+                    expectedOutstandingTotal: 0,
+                    expectedReview: 'x',
+                  },
+                );
+                assert.match(
+                  completed.outcome,
+                  /bank\.outstandingRefused: 999999:2/u,
+                );
+                const matched = await applyIn(
+                  client,
+                  reconciler,
+                  'match',
+                  a.id,
+                  {
+                    reconciliationId: id,
+                    reconciliationRevision: 1,
+                    match: [
+                      {
+                        statementLine: 1,
+                        entryNumber: '999999',
+                        lineNumber: 1,
+                      },
+                    ],
+                  },
+                );
+                assert.match(matched.outcome, /bank\.entryUnknown: 999999:1/u);
+                const reviewed = (await read('bank_match_review', {
+                  bankAccountId: '1000',
+                })) as {
+                  lines: {
+                    line: number;
+                    candidates: { date: string; amount: number }[];
+                  }[];
+                };
+                assert.deepEqual(
+                  reviewed.lines.map((l) => [
+                    l.line,
+                    l.candidates.map((c) => [c.date, c.amount]),
+                  ]),
+                  [
+                    [1, [['2026-03-05', 3500]]],
+                    [2, [['2026-03-20', -25]]],
+                  ],
+                  'the match review does not list the candidates by date and amount',
+                );
+              });
+            },
+          );
+
+          // ACCOUNTING-WIRING-2 (1d): a deposit the bank shows in March and
+          // that is voided in April is matched in March (no posted entry
+          // changes); April matches its void to the bank's return.
+          await t.test(
+            'a deposit on the statement and voided the next month is matched; both months complete',
+            async () => {
+              await flow(async (client) => {
+                const made = await deposit(client, [r1, r2], 3500);
+                assert.equal(made.outcome, 'admitted', made.outcome);
+                const depositEntry = made.result.changes[0].new.entryId;
+                const voided = await applyIn(client, voider, 'void', a.id, {
+                  depositId: made.result.changes[0].new.depositId,
+                  date: '2026-04-02',
+                  reason: 'Cheque returned unpaid',
+                });
+                assert.equal(voided.outcome, 'admitted', voided.outcome);
+                const voidEntry = voided.result.changes[0].new.entryId;
+                const posted = async () =>
+                  (
+                    await client.query<{ n: string }>(
+                      `SELECT count(*)::text || ':' || coalesce(sum(l.amount), 0)::text AS n FROM platform.ledger_lines l
+                        WHERE l.company_id = $1`,
+                      [a.id],
+                    )
+                  ).rows[0]!.n;
+                const before = await posted();
+                const started = await statement(client);
+                assert.equal(started.outcome, 'admitted', started.outcome);
+                const march = started.result.changes[0].new.reconciliationId;
+                const matched = await match(client, march, 1, [
+                  { statementLine: 1, entryId: depositEntry, lineNumber: 1 },
+                  { statementLine: 2, entryId: fee, lineNumber: 2 },
+                ]);
+                assert.equal(
+                  matched.outcome,
+                  'admitted',
+                  `a deposit on the statement and voided the next month could not be matched: ${matched.outcome}`,
+                );
+                const done = await complete(client, march, 2);
+                assert.equal(done.outcome, 'admitted', done.outcome);
+                const april = await statement(client, {
+                  periodStart: '2026-04-01',
+                  periodEnd: '2026-04-30',
+                  openingBalance: 3475,
+                  closingBalance: -25,
+                  lines: [
+                    {
+                      date: '2026-04-03',
+                      amount: -3500,
+                      description: 'Returned deposit',
+                    },
+                  ],
+                });
+                assert.equal(april.outcome, 'admitted', april.outcome);
+                const next = april.result.changes[0].new.reconciliationId;
+                const returned = await match(client, next, 1, [
+                  { statementLine: 1, entryId: voidEntry, lineNumber: 1 },
+                ]);
+                assert.equal(
+                  returned.outcome,
+                  'admitted',
+                  `the void of a deposit matched last month is not an open line: ${returned.outcome}`,
+                );
+                const aprilDone = await complete(client, next, 2);
+                assert.equal(aprilDone.outcome, 'admitted', aprilDone.outcome);
+                assert.equal(
+                  await posted(),
+                  before,
+                  'reconciling changed a posted entry',
+                );
               });
             },
           );
@@ -2205,6 +2508,272 @@ test(
                 await state(),
                 [{ state: 'completed', items: 2 }],
                 'the confirmed month did not complete with the two reviewed items',
+              );
+            },
+          );
+          // ACCOUNTING-WIRING-2 (1b, 1a, 1e) on the owner's path: every
+          // outstanding item is reviewable 50 to a page and the confirmed
+          // count covers them all; a discard and restart between review and
+          // confirm is refused; Match lists its candidates.
+          await t.test(
+            'the company page pages through every outstanding item, binds the review and lists match candidates',
+            async () => {
+              const c = await company();
+              const cookie = 'northstar-demo-actor=manager';
+              const page = `${app.baseUrl}/?${new URLSearchParams({
+                surface: NS + 'surface.legal_entity_detail',
+                record: c.id,
+              }).toString()}`;
+              const visit = async (form?: URLSearchParams) => {
+                const response = await fetch(page, {
+                  redirect: 'manual',
+                  headers: {
+                    cookie,
+                    ...(form && {
+                      'content-type': 'application/x-www-form-urlencoded',
+                    }),
+                  },
+                  ...(form && { method: 'POST', body: form.toString() }),
+                });
+                return { status: response.status, html: await response.text() };
+              };
+              const formWith = (html: string, marker: string) => {
+                const forms = [
+                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
+                ].filter((m) => m[0].includes(marker));
+                assert.equal(
+                  forms.length,
+                  1,
+                  'expected one form with ' + marker,
+                );
+                return forms[0]![0];
+              };
+              const decoded = (v: string) =>
+                v
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&#39;', "'")
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&');
+              const fieldsOf = (form: string) => {
+                const fields = new URLSearchParams();
+                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
+                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
+                  if (name === undefined) continue;
+                  fields.set(
+                    decoded(name),
+                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
+                  );
+                }
+                return fields;
+              };
+              /** Open a bank Task, type its inputs, prepare: the review page. */
+              const prepare = async (
+                step: string,
+                values: Record<string, string>,
+              ) => {
+                const action = NS + 'action.bookkeeping_bank_' + step;
+                const opened = await visit();
+                assert.equal(
+                  opened.status,
+                  200,
+                  'the company page did not load',
+                );
+                const task = await visit(
+                  fieldsOf(
+                    formWith(
+                      opened.html,
+                      `name="compositionAction" value="${action}"`,
+                    ),
+                  ),
+                );
+                assert.equal(task.status, 200, `the ${step} Task did not open`);
+                const typed = fieldsOf(formWith(task.html, 'name="taskToken"'));
+                for (const [name, value] of Object.entries(values))
+                  typed.set(
+                    NS + `input.bookkeeping_bank_${step}_${name}`,
+                    value,
+                  );
+                typed.set('taskStage', 'prepare');
+                return visit(typed);
+              };
+              const confirm = async (review: { html: string }) => {
+                const fields = fieldsOf(
+                  formWith(review.html, 'name="preparedId"'),
+                );
+                fields.set('taskStage', 'confirm');
+                return visit(fields);
+              };
+              const number = async (entryId: string) =>
+                (
+                  await pool.query<{ n: string }>(
+                    'SELECT entry_number::text AS n FROM platform.ledger_entries WHERE entry_id=$1',
+                    [entryId],
+                  )
+                ).rows[0]!.n;
+              const cash = (day: string, amount: number) =>
+                entry(c, 'manual', day, [
+                  amount > 0
+                    ? { accountId: c.bank, role: 'cash', side: 'D', amount }
+                    : {
+                        accountId: c.fees,
+                        role: 'bank_fees',
+                        side: 'D',
+                        amount: -amount,
+                      },
+                  amount > 0
+                    ? {
+                        accountId: c.revenue,
+                        role: 'revenue',
+                        side: 'C',
+                        amount,
+                      }
+                    : {
+                        accountId: c.bank,
+                        role: 'cash',
+                        side: 'C',
+                        amount: -amount,
+                      },
+                ]);
+              const opening = await cash('2026-06-02', 1000);
+              const cheques: string[] = [];
+              for (let n = 0; n < 55; n += 1)
+                cheques.push(
+                  await cash(
+                    `2026-06-${String(3 + Math.floor(n / 3)).padStart(2, '0')}`,
+                    -(n + 1),
+                  ),
+                );
+              const statement = await confirm(
+                await prepare('statement', {
+                  bank: '1000',
+                  currency: 'CAD',
+                  start: '2026-06-01',
+                  end: '2026-06-30',
+                  opening: '0.00',
+                  closing: '10.00',
+                  csv: 'Date,Amount,Description\r\n2026-06-02,10.00,Counter deposit\r\n',
+                }),
+              );
+              assert.equal(statement.status, 200, statement.html.slice(0, 400));
+              // Match with nothing typed: the review lists the candidate.
+              const blind = decoded(
+                (await prepare('match', { bank: '1000' })).html,
+              );
+              assert.ok(
+                blind.includes(
+                  `Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry ${await number(opening)} · 2026-06-02 · 10.00`,
+                ),
+                'the Match review does not list the candidates with date and amount',
+              );
+              const matchReview = await prepare('match', {
+                bank: '1000',
+                pairs: `1=${await number(opening)}`,
+              });
+              assert.ok(
+                decoded(matchReview.html).includes(
+                  `line 1 (2026-06-02, 10.00, Counter deposit) = entry ${await number(opening)} (2026-06-02, 10.00`,
+                ),
+                'the Match review does not show both sides of the pair',
+              );
+              const matched = await confirm(matchReview);
+              assert.equal(matched.status, 200, matched.html.slice(0, 400));
+              const total = (55 * 56) / 2;
+              const totalText = `-${String(Math.floor(total / 100))}.${String(total % 100).padStart(2, '0')}`;
+              const page1 = decoded(
+                (await prepare('complete', { bank: '1000' })).html,
+              );
+              assert.ok(
+                page1.includes(
+                  '55 outstanding items (page 1 of 2, items 1 to 50; Edit inputs and type page 2 for the next)',
+                ),
+                'the Complete review does not say there is a second page',
+              );
+              const last = `entry ${await number(cheques[54]!)}:2`;
+              assert.ok(!page1.includes(last), 'page 1 named item 55');
+              const page2 = await prepare('complete', {
+                bank: '1000',
+                page: '2',
+              });
+              const shown2 = decoded(page2.html);
+              assert.ok(
+                shown2.includes(
+                  '55 outstanding items (page 2 of 2, items 51 to 55)',
+                ) && shown2.includes(last),
+                'an outstanding item past the first 50 cannot be reviewed',
+              );
+              assert.ok(
+                shown2.includes(`The month completes with 55`) ||
+                  shown2.includes(
+                    `${totalText} CAD (statement 2026-06-01 to 2026-06-30)`,
+                  ),
+                'the Complete review does not show the total of every item',
+              );
+              const tooFar = decoded(
+                (await prepare('complete', { bank: '1000', page: '3' })).html,
+              );
+              assert.match(
+                tooFar,
+                /There are 2 pages of outstanding items \(55 items, 50 per page\)/u,
+              );
+              const state = async () =>
+                (
+                  await pool.query<{ state: string; items: number }>(
+                    `SELECT r.state, (SELECT count(*)::int FROM platform.bank_outstanding_items i
+                       WHERE i.reconciliation_id = r.reconciliation_id) AS items
+                       FROM platform.bank_reconciliations r WHERE r.company_id = $1 ORDER BY r.period_start`,
+                    [c.id],
+                  )
+                ).rows;
+              const done = await confirm(page2);
+              assert.equal(done.status, 200, done.html.slice(0, 400));
+              assert.deepEqual(
+                await state(),
+                [{ state: 'completed', items: 55 }],
+                'the confirmed month did not complete with all 55 reviewed items',
+              );
+              // July: an empty statement of the second account, reviewed, then
+              // discarded and started again before the confirmation.
+              const empty = {
+                bank: '1010',
+                currency: 'CAD',
+                start: '2026-07-01',
+                end: '2026-07-31',
+                opening: '0.00',
+                closing: '0.00',
+                csv: 'Date,Amount,Description\r\n',
+              };
+              assert.equal(
+                (await confirm(await prepare('statement', empty))).status,
+                200,
+              );
+              const reviewed = await prepare('complete', { bank: '1010' });
+              assert.match(reviewed.html, /name="preparedId"/u);
+              assert.equal(
+                (
+                  await confirm(
+                    await prepare('discard', {
+                      bank: '1010',
+                      reason: 'Restart',
+                    }),
+                  )
+                ).status,
+                200,
+              );
+              assert.equal(
+                (await confirm(await prepare('statement', empty))).status,
+                200,
+              );
+              await confirm(reviewed);
+              const july = await pool.query<{ state: string }>(
+                `SELECT r.state FROM platform.bank_reconciliations r
+                  WHERE r.company_id = $1 AND r.period_start = '2026-07-01' ORDER BY r.state`,
+                [c.id],
+              );
+              assert.deepEqual(
+                july.rows.map((r) => r.state),
+                ['discarded', 'open'],
+                'a restarted month completed on the review of the discarded one',
               );
             },
           );

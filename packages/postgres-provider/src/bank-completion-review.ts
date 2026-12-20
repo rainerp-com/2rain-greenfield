@@ -21,6 +21,13 @@ import type { TaskInputReview } from './stock-setup-review.js';
  * matched between the review and the confirmation cannot change what the
  * month completes with unseen. A count or total the person typed that differs
  * from what the review found is refused here, naming what it found.
+ *
+ * ACCOUNTING-WIRING-2: the confirmed input also binds the review reference
+ * (the reconciliation, its revision and a digest of the listed items; 1a), so
+ * a same-amount swap or a discard and restart is refused "this changed,
+ * review again"; the items are named 50 to a page, any page reachable by the
+ * page input, and the bound count covers every page (1b); an older item named
+ * by an entry number the company lacks is refused by name (1c).
  */
 
 interface BoundAction {
@@ -42,6 +49,9 @@ interface Item {
 
 interface CompletionReview {
   readonly refused?: string;
+  readonly detail?: string;
+  readonly reviewToken?: string;
+  readonly revision?: number;
   readonly currency?: string;
   readonly minorUnit?: number;
   readonly periodStart?: string;
@@ -82,54 +92,262 @@ function typedMinor(text: string, minorUnit: number): bigint | null {
   return match[1] === '-' ? -minor : minor;
 }
 
-/** The plain sentence the review shows for the items. */
+/** How many pages of SHOWN_ITEMS the items take (at least one). */
+export const itemPages = (count: number) =>
+  Math.max(1, Math.ceil(count / SHOWN_ITEMS));
+
+/** The page the person asked for (1 when empty), or null when malformed. */
+export function requestedPage(text: string | undefined): number | null {
+  const trimmed = (text ?? '').trim();
+  if (trimmed === '') return 1;
+  return /^[1-9]\d{0,5}$/u.test(trimmed) ? Number(trimmed) : null;
+}
+
+/** The plain sentence the review shows for one page of the items. */
 export function shownItems(
   items: readonly Item[],
   minorUnit: number,
   currency: string,
+  page = 1,
 ): string {
   if (items.length === 0) return 'No outstanding items';
+  const first = (page - 1) * SHOWN_ITEMS;
   const named = items
-    .slice(0, SHOWN_ITEMS)
+    .slice(first, first + SHOWN_ITEMS)
     .map(
       (item) =>
         `entry ${String(item.entryNumber)}${item.lineNumber === 1 ? '' : ':' + String(item.lineNumber)} · ${item.date} · ${bankDecimal(item.amount, minorUnit)} ${currency}`,
     );
-  const more =
-    items.length > SHOWN_ITEMS
-      ? `; and ${String(items.length - SHOWN_ITEMS)} more`
-      : '';
-  return `${String(items.length)} outstanding ${items.length === 1 ? 'item' : 'items'}: ${named.join('; ')}${more}`;
+  const pages = itemPages(items.length);
+  const where =
+    pages === 1
+      ? ''
+      : ` (page ${String(page)} of ${String(pages)}, items ${String(first + 1)} to ${String(first + named.length)}${page < pages ? `; Edit inputs and type page ${String(page + 1)} for the next` : ''})`;
+  return `${String(items.length)} outstanding ${items.length === 1 ? 'item' : 'items'}${where}: ${named.join('; ')}`;
+}
+
+/** A refusal of the review read, in plain words with what it names. */
+export function refusalWords(code: string, detail: string | undefined) {
+  const named = detail ? ` (${detail})` : '';
+  if (code === 'bank.outstandingRefused')
+    return `Entry ${detail ?? ''} is not an older outstanding item of this bank account. Check the entry number (entry:line when not line 1).`;
+  if (code === 'bank.entryUnknown')
+    return `Entry ${detail ?? ''} is not a journal entry of this company. Check the entry number (entry:line when not line 1).`;
+  if (code === 'bank.accountUnknown')
+    return `There is no account with code ${detail ?? ''} in this company.`;
+  if (code === 'bank.reconciliationUnavailable')
+    return 'This bank account has no reconciliation in progress. Start one from a statement first.';
+  return `This reconciliation cannot be reviewed (${code}${named}).`;
+}
+
+/**
+ * The page inputs of the single step of `action` when that step runs the bank
+ * capability `capability` (argument name to input id), or null.
+ */
+function bankStepInputs(
+  view: RequestRuntimeView,
+  action: BoundAction,
+  capability: string,
+): Map<string, string> | null {
+  const step = action.steps.length === 1 ? action.steps[0] : undefined;
+  if (!step) return null;
+  const payload = view.projections.operation.payload as {
+    operations?: unknown;
+  } | null;
+  const operations = Array.isArray(payload?.operations)
+    ? (payload.operations as Record<string, unknown>[])
+    : [];
+  const operation = operations.find(
+    (op) => op.operationId === step.operation.targetId,
+  );
+  const effect = operation?.effect as
+    { capability?: { targetId?: unknown } } | undefined;
+  if (effect?.capability?.targetId !== capability) return null;
+  const inputOf = new Map<string, string>();
+  for (const binding of step.bindings)
+    if (
+      binding.path.length === 2 &&
+      binding.path[0] === 'arguments' &&
+      binding.value.source === 'input' &&
+      binding.value.inputId
+    )
+      inputOf.set(binding.path[1]!, binding.value.inputId);
+  return inputOf;
+}
+
+interface MatchEntry {
+  readonly entryNumber: number | string;
+  readonly lineNumber: number;
+  readonly date: string;
+  readonly amount: number | string;
+  readonly reference: string | null;
+}
+
+interface MatchReview {
+  readonly refused?: string;
+  readonly detail?: string;
+  readonly currency?: string;
+  readonly minorUnit?: number;
+  readonly lines?: readonly {
+    readonly line: number;
+    readonly date: string;
+    readonly amount: number | string;
+    readonly description: string;
+    readonly match: { entryNumber: number | string; lineNumber: number } | null;
+    readonly candidates: readonly MatchEntry[];
+  }[];
+  readonly typed?: readonly {
+    readonly statementLine: number;
+    readonly entry: MatchEntry | null;
+  }[];
+}
+
+const entryName = (entry: {
+  entryNumber: number | string;
+  lineNumber: number;
+}) =>
+  `${String(entry.entryNumber)}${entry.lineNumber === 1 ? '' : ':' + String(entry.lineNumber)}`;
+
+/**
+ * The words the Match review shows for each unmatched statement line and its
+ * candidate journal lines (date, amount, reference), so a match is chosen from
+ * what is listed rather than typed blind.
+ */
+export function shownCandidates(review: MatchReview): string {
+  const minorUnit = Number(review.minorUnit ?? 2);
+  const open = (review.lines ?? []).filter((line) => !line.match);
+  if (open.length === 0) return 'Every statement line is matched.';
+  return open
+    .map(
+      (line) =>
+        `Statement line ${String(line.line)} · ${line.date} · ${bankDecimal(line.amount, minorUnit)} · ${line.description}: ` +
+        (line.candidates.length === 0
+          ? 'no journal line with this amount (post it as a fee or interest, or record the payment)'
+          : line.candidates
+              .map(
+                (c) =>
+                  `entry ${entryName(c)} · ${c.date} · ${bankDecimal(c.amount, minorUnit)}${c.reference ? ' · ' + c.reference : ''}`,
+              )
+              .join(' or ')),
+    )
+    .join('; ');
+}
+
+/** The pairs to type for the lines that have exactly one candidate. */
+export function singleCandidatePairs(review: MatchReview): string {
+  return (review.lines ?? [])
+    .filter((line) => !line.match && line.candidates.length === 1)
+    .map((line) => `${String(line.line)}=${entryName(line.candidates[0]!)}`)
+    .join(', ');
+}
+
+/**
+ * ACCOUNTING-WIRING-2 (1e): the review step of "Match statement lines". It
+ * reads, as the signed-in person (`bank_match_review`, reconcile permission),
+ * every unmatched statement line with its candidate journal lines, and shows
+ * each typed pair with both sides (date, amount, reference); with nothing
+ * typed it lists the candidates and the pairs to type.
+ */
+export function bankMatchTaskInputReview(pool: Pool) {
+  const read = (
+    view: RequestRuntimeView,
+    company: string,
+    args: Record<string, unknown>,
+  ) =>
+    withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ r: MatchReview | null }>(
+            'SELECT platform.bank_match_review($1,$2,$3,$4) AS r',
+            [
+              company.toLowerCase(),
+              view.release.releaseId.toLowerCase(),
+              view.pointer.fence,
+              JSON.stringify(args),
+            ],
+          )
+        ).rows[0]?.r ?? null,
+    ).catch(() => undefined);
+  return {
+    // The candidates need the bank account typed first: the review lists them.
+    suggestions: async () => null,
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null> {
+      const inputOf = bankStepInputs(view, action, BANK_CAPABILITY_IDS.match);
+      if (!inputOf) return null;
+      const pairsInput = inputOf.get('pairs');
+      const typed: Record<string, string> = {};
+      for (const argument of ['bankAccountId', 'currency', 'pairs']) {
+        const input = inputOf.get(argument);
+        if (input && inputs[input] !== undefined)
+          typed[argument] = inputs[input];
+      }
+      const page = bankArgumentsFromPage('match', typed, () => []);
+      if ('refusal' in page)
+        return refused(
+          'The matches are not written as statement line = journal entry number (entry:line when not line 1), comma-separated.',
+        );
+      const review = await read(view, company, page.arguments);
+      if (review === undefined)
+        return refused('The statement lines could not be read. Try again.');
+      if (review === null)
+        return refused(
+          'The statement lines could not be read. You may not hold the reconcile permission for this company.',
+        );
+      if (review.refused)
+        return refused(refusalWords(review.refused, review.detail));
+      const unmatchInput = inputOf.get('unmatch');
+      const undoing = unmatchInput && (inputs[unmatchInput] ?? '').trim();
+      const pairs = review.typed ?? [];
+      if (pairs.length === 0 && !undoing) {
+        const ready = singleCandidatePairs(review);
+        return refused(
+          `Type the matches to confirm. ${shownCandidates(review)}.` +
+            (ready ? ` Lines with one candidate: ${ready}.` : ''),
+        );
+      }
+      const minorUnit = Number(review.minorUnit ?? 2);
+      const lineOf = new Map((review.lines ?? []).map((l) => [l.line, l]));
+      const described: string[] = [];
+      for (const pair of pairs) {
+        const line = lineOf.get(pair.statementLine);
+        if (!line)
+          return refused(
+            `Statement line ${String(pair.statementLine)} is not on this statement.`,
+          );
+        if (!pair.entry)
+          return refused(
+            `The journal line paired with statement line ${String(pair.statementLine)} is not on this bank account.`,
+          );
+        if (BigInt(pair.entry.amount) !== BigInt(line.amount))
+          return refused(
+            `Statement line ${String(line.line)} is ${bankDecimal(line.amount, minorUnit)} but entry ${entryName(pair.entry)} is ${bankDecimal(pair.entry.amount, minorUnit)}.`,
+          );
+        described.push(
+          `line ${String(line.line)} (${line.date}, ${bankDecimal(line.amount, minorUnit)}, ${line.description}) = entry ${entryName(pair.entry)} (${pair.entry.date}, ${bankDecimal(pair.entry.amount, minorUnit)}${pair.entry.reference ? ', ' + pair.entry.reference : ''})`,
+        );
+      }
+      if (!pairsInput) return null;
+      return {
+        kind: 'reviewed',
+        inputs: {},
+        shown: {
+          [pairsInput]: described.length === 0 ? 'None' : described.join('; '),
+        },
+      };
+    },
+  };
 }
 
 export function bankCompletionTaskInputReview(pool: Pool) {
-  const completeStep = (view: RequestRuntimeView, action: BoundAction) => {
-    const step = action.steps.length === 1 ? action.steps[0] : undefined;
-    if (!step) return null;
-    const payload = view.projections.operation.payload as {
-      operations?: unknown;
-    } | null;
-    const operations = Array.isArray(payload?.operations)
-      ? (payload.operations as Record<string, unknown>[])
-      : [];
-    const operation = operations.find(
-      (op) => op.operationId === step.operation.targetId,
-    );
-    const effect = operation?.effect as
-      { capability?: { targetId?: unknown } } | undefined;
-    if (effect?.capability?.targetId !== BANK_CAPABILITY_IDS.complete)
-      return null;
-    const inputOf = new Map<string, string>();
-    for (const binding of step.bindings)
-      if (
-        binding.path.length === 2 &&
-        binding.path[0] === 'arguments' &&
-        binding.value.source === 'input' &&
-        binding.value.inputId
-      )
-        inputOf.set(binding.path[1]!, binding.value.inputId);
-    return inputOf;
-  };
+  const completeStep = (view: RequestRuntimeView, action: BoundAction) =>
+    bankStepInputs(view, action, BANK_CAPABILITY_IDS.complete);
   return {
     suggestions: async () => null,
     async review(
@@ -142,9 +360,11 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       if (!inputOf) return null;
       const countInput = inputOf.get('expectedOutstandingCount');
       const totalInput = inputOf.get('expectedOutstandingTotal');
+      const reviewInput = inputOf.get('expectedReview');
+      const pageInput = inputOf.get('reviewPage');
       // A release whose Complete Task cannot carry the confirmation is not
       // reviewable: the ledger would refuse it anyway.
-      if (!countInput || !totalInput)
+      if (!countInput || !totalInput || !reviewInput)
         return refused(
           'This Complete step cannot carry the confirmed outstanding items. Update the application first.',
         );
@@ -182,12 +402,17 @@ export function bankCompletionTaskInputReview(pool: Pool) {
           'The outstanding items could not be read. You may not hold the reconcile permission for this company.',
         );
       if (review.refused)
-        return refused(
-          `This reconciliation cannot be reviewed for completion (${review.refused}).`,
-        );
+        return refused(refusalWords(review.refused, review.detail));
       const minorUnit = Number(review.minorUnit ?? 2);
       const currency = String(review.currency ?? '');
       const items = review.items ?? [];
+      const shownPage = requestedPage(
+        pageInput ? inputs[pageInput] : undefined,
+      );
+      if (shownPage === null || shownPage > itemPages(items.length))
+        return refused(
+          `There ${itemPages(items.length) === 1 ? 'is 1 page' : `are ${String(itemPages(items.length))} pages`} of outstanding items (${String(items.length)} items, ${String(SHOWN_ITEMS)} per page). Type a page from 1 to ${String(itemPages(items.length))}.`,
+        );
       const count = String(review.outstandingItems ?? items.length);
       const total = bankDecimal(review.outstanding ?? 0, minorUnit);
       const typedCount = (inputs[countInput] ?? '').trim();
@@ -203,9 +428,15 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       const bound: Record<string, string> = {
         [countInput]: count,
         [totalInput]: total,
+        [reviewInput]: String(review.reviewToken ?? ''),
+        ...(pageInput && { [pageInput]: String(shownPage) }),
       };
       const shown: Record<string, string> = {
-        [countInput]: shownItems(items, minorUnit, currency),
+        [countInput]: shownItems(items, minorUnit, currency, shownPage),
+        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation with the ${count} ${count === '1' ? 'item' : 'items'} listed. If anything changes before you confirm, the month is not completed: review again.`,
+        ...(pageInput && {
+          [pageInput]: `${String(shownPage)} of ${String(itemPages(items.length))}`,
+        }),
         [totalInput]:
           `${total} ${currency} (statement ${String(review.periodStart)} to ${String(review.periodEnd)}` +
           (BigInt(review.difference ?? 0) === 0n &&
