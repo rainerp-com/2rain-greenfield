@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
+import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
 
 import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
@@ -78,6 +79,13 @@ try {
       process.env.NORTH_STAR_TENANT_SLUG ?? 'local-composed-application',
   });
 } catch (error) {
+  // PUBLISH-RETRY-1: a release verification refusal is logged first as a
+  // sentence that says what to do.
+  const refused = explainVerificationRefusal(error);
+  if (refused)
+    process.stderr.write(
+      `RELEASE_VERIFICATION_REFUSED ${refused.code}: ${refused.sentence}\n`,
+    );
   process.stderr.write(
     `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
   );

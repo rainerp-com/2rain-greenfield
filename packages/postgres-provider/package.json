@@ -18,6 +18,7 @@
     "./connector-transport": "./src/connector-transport.ts",
     "./current-policy": "./src/current-policy.ts",
     "./customization-service": "./src/customization-service.ts",
+    "./verification-leftovers": "./src/verification-leftovers.ts",
     "./document-pdf-worker": "./src/document-pdf-worker.mjs",
     "./inventory-posting-capability-executor": "./src/inventory-posting-capability-executor.ts",
     "./fulfillment-capability-executor": "./src/fulfillment-capability-executor.ts",

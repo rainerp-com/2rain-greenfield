@@ -327,27 +327,6 @@ test(
           );
           assert.match(failed, /injected cleanup failure/u, failed);
           const s4 = await snapshot(database.pool);
-          const leftLive = await liveProbeRecords(database.pool, s3, s4);
-          assert.notDeepEqual(
-            leftLive,
-            {},
-            'the failed cleanup archived everything',
-          );
-          const retried = await outcome(() =>
-            opened.service.approve(faultPatch),
-          );
-          assert.doesNotMatch(
-            retried,
-            /"status":"approved"/u,
-            'a second approval admitted a release whose cleanup failed, with its probe rows live',
-          );
-          // Refused by name, before any scenario runs. (Without that check
-          // the leftover rows here also make a scenario fail, by chance.)
-          assert.match(
-            retried,
-            /left probe records live/u,
-            `a second approval was not refused by name for the probe rows left live: ${retried.slice(0, 300)}`,
-          );
           // No evidence was written for it.
           const evidence = await database.pool.query<{ n: number }>(
             `SELECT count(*)::int AS n FROM platform.release_verification_evidence
@@ -359,6 +338,45 @@ test(
             0,
             'evidence was written for a failed cleanup',
           );
+          const leftLive = await liveProbeRecords(database.pool, s3, s4);
+          assert.notDeepEqual(
+            leftLive,
+            {},
+            'the failed cleanup archived everything',
+          );
+          // PUBLISH-RETRY-1: the second approval archives the probe rows
+          // the failed cleanup left live, through the same cleanup, before any
+          // scenario runs, names them in its report, and is approved with no
+          // probe row left live. (Before, it was refused by name for good.)
+          const retryReports: CleanupReport[] = [];
+          const retried = await outcome(() =>
+            cleanupReports.run(retryReports, () =>
+              opened.service.approve(faultPatch),
+            ),
+          );
+          assert.match(
+            retried,
+            /"status":"approved"/u,
+            `a second approval after a failed cleanup was not approved: ${retried.slice(0, 300)}`,
+          );
+          const recovery = retryReports.find(
+            (report) => report.leftovers !== undefined,
+          );
+          assert.equal(
+            recovery?.leftovers,
+            Object.values(leftLive).reduce((a, b) => a + b, 0),
+            `the second approval did not archive the probe rows left live first: ${JSON.stringify(retryReports)}`,
+          );
+          assert.deepEqual(
+            await liveProbeRecords(
+              database.pool,
+              s3,
+              await snapshot(database.pool),
+            ),
+            {},
+            'a probe row was left live after the second approval',
+          );
+
           // The scheduled candidate still activates.
           const activated = await opened.service.activate(scheduledPatch);
           assert.equal(

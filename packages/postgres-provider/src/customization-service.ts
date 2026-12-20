@@ -1,4 +1,9 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import {
+  leadWithVerificationSentence,
+  ownLeftoverRecordIds,
+  VERIFICATION_REFUSAL_SENTENCES,
+} from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -4420,6 +4425,10 @@ export class PostgresCustomizationService {
           context,
           parent,
           candidate,
+          // PUBLISH-RETRY-1: this release's own probe leftovers (a killed
+          // check of it) are not rows a stored rule would leave stale; the
+          // worker's check below archives them before its scenarios.
+          await this.#ownLeftovers(context, record.resultingReleaseId),
         );
       } catch (error) {
         if (error instanceof StoredComputationOnRowsRefusal)
@@ -4510,7 +4519,9 @@ export class PostgresCustomizationService {
             'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
             error.message,
           );
-        throw error;
+        // PUBLISH-RETRY-1: a leftover or cleanup refusal leads with the
+        // sentence that says what to do, its code kept.
+        throw leadWithVerificationSentence(error);
       }
       await this.options.afterReviewCandidateAdmitted?.();
       const [admittedNow] = await call<{ recorded: boolean }>(
@@ -4993,12 +5004,15 @@ export class PostgresCustomizationService {
           );
       await this.#assertUpgradeBase(context, upgrade);
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
-      // record type that already holds rows.
+      // record type that already holds rows. PUBLISH-RETRY-1: this release's
+      // own probe leftovers (a killed check of it) are not such rows; its
+      // check archives them before its scenarios.
       await assertStoredComputationsOnEmptyTables(
         this.#full().adminPool,
         context,
         parent,
         candidate,
+        await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
@@ -5021,7 +5035,9 @@ export class PostgresCustomizationService {
               'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
               error.message,
             );
-          throw error;
+          // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
+          // as a sentence that says what to do, its code kept.
+          throw leadWithVerificationSentence(error);
         });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
@@ -5138,7 +5154,8 @@ export class PostgresCustomizationService {
                 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
                 'its stored verification evidence is not the evidence the staff worker produced',
               );
-            throw error;
+            // PUBLISH-RETRY-1: as at every other admission call.
+            throw leadWithVerificationSentence(error);
           });
         const rows: Record<string, Readonly<Record<string, unknown>>> = {};
         const collect: PreparationRowWriter = async (row, values) => {
@@ -6191,6 +6208,22 @@ export class PostgresCustomizationService {
     return record;
   }
 
+  /**
+   * PUBLISH-RETRY-1: the probe records a killed check of `releaseId` left
+   * live, proven by change documents (`ownLeftoverRecordIds`); the check runs
+   * as this context, as `ensureReleaseAdmitted` does.
+   */
+  #ownLeftovers(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => ownLeftoverRecordIds(client, context, releaseId),
+    );
+  }
+
   async #identity(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
@@ -7052,14 +7085,15 @@ export function classifyDraftOutcome(
 /**
  * BATCH-248A (STAFF-APPROVAL-MERGE-1 r2, port 4 of PUBLISH-RETRY-1's
  * meaning): a verification integrity error at the staff worker reads "not
- * reproducible", except the leftover probe-record refusals of
- * PUBLISH-SPEED-3-CLEANUP: those say what an earlier run left behind, and
- * calling them "not reproducible" would be false and hide their sentence.
+ * reproducible", except the leftover probe-record and cleanup refusals of
+ * PUBLISH-SPEED-3-CLEANUP and PUBLISH-RETRY-1: those say what an earlier run
+ * left behind or what the cleanup could not do, and calling them "not
+ * reproducible" would be false and hide their sentence. Built from the
+ * sentence map itself, so a code added there is never reported otherwise.
  */
-export const VERIFICATION_PROBE_LEFTOVER_CODES: ReadonlySet<string> = new Set([
-  'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
-  'VERIFICATION_PROBE_RECORD_UNREADABLE',
-]);
+export const VERIFICATION_PROBE_LEFTOVER_CODES: ReadonlySet<string> = new Set(
+  Object.keys(VERIFICATION_REFUSAL_SENTENCES),
+);
 
 export function staffReviewNotReproducible(
   error: unknown,

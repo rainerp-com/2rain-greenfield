@@ -1,4 +1,5 @@
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
+import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -1658,7 +1659,8 @@ export async function withReleaseScopeLock<T>(
   options: { readonly lockTimeoutMilliseconds?: number } = {},
 ): Promise<T> {
   const client = await adminPool.connect();
-  const key = `northstar.release-scope:${identity.tenantId}:${identity.environmentId}`;
+  // PUBLISH-RETRY-1: verification reads whether this lock is held.
+  const key = releaseScopeLockKey(identity);
   try {
     if (options.lockTimeoutMilliseconds !== undefined) {
       await client.query(`SELECT set_config('lock_timeout', $1, false)`, [
