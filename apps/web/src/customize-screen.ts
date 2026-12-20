@@ -3077,6 +3077,10 @@ function describe(patch: PatchSummary): string {
       return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
+    case 'addPostingRule':
+      return 'Posting rule: a named step posts to the books (its debit and credit lines are listed in the change)';
+    case 'endPostingRule':
+      return 'Ends a posting rule (its reverse step still reverses what it posted)';
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
