@@ -1761,7 +1761,10 @@ async function planInertPreparation(
   target: StorageTargetPayloadV1,
   prepared: readonly StorageTransitionElement[],
   accountedRoots: readonly StorageTargetPayloadV1[],
-  retiredStorage: Pick<RetiredStorage, 'settled' | 'targets'>,
+  retiredStorage: Pick<
+    RetiredStorage,
+    'inFlight' | 'inFlightTables' | 'settled' | 'targets'
+  >,
 ): Promise<InertPreparation> {
   const retired = retiredStorage.targets;
   if (retired.length === 0) return NO_INERT_PREPARATION;
@@ -1770,7 +1773,11 @@ async function planInertPreparation(
   // preparation row; it is accepted as it is, never converged over, and its
   // options are not abandoned.
   const settledPlans = new Set(retiredStorage.settled);
-  const unsettled = retired.filter((plan) => !settledPlans.has(plan));
+  // BATCH-250C (J3): an in-flight plan counts as unsettled.
+  const unsettled = [
+    ...retired.filter((plan) => !settledPlans.has(plan)),
+    ...(retiredStorage.inFlight ?? []),
+  ];
   const liveBeforeTarget = new Set(
     accountedRoots.flatMap((root) =>
       root.entities.map((entity) => entity.physicalTableName),
@@ -1786,11 +1793,12 @@ async function planInertPreparation(
   ])) {
     for (const option of options) abandonedEnumOptions.get(key)?.delete(option);
   }
-  const unsettledTables = new Set(
-    unsettled.flatMap((plan) =>
+  const unsettledTables = new Set([
+    ...unsettled.flatMap((plan) =>
       plan.entities.map((entity) => entity.physicalTableName),
     ),
-  );
+    ...(retiredStorage.inFlightTables ?? []),
+  ]);
   const retiredEntities = new Map<string, StorageEntityTarget[]>();
   for (const plan of retired) {
     for (const entity of plan.entities) {
@@ -1934,7 +1942,13 @@ async function convergeInertTable(
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   // Review F1: emptiness is read again under a table lock that no writer can
-  // pass, before any ALTER. The transaction's lock timeout applies.
+  // pass, before any ALTER. BATCH-250C (J1): bounded by the same lock timeout
+  // as the search-key rebuild, set here (nothing earlier sets one), so a busy
+  // table ends this preparation (55P03, a worker WAIT) instead of holding the
+  // one storage lock for every company without limit.
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [
+    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
+  ]);
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   if (!(await heapNeverHeldRow(client, entity.physicalTableName))) {
     throw failure(
@@ -3544,6 +3558,7 @@ async function verifyCatalogOnClient(
     retired.targets,
     drift,
     retired.settled,
+    retired.inFlightTables,
   );
 
   const registry = await loadObjectOwnershipRegistry(client);
@@ -4444,6 +4459,17 @@ interface RetiredStorage {
    * accepted as they are, never acted on.
    */
   readonly settled: readonly StorageTargetPayloadV1[];
+  /**
+   * BATCH-250C (review J3): tables a never-live generation that is not a
+   * root names while it is IN_ATTEMPT, RECONCILING or READY_TO_SWAP, or that
+   * entered an attempt and was then expired. Such a target may still swap
+   * (an upgrade's preparation admits another approval) or has changed stored
+   * tables inside its attempt, so nothing is converged over these tables and
+   * no option they admit is abandoned.
+   */
+  readonly inFlightTables?: ReadonlySet<string>;
+  /** the plans behind `inFlightTables` that could be read */
+  readonly inFlight?: readonly StorageTargetPayloadV1[];
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
@@ -4477,6 +4503,7 @@ async function loadRetiredStorage(
   accountedReleaseIds: ReadonlySet<string>,
 ): Promise<RetiredStorage> {
   const generations = await client.query<{
+    attempted: boolean;
     environment_id: string;
     generation_id: string;
     settled: boolean;
@@ -4494,7 +4521,15 @@ async function loadRetiredStorage(
                  AND other.environment_id = generation.environment_id
                  AND other.target_release_id = generation.target_release_id
                  AND other.state <> 'EXPIRED'
-            ) AS settled
+            ) AS settled,
+            EXISTS (
+              SELECT 1
+                FROM north_star_internal.module_storage_element_applications AS step
+               WHERE step.tenant_id = generation.tenant_id
+                 AND step.environment_id = generation.environment_id
+                 AND step.generation_id = generation.generation_id
+                 AND step.attempt_id IS NOT NULL
+            ) AS attempted
        FROM north_star_internal.module_storage_generations AS generation
       WHERE generation.state = ANY($1::text[])
         AND EXISTS (
@@ -4523,6 +4558,8 @@ async function loadRetiredStorage(
   const unreadableNames = new Set<string>();
   const targets: StorageTargetPayloadV1[] = [];
   const settled: StorageTargetPayloadV1[] = [];
+  const inFlight: StorageTargetPayloadV1[] = [];
+  const inFlightTables = new Set<string>();
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
     if (accountedReleaseIds.has(row.target_release_id)) continue;
@@ -4571,6 +4608,26 @@ async function loadRetiredStorage(
         const recordedRoot = Buffer.from(row.target_manifest_root).toString(
           'hex',
         );
+        if (row.attempted) {
+          // BATCH-250C (item 3): the staff worker expires a review whose
+          // go-live failed for good. One that changed stored tables inside
+          // its attempt (tightenings, backfills, search keys on live tables)
+          // explains nothing: its leftovers stay unaccounted and it is named.
+          unreadable.push(
+            `${named}, which entered go-live and changed stored tables before it failed (an operator compares those tables with the design or, before the first tenant, re-baselines the lineage)`,
+          );
+          await collectInFlight(
+            client,
+            tenantId,
+            environmentId,
+            row.target_release_id,
+            recordedRoot,
+            row.generation_id,
+            inFlight,
+            inFlightTables,
+          );
+          continue;
+        }
         const seen = loaded.get(row.target_release_id);
         if (seen === recordedRoot) continue;
         let storage: VerifiedReleaseStorage;
@@ -4626,6 +4683,12 @@ async function loadRetiredStorage(
         loaded.set(row.target_release_id, recordedRoot);
       }
     }
+    await loadInFlightTables(
+      client,
+      accountedReleaseIds,
+      inFlight,
+      inFlightTables,
+    );
   } finally {
     retiredStorageCache.trim();
     await setMaterializerScope(client, restoreContext);
@@ -4655,11 +4718,126 @@ async function loadRetiredStorage(
   }
   return {
     drift,
+    inFlight,
+    inFlightTables,
     settled,
     targets,
     unreadable,
     unreadableObjects: { names: unreadableNames, tables: unreadableTables },
   };
+}
+
+/**
+ * BATCH-250C (review J3): every company's never-live generation that is not
+ * a root and is IN_ATTEMPT, RECONCILING or READY_TO_SWAP. A failed upgrade's
+ * target can be approved again and resume the same generation
+ * (`loadGeneration` admits these states), so its tables must not be
+ * converged over by a third design. Another company's generation is never
+ * named; only its tables are used.
+ */
+async function loadInFlightTables(
+  client: PoolClient,
+  accountedReleaseIds: ReadonlySet<string>,
+  inFlight: StorageTargetPayloadV1[],
+  inFlightTables: Set<string>,
+): Promise<void> {
+  const rows = await client.query<{
+    environment_id: string;
+    generation_id: string;
+    target_manifest_root: Buffer;
+    target_release_id: string;
+    tenant_id: string;
+  }>(
+    `SELECT generation.tenant_id, generation.environment_id,
+            generation.generation_id, generation.target_release_id,
+            generation.target_manifest_root
+       FROM north_star_internal.module_storage_generations AS generation
+      WHERE generation.state IN ('IN_ATTEMPT', 'RECONCILING', 'READY_TO_SWAP')
+      ORDER BY generation.tenant_id, generation.environment_id,
+               generation.generation_number`,
+  );
+  const byScope = new Map<string, typeof rows.rows>();
+  for (const row of rows.rows) {
+    if (accountedReleaseIds.has(row.target_release_id)) continue;
+    const scope = `${row.tenant_id}/${row.environment_id}`;
+    byScope.set(scope, [...(byScope.get(scope) ?? []), row]);
+  }
+  for (const scoped of byScope.values()) {
+    const { environment_id: environmentId, tenant_id: tenantId } = scoped[0]!;
+    await client.query(
+      `SELECT set_config('north_star.tenant_id', $1, true),
+              set_config('north_star.environment_id', $2, true)`,
+      [tenantId, environmentId],
+    );
+    const settledAway = new Set(
+      (
+        await client.query<{ release_id: string }>(
+          `SELECT release_id
+             FROM north_star_internal.module_storage_read_kernel_live_roots($1, $2)
+           UNION
+           SELECT release_id
+             FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+          [tenantId, environmentId],
+        )
+      ).rows.map((release) => release.release_id),
+    );
+    for (const row of scoped) {
+      if (settledAway.has(row.target_release_id)) continue;
+      await collectInFlight(
+        client,
+        tenantId,
+        environmentId,
+        row.target_release_id,
+        Buffer.from(row.target_manifest_root).toString('hex'),
+        row.generation_id,
+        inFlight,
+        inFlightTables,
+      );
+    }
+  }
+}
+
+/** One in-flight plan's tables; an unreadable plan gives the tables its own
+ *  generation recorded as created. */
+async function collectInFlight(
+  client: PoolClient,
+  tenantId: string,
+  environmentId: string,
+  releaseId: string,
+  recordedRoot: string,
+  generationId: string,
+  inFlight: StorageTargetPayloadV1[],
+  inFlightTables: Set<string>,
+): Promise<void> {
+  try {
+    const storage = await loadRetiredReleaseStorage(
+      client,
+      tenantId,
+      environmentId,
+      releaseId,
+      recordedRoot,
+    );
+    if (storage.manifestRoot === recordedRoot) {
+      inFlight.push(storage.target);
+      for (const entity of storage.target.entities)
+        inFlightTables.add(entity.physicalTableName);
+      return;
+    }
+  } catch (error) {
+    if (!(error instanceof ModuleStorageMaterializationError)) throw error;
+  }
+  const created = await client.query<{ name: string }>(
+    `SELECT element.physical_object_name AS name
+       FROM north_star_internal.module_storage_element_applications AS application
+       JOIN north_star_internal.module_storage_elements AS element
+         ON element.element_id = application.element_id
+      WHERE application.tenant_id = $1
+        AND application.environment_id = $2
+        AND application.generation_id = $3
+        AND element.element_kind = 'createTable'`,
+    [tenantId, environmentId, generationId],
+  );
+  for (const table of created.rows) inFlightTables.add(table.name);
 }
 
 /** Review F5: a surplus entry for an object an unreadable plan's own
@@ -4861,6 +5039,7 @@ function buildInertCatalog(
   retired: readonly StorageTargetPayloadV1[],
   drift: string[],
   settled: readonly StorageTargetPayloadV1[] = [],
+  inFlightTables: ReadonlySet<string> = new Set(),
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
@@ -4951,6 +5130,7 @@ function buildInertCatalog(
   // F1/F7: only on a table convergence may touch, one that settled plans
   // (every generation EXPIRED) name and no other retired plan names.
   const convergible = settledOnlyTables(retired, settled);
+  for (const table of inFlightTables) convergible.delete(table);
   const claimedColumns = live.get('managed column') ?? new Map();
   const acceptedColumns = accepted.get('managed column');
   for (const [key, shapes] of acceptedColumns ?? []) {

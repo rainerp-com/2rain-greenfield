@@ -1343,8 +1343,21 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
     return null;
   }
   if (error instanceof ModuleStorageMaterializationError)
-    return 'STORAGE_REFUSED';
+    return storageLockBusy(error) ? null : 'STORAGE_REFUSED';
   return null;
+}
+
+/**
+ * BATCH-250C (review J2): the one storage lock was held by another company's
+ * preparation. That clears by itself, so the worker gives the claim back
+ * (WAIT, no attempt spent) instead of refusing with a sentence that tells the
+ * author to rename a field.
+ */
+function storageLockBusy(error: unknown): boolean {
+  return (
+    error instanceof ModuleStorageMaterializationError &&
+    error.code === 'MIGRATION_LOCK_TIMEOUT'
+  );
 }
 
 /**
@@ -1362,6 +1375,7 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
+  if (storageLockBusy(error)) return true;
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -4470,7 +4484,10 @@ export class PostgresCustomizationService {
             )
           ).prepared;
         } catch (error) {
-          if (error instanceof ModuleStorageMaterializationError) {
+          if (
+            error instanceof ModuleStorageMaterializationError &&
+            !storageLockBusy(error)
+          ) {
             // The author reads the closed code; the worker log keeps why.
             console.error('STAFF_REVIEW_STORAGE_REFUSED', {
               request: request.request_id,
