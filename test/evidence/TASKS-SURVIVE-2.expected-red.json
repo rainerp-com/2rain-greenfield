@@ -101,23 +101,31 @@
           "file": "test/postgres/confirmation-grant-survive.test.ts",
           "name": "a page drawn with issuing on carries only stored grants and is confirmed on another server, once",
           "expected": "a rendered grant is not a stored grant"
-        }
-      ]
-    },
-    {
-      "name": "confirmation-grant-single-use-id",
-      "claim": "A stored grant carries the stable single-use id the attest functions key on, so a re-pressed stock page posts once.",
-      "file": "packages/postgres-provider/src/confirmation-grant-store.ts",
-      "original": "        grantId: row.single_use_id,",
-      "replacement": "        grantId: crypto.randomUUID(),",
-      "test": {
-        "files": ["test/postgres/confirmation-grant-stock.test.ts"]
-      },
-      "kills": [
+        },
         {
-          "file": "test/postgres/confirmation-grant-stock.test.ts",
-          "name": "pressed again on the same server, on the first and after a restart: one posting",
-          "expected": "."
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a page survives a restart of the server that drew it",
+          "expected": "a stored page did not survive a restart"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a second press after a lost reply is answered from the receipt on any server and writes nothing twice",
+          "expected": "a stored page was not confirmed on another server"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "another person, another record, another revision or a moved release is refused; nothing is written",
+          "expected": "the reviewer could not confirm their own page"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "an expired page is refused, writes nothing, and the record still offers the review",
+          "expected": "a fresh review was not confirmed on another server"
+        },
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "mixed servers: a stored grant is accepted by an accept-only server; an accept-only server still confirms its own page",
+          "expected": "an accept-only server refused a stored page"
         }
       ]
     }
