@@ -183,6 +183,14 @@ export function declareLineStock(
   const lineEntity = entities.find((e) => e.entityId === lineEntityId);
   if (!active(lineEntity) || lineEntityOfRelation(patch.lines) !== lineEntityId)
     return invalid(LINE_STOCK_SENTENCES.lines);
+  // COST-OBJECT-SOURCES-2 (review L5): these lines already take stock. The
+  // same member, repeating every recorded choice, may only add the record's
+  // cost link to an issue taken with cost; anything else stays refused below.
+  const recorded = recordedLineStock(authored, patch.lines);
+  if (recorded) {
+    const edit = addCostObjectLink(authored, patch, recorded, recordLabel);
+    if (edit !== undefined) return edit;
+  }
   // ---- L3
   const link = (relationId: string, source: string, family: string) => {
     const relation = relations.find((r) => r.relationId === relationId);
@@ -577,6 +585,86 @@ export function stockGateProblem(
     return LINE_STOCK_SENTENCES.notBeforeApproval(
       `The hold on ${moveLabel(extraHold)}`,
     );
+  return null;
+}
+
+/** The take operation and issue already minted for these lines, if any. */
+export function recordedLineStock(
+  authored: Readonly<Json>,
+  lines: string,
+): { take: Json; issue: Json } | undefined {
+  const operations = list(authored, 'operations');
+  const take = operations.find(
+    (o) =>
+      active(o) &&
+      ((o.lineStock as Json | undefined)?.host as Json | undefined)?.lines ===
+        lines,
+  );
+  if (!take) return undefined;
+  const issueId = ((take.lineStock as Json).slip as Json).issueOperation;
+  const issue = operations.find((o) => o.operationId === issueId);
+  return issue?.documentPosting ? { take, issue } : undefined;
+}
+
+/**
+ * Review L5: "Lines take stock" declared without the cost link gains it by
+ * the same member, every recorded choice repeated and `costObjectLink` added.
+ * Only the issue's binding changes; slips already taken keep the posting the
+ * release they were reviewed under gave them (COST-OBJECT-SOURCES-1 decision
+ * 2). `undefined` means this is not such an edit.
+ */
+function addCostObjectLink(
+  authored: Json,
+  patch: DeclareLineStock,
+  recorded: { take: Json; issue: Json },
+  recordLabel: string,
+): Outcome | null | undefined {
+  const host = (recorded.take.lineStock as Json).host as Json;
+  const binding = recorded.issue.documentPosting as Json;
+  const location = host.location as Json;
+  const same =
+    host.entity === patch.recordType &&
+    host.item === patch.item &&
+    host.quantity === patch.quantity &&
+    host.unit === patch.unit &&
+    host.limitPerSlip === patch.limitPerSlip &&
+    location.on === patch.location.on &&
+    location.relation === patch.location.link &&
+    (patch.noun === undefined ||
+      patch.noun.trim().toLowerCase() ===
+        String((recorded.take.lineStock as Json).noun)) &&
+    patch.enteredUnits === undefined &&
+    // Review C2: the edit adds the link and nothing else. A member that also
+    // asks for a hold, a take step, an approval exception, a return panel or
+    // settle/put-back moves is not this edit; it falls through to the
+    // "already take stock" refusal instead of being accepted with them ignored.
+    patch.take.when === 'button' &&
+    patch.take.inStates === undefined &&
+    patch.hold === undefined &&
+    patch.beforeApproval === undefined &&
+    patch.returnPanel === undefined &&
+    (patch.settledOn?.length ?? 0) === 0 &&
+    patch.putBackOn.length === 0 &&
+    (patch.ids === undefined ||
+      patch.ids.issueOperationId === recorded.issue.operationId);
+  if (!same || patch.costObjectLink === undefined) return undefined;
+  if (binding.costObjectLink !== undefined)
+    return invalid(LINE_STOCK_SENTENCES.duplicate);
+  if (
+    patch.costing !== 'withCost' ||
+    binding.costing !== 'movingAverage' ||
+    !((authored.costObjects ?? []) as Json[]).some(
+      (c) => c.entityId === patch.recordType,
+    )
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
+  const work = structuredClone(authored);
+  const issue = list(work, 'operations').find(
+    (o) => o.operationId === recorded.issue.operationId,
+  )!;
+  const posting = issue.documentPosting as Json;
+  posting.costObjectLink = (posting.roles as Json).costObject;
+  for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 

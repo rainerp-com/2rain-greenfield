@@ -819,6 +819,14 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // LABOUR-COST-1: the permission a "given by name" mark names.
+  if (patch.kind === 'declarePermissionByName')
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.permission,
+      expected: { permission: patch.permission, mark: patch.mark },
+      observed: outcome.message,
+    };
   // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission
   // names it; another role holding the label is a collision.
   if (patch.kind === 'saveStaffRole') {

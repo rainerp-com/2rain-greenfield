@@ -46,7 +46,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID'
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
-  | 'CUSTOMIZE_GUARD_MOVE_INVALID';
+  | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;

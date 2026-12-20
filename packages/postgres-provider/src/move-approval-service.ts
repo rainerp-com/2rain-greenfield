@@ -425,8 +425,72 @@ export class PostgresMoveApprovalService {
       ),
     );
     const requests: RecordApprovalRequest[] = [];
-    for (const { reviewedLine, ...row } of rows) {
-      if (!reviewedLine) {
+    // LABOUR-COST-1 (owner ruling 5): staged values are the record's own
+    // values, so they are shown only to a person who may read that record.
+    // The record is read through its operation's read-back (the record type's
+    // get query) as the viewer; anything but an exact read hides the values.
+    // A move's read-back is the record's get query; a change approval's
+    // operation reads back a line, so its header's own get query is used.
+    const headerGet = (recordType: string) => {
+      const ids = (
+        (view.projections.query.payload as { queries?: unknown }).queries as
+          readonly { readonly queryId?: unknown }[] | undefined
+      )?.map((candidate) => String(candidate.queryId));
+      return (ids ?? [])
+        .map((id) => registeredQueryFromPinnedView(view, id))
+        .find(
+          (candidate) =>
+            candidate?.lifecycle === 'active' &&
+            candidate.queryType === 'get' &&
+            candidate.sourceEntityId === recordType,
+        );
+    };
+    const readable = async (row: RecordApprovalRequest) => {
+      const readBack = operations.find(
+        (operation) => operation.operationId === row.operationId,
+      )?.readBackQueryId;
+      const own = readBack
+        ? registeredQueryFromPinnedView(view, readBack)
+        : undefined;
+      const query =
+        own?.queryType === 'get' && own.sourceEntityId === row.recordType
+          ? own
+          : headerGet(row.recordType);
+      if (
+        !queries ||
+        query?.queryType !== 'get' ||
+        query.sourceEntityId !== row.recordType ||
+        (query.legalEntityScope && !row.companyId)
+      )
+        return false;
+      try {
+        const result = await queries.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId: row.recordId,
+            includeArchived: true,
+            ...(query.legalEntityScope
+              ? { [query.legalEntityScope.operand.parameterId]: row.companyId }
+              : {}),
+          },
+        });
+        return (
+          result.outcome === 'exact' &&
+          result.records[0]?.recordId === row.recordId
+        );
+      } catch (error) {
+        if (error instanceof SemanticQueryPolicyDeniedError) return false;
+        throw error;
+      }
+    };
+    for (const { reviewedLine, ...unchecked } of rows) {
+      const row: Omit<RecordApprovalRequest, 'reviewedLine'> = (await readable(
+        unchecked as RecordApprovalRequest,
+      ))
+        ? unchecked
+        : { ...unchecked, valuesHidden: true as const };
+      if (!reviewedLine || row.valuesHidden) {
         requests.push(row);
         continue;
       }

@@ -1,3 +1,4 @@
+import { BY_NAME_SENTENCE } from './apply/declare-permission-by-name.js';
 import {
   bookingDetailIds,
   bookingWindowIds,
@@ -2855,12 +2856,12 @@ function lineStockSentences(
     }
     if (
       block?.bindingVersion !== 'documentStock/v3' ||
-      block.effect !== 'issue' ||
-      (from.operations ?? []).some(
-        (o) => o.operationId === operation.operationId,
-      )
+      block.effect !== 'issue'
     )
       continue;
+    const before = (from.operations ?? []).find(
+      (o) => o.operationId === operation.operationId,
+    );
     const slip = String((block.header as Json).entity);
     const take = lineStockDraftOf(to, slip);
     if (!take) continue;
@@ -2871,6 +2872,18 @@ function lineStockSentences(
     const host = String(
       to.entities.find((entity) => entity.entityId === hostId)?.label ?? hostId,
     );
+    if (before) {
+      // COST-OBJECT-SOURCES-2 (review L5): existing lines gain the link.
+      if (
+        block.costObjectLink !== undefined &&
+        (before.documentPosting as Json | undefined)?.costObjectLink ===
+          undefined
+      )
+        out.push(
+          `From now on, when stock accounting is on, each confirmed "${String(take.label)}" slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting such a slip back reverses the cost on the same ${host}. Slips confirmed before this change keep the posting they had, and so do their put backs.`,
+        );
+      continue;
+    }
     const takeLabel = String(take.label);
     const limit = ((take.lineStock as Json).host as Json).limitPerSlip;
     if (limit) {
@@ -3323,6 +3336,88 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
+  lines.push(...byNameLines(from, to));
+  return lines;
+}
+
+/**
+ * LABOUR-COST-1 part 1 and review fixes (owner rulings 1 to 4): a mark (or
+ * its removal) changes who holds permissions without any role changing, so
+ * the card lists every permission it covers and every role it affects. At
+ * go-live a holder of a role with all permissions loses what is marked
+ * (0217); an unmark gives nobody anything at go-live: a person receives it
+ * with the next assignment of such a role. A role that names a permission
+ * keeps it; the owner seat keeps it.
+ */
+function byNameLines(from: DiffDefinition, to: DiffDefinition): string[] {
+  const lines: string[] = [];
+  const marks = (definition: DiffDefinition) => {
+    const map = new Map<string, { label: string; byName: boolean }>();
+    for (const entry of definition.permissions ?? [])
+      if ((entry as { lifecycle?: unknown }).lifecycle !== 'retired')
+        map.set(String(entry.permissionId), {
+          label: String(entry.label ?? entry.permissionId),
+          byName: (entry as { byNameOnly?: unknown }).byNameOnly === true,
+        });
+    return map;
+  };
+  const before = marks(from);
+  const after = marks(to);
+  const roles = (to.staffRoles ?? []) as readonly {
+    readonly label: string;
+    readonly applicationPermissions: 'all' | readonly string[];
+  }[];
+  const quoted = (list: readonly { label: string }[]) =>
+    list.map((role) => `“${role.label}”`).join(', ');
+  const named = (ids: readonly string[]) =>
+    ids.map((id) => `“${after.get(id)!.label}” (${id})`).join(', ');
+  const full = roles.filter((role) => role.applicationPermissions === 'all');
+  const naming = (ids: readonly string[]) =>
+    roles.flatMap((role) => {
+      if (role.applicationPermissions === 'all') return [];
+      const kept = ids.filter((id) => role.applicationPermissions.includes(id));
+      return kept.length
+        ? [
+            `“${role.label}” keeps ${kept.map((id) => `“${after.get(id)!.label}”`).join(', ')}`,
+          ]
+        : [];
+    });
+  const marked: string[] = [];
+  const added: string[] = [];
+  const opened: string[] = [];
+  for (const [id, now] of after) {
+    const was = before.get(id);
+    if (!was) {
+      if (now.byName) added.push(id);
+    } else if (now.byName && !was.byName) marked.push(id);
+    else if (!now.byName && was.byName) opened.push(id);
+  }
+  if (marked.length) {
+    const keep = naming(marked);
+    lines.push(
+      `Access change: given by name only from now on: ${named(marked)}. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `Everyone who holds a role with all permissions (${quoted(full)}) loses these when this goes live, in their open sessions and in the approvals waiting for them; nobody given such a role later receives them.`
+          : 'No published role has all permissions, so nobody loses them.'
+      } ${keep.length ? `Roles that name them keep what they name: ${keep.join('; ')}.` : 'No role names them yet.'} The owner keeps them and can give them by name.`,
+    );
+  }
+  if (added.length)
+    lines.push(
+      `Adds ${named(added)} as given by name only. ${BY_NAME_SENTENCE} ${
+        full.length
+          ? `No role with all permissions receives them: ${quoted(full)}.`
+          : 'No role with all permissions receives them.'
+      } The owner holds them and can give them by name.`,
+    );
+  if (opened.length)
+    lines.push(
+      `Access change: no longer given by name only: ${named(opened)}. This opens them to every role with all permissions${
+        full.length
+          ? ` (${quoted(full)})`
+          : ' (no published role has all permissions)'
+      }. Nobody gains them when this goes live: people who already hold such a role do not get them; a person gets them with the next assignment of a role with all permissions.`,
+    );
   return lines;
 }
 
