@@ -1,6 +1,7 @@
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { approveSubmittedField } from './staff-decision-checks.js';
+import { closeInOrder } from './close-in-order.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
@@ -252,6 +253,21 @@ export async function withStaffBrowser<T>(
      * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
      */
     storageReviews?: false;
+    /**
+     * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
+     * a deployment's load balancer must (a Task or a confirmation is held by
+     * the instance that issued it; docs/operations/staff-signin.md). Without
+     * it, the listener alternates instances on each `/` request. A function,
+     * so a test can switch it on after steps that rely on the alternation.
+     */
+    sticky?: () => boolean;
+    /** OWNER-JOURNEYS-4: sees every request the ERP listener receives. */
+    onErpRequest?: (request: {
+      method: string;
+      path: string;
+      userAgent: string;
+      instance: string;
+    }) => void;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -356,6 +372,10 @@ export async function withStaffBrowser<T>(
       }
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
+      // OWNER-JOURNEYS-4: a failing close is reported after every other
+      // close has run (and never hides the journey's own failure).
+      const closeFailures: unknown[] = [];
+      let result: T | undefined;
       const cleanup: Array<() => Promise<unknown>> = [];
       try {
         await promisify(execFile)('openssl', [
@@ -799,15 +819,33 @@ export async function withStaffBrowser<T>(
         }
         const [primary, replica, narrowed] = instances;
         let next = 0;
+        // OWNER-JOURNEYS-4: a sticky balancer pins each session cookie to the
+        // instance its first request reached (requests before sign-in, which
+        // carry no session, still alternate).
+        const pinned = new Map<string, number>();
         erp.on('request', (req, res) => {
-          if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
-            next = 1 - next;
+          const path = new URL(req.url ?? '/', r.erpOrigin).pathname;
+          const session = options.sticky?.()
+            ? /(?:^|;\s*)__Host-erp-session=([^;]+)/u.exec(
+                req.headers.cookie ?? '',
+              )?.[1]
+            : undefined;
+          if (session && pinned.has(session)) next = pinned.get(session)!;
+          else if (path === '/') next = 1 - next;
+          if (session && !pinned.has(session)) pinned.set(session, next);
           const useNarrowing = filtered?.active();
-          res.setHeader('x-test-instance', useNarrowing ? '2' : String(next));
+          const instance = useNarrowing ? '2' : String(next);
+          options.onErpRequest?.({
+            method: req.method ?? '',
+            path: req.url ?? '',
+            userAgent: req.headers['user-agent'] ?? '',
+            instance,
+          });
+          res.setHeader('x-test-instance', instance);
           const server = useNarrowing ? narrowed! : next ? primary! : replica!;
           server.emit('request', req, res);
         });
-        return await run({
+        result = await run({
           realm: r,
           pool,
           identity,
@@ -821,13 +859,26 @@ export async function withStaffBrowser<T>(
           ...(review ? { review } : {}),
         });
       } finally {
-        for (const server of services) {
-          server.closeAllConnections();
-          await new Promise<void>((resolve) => server.close(() => resolve()));
-        }
-        for (const close of cleanup) await close();
-        await rm(dir, { recursive: true });
+        // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4, ruling 6): the
+        // listeners, then the worker process and the browsers (registered
+        // last, through onClose), then the rest in reverse order, then the
+        // TLS directory. No step can throw here, so a failing close never
+        // replaces the journey's error; it fails a passing journey below.
+        closeFailures.push(
+          ...(await closeInOrder([
+            ...services.map((server) => async () => {
+              server.closeAllConnections();
+              await new Promise<void>((resolve) =>
+                server.close(() => resolve()),
+              );
+            }),
+            ...cleanup.reverse(),
+            () => rm(dir, { recursive: true }),
+          ])),
+        );
       }
+      if (closeFailures.length) throw closeFailures[0];
+      return result as T;
     },
     LINEAGE_INSTALL_VOLUME,
   );

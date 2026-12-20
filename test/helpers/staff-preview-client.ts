@@ -44,45 +44,51 @@ export function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
     form?: URLSearchParams,
     headers: Record<string, string> = {},
   ) =>
-    new Promise<{ status: number; html: string; instance: string }>(
-      (resolve, reject) => {
-        const call = request(
-          {
-            hostname: '127.0.0.1',
-            port: url.port,
-            servername: url.hostname,
-            ca,
-            path,
-            method: form ? 'POST' : 'GET',
-            headers: {
-              host: url.host,
-              origin: realm.erpOrigin,
-              'sec-fetch-site': 'same-origin',
-              cookie: '__Host-erp-session=' + handle,
-              'content-type': 'application/x-www-form-urlencoded',
-              ...headers,
-            },
+    new Promise<{
+      status: number;
+      html: string;
+      instance: string;
+      location?: string;
+    }>((resolve, reject) => {
+      const call = request(
+        {
+          hostname: '127.0.0.1',
+          port: url.port,
+          servername: url.hostname,
+          ca,
+          path,
+          method: form ? 'POST' : 'GET',
+          headers: {
+            host: url.host,
+            origin: realm.erpOrigin,
+            'sec-fetch-site': 'same-origin',
+            cookie: '__Host-erp-session=' + handle,
+            'content-type': 'application/x-www-form-urlencoded',
+            ...headers,
           },
-          (res) => {
-            let html = '';
-            res.setEncoding('utf8');
-            res.on('data', (part: string) => {
-              html += part;
-            });
-            res.on('error', reject);
-            res.on('end', () =>
-              resolve({
-                status: res.statusCode!,
-                html,
-                instance: String(res.headers['x-test-instance']),
-              }),
-            );
-          },
-        );
-        call.on('error', reject);
-        call.end(form?.toString());
-      },
-    );
+        },
+        (res) => {
+          let html = '';
+          res.setEncoding('utf8');
+          res.on('data', (part: string) => {
+            html += part;
+          });
+          res.on('error', reject);
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode!,
+              html,
+              instance: String(res.headers['x-test-instance']),
+              ...(res.headers.location
+                ? { location: res.headers.location }
+                : {}),
+            }),
+          );
+        },
+      );
+      call.on('error', reject);
+      call.end(form?.toString());
+    });
 }
 
 export const field = (html: string, key: string) => {

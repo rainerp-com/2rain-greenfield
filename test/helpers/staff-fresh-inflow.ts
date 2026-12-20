@@ -108,6 +108,8 @@ export async function publishInflowDesign(
     const sent = await visit(builder, form);
     assert.equal(sent.status, 200, 'the owner could not submit the document');
     assert.match(sent.html, /Sent for review/u);
+    // OWNER-JOURNEYS-4: the Builder form above was assembled by the test.
+    session.debts?.record('designsPostedNotClicked');
     assert.equal(
       (await active()).release,
       before.release,

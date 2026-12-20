@@ -216,6 +216,11 @@ async function journey(
           location,
           true,
           books,
+          {
+            product: 'Sample (UNIT-1)',
+            location: 'Main (MAIN)',
+            record: 'Job 1',
+          },
         );
         const panel = async () =>
           (await world.read(source, recordId)).costObjectProfitAndLoss as Json;
