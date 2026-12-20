@@ -346,6 +346,9 @@ const REALM = {
   rpId: 'localhost',
 };
 
+const STALE_POSTGRES_SENTENCE =
+  /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00 at 2026-12-15T12:00:00\.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off\. Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data \(16\.14 to 16\.15 is a minor update in place; zone-data\/README\.md\)\. A PostgreSQL installed on the host \(not in a container\) is fixed by updating the OS tzdata package and restarting PostgreSQL\.$/u;
+
 test('a staff mode refuses a database on the old Edmonton rule before its first statement', async () => {
   const refused = await start(
     'apps/api/src/staff-main.ts',
@@ -362,11 +365,25 @@ test('a staff mode refuses a database on the old Edmonton rule before its first 
     }),
     ['--import', './test/helpers/stale-zone-data-postgres.ts'],
   );
-  assert.match(
-    refused.stderr.trim(),
-    /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00 at 2026-12-15T12:00:00\.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off\. Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data \(16\.14 to 16\.15 is a minor update in place; zone-data\/README\.md\)\.$/u,
-    refused.stderr,
+  assert.match(refused.stderr.trim(), STALE_POSTGRES_SENTENCE, refused.stderr);
+  assert.equal(refused.code, 1);
+});
+
+test('pnpm dev prints a database refusal as the plain sentence alone, with no stack', async () => {
+  // main.ts on a database URL it does not manage (no container), whose
+  // database answers with the old Edmonton rule.
+  const refused = await start(
+    'apps/api/src/main.ts',
+    [],
+    withoutVariable({
+      ICU_TIMEZONE_FILES_DIR: vendoredZoneDataDirectory(),
+      STALE_ZONE_DATA_POSTGRES: '1',
+      DATABASE_URL: NOWHERE,
+      PORT: '0',
+    }),
+    ['--import', './test/helpers/stale-zone-data-postgres.ts'],
   );
+  assert.match(refused.stderr.trim(), STALE_POSTGRES_SENTENCE, refused.stderr);
   assert.equal(refused.code, 1);
 });
 

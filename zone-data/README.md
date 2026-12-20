@@ -51,15 +51,21 @@ A demo database container created from an older image keeps that image (and
 its zone data) when `pnpm dev` restarts it; the server then refuses to start
 with the zone-data sentence. Keep the data:
 
-1. Back up first:
+1. Start the container again: `docker start <container>`. The refused
+   `pnpm dev` stopped it on the way out, so `docker exec` would fail with
+   "is not running".
+2. Back up first:
    `docker exec <container> pg_dumpall -U postgres > zone-data-backup.sql`.
-2. Stop it: `pnpm --filter @north-star/api dev:stop`. Never do this to a demo
+3. Stop it: `pnpm --filter @north-star/api dev:stop`. Never do this to a demo
    someone is using.
-3. Remove the container only, not its volume: `docker rm <container>`. The
+4. Remove the container only, not its volume: `docker rm <container>`. The
    data stays in the volume `<container>-data`.
-4. `pnpm dev` creates a new container from the pinned image on that same
+5. `pnpm dev` creates a new container from the pinned image on that same
    volume. 16.14 to 16.15 is a minor update in place: the data files are read
    unchanged, with no dump and restore. The guard then passes.
+
+A PostgreSQL installed on the host (not in a container) is fixed by updating
+the OS `tzdata` package and restarting PostgreSQL.
 
 `<container>` is the dev container's name: `NORTH_STAR_DEV_DATABASE_CONTAINER`,
 or `dev-composed-app-postgres` when that is unset.

@@ -32,7 +32,7 @@ export interface ZoneDataQueryable {
 }
 
 const POSTGRES_FIX =
-  'Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data (16.14 to 16.15 is a minor update in place; zone-data/README.md).';
+  'Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data (16.14 to 16.15 is a minor update in place; zone-data/README.md). A PostgreSQL installed on the host (not in a container) is fixed by updating the OS tzdata package and restarting PostgreSQL.';
 
 /** The plain operator sentence when PostgreSQL's zone data is too old, else null. */
 export async function postgresZoneDataProblem(

@@ -5,7 +5,10 @@ import { promisify } from 'node:util';
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
 import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
-import { refuseStaleNodeZoneData } from '@north-star/postgres-provider/zone-data-guard';
+import {
+  refuseStaleNodeZoneData,
+  ZoneDataOutOfDate,
+} from '@north-star/postgres-provider/zone-data-guard';
 
 import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 
@@ -90,8 +93,12 @@ try {
     process.stderr.write(
       `RELEASE_VERIFICATION_REFUSED ${refused.code}: ${refused.sentence}\n`,
     );
+  // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence, with
+  // no stack around it (as staff-main prints it).
   process.stderr.write(
-    `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
+    error instanceof ZoneDataOutOfDate
+      ? `${error.message}\n`
+      : `COMPOSED_APPLICATION_START_FAILED ${String(error instanceof Error ? error.stack : error)}\n`,
   );
   await shutdown(1);
 }

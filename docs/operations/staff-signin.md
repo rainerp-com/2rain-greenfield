@@ -51,7 +51,8 @@ the zone, the two offsets and the fix, and stores nothing. For Node: start throu
 set the variable to the path the sentence gives. For PostgreSQL (its zone data must be IANA 2026c
 or newer): back up the database, then run a new container from the pinned image on the same data
 volume, which keeps the data (16.14 to 16.15 is a minor update in place); `zone-data/README.md`
-has the steps. A sentence that says the rules *differ* (rather than *out of date*) means the
+has the steps. A PostgreSQL installed on the host (not in a container) is fixed by updating the
+OS `tzdata` package and restarting PostgreSQL. A sentence that says the rules *differ* (rather than *out of date*) means the
 server is newer than this version expects: follow "When a government changes a zone" in that
 README.
 

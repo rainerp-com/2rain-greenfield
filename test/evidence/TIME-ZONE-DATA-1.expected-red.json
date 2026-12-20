@@ -276,6 +276,42 @@
           "expected": "scripts/run-suite\\.sh does not give local suites the vendored zone data"
         }
       ]
+    },
+    {
+      "name": "zone-dev-plain-refusal",
+      "claim": "pnpm dev prints a zone-data refusal as the plain operator sentence, not wrapped in a start-failure stack.",
+      "file": "apps/api/src/main.ts",
+      "original": "    error instanceof ZoneDataOutOfDate\n      ? `${error.message}\\n`",
+      "replacement": "    false\n      ? `${error.message}\\n`",
+      "test": {
+        "files": ["test/unit/zone-data-entries.test.ts"],
+        "namePattern": "pnpm\\ dev\\ prints\\ a\\ database\\ refusal\\ as\\ the\\ plain\\ sentence\\ alone,\\ with\\ no\\ stack"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-entries.test.ts",
+          "name": "pnpm dev prints a database refusal as the plain sentence alone, with no stack",
+          "expected": "COMPOSED_APPLICATION_START_FAILED ZoneDataOutOfDate"
+        }
+      ]
+    },
+    {
+      "name": "zone-readme-start-before-dump",
+      "claim": "The data-keeping route starts the container the refused pnpm dev stopped before it dumps.",
+      "file": "zone-data/README.md",
+      "original": "1. Start the container again: `docker start <container>`.",
+      "replacement": "1. Start nothing.",
+      "test": {
+        "files": ["test/unit/zone-data-guard.test.ts"],
+        "namePattern": "the\\ README\\ data\\-keeping\\ route\\ starts\\ the\\ stopped\\ container\\ before\\ it\\ dumps"
+      },
+      "kills": [
+        {
+          "file": "test/unit/zone-data-guard.test.ts",
+          "name": "the README data-keeping route starts the stopped container before it dumps",
+          "expected": "the route does not start the container first"
+        }
+      ]
     }
   ]
 }

@@ -126,7 +126,7 @@ test('2025c-shaped data is refused with one plain operator sentence', async () =
   assert.ok(problem, 'PostgreSQL data with the 2026b Edmonton rule passed');
   assert.equal(
     problem,
-    'Time-zone data is out of date: PostgreSQL gives America/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off. Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data (16.14 to 16.15 is a minor update in place; zone-data/README.md).',
+    'Time-zone data is out of date: PostgreSQL gives America/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off. Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data (16.14 to 16.15 is a minor update in place; zone-data/README.md). A PostgreSQL installed on the host (not in a container) is fixed by updating the OS tzdata package and restarting PostgreSQL.',
   );
   // The sentence never sends anyone to dev:reset (it throws the data away).
   assert.doesNotMatch(problem, /dev:reset/u);
@@ -172,6 +172,25 @@ test('data newer than the recorded rules says the rules differ, never out of dat
   assert.match(
     readFileSync('zone-data/README.md', 'utf8'),
     /^## When a government changes a zone$/mu,
+  );
+});
+
+test('the README data-keeping route starts the stopped container before it dumps', () => {
+  // A refused `pnpm dev` stops the container on its way out (main.ts
+  // shutdown), so `docker exec` alone would fail with "is not running".
+  const readme = readFileSync('zone-data/README.md', 'utf8');
+  const route = readme.slice(
+    readme.indexOf('## A database on an older image (keeps the data)'),
+  );
+  const start = route.indexOf(
+    '1. Start the container again: `docker start <container>`',
+  );
+  const dump = route.indexOf('`docker exec <container> pg_dumpall');
+  assert.ok(start >= 0, 'the route does not start the container first');
+  assert.ok(dump > start, 'the route dumps before it starts the container');
+  assert.match(
+    route,
+    /A PostgreSQL installed on the host \(not in a container\) is fixed by updating\nthe OS `tzdata` package and restarting PostgreSQL\./u,
   );
 });
 
