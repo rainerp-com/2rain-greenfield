@@ -110,7 +110,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "a key gives a record type its identity and every name generated from it",
-          "expected": "falsy value"
+          "expected": "the key gives the record type its identity"
         }
       ]
     },
