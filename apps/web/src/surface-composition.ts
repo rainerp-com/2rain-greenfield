@@ -4922,11 +4922,12 @@ async function submitTaskStage(
       // read back in this request, so a failure of that last write (or a lost
       // answer) does not undo "done": the page says so, with the receipt, and
       // the record page's box (Finish finds the receipt) clears what is left.
+      // The journal then stays (`journaled`), so Finish claims it from the
+      // store, finds the last step's receipt and only closes it.
       let journalLeft = false;
       if (current.journaled) {
         const finishing = pendingDone;
         pendingDone = null;
-        current.journaled = false;
         journalLeft = await gateways
           .taskJournal!.write(view, token!, {
             ...(finishing ? { done: finishing } : {}),
@@ -4936,6 +4937,7 @@ async function submitTaskStage(
             () => false,
             () => true,
           );
+        current.journaled = journalLeft;
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>

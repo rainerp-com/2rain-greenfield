@@ -1058,7 +1058,7 @@ test(
         );
 
         await t.test(
-          'F1 (BATCH-249G): the first step is in flight on server A; Finish on server B is refused before the door (permission just withdrawn); B leaves the journal; A commits and finishes the Task',
+          'F1 (BATCH-249G): the first step is in flight on server A; Finish on server B is refused before the door (permission just withdrawn); B leaves the journal; whatever A then does, the Task is never half done without its journal',
           async () => {
             const A = await startErpProcess(
               databaseUrl(fixture.pool),
@@ -1138,8 +1138,13 @@ test(
               );
               if (new RegExp(`${literal(label)}: done`, 'u').test(done.html))
                 assert.equal(left.length, 0);
+              else if (left.length === 0)
+                assert.equal(
+                  await receipts(order),
+                  0,
+                  'half done, with no journal and no box',
+                );
               else {
-                assert.equal(left.length, 1, 'unfinished, with no journal');
                 await fixture.pool.query(
                   `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
                   [order],
