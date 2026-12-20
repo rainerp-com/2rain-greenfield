@@ -264,9 +264,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
                   AND receipt.idempotency_key::text = j.frame -> 'keys' ->> pending.run) THEN
       done_to := pending.run + 1;
     ELSIF j.frame -> 'receipted' -> pending.run IS DISTINCT FROM 'true'::jsonb THEN
-      unknown_run := pending.run;
-    END IF;
-  END IF;
+      unknown_run := pending.run; END IF; END IF;
   labels := jsonb_build_object(
     'label', j.task_label,
     'done', coalesce((SELECT jsonb_agg(l ORDER BY n) FROM jsonb_array_elements(j.run_labels) WITH ORDINALITY x(l, n)

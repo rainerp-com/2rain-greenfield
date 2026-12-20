@@ -1,0 +1,902 @@
+// postgres-suite: postgres-sales
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { request } from 'node:https';
+import test from 'node:test';
+
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import {
+  withStaffBrowser,
+  type BrowserStaffFixture,
+} from '../helpers/staff-browser-fixture.js';
+import {
+  enroll,
+  launchStaffBrowser,
+  ownerPageFor,
+  passkeyDevice,
+  signIn,
+} from '../helpers/staff-browser-sign-in.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { sessionFor } from '../helpers/staff-preview-client.js';
+import { startStaffWorkerProcess } from '../helpers/staff-worker-process.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+
+// TASKS-SURVIVE-3 (B2, B3, M1-M6). The Task journal on the staff server, for
+// a person signed in with a real passkey (Chromium's virtual authenticator,
+// the identity service and the staff session the ERP verifies). The staff
+// ERP runs in two processes of its own (A = 0, B = 1) behind the fixture's
+// HTTPS front; a restart is SIGKILL. The Task is the released "Merge into
+// another item" (an alias create, then an archive bound to the reviewed
+// revision): two writes behind one Confirm, through the generic record doors.
+
+const ns = 'northstar.app';
+const action = `${ns}:action.item_merge`;
+const survivorInput = `${ns}:input.item_survivor`;
+const label = 'Merge into another item';
+
+interface Answer {
+  status: number;
+  html: string;
+  cookies: string[];
+  instance: string;
+}
+
+/** One HTTPS request to the staff ERP front, with exactly these cookies. */
+function call(
+  f: BrowserStaffFixture,
+  cookie: string,
+  path: string,
+  form?: URLSearchParams,
+): Promise<Answer> {
+  const url = new URL(f.realm.erpOrigin);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: '127.0.0.1',
+        port: url.port,
+        servername: url.hostname,
+        ca: f.ca,
+        path,
+        method: form ? 'POST' : 'GET',
+        headers: {
+          host: url.host,
+          origin: f.realm.erpOrigin,
+          'sec-fetch-site': 'same-origin',
+          cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+      },
+      (res) => {
+        let html = '';
+        res.setEncoding('utf8');
+        res.on('data', (part: string) => {
+          html += part;
+        });
+        res.on('error', reject);
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode!,
+            html,
+            cookies: [res.headers['set-cookie'] ?? []].flat(),
+            instance: String(res.headers['x-test-instance']),
+          }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end(form?.toString());
+  });
+}
+
+const decoded = (value: string) =>
+  value
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&');
+
+/** The fields of the one rendered form holding a button that says `button`. */
+function formFor(html: string, button: RegExp) {
+  const forms = [
+    ...html.matchAll(/<form\b[^>]*action="([^"]*)"[^>]*>(.*?)<\/form>/gsu),
+  ].filter((match) =>
+    [...match[2]!.matchAll(/<button\b[^>]*>(.*?)<\/button>/gsu)].some((b) =>
+      button.test(decoded(b[1]!.replace(/<[^>]+>/gu, '').trim())),
+    ),
+  );
+  assert.equal(forms.length, 1, `expected one form with a ${button} button`);
+  const fields = new URLSearchParams();
+  for (const input of forms[0]![2]!.matchAll(/<input\b[^>]*>/gu)) {
+    const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
+    if (name === undefined) continue;
+    fields.set(
+      decoded(name),
+      decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
+    );
+  }
+  const pressed = [
+    ...forms[0]![2]!.matchAll(
+      /<button\b[^>]*name="([^"]+)"[^>]*value="([^"]*)"[^>]*>(.*?)<\/button>/gsu,
+    ),
+  ].find((b) => button.test(decoded(b[3]!.replace(/<[^>]+>/gu, '').trim())));
+  if (pressed) fields.set(decoded(pressed[1]!), decoded(pressed[2]!));
+  return { action: decoded(forms[0]![1]!), fields };
+}
+
+/** What the page says: its alert and status sentences, as text. */
+function said(html: string): string {
+  return [
+    ...html.matchAll(
+      /<(?:p|div|section)[^>]*role="(?:alert|status)"[^>]*>([\s\S]*?)<\/(?:p|div|section)>/gu,
+    ),
+  ]
+    .map((m) =>
+      m[1]!
+        .replace(/<[^>]+>/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join(' | ');
+}
+
+/** The Task cookie a staff response set: `__Host-`, Secure, as a Cookie pair. */
+function taskCookie(answer: Answer): string {
+  const set = answer.cookies.find((cookie) =>
+    cookie.startsWith('__Host-northstar-task-'),
+  );
+  assert.ok(set, 'the review set no Task cookie');
+  assert.match(set, /; HttpOnly; SameSite=Strict; Secure$/u);
+  return set.split(';')[0]!;
+}
+
+test(
+  'TASKS-SURVIVE-3: a Task confirmed by a person signed in with a passkey survives SIGKILL of the staff ERP process and is finished on another process, once; another person cannot finish it; sign-out and idle timeout; reviewed values; Dismiss; the staff worker sweeps',
+  { timeout: 1_500_000 },
+  (t) =>
+    withStaffBrowser(
+      async (f) => {
+        const { pool, realm, review } = f;
+        assert.ok(review && f.erp);
+        const { tenantId, environmentId } = realm;
+        const browser = await launchStaffBrowser(f);
+        review.onClose(() => browser.close());
+
+        // ---- the owner signs in with a passkey, through Chromium ----
+        const owner = await ownerPageFor(browser, f);
+        const ownerSession = (
+          await owner.context.cookies(realm.erpOrigin)
+        ).find((entry) => entry.name === '__Host-erp-session');
+        assert.ok(ownerSession?.secure && ownerSession.httpOnly);
+        let ownerHandle = ownerSession.value;
+        const ownerId = (
+          await pool.query<{ principal_id: string }>(
+            "SELECT principal_id FROM platform.staff_accounts WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Pilot owner'",
+            [tenantId, environmentId],
+          )
+        ).rows[0]!.principal_id;
+        // ---- a second person, invited by the owner, also signs in with a passkey ----
+        await owner.page.goto(realm.identityOrigin + '/staff');
+        await owner.page
+          .getByLabel('Staff name', { exact: true })
+          .fill('Second clerk');
+        await owner.page
+          .getByLabel('Verified recovery contact')
+          .fill('attended handoff');
+        await owner.page
+          .getByRole('button', { name: 'Invite staff member' })
+          .click();
+        const link = await owner.page
+          .getByLabel('Enrollment link')
+          .inputValue();
+        const memberContext = await browser.newContext();
+        const memberPage = await memberContext.newPage();
+        memberPage.setDefaultTimeout(15000);
+        await passkeyDevice(memberContext, memberPage);
+        await enroll(memberPage, f, link.split('#invite=')[1]!);
+        await signIn(memberPage, f);
+        const memberHandle = (
+          await memberContext.cookies(realm.erpOrigin)
+        ).find((entry) => entry.name === '__Host-erp-session')!.value;
+        const memberId = (
+          await pool.query<{ principal_id: string }>(
+            "SELECT principal_id FROM platform.staff_accounts WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Second clerk'",
+            [tenantId, environmentId],
+          )
+        ).rows[0]!.principal_id;
+        // Disclosed fixture state: the clerk holds the owner's role, so
+        // opens items and may edit them (and so may Dismiss).
+        await pool.query(
+          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
+           SELECT tenant_id,environment_id,role_id,gen_random_uuid(),$3 FROM platform.current_policy_roles
+            WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+          [tenantId, environmentId, memberId],
+        );
+        await owner.context.close();
+        await memberContext.close();
+        const session = (handle: string) => `__Host-erp-session=${handle}`;
+
+        // ---- items, through the owner's signed-in gateway ----
+        const { invoke } = await staffStockCommands(f, ownerHandle);
+        const target = await governedStorageTarget();
+        const itemEntity = target.entities.find(
+          (value) => value.entityId === `${ns}:entity.item`,
+        )!;
+        const aliasEntity = target.entities.find(
+          (value) => value.entityId === `${ns}:entity.item_alias`,
+        )!;
+        const aliasItem = target.relations.find(
+          (value) => value.relationId === `${ns}:relation.item_alias_item`,
+        )!.relationColumn.physicalName;
+        let sku = 0;
+        const item = async () => {
+          const recordId = randomUUID();
+          sku += 1;
+          await invoke('item_create', {
+            recordId,
+            values: {
+              [`${ns}:field.item_sku`]: `TS3-${String(sku)}`,
+              [`${ns}:field.item_name`]: `Kit ${String(sku)}`,
+              [`${ns}:field.item_base_unit`]: 'EA',
+              [`${ns}:field.item_inventory_policy`]: `${ns}:option.item_inventory_policy_stocked`,
+            },
+            relations: {},
+          });
+          return recordId;
+        };
+        /** What the merge wrote for `duplicate`: its aliases on `survivor`, archived, revision. */
+        const books = async (duplicate: string, survivor: string) => {
+          const row = (
+            await pool.query<{ archived: boolean; revision: string }>(
+              `SELECT archived_at IS NOT NULL AS archived, revision::text AS revision
+                 FROM ${fulfillmentTable(itemEntity)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [tenantId, environmentId, duplicate],
+            )
+          ).rows[0]!;
+          const aliases = (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM ${fulfillmentTable(aliasEntity)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND "${aliasItem}"=$3
+                  AND "${fulfillmentColumn(aliasEntity, 'item_alias_value')}" =
+                      (SELECT "${fulfillmentColumn(itemEntity, 'item_sku')}" FROM ${fulfillmentTable(itemEntity)}
+                        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$4)`,
+              [tenantId, environmentId, survivor, duplicate],
+            )
+          ).rows[0]!.n;
+          return { aliases, archived: row.archived, revision: row.revision };
+        };
+        const journals = async (duplicate: string) =>
+          (
+            await pool.query<{
+              next_run: number;
+              steps: number;
+              staff_session: boolean;
+              principal_id: string;
+            }>(
+              `SELECT j.next_run, j.staff_session, j.principal_id::text,
+                      (SELECT count(*)::int FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest) AS steps
+                 FROM platform.task_journals j
+                WHERE j.tenant_id=$1 AND j.environment_id=$2 AND j.record_id=$3`,
+              [tenantId, environmentId, duplicate],
+            )
+          ).rows;
+        const itemPath = (recordId: string) =>
+          '/?' +
+          new URLSearchParams({
+            surface: `${ns}:surface.item_detail`,
+            record: recordId,
+            [`${ns}:parameter.posted_stock_balance_list_legal_entity_scope`]:
+              f.company,
+          }).toString();
+        /** Open the merge on A or B, choose the survivor and review it. */
+        const reviewMerge = async (
+          processIndex: number,
+          handle: string,
+          duplicate: string,
+          survivor: string,
+        ) => {
+          f.erp!.use(processIndex);
+          const page = await call(f, session(handle), itemPath(duplicate));
+          assert.equal(page.status, 200, said(page.html));
+          const start = formFor(page.html, new RegExp(`^${label}$`, 'u'));
+          const opened = await call(
+            f,
+            session(handle),
+            start.action,
+            start.fields,
+          );
+          const token = /name="taskToken" value="([^"]+)"/u.exec(
+            opened.html,
+          )?.[1];
+          assert.ok(token, `the merge did not open: ${said(opened.html)}`);
+          const entry = new URLSearchParams({
+            _csrf: csrf(handle),
+            taskToken: token,
+            compositionAction: action,
+            taskStage: 'prepare',
+            [survivorInput]: survivor,
+          });
+          const reviewed = await call(f, session(handle), start.action, entry);
+          const confirm = formFor(reviewed.html, /^Confirm/u);
+          return {
+            token,
+            path: start.action,
+            reviewed,
+            confirm,
+            cookie: taskCookie(reviewed),
+          };
+        };
+        /**
+         * Confirm on `processIndex` and SIGKILL that process while the Task
+         * waits at the held statement (`table`, `event`, `when`).
+         */
+        const killDuring = async (
+          processIndex: number,
+          reviewedMerge: Awaited<ReturnType<typeof reviewMerge>>,
+          handle: string,
+          table: string,
+          event: 'INSERT' | 'UPDATE',
+          when: string,
+        ) => {
+          await pool.query(`
+            CREATE FUNCTION public.ts3_hold() RETURNS trigger
+            LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+            BEGIN PERFORM pg_advisory_xact_lock_shared(774412); RETURN NEW; END $$;
+            GRANT EXECUTE ON FUNCTION public.ts3_hold() TO PUBLIC;
+            CREATE TRIGGER ts3_hold BEFORE ${event} ON ${table}
+              FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION public.ts3_hold();`);
+          const holder = await pool.connect();
+          try {
+            await holder.query('SELECT pg_advisory_lock(774412)');
+            f.erp!.use(processIndex);
+            const confirming = call(
+              f,
+              session(handle),
+              reviewedMerge.path,
+              reviewedMerge.confirm.fields,
+            ).catch((error: unknown) => ({
+              status: 0,
+              html: String(error),
+              cookies: [],
+              instance: '',
+            }));
+            let waiting = 0;
+            for (let i = 0; i < 600 && !waiting; i++) {
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              waiting = (
+                await pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_stat_activity
+                    WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`,
+                )
+              ).rows[0]!.n;
+            }
+            assert.equal(
+              waiting,
+              1,
+              `the Task never reached the held ${event} on ${table} (${when})`,
+            );
+            await f.erp!.kill(processIndex);
+            const lost = await confirming;
+            assert.ok(
+              lost.status === 0 || lost.status === 502,
+              'the killed process answered',
+            );
+          } finally {
+            await holder.query('SELECT pg_advisory_unlock(774412)');
+            holder.release();
+            await pool.query(
+              `DROP TRIGGER ts3_hold ON ${table}; DROP FUNCTION public.ts3_hold();`,
+            );
+            await f.erp!.restart(processIndex);
+          }
+        };
+        const finishButton = new RegExp(`^Finish ${label}$`, 'u');
+        /** The record page's Finish on B, pressed with exactly `cookies`. */
+        const finishOnB = async (duplicate: string, cookies: string) => {
+          f.erp!.use(1);
+          const page = await call(f, cookies, itemPath(duplicate));
+          const finish = formFor(page.html, finishButton);
+          return call(f, cookies, finish.action, finish.fields);
+        };
+
+        await t.test(
+          'B2/B3: started on A, A is killed after the first write committed and before the journal recorded it; finished on B by the same person; every write once',
+          async () => {
+            const [duplicate, survivor] = [await item(), await item()];
+            const merge = await reviewMerge(
+              0,
+              ownerHandle,
+              duplicate,
+              survivor,
+            );
+            await killDuring(
+              0,
+              merge,
+              ownerHandle,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 0 AND OLD.committed_at IS NULL',
+            );
+            assert.deepEqual(await books(duplicate, survivor), {
+              aliases: 1,
+              archived: false,
+              revision: '1',
+            });
+            const [journal] = await journals(duplicate);
+            assert.ok(journal, 'no journal after the kill');
+            assert.equal(journal.staff_session, true);
+            assert.equal(journal.principal_id, ownerId);
+            assert.equal(journal.next_run, 0);
+            assert.equal(journal.steps, 1);
+            // A new Task on the same record and action is not opened.
+            f.erp!.use(1);
+            const page = await call(
+              f,
+              session(ownerHandle),
+              itemPath(duplicate),
+            );
+            assert.match(page.html, /was started by you/u);
+            assert.match(page.html, /may already be done/u);
+            const start = formFor(page.html, new RegExp(`^${label}$`, 'u'));
+            const again = await call(
+              f,
+              session(ownerHandle),
+              start.action,
+              start.fields,
+            );
+            assert.doesNotMatch(again.html, /name="taskToken"/u);
+            assert.match(
+              said(again.html),
+              /did not finish\. Finish it or dismiss it/u,
+            );
+            // Another signed-in person presenting the owner's cookie and token.
+            const stolen = await finishOnB(
+              duplicate,
+              `${session(memberHandle)}; ${merge.cookie}`,
+            ).catch(() => null);
+            assert.equal(stolen, null, 'another person was offered Finish');
+            const forged = await call(
+              f,
+              `${session(memberHandle)}; ${merge.cookie}`,
+              merge.path,
+              new URLSearchParams({
+                _csrf: csrf(memberHandle),
+                taskToken: merge.token,
+                compositionAction: action,
+                taskStage: 'finish',
+              }),
+            );
+            assert.doesNotMatch(
+              forged.html,
+              /: done/u,
+              'another person finished the task',
+            );
+            assert.doesNotMatch(
+              forged.html,
+              /TS3-/u,
+              'another person was shown a typed value',
+            );
+            assert.deepEqual(
+              await books(duplicate, survivor),
+              { aliases: 1, archived: false, revision: '1' },
+              'another person finished the task',
+            );
+            // The owner finishes it on B: the alias is found by its receipt,
+            // the archive runs once.
+            const done = await finishOnB(
+              duplicate,
+              `${session(ownerHandle)}; ${merge.cookie}`,
+            );
+            assert.match(
+              done.html,
+              new RegExp(`${label}: done`, 'u'),
+              `Finish did not finish: ${said(done.html)}`,
+            );
+            assert.deepEqual(await books(duplicate, survivor), {
+              aliases: 1,
+              archived: true,
+              revision: '2',
+            });
+            assert.deepEqual(await journals(duplicate), []);
+            const clear = done.cookies.find((c) =>
+              c.startsWith(merge.cookie.split('=')[0]!),
+            );
+            assert.match(
+              clear ?? '',
+              /Max-Age=0/u,
+              'the Task cookie was not cleared',
+            );
+          },
+        );
+
+        await t.test(
+          'sign-out and the 30-minute idle rule: the old session finishes nothing; the journal waits; the same person signed in again finishes it',
+          async () => {
+            const [duplicate, survivor] = [await item(), await item()];
+            const merge = await reviewMerge(
+              0,
+              ownerHandle,
+              duplicate,
+              survivor,
+            );
+            await killDuring(
+              0,
+              merge,
+              ownerHandle,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 0 AND OLD.committed_at IS NULL',
+            );
+            // Idle: the session's last activity 31 minutes ago.
+            await pool.query(
+              `UPDATE platform.staff_sessions SET last_activity = now() - interval '31 minutes'
+                WHERE tenant_id=$1 AND environment_id=$2 AND application_digest=$3`,
+              [tenantId, environmentId, digest(ownerHandle)],
+            );
+            f.erp!.use(1);
+            const idle = await call(
+              f,
+              `${session(ownerHandle)}; ${merge.cookie}`,
+              merge.path,
+              new URLSearchParams({
+                _csrf: csrf(ownerHandle),
+                compositionAction: action,
+                taskStage: 'finish',
+              }),
+            );
+            assert.doesNotMatch(idle.html, /: done/u);
+            assert.equal((await books(duplicate, survivor)).archived, false);
+            // Signed in again (a new passkey session of the same person):
+            // sign out of it, and the signed-out session finishes nothing.
+            const second = await sessionFor(f, ownerId);
+            f.erp!.use(1);
+            const out = await call(
+              f,
+              session(second),
+              '/auth/signout',
+              new URLSearchParams({ _csrf: csrf(second) }),
+            );
+            assert.equal(out.status, 303);
+            const signedOut = await call(
+              f,
+              `${session(second)}; ${merge.cookie}`,
+              merge.path,
+              new URLSearchParams({
+                _csrf: csrf(second),
+                compositionAction: action,
+                taskStage: 'finish',
+              }),
+            );
+            assert.doesNotMatch(signedOut.html, /: done/u);
+            assert.equal((await books(duplicate, survivor)).archived, false);
+            assert.equal(
+              (await journals(duplicate)).length,
+              1,
+              'the journal did not wait',
+            );
+            // Signed in again, in the same browser (its Task cookie kept).
+            ownerHandle = await sessionFor(f, ownerId);
+            const done = await finishOnB(
+              duplicate,
+              `${session(ownerHandle)}; ${merge.cookie}`,
+            );
+            assert.match(
+              done.html,
+              new RegExp(`${label}: done`, 'u'),
+              said(done.html),
+            );
+            assert.deepEqual(await books(duplicate, survivor), {
+              aliases: 1,
+              archived: true,
+              revision: '2',
+            });
+          },
+        );
+
+        await t.test(
+          'M1: Finish binds the reviewed revision: the item changed after Confirm, so the archive is refused in plain words, never done with newer values; Dismiss by another person who may edit it ends the Task with an audit line',
+          async () => {
+            const [duplicate, survivor] = [await item(), await item()];
+            const merge = await reviewMerge(
+              0,
+              ownerHandle,
+              duplicate,
+              survivor,
+            );
+            await killDuring(
+              0,
+              merge,
+              ownerHandle,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 0 AND OLD.committed_at IS NULL',
+            );
+            await invoke('item_update', {
+              recordId: duplicate,
+              expectedRevision: 1,
+              patch: { [`${ns}:field.item_name`]: 'Renamed after Confirm' },
+            });
+            const done = await finishOnB(
+              duplicate,
+              `${session(ownerHandle)}; ${merge.cookie}`,
+            );
+            assert.match(
+              said(done.html),
+              /This record changed after the task was confirmed, so the next step was not done/u,
+              `newer values were used: ${said(done.html)}`,
+            );
+            assert.deepEqual(await books(duplicate, survivor), {
+              aliases: 1,
+              archived: false,
+              revision: '2',
+            });
+            // The clerk, who may edit items, dismisses it from the record page.
+            f.erp!.use(1);
+            const page = await call(
+              f,
+              session(memberHandle),
+              itemPath(duplicate),
+            );
+            assert.match(page.html, /was started by Pilot owner/u);
+            assert.doesNotMatch(page.html, /Renamed after Confirm[\s\S]*TS3-/u);
+            const dismiss = formFor(
+              page.html,
+              new RegExp(`^Dismiss ${label}$`, 'u'),
+            );
+            const reviewPage = await call(
+              f,
+              session(memberHandle),
+              dismiss.action,
+              dismiss.fields,
+            );
+            assert.match(
+              reviewPage.html,
+              /Done, and staying done \(nothing is undone\): [^<]+\./u,
+            );
+            assert.match(reviewPage.html, /Will never be done: [^<]+\./u);
+            const confirm = formFor(reviewPage.html, /^Dismiss task$/u);
+            const dismissed = await call(
+              f,
+              session(memberHandle),
+              confirm.action,
+              confirm.fields,
+            );
+            assert.match(
+              said(dismissed.html),
+              /was dismissed/u,
+              said(dismissed.html),
+            );
+            assert.deepEqual(
+              await journals(duplicate),
+              [],
+              'the typed values were not erased',
+            );
+            const audit = (
+              await pool.query<{
+                starter: string;
+                by: string;
+                done: string[];
+                never: string[];
+                unknown: string[];
+              }>(
+                `SELECT starter_principal_id::text AS starter, dismissed_by::text AS by,
+                        steps_done AS done, steps_never AS never, steps_unknown AS unknown
+                   FROM platform.task_journal_dismissals WHERE tenant_id=$1 AND record_id=$2`,
+                [tenantId, duplicate],
+              )
+            ).rows;
+            assert.equal(audit.length, 1);
+            assert.equal(audit[0]!.starter, ownerId);
+            assert.equal(audit[0]!.by, memberId);
+            assert.equal(audit[0]!.done.length, 1);
+            assert.equal(audit[0]!.never.length, 1);
+            assert.deepEqual(audit[0]!.unknown, []);
+            // Nothing was undone; a new merge may start.
+            assert.deepEqual(await books(duplicate, survivor), {
+              aliases: 1,
+              archived: false,
+              revision: '2',
+            });
+          },
+        );
+
+        await t.test(
+          'B1: a first step refused before anything committed leaves no journal, no record-page box and no typed values',
+          async () => {
+            const [duplicate, survivor] = [await item(), await item()];
+            const merge = await reviewMerge(
+              1,
+              ownerHandle,
+              duplicate,
+              survivor,
+            );
+            // The alias's permission is withdrawn between review and Confirm.
+            const revoked = await pool.query(
+              `UPDATE platform.current_policy_permission_grants g SET revoked_at = clock_timestamp()
+                 FROM platform.current_policy_roles r
+                WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                  AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                  AND g.permission_id=$3 AND g.revoked_at IS NULL
+                RETURNING g.role_id`,
+              [tenantId, environmentId, `${ns}:permission.item_alias_create`],
+            );
+            assert.equal(revoked.rowCount, 1);
+            try {
+              f.erp!.use(1);
+              const refused = await call(
+                f,
+                session(ownerHandle),
+                merge.path,
+                merge.confirm.fields,
+              );
+              assert.doesNotMatch(
+                refused.html,
+                new RegExp(`${label}: done`, 'u'),
+              );
+              assert.deepEqual(
+                await journals(duplicate),
+                [],
+                'a refused Task left a journal',
+              );
+              const page = await call(
+                f,
+                session(ownerHandle),
+                itemPath(duplicate),
+              );
+              assert.doesNotMatch(page.html, /Unfinished task/u);
+              assert.deepEqual(await books(duplicate, survivor), {
+                aliases: 0,
+                archived: false,
+                revision: '1',
+              });
+            } finally {
+              await pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                  WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3 AND permission_id=$4`,
+                [
+                  tenantId,
+                  environmentId,
+                  revoked.rows[0].role_id,
+                  `${ns}:permission.item_alias_create`,
+                ],
+              );
+            }
+          },
+        );
+
+        await t.test(
+          'M4: the staff worker process sweeps confirmation grants and Task journals on the workflow worker login; a journal with a step that committed, or whose outcome is unknown, is never swept',
+          async () => {
+            const journal = async (
+              receipted: boolean,
+              key: string,
+              principal: string,
+              withStep: boolean,
+              age: string,
+            ) => {
+              const token = randomUUID() + randomUUID();
+              await pool.query(
+                `INSERT INTO platform.task_journals (token_digest, tenant_id, environment_id, principal_id, staff_session,
+                   release_id, fence, surface_id, action_id, record_id, task_label, run_labels, frame, run_count, touched_at)
+                 VALUES (sha256(convert_to($1,'UTF8')), $2, $3, $4, true, 'r', 1, 's', 'a', $5, 'Swept?',
+                   '["one","two"]', jsonb_build_object('keys', jsonb_build_array($6::text, gen_random_uuid()::text),
+                   'receipted', jsonb_build_array($7::boolean, true)), 2, now() - $8::interval)`,
+                [
+                  token,
+                  tenantId,
+                  environmentId,
+                  principal,
+                  randomUUID(),
+                  key,
+                  receipted,
+                  age,
+                ],
+              );
+              if (withStep)
+                await pool.query(
+                  `INSERT INTO platform.task_journal_steps (token_digest, tenant_id, environment_id, run, input)
+                   VALUES (sha256(convert_to($1,'UTF8')), $2, $3, 0, '{}')`,
+                  [token, tenantId, environmentId],
+                );
+              return token;
+            };
+            const exists = async (token: string) =>
+              (
+                await pool.query(
+                  "SELECT FROM platform.task_journals WHERE token_digest = sha256(convert_to($1,'UTF8'))",
+                  [token],
+                )
+              ).rowCount === 1;
+            const receipt = (
+              await pool.query<{ key: string; principal: string }>(
+                `SELECT idempotency_key::text AS key, principal_id::text AS principal
+                   FROM platform.semantic_operation_receipts WHERE tenant_id=$1 AND principal_id=$2 LIMIT 1`,
+                [tenantId, ownerId],
+              )
+            ).rows[0]!;
+            const unstarted = await journal(
+              true,
+              randomUUID(),
+              ownerId,
+              false,
+              '2 hours',
+            );
+            const neverCommitted = await journal(
+              true,
+              randomUUID(),
+              ownerId,
+              true,
+              '8 days',
+            );
+            const committed = await journal(
+              true,
+              receipt.key,
+              receipt.principal,
+              true,
+              '8 days',
+            );
+            const unknown = await journal(
+              false,
+              randomUUID(),
+              ownerId,
+              true,
+              '8 days',
+            );
+            const young = await journal(
+              true,
+              randomUUID(),
+              ownerId,
+              true,
+              '2 days',
+            );
+            const grant = randomUUID() + randomUUID();
+            await pool.query(
+              `INSERT INTO platform.confirmation_grants (token_digest, tenant_id, environment_id, principal_id,
+                 release_id, release_content_hash, fence, operation_id, target_record_id, input_digest, expires_at)
+               VALUES (sha256(convert_to($1,'UTF8')), $2, $3, $4, gen_random_uuid(), 'h', 1, 'o', 'r', 'd',
+                 now() - interval '25 hours')`,
+              [grant, tenantId, environmentId, ownerId],
+            );
+            const worker = startStaffWorkerProcess(f);
+            await worker.until(
+              async () =>
+                !(await exists(unstarted)) && !(await exists(neverCommitted)),
+              'the staff worker did not sweep the unstarted journals',
+            );
+            await worker.until(
+              async () =>
+                (
+                  await pool.query(
+                    "SELECT FROM platform.confirmation_grants WHERE token_digest = sha256(convert_to($1,'UTF8'))",
+                    [grant],
+                  )
+                ).rowCount === 0,
+              'the staff worker did not sweep the expired grant',
+            );
+            assert.ok(
+              await exists(committed),
+              'the sweep erased a journal whose step committed',
+            );
+            assert.ok(
+              await exists(unknown),
+              'the sweep erased a journal whose outcome is unknown',
+            );
+            assert.ok(
+              await exists(young),
+              'the sweep erased a journal younger than its cookie',
+            );
+            await worker.stop();
+            assert.match(worker.output(), /STAFF_SWEEP /u);
+            assert.doesNotMatch(worker.output(), /STAFF_SWEEP_FAILED/u);
+          },
+        );
+      },
+      { drafts: true, erpProcesses: 2 },
+    ),
+);

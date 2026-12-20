@@ -169,6 +169,7 @@ async function main() {
       max: 2,
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
+    let closeSweeps: (() => Promise<unknown>) | undefined;
     try {
       await assertPilotDatabase(
         verifier,
@@ -253,6 +254,14 @@ async function main() {
       const interval =
         1000 * Number(process.env.STAFF_WORKER_INTERVAL_SECONDS ?? '30');
       check(Number.isInteger(interval) && interval >= 1000);
+      // TASKS-SURVIVE-3 (M4): the retention sweeps of confirmation grants
+      // and Task journals run here, on the workflow worker login.
+      const { openStaffSweeps } = await import('./staff-sweeps.js');
+      const sweeps = await openStaffSweeps(
+        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+      );
+      closeSweeps = sweeps.close;
       let stopping = false;
       let wake = () => {};
       for (const signal of ['SIGINT', 'SIGTERM'])
@@ -265,6 +274,7 @@ async function main() {
       // not end on it. Per-attempt failures are bounded inside the pass.
       let delay = interval;
       while (!stopping) {
+        await sweeps.poll((line) => process.stderr.write(line));
         try {
           await pass();
           delay = interval;
@@ -290,6 +300,7 @@ async function main() {
         });
       }
     } finally {
+      await closeSweeps?.();
       await closePublisher?.();
       await verifier.end();
     }

@@ -109,8 +109,8 @@
       "name": "tasks-survive-record-status-has-no-values",
       "claim": "What the record page is given about an unfinished Task (who, when, which steps) carries no typed value.",
       "file": "db/migrations/0205_task_journal.sql",
-      "original": "  SELECT j.action_id, j.task_label, j.starter_name,",
-      "replacement": "  SELECT j.action_id, j.task_label, j.frame::text,",
+      "original": "  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,",
+      "replacement": "  SELECT j.journal_id, j.action_id, j.task_label, j.frame::text,",
       "test": {
         "files": ["test/postgres/tasks-survive-today.test.ts"]
       },

@@ -69,6 +69,10 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  startStaffErpProcess,
+  type StaffErpProcess,
+} from './staff-erp-process.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -124,6 +128,17 @@ export function startBrowserLogin(
 
 export interface BrowserStaffFixture {
   realm: StaffRealm;
+  /**
+   * TASKS-SURVIVE-3: with `erpProcesses`, the staff ERP runs in processes of
+   * its own; the HTTPS front sends every request to the one `use` chose.
+   */
+  erp?: {
+    use(index: number): void;
+    process(index: number): StaffErpProcess;
+    /** SIGKILL the process; `restart` starts a fresh one in its place. */
+    kill(index: number): Promise<void>;
+    restart(index: number): Promise<void>;
+  };
   pool: pg.Pool;
   identity: StaffIdentity;
   invitation: string;
@@ -215,6 +230,10 @@ export async function withStaffBrowser<T>(
       compiled: unknown;
       excludePermissions?: readonly string[];
     };
+    /** TASKS-SURVIVE-3: this many staff ERP processes instead of listeners. */
+    erpProcesses?: number;
+    /** TASKS-SURVIVE-2: the processes' confirmation grant setting. */
+    confirmationGrantRows?: 'accept' | 'issue';
   } = {},
 ) {
   return withEphemeralPostgres(
@@ -667,7 +686,40 @@ export async function withStaffBrowser<T>(
         }
         const instances = [];
         const filtered = options.filteredListener;
-        for (let i = 0; i < (filtered ? 3 : 2); i++) {
+        const processes: StaffErpProcess[] = [];
+        let chosen = 0;
+        const startProcess = () =>
+          startStaffErpProcess({
+            runtimeDatabaseUrl: db('north_star_runtime'),
+            ...(review && {
+              approvalDatabaseUrl: db('north_star_approval_issuer'),
+            }),
+            realm: r,
+            rateKey,
+            identityCa: tls.cert,
+            ...(options.confirmationGrantRows && {
+              confirmationGrantRows: options.confirmationGrantRows,
+            }),
+          });
+        for (let i = 0; i < (options.erpProcesses ?? 0); i++)
+          processes.push(await startProcess());
+        cleanup.push(async () => {
+          for (const child of processes) await child.kill();
+        });
+        const erpControl: BrowserStaffFixture['erp'] = processes.length
+          ? {
+              use: (index) => {
+                chosen = index;
+              },
+              process: (index) => processes[index]!,
+              kill: (index) => processes[index]!.kill(),
+              restart: async (index) => {
+                await processes[index]!.kill();
+                processes[index] = await startProcess();
+              },
+            }
+          : undefined;
+        for (let i = 0; i < (processes.length ? 0 : filtered ? 3 : 2); i++) {
           const pilot = await createPilotApplication({
             queryPolicyNarrowing:
               i === 2 && filtered ? filtered.policy : 'none',
@@ -688,6 +740,11 @@ export async function withStaffBrowser<T>(
         const [primary, replica, narrowed] = instances;
         let next = 0;
         erp.on('request', (req, res) => {
+          if (processes.length) {
+            res.setHeader('x-test-instance', String(chosen));
+            processes[chosen]!.forward(req, res);
+            return;
+          }
           if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
             next = 1 - next;
           const useNarrowing = filtered?.active();
@@ -696,6 +753,7 @@ export async function withStaffBrowser<T>(
           server.emit('request', req, res);
         });
         return await run({
+          ...(erpControl && { erp: erpControl }),
           realm: r,
           pool,
           identity,
