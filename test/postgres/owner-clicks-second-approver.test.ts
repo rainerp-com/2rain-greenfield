@@ -56,6 +56,7 @@ test('with a second approver chosen by name, the owner’s design is approved by
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
+  let recording = true;
   let clicks: OwnerClicks | undefined;
   let worker: StaffWorkerProcess | undefined;
   try {
@@ -83,14 +84,21 @@ test('with a second approver chosen by name, the owner’s design is approved by
         const link = await page.getByLabel('Enrollment link').inputValue();
         const token = link.split('#invite=')[1];
         assert.ok(token, 'the Staff page handed over no enrolment link');
+        // The owner's stretch so far; the second person's sign-in is not
+        // watched (as the owner's is not), their page from then on is.
+        o.assertClean('for the owner before the invitation was used');
+        assertBrowserOnly(requests.splice(0), o.takeRequests());
+        recording = false;
         const context = await browser.newContext();
         const second = await context.newPage();
         second.setDefaultTimeout(15000);
         const theirs = ownerClicks(second, realm.erpOrigin, identity);
-        await theirs.watch();
         await passkeyDevice(context, second);
         await enroll(second, f, token);
         await signIn(second, f);
+        requests.splice(0);
+        recording = true;
+        await theirs.watch();
         clock.mark('sign-in, warehouse and invitation');
 
         // The owner names them second approver, picked by their name.
@@ -128,9 +136,11 @@ test('with a second approver chosen by name, the owner’s design is approved by
         await page
           .getByRole('button', { name: 'Find pending decisions' })
           .click();
+        // The list has loaded: some row, or the sentence that there is none.
         await page
           .getByRole('button')
-          .filter({ hasText: /^approver · / })
+          .filter({ hasText: /^[a-z]+ · / })
+          .or(page.getByText('No decisions available.'))
           .first()
           .waitFor();
         assert.equal(
@@ -171,7 +181,7 @@ test('with a second approver chosen by name, the owner’s design is approved by
         deployed: true,
         debts,
         onErpRequest: ({ method, path }) => {
-          requests.push({ method, path });
+          if (recording) requests.push({ method, path });
         },
       },
     );
