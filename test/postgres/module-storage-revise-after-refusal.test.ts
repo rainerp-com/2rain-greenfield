@@ -153,6 +153,40 @@ test('a choice option refused, then another option proposed instead, goes live',
         FIXTURE_IDS.optionIds.owner,
         roleOptionId('Paused'),
       ].toSorted(),
+      'the live check keeps every option, live or abandoned (the union)',
+    );
+
+    // The check is exact: an option no plan names, hand-added to the union,
+    // is refused.
+    const role = roleTarget(paused);
+    const check = role.checkConstraints!.find(
+      (candidate) => candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
+    )!;
+    const column = role.columns.find(
+      (candidate) => candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
+    )!.physicalName;
+    const replaceCheck = async (options: readonly string[]) => {
+      await harness.admin.query(
+        `ALTER TABLE north_star_module."${role.physicalTableName}"
+           DROP CONSTRAINT "${check.physicalName}",
+           ADD CONSTRAINT "${check.physicalName}"
+           CHECK ("${column}" = ANY (ARRAY[${options
+             .toSorted()
+             .map((option) => `'${option}'::text`)
+             .join(', ')}])) NOT VALID`,
+      );
+    };
+    const union = await roleCheckOptions(harness, paused);
+    await replaceCheck([...union, roleOptionId('Forged')]);
+    assert.match(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      /^CATALOG_DRIFT: .*altered managed constraint/u,
+      'an option no live or refused plan names is drift',
+    );
+    await replaceCheck(union);
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
     );
   });
 });
@@ -226,6 +260,78 @@ test('the same label with another type is refused with a plain way out', async (
     assert.match(
       await refusal(prepare(harness, amountAsText)),
       /^INERT_STORAGE_CONFLICT: .*another label/u,
+    );
+  });
+});
+
+test('a refused record type whose table holds a row is not converged, and the refusal says why', async () => {
+  await withHarness('revise-record-type-not-empty', async (harness) => {
+    const empty = await stage(harness, emptyModuleDefinition(), null);
+    await goLive(harness, empty);
+    const first = await stage(harness, ordinaryModuleV1(), empty.compiled);
+    await expire(harness, await prepare(harness, first));
+    // A row that no live release wrote (nothing can, by design; this stands
+    // for any table that is not provably empty).
+    const table = masterTarget(first).physicalTableName;
+    await harness.admin.query(
+      `ALTER TABLE north_star_module."${table}" DISABLE ROW LEVEL SECURITY`,
+    );
+    await harness.admin.query(
+      `INSERT INTO north_star_module."${table}"
+         (tenant_id, environment_id, "${masterTarget(first).recordIdentity.column}",
+          ${masterTarget(first)
+            .columns.filter((column) => !column.nullable)
+            .map((column) => `"${column.physicalName}"`)
+            .join(', ')})
+       VALUES ($1, $2, $3, ${masterTarget(first)
+         .columns.filter((column) => !column.nullable)
+         .map(() => `'x'`)
+         .join(', ')})`,
+      [tenantA, environmentA, randomUUID()],
+    );
+    await harness.admin.query(
+      `ALTER TABLE north_star_module."${table}" ENABLE ROW LEVEL SECURITY`,
+    );
+    const revised = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'phone', label: 'Phone', type: textType(30) },
+      ]),
+      empty.compiled,
+    );
+    assert.match(
+      await refusal(prepare(harness, revised)),
+      /^INERT_STORAGE_CONFLICT: .*the stored table is not empty.*another label/u,
+      'a table that is not provably empty is never converged',
+    );
+    assert.equal(
+      await columnType(harness, table, columnOf(revised, 'phone')),
+      undefined,
+    );
+  });
+});
+
+test('a release that was live once is never read as a refused change, even with a prepared generation', async () => {
+  await withHarness('revise-was-live', async (harness) => {
+    const v1 = await liveV1(harness);
+    // Notes goes live (the activation history records the swap), then the
+    // pointer goes back to v1. The Notes release keeps a PREPARED generation
+    // and is no accounted root, but people may have written Notes: it is not
+    // inert, and its column is reported, never silently accepted.
+    const wide = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'notes', label: 'Notes', type: textType(200) },
+      ]),
+      v1.compiled,
+    );
+    await prepare(harness, wide);
+    await goLive(harness, wide);
+    await goLive(harness, v1);
+    assert.match(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      new RegExp(`surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`, 'u'),
+      'a target the activation history shows was live is never inert',
     );
   });
 });

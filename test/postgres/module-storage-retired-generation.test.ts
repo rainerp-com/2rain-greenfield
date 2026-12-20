@@ -116,6 +116,7 @@ test('a field staged for a change that never went live blocks no other storage c
         `^CATALOG_DRIFT: .*surplus managed column [a-z0-9_]+\\.${amountColumn}`,
         'u',
       ),
+      'rule 1: an inert column whose type moved is surplus',
     );
     await harness.admin.query(
       `ALTER TABLE north_star_module."${table}"
@@ -152,6 +153,7 @@ test('a field staged for a change that never went live blocks no other storage c
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
       new RegExp(`surplus managed column [a-z0-9_]+\\.${amountColumn}`, 'u'),
+      'rule 2: a target a sibling took into an attempt stays unaccounted',
     );
     await expire(harness, sibling);
     assert.deepEqual(

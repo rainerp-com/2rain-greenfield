@@ -9,13 +9,15 @@
       "original": "      !expectedByKey.has(key) &&\n      !inert?.accepted.get(key)?.has(canonicalize(actualValue))\n",
       "replacement": "      !expectedByKey.has(key) &&\n      !inert?.accepted.has(key)\n",
       "test": {
-        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+        "files": [
+          "test/postgres/module-storage-retired-generation.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/module-storage-retired-generation.test.ts",
           "name": "a field staged for a change that never went live blocks no other storage change",
-          "expected": "surplus managed column"
+          "expected": "rule 1: an inert column whose type moved is surplus"
         }
       ]
     },
@@ -26,13 +28,15 @@
       "original": "             AND NOT (sibling.state = ANY($1::text[]))\n",
       "replacement": "             AND NOT (sibling.state = ANY($1::text[])) AND false\n",
       "test": {
-        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+        "files": [
+          "test/postgres/module-storage-retired-generation.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/module-storage-retired-generation.test.ts",
           "name": "a field staged for a change that never went live blocks no other storage change",
-          "expected": "surplus managed column"
+          "expected": "rule 2: a target a sibling took into an attempt stays unaccounted"
         }
       ]
     },
@@ -43,7 +47,9 @@
       "original": "        if (storage.manifestRoot !== recordedRoot) {\n",
       "replacement": "        if (storage.manifestRoot !== recordedRoot && Date.now() < 0) {\n",
       "test": {
-        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+        "files": [
+          "test/postgres/module-storage-retired-generation.test.ts"
+        ]
       },
       "kills": [
         {
@@ -60,7 +66,9 @@
       "original": "        else if (claimed !== shape) add(conflicting, label, key, shape);\n",
       "replacement": "        else if (claimed !== shape) add(accepted, label, key, shape);\n",
       "test": {
-        "files": ["test/postgres/module-storage-retired-generation.test.ts"]
+        "files": [
+          "test/postgres/module-storage-retired-generation.test.ts"
+        ]
       },
       "kills": [
         {

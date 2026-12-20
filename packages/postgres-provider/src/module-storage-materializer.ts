@@ -4489,11 +4489,12 @@ async function loadRetiredStorage(
         if (seen === recordedRoot) continue;
         let storage: VerifiedReleaseStorage;
         try {
-          storage = await loadVerifiedReleaseStorage(
+          storage = await loadRetiredReleaseStorage(
             client,
             tenantId,
             environmentId,
             row.target_release_id,
+            recordedRoot,
           );
         } catch (error) {
           // Review L2: a retired plan this code can no longer read (a renderer
@@ -4521,6 +4522,54 @@ async function loadRetiredStorage(
     await setMaterializerScope(client, restoreContext);
   }
   return { drift, targets, unreadable };
+}
+
+/**
+ * STORAGE-RETIRE-2 (review M2): a retired plan is read once per process. The
+ * key is the scope, the release and the manifest root the generation
+ * recorded; an entry is stored only after the reader verified every artifact
+ * and found exactly that root. The release tree is content-addressed under
+ * that root, so the cached plan is the plan the root names: a generation whose
+ * recorded root changes misses the cache and is read (and refused) again.
+ */
+const RETIRED_STORAGE_CACHE_LIMIT = 512;
+const retiredStorageCache = new Map<string, VerifiedReleaseStorage>();
+
+async function loadRetiredReleaseStorage(
+  client: PoolClient,
+  tenantId: string,
+  environmentId: string,
+  releaseId: string,
+  recordedRoot: string,
+): Promise<VerifiedReleaseStorage> {
+  const key = `${tenantId}/${environmentId}/${releaseId}/${recordedRoot}`;
+  const cached = retiredStorageCache.get(key);
+  if (cached) return cached;
+  const storage = await loadVerifiedReleaseStorage(
+    client,
+    tenantId,
+    environmentId,
+    releaseId,
+  );
+  if (storage.manifestRoot === recordedRoot) {
+    if (retiredStorageCache.size >= RETIRED_STORAGE_CACHE_LIMIT) {
+      retiredStorageCache.delete(retiredStorageCache.keys().next().value!);
+    }
+    retiredStorageCache.set(key, storage);
+  }
+  return storage;
+}
+
+/** Canonical form of an entity, computed once per object (retired plans are
+ *  cached objects, so across checks too). */
+const canonicalEntities = new WeakMap<StorageEntityTarget, string>();
+function canonicalEntity(entity: StorageEntityTarget): string {
+  let value = canonicalEntities.get(entity);
+  if (value === undefined) {
+    value = canonicalize(entity);
+    canonicalEntities.set(entity, value);
+  }
+  return value;
 }
 
 function isLiveSetShapeConflict(error: unknown): boolean {
@@ -4634,6 +4683,8 @@ function buildInertCatalog(
         tables.set(entity.physicalTableName, entity);
         continue;
       }
+      // The plan's unchanged tables merge to the accounted entity itself.
+      if (canonicalEntity(prior) === canonicalEntity(entity)) continue;
       try {
         tables.set(
           entity.physicalTableName,
@@ -4747,7 +4798,7 @@ function retiredPlanAdditions(
   const touched = new Set<string>();
   for (const [name, entity] of mergedTables) {
     const prior = accountedTables.get(name);
-    if (!prior || canonicalize(prior) !== canonicalize(entity))
+    if (!prior || canonicalEntity(prior) !== canonicalEntity(entity))
       touched.add(name);
   }
   for (const [key, relation] of mergedRelations) {

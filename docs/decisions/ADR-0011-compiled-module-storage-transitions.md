@@ -320,6 +320,29 @@ name pattern, and the surplus check stays on. Retired objects are accounted,
 never removed: dropping them would need the destructive statement this ADR
 refuses.
 
+*Amended 2026-12-20 (STORAGE-RETIRE-2).* Retired plans of **every** scope are
+accounted, because managed tables are shared. "Never live" also asks the
+activation history: a target that history shows was swapped in (or may have
+been) is never retired. The explained set is the retired plan's whole target,
+not only what its generation applied. A plan this code can no longer read
+explains nothing; its leftovers are reported as surplus, and it does not abort
+the other plans' accounting. A refused change can be revised and go live.
+(1) An enum-domain check keeps the options only retired plans name, so a later
+widening writes the union of the live check and the target. The check accepts
+exactly that union and nothing else. No option any live root admits is ever
+dropped, and the released application alone decides what a person may choose.
+(2) A record type proposed again over a table a refused change staged
+converges to the new layout additively, but only while the table is provably
+never live and empty (`pg_relation_size` zero). Missing columns and the search
+key are added, requiredness follows the target, and leftover columns become
+optional. Otherwise the preparation is refused with a sentence that says what
+to do. (3) The same label with another type is still the same physical name,
+so it is refused. **A refused change's relaxation stays in the database.** A
+`DROP NOT NULL` or a widened enum check that preparation applied to a live
+table before approval is the merged shape from then on, and nobody re-tightens
+it. The database is then only a second guard, and the application refuses a
+missing required value or an undeclared option on every writer.
+
 ### Complete destruction rejection
 
 The ordinary operation algebra exposes create, update, archive, and restore,

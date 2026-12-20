@@ -313,12 +313,16 @@ export async function stage(
 }
 
 /** Verify, register and point the scope at a staged release. */
-export async function goLive(harness: Harness, staged: Staged): Promise<void> {
+export async function goLive(
+  harness: Harness,
+  staged: Staged,
+  verification: PostgresReleaseVerificationService = new PostgresReleaseVerificationService(
+    harness.runtime,
+  ),
+): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(harness.runtime);
   if (!(await repository.getTenantRelease(harness.context, staged.release))) {
-    await new PostgresReleaseVerificationService(
-      harness.runtime,
-    ).executeSemanticCandidateAndPersist(harness.context, {
+    await verification.executeSemanticCandidateAndPersist(harness.context, {
       compiledRelease: staged.compiled,
       evidenceId: staged.evidence,
       releaseId: staged.release,
