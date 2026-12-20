@@ -171,6 +171,31 @@ export function createTaskJournal(pool: Pool) {
       if (stored === undefined) throw new TaskJournalRefusal('refused');
       return stored;
     },
+    async committed(
+      view: RequestRuntimeView,
+      token: string,
+      run: number,
+    ): Promise<{ readonly recordId: string | null } | null> {
+      const context = trustedContextForRequestRuntimeView(view);
+      try {
+        return await withTrustedRequestTransaction(
+          pool,
+          context,
+          async (client) =>
+            (
+              await client.query<{
+                value: { readonly recordId: string | null } | null;
+              }>('SELECT platform.task_journal_committed($1,$2,$3) AS value', [
+                token,
+                staffSessionHandleParameter(context),
+                run,
+              ])
+            ).rows[0]?.value ?? null,
+        );
+      } catch (error) {
+        throw refusal(error);
+      }
+    },
     async done(
       view: RequestRuntimeView,
       token: string,

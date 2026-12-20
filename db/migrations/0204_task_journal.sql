@@ -102,8 +102,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.task_journals (token_digest, tenant_id, environment_id, principal_id, staff_session, starter_name,
       release_id, fence, surface_id, action_id, record_id, task_label, run_labels, frame, run_count)
     VALUES (sha256(convert_to(token, 'UTF8')), t, e, p, handle IS NOT NULL, starter, release, release_fence, surface,
-      action, record, label, labels, task_frame, jsonb_array_length(labels));
-END $$;
+      action, record, label, labels, task_frame, jsonb_array_length(labels)); END $$;
 REVOKE ALL ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) TO north_star_runtime;
 
@@ -116,8 +115,7 @@ DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j plat
   RETURN jsonb_build_object('releaseId', j.release_id, 'fence', j.fence, 'surfaceId', j.surface_id,
     'actionId', j.action_id, 'recordId', j.record_id, 'frame', j.frame, 'nextRun', j.next_run, 'runCount', j.run_count,
     'steps', coalesce((SELECT jsonb_agg(jsonb_build_object('run', s.run, 'input', s.input, 'produced', s.produced,
-      'committed', s.committed_at IS NOT NULL) ORDER BY s.run) FROM platform.task_journal_steps s WHERE s.token_digest = d), '[]'));
-END $$;
+      'committed', s.committed_at IS NOT NULL) ORDER BY s.run) FROM platform.task_journal_steps s WHERE s.token_digest = d), '[]')); END $$;
 REVOKE ALL ON FUNCTION platform.task_journal_claim(text, bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_claim(text, bytea) TO north_star_runtime;
 
@@ -151,10 +149,35 @@ DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); BEGIN
    WHERE token_digest = d AND run = step_run;
   IF NOT FOUND THEN RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '22023'; END IF;
   UPDATE platform.task_journals SET next_run = greatest(next_run, step_run + 1), touched_at = clock_timestamp()
-   WHERE token_digest = d;
-END $$;
+   WHERE token_digest = d; END $$;
 REVOKE ALL ON FUNCTION platform.task_journal_done(text, bytea, integer, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_done(text, bytea, integer, jsonb) TO north_star_runtime;
+
+-- Finish, for a step whose input was written and whose outcome was never
+-- recorded: did a write with that step's own request key commit? Read from
+-- the operation receipts, for this person and release only. Returns the id
+-- of the record it produced when the receipt names one, never a value; the
+-- caller re-reads that record instead of replaying a door that cannot
+-- answer a repeated request from its receipt.
+CREATE FUNCTION platform.task_journal_committed(token text, handle bytea, step_run integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j platform.task_journals%ROWTYPE;
+  k text; r jsonb; BEGIN
+  IF d IS NULL OR step_run IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO j FROM platform.task_journals WHERE token_digest = d;
+  k := j.frame -> 'keys' ->> step_run;
+  IF k IS NULL OR k !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      OR j.release_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RETURN NULL; END IF;
+  SELECT receipt.mutation_result INTO r FROM platform.semantic_operation_receipts receipt
+   WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id
+     AND receipt.principal_id = j.principal_id AND receipt.release_id = j.release_id::uuid
+     AND receipt.idempotency_key = k::uuid
+   LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('recordId', CASE WHEN jsonb_typeof(r) = 'object' AND jsonb_typeof(r -> 'recordId') = 'string'
+    THEN r ->> 'recordId' END); END $$;
+REVOKE ALL ON FUNCTION platform.task_journal_committed(text, bytea, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_committed(text, bytea, integer) TO north_star_runtime;
 
 -- The Task finished, or its first step was refused before anything committed
 -- (a refusal that returns to entry): the journal is erased at once.
@@ -195,7 +218,7 @@ DECLARE n integer; BEGIN
   WITH doomed AS (
     SELECT j.token_digest FROM platform.task_journals j
      WHERE j.next_run = j.run_count
-        OR (j.next_run = 0 AND j.touched_at < clock_timestamp() - interval '1 hour'
+        OR (j.touched_at < clock_timestamp() - interval '1 hour'
             AND NOT EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest))
      ORDER BY j.touched_at LIMIT greatest(1, least(coalesce(batch, 100), 1000))
      FOR UPDATE SKIP LOCKED)

@@ -2758,6 +2758,8 @@ interface TaskSession {
   committedWithheld: boolean;
   /** TASKS-SURVIVE-1: its plan and steps are written to the Task journal. */
   journaled?: boolean;
+  /** The run whose input was written and whose outcome was not recorded. */
+  uncertainRun?: number;
 }
 /** What the Task journal keeps to finish a Task on another process. */
 interface TaskJournalFrame {
@@ -3149,9 +3151,12 @@ async function resumeTask(
   );
   const results: Record<string, SemanticRecordDto> = {};
   const rowResults: Record<string, Record<string, SemanticRecordDto>> = {};
-  const stepInputs: Record<string, ImmutableJsonValue>[] = [];
+  // A step's input is not taken from here: the loop writes the input it
+  // builds and runs the one the journal returns, which is the input written
+  // first, before that step ever ran.
+  let uncertainRun: number | undefined;
   for (const step of claimed.steps) {
-    stepInputs[step.run] = step.input as Record<string, ImmutableJsonValue>;
+    if (!step.committed) uncertainRun = step.run;
     const run = frame.plan[step.run];
     if (!step.committed || step.produced === null) continue;
     const stepId = run ? action.steps[run.step]?.stepId : undefined;
@@ -3176,8 +3181,9 @@ async function resumeTask(
       generated: { ...frame.generated },
       plan: Object.freeze([...frame.plan]),
       keys: [...frame.keys],
-      stepInputs,
+      stepInputs: [],
       next: claimed.nextRun,
+      ...(uncertainRun === claimed.nextRun ? { uncertainRun } : {}),
       confirmed: true,
       preparation: 0,
       prepared: frame.prepared,
@@ -4329,6 +4335,47 @@ async function submitTaskStage(
           );
           continue;
         }
+        // A run cut after it was written (a restart): when a write with its
+        // own request key committed, the record it wrote is re-read by id,
+        // not replayed -- not every door answers a repeated request from its
+        // receipt once the record has moved on.
+        if (current.journaled && current.uncertainRun === current.next) {
+          delete current.uncertainRun;
+          const committed = await gateways.taskJournal!.committed(
+            view,
+            token!,
+            current.next,
+          );
+          const target =
+            typeof input.recordId === 'string'
+              ? input.recordId
+              : committed?.recordId;
+          if (committed && target) {
+            const read = await query(
+              view,
+              gateways,
+              operation.readBackQueryId,
+              current.data.scope,
+              { recordId: target, includeArchived: false },
+            );
+            const readBack = read.records[0];
+            if (
+              read.outcome !== 'exact' ||
+              read.records.length !== 1 ||
+              readBack?.recordId !== target
+            )
+              throw new Error('The committed step cannot be read back.');
+            if (run.row === null) current.results[step.stepId] = readBack;
+            else (current.rowResults[run.row] ??= {})[step.stepId] = readBack;
+            await gateways.taskJournal!.done(
+              view,
+              token!,
+              current.next,
+              readBack as unknown as ImmutableJsonValue,
+            );
+            continue;
+          }
+        }
         const grant =
           operation.confirmation === 'humanRequired'
             ? gateways.operationMediation.issueOrdinaryGrant(
@@ -4834,6 +4881,12 @@ export interface TaskJournalGateway {
     run: number,
     input: ImmutableJsonValue,
   ): Promise<ImmutableJsonValue>;
+  /** Whether a write with this run's own request key committed. */
+  committed(
+    view: RequestRuntimeView,
+    token: string,
+    run: number,
+  ): Promise<{ readonly recordId: string | null } | null>;
   done(
     view: RequestRuntimeView,
     token: string,

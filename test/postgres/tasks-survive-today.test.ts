@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import pg, { type Pool } from 'pg';
@@ -572,6 +573,43 @@ test(
         );
 
         // ---- TASKS-SURVIVE-1 S1: the Task journal and "Finish <task>" ----
+        // The kill points below sell more than the fixture's opening stock.
+        {
+          const recordId = randomUUID();
+          const restock = await fixture.create(
+            'inventory_transaction',
+            {
+              effective_at: new Date().toISOString(),
+              reason_code: 'SETUP',
+              reason_narrative: 'More stock for the kill points',
+              type: `${ns}:option.inventory_transaction_type_adjustment`,
+              actor_id: 'tasks-survive',
+              recorded_at: new Date().toISOString(),
+              source_id: recordId,
+              source_type: 'inventoryTransaction',
+              state: `${ns}:option.inventory_transaction_state_draft`,
+            },
+            {},
+            true,
+            recordId,
+          );
+          await fixture.create(
+            'inventory_transaction_line',
+            {
+              from_location_id: null,
+              to_location_id: fixture.location,
+              item_id: fixture.item,
+              line_number: '1',
+              quantity: '100',
+              unit_id: 'EA',
+            },
+            { transaction: restock.recordId },
+          );
+          await fixture.invoke('inventory_transaction_post', {
+            recordId: restock.recordId,
+            expectedRevision: restock.revision,
+          });
+        }
         const label = 'Counter sale: take payment';
         const manager = 'northstar-demo-actor=manager';
         const finishButton = new RegExp(
@@ -658,7 +696,7 @@ test(
           assert.match(
             done.html,
             /Counter sale: take payment: done/u,
-            said(done.html),
+            `Finish did not finish: ${said(done.html)}`,
           );
           // Done: the cookie is cleared and nothing is left on the record.
           assert.ok(
@@ -844,14 +882,16 @@ test(
             );
             const half = await draft('1');
             const stock = await onHand();
+            // Its first write committed; the journal never recorded it.
             const { cookie } = await killDuring(
               half,
               'platform.task_journal_steps',
               'UPDATE',
-              'NEW.run = 2 AND OLD.committed_at IS NULL',
+              'NEW.run = 0 AND OLD.committed_at IS NULL',
             );
             assert.equal((await journalOf(unstarted))?.steps, 0);
-            assert.equal((await journalOf(half))?.next_run, 2);
+            assert.equal((await journalOf(half))?.next_run, 0);
+            assert.equal((await journalOf(half))?.steps, 1);
             // Two hours pass on the database clock the sweep reads.
             await fixture.pool.query(
               `UPDATE platform.task_journals SET touched_at = touched_at - interval '2 hours',
@@ -889,7 +929,11 @@ test(
               'the sweep erased a half-done Task',
             );
             await finishFromRecord(half, cookie);
-            assert.deepEqual(await books(half), sold('1'));
+            assert.deepEqual(
+              await books(half),
+              sold('1'),
+              'the books do not hold exactly one sale',
+            );
             assert.equal(await onHand(), stock - units('1'));
           },
         );
@@ -969,7 +1013,11 @@ test(
               client.release();
             }
             await finishFromRecord(order, cookie);
-            assert.deepEqual(await books(order), sold('1'));
+            assert.deepEqual(
+              await books(order),
+              sold('1'),
+              'the books do not hold exactly one sale',
+            );
           },
         );
 
