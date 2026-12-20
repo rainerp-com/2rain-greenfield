@@ -32,6 +32,9 @@ CREATE TABLE platform.staff_customize_review_requests (
   generation_id uuid,
   generation_released boolean NOT NULL DEFAULT false,
   preparation_id uuid,
+  -- Review R6: set only by the worker after it verified and admitted the
+  -- candidate itself; a candidate row the runtime login wrote is not trusted.
+  candidate_admitted boolean NOT NULL DEFAULT false,
   requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id,environment_id,request_id),
@@ -216,7 +219,7 @@ DECLARE s platform.staff_sessions; BEGIN
 -- Claim: expire what is too old, give a dead claim back, then claim a few.
 CREATE FUNCTION platform.staff_claim_review_requests(t uuid,e uuid,most integer)
 RETURNS TABLE (request_id uuid,patch_id uuid,principal_id uuid,expected_pointer_id uuid,
-  expected_release_id uuid,expected_fence bigint,claim_token uuid)
+  expected_release_id uuid,expected_fence bigint,claim_token uuid,admitted boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   UPDATE platform.staff_customize_review_requests r SET status='EXPIRED',claim_token=NULL,updated_at=clock_timestamp()
     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.status IN ('REQUESTED','PREPARING')
@@ -233,7 +236,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.status='REQUESTED'
       ORDER BY q.requested_at,q.request_id LIMIT least(greatest(most,0),4) FOR UPDATE SKIP LOCKED) pick
     WHERE r.request_id=pick.request_id
-    RETURNING r.request_id,r.patch_id,r.principal_id,r.expected_pointer_id,r.expected_release_id,r.expected_fence,r.claim_token; END $$;
+    RETURNING r.request_id,r.patch_id,r.principal_id,r.expected_pointer_id,r.expected_release_id,r.expected_fence,r.claim_token,
+      EXISTS (SELECT FROM platform.staff_customize_review_requests o
+        WHERE (o.tenant_id,o.environment_id,o.candidate_release_id)=(r.tenant_id,r.environment_id,r.candidate_release_id)
+          AND o.candidate_admitted); END $$;
 
 -- A refusal (closed code) or a retry, by the pass that holds the claim.
 CREATE FUNCTION platform.staff_mark_review_request(t uuid,e uuid,requested uuid,token uuid,outcome text)
@@ -254,6 +260,15 @@ DECLARE changed integer; BEGIN
       updated_at=clock_timestamp()
     WHERE (r.tenant_id,r.environment_id,r.request_id,r.claim_token)=(t,e,requested,token) AND r.status='PREPARING'
       AND (r.generation_id IS NULL OR r.generation_released);
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  RETURN changed=1; END $$;
+
+-- Review R6: the worker verified and admitted this request's candidate itself.
+CREATE FUNCTION platform.staff_record_review_admission(t uuid,e uuid,requested uuid,token uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE changed integer; BEGIN
+  UPDATE platform.staff_customize_review_requests r SET candidate_admitted=true,updated_at=clock_timestamp()
+    WHERE (r.tenant_id,r.environment_id,r.request_id,r.claim_token)=(t,e,requested,token) AND r.status='PREPARING';
   GET DIAGNOSTICS changed = ROW_COUNT;
   RETURN changed=1; END $$;
 
@@ -327,6 +342,8 @@ DECLARE q platform.staff_customize_review_requests; k platform.customization_pat
       OR rc.target_release_id IS DISTINCT FROM k.resulting_release_id OR rc.source_release_id IS DISTINCT FROM live.release_id
       OR pr.transition_preparation_receipt_id IS DISTINCT FROM rc.receipt_id OR pr.reviewed_diff IS NULL
       OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
+      OR NOT EXISTS (SELECT FROM platform.staff_customize_review_requests o
+        WHERE (o.tenant_id,o.environment_id,o.candidate_release_id)=(t,e,k.resulting_release_id) AND o.candidate_admitted)
       OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
       OR (rc.generation_id IS NOT NULL AND (rc.generation_id IS DISTINCT FROM q.generation_id OR q.generation_released
         OR NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
@@ -384,6 +401,7 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_review_requests_per_author(),
   platform.staff_claim_review_requests(uuid,uuid,integer),
   platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text),
   platform.staff_record_review_generation(uuid,uuid,uuid,uuid,uuid),
+  platform.staff_record_review_admission(uuid,uuid,uuid,uuid),
   platform.staff_review_generations_to_release(uuid,uuid),
   platform.staff_review_generation_released(uuid,uuid,uuid,uuid),
   platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb) FROM PUBLIC;
@@ -394,6 +412,7 @@ GRANT EXECUTE ON FUNCTION platform.staff_request_customize_review(uuid,uuid,byte
 GRANT EXECUTE ON FUNCTION platform.staff_claim_review_requests(uuid,uuid,integer),
   platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text),
   platform.staff_record_review_generation(uuid,uuid,uuid,uuid,uuid),
+  platform.staff_record_review_admission(uuid,uuid,uuid,uuid),
   platform.staff_review_generations_to_release(uuid,uuid),
   platform.staff_review_generation_released(uuid,uuid,uuid,uuid),
   platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb) TO north_star_activation_verifier;

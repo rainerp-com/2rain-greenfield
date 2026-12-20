@@ -8,7 +8,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   assertTrustedRequestContext,
 } from '@north-star/runtime';
-import { Client, type Pool, type PoolClient } from 'pg';
+import { Client, type Pool, type PoolClient, type QueryResultRow } from 'pg';
 
 import type { TrustedRequestContext } from '@north-star/runtime';
 
@@ -986,6 +986,31 @@ export async function recordStaffCustomizationProposal(
     [context.tenantId, context.environmentId, session.digest, proposal],
   );
   return rows[0]!.patch_id;
+}
+
+/**
+ * STAFF-DRAFTS-1: call one of the session-bound review functions with the
+ * private session binding. The database derives the person from it; null
+ * identifies a context issued outside staff request entry.
+ */
+export async function callStaffReviewFunction<R extends QueryResultRow>(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call:
+    | 'staff_request_customize_review'
+    | 'staff_review_request_status'
+    | 'staff_withdraw_review_request'
+    | 'staff_role_holder_losses',
+  args: readonly unknown[],
+): Promise<R[] | null> {
+  const session = staffSessions.get(context);
+  if (!session) return null;
+  const placeholders = args.map((_, index) => '$' + (index + 4)).join(',');
+  const { rows } = await client.query<R>(
+    `SELECT * FROM platform.${call}($1,$2,$3${placeholders ? ',' + placeholders : ''})`,
+    [context.tenantId, context.environmentId, session.digest, ...args],
+  );
+  return rows;
 }
 
 export async function setTrustedIdentity(
