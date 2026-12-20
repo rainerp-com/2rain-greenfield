@@ -262,9 +262,23 @@ test(
             },
           );
 
+          // Review: a Withdraw request made before the publish and decided
+          // after it reads the release current at the decision.
+          const pending = await order('MK-6', '6');
+          let pendingApproval = '';
           await t.test(
             'the owner marks Withdraw as cancelling the record through a reviewed change',
             async () => {
+              assert.equal(await move(pending.recordId, 'submit'), 'succeeded');
+              assert.deepEqual(await holds(pending.recordId), ['6']);
+              const expectedRevision = await revision(pending.recordId);
+              pendingApproval = await view(async (v) =>
+                approvals.request(v, await contextFor(managerId), {
+                  operationId: WITHDRAW,
+                  recordId: pending.recordId,
+                  expectedRevision,
+                }),
+              );
               const drafted = await w.ship({
                 kind: 'extendLifecycle',
                 entity: ent('repair_order'),
@@ -278,6 +292,26 @@ test(
               assert.deepEqual(await holds(flight.recordId), ['5']);
               assert.equal(await move(flight.recordId, 'revive'), 'succeeded');
               assert.deepEqual(await holds(flight.recordId), ['5']);
+            },
+          );
+
+          await t.test(
+            'a Withdraw request pending across the publish, declined after it, keeps the hold',
+            async () => {
+              assert.ok(pendingApproval);
+              assert.equal(
+                await view(async (v) =>
+                  approvals.decide(v, await contextFor(withdrawer), {
+                    operationId: WITHDRAW,
+                    recordId: pending.recordId,
+                    approvalId: pendingApproval,
+                    decision: 'DECLINED',
+                  }),
+                ),
+                'decided',
+              );
+              assert.deepEqual(await holds(pending.recordId), ['6']);
+              assert.deepEqual(await released(pending.recordId), []);
             },
           );
 
