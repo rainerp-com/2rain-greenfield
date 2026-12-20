@@ -67,8 +67,8 @@
       "name": "publish-speed-3-evidence-after-cleanup",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
       "claim": "A release whose probe cleanup failed is never approved on a second attempt: its evidence is written only after the cleanup succeeded, so there is none to replay (review H1).",
-      "original": "    return () =>\n      this.#persistEvidence(context, command, binding, executed, workflows);\n",
-      "replacement": "    const stored = await this.#persistEvidence(\n      context,\n      command,\n      binding,\n      executed,\n      workflows,\n    );\n    return () => Promise.resolve(stored);\n",
+      "original": "    return async () => {\n      await beforePersist?.(executed);\n      return this.#persistEvidence(\n        context,\n        command,\n        binding,\n        executed,\n        workflows,\n      );\n    };\n",
+      "replacement": "    await beforePersist?.(executed);\n    const stored = await this.#persistEvidence(\n      context,\n      command,\n      binding,\n      executed,\n      workflows,\n    );\n    return () => Promise.resolve(stored);\n",
       "test": {
         "files": ["test/postgres/verification-cleanup-order.test.ts"],
         "namePattern": "the scheduled cleanup leaves no live probe row"
