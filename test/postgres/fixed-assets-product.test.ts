@@ -191,6 +191,38 @@ test(
               client.release();
             }
           };
+          /**
+           * One call as the runtime role with `principal` signed in, after
+           * optional owner `setup` statements, all in one transaction that is
+           * rolled back: its outcome ('succeeded' or the refusal) and nothing
+           * else. A probe of a guard leaves no trace even when the guard is
+           * mutated away, so a control's red stays in its own subtest.
+           */
+          const probe = async (
+            principal: string,
+            sql: string,
+            params: unknown[],
+            setup: [string, unknown[]][] = [],
+          ) => {
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              for (const [statement, values] of setup)
+                await client.query(statement, values);
+              await client.query('SET LOCAL ROLE north_star_runtime');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [tenant, environment, principal],
+              );
+              return await client.query(sql, params).then(
+                () => 'succeeded',
+                (error: unknown) => String((error as Error).message),
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          };
           /** A refusal's message, or 'succeeded'. */
           const refusal = (pending: Promise<unknown>) =>
             pending.then(
@@ -753,29 +785,17 @@ test(
                 { idempotencyKey: key, revision },
               );
               assert.equal(
-                replayed,
-                'succeeded',
-                'a replay after a reversal was not quiet: ' + replayed,
-              );
-              assert.equal(
                 await entries(a),
                 before + 3,
                 'a replayed confirmation re-posted a reversed month',
               );
-              // Its line, posted straight through the run, refuses.
-              const direct = await refusal(
-                asRuntime(
-                  manager,
-                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
-                  [a, run, await assetIdOf(a, 1)],
-                ),
+              // Its line, posted straight through the run (rolled back),
+              // refuses: the line names generation 2, which was reversed.
+              const direct = await probe(
+                manager,
+                'SELECT platform.fixed_asset_run_post($1,$2,$3)',
+                [a, run, await assetIdOf(a, 1)],
               );
-              assert.match(
-                direct,
-                /fixedAsset\.reviewChanged/u,
-                'a spent run line re-posted a reversed month: ' + direct,
-              );
-              assert.equal(await entries(a), before + 3);
               assert.equal(await balance(a, '6100'), 7500 * 2 + 20000 * 2);
               // A new review and confirmation posts it again.
               assert.equal(
@@ -787,6 +807,17 @@ test(
               );
               assert.equal(await entries(a), before + 4);
               assert.equal(await balance(a, '6100'), 7500 * 3 + 20000 * 2);
+              // Checked last, so a red here leaves the books as they would be.
+              assert.equal(
+                replayed,
+                'succeeded',
+                'a replay after a reversal was not quiet: ' + replayed,
+              );
+              assert.match(
+                direct,
+                /fixedAsset\.reviewChanged/u,
+                'a spent run line re-posted a reversed month: ' + direct,
+              );
             },
           );
 
@@ -823,6 +854,7 @@ test(
                   expectedGain: '-70.00',
                 }),
                 /fixedAsset\.previewChanged/u,
+                'a disposal posted a gain or loss other than the review showed',
               );
               // Another company's asset number is not this company's asset.
               assert.match(
@@ -981,18 +1013,12 @@ test(
                 }),
                 /fixedAsset\.withdrawn/u,
               );
-              // The engine never depreciates it, even when asked directly.
-              const direct = await refusal(
-                asRuntime(
-                  manager,
-                  'SELECT platform.fixed_asset_depreciate($1,$2,$3,$4) AS r',
-                  [b, await assetIdOf(b, 1), '2026-09', 20000],
-                ),
-              );
-              assert.match(
-                direct,
-                /fixedAsset\.withdrawn/u,
-                'a withdrawn asset was depreciated: ' + direct,
+              // The engine never depreciates it, even when asked directly
+              // (a probe, rolled back).
+              const direct = await probe(
+                manager,
+                'SELECT platform.fixed_asset_depreciate($1,$2,$3,$4)',
+                [b, await assetIdOf(b, 1), '2026-09', 20000],
               );
               assert.equal(await entries(b), before);
               // Its line goes in service again, correctly, as number 2.
@@ -1016,6 +1042,21 @@ test(
               );
               // Three more audit rows: the mistake, its withdrawal, the fix.
               assert.equal(await audited(op('register')), 2 + 3);
+              assert.match(
+                direct,
+                /fixedAsset\.withdrawn/u,
+                'a withdrawn asset was depreciated: ' + direct,
+              );
+              // An asset with depreciation posted (company A's lathe, two
+              // months) is not taken back. Last: nothing after reads A.
+              const lathe = await task('bookkeeping_fixed_asset_register', a, {
+                withdrawAssetNumber: '2',
+              });
+              assert.match(
+                lathe,
+                /fixedAsset\.depreciationLive/u,
+                'an asset with depreciation posted was withdrawn: ' + lathe,
+              );
             },
           );
 
@@ -1073,16 +1114,27 @@ test(
                 ]),
                 [[run, 1, true, [3]]],
               );
-              // Close of September refuses and names the run.
-              const closing = await close('2026-09-30');
-              assert.match(
-                closing,
-                new RegExp(
-                  `ledger\\.closeDepreciationUnfinished: the depreciation run ${run} of 2026-09`,
-                  'u',
-                ),
-                'September closed with a run not posted: ' + closing,
-              );
+              // Closing September refuses and names the run: the books'
+              // closed-through date moved directly, rolled back (the Close
+              // Task's own refusal is the stopped-process subtest's).
+              const closing = await (async () => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  return await client
+                    .query(
+                      "UPDATE platform.ledger_companies SET closed_through='2026-09-30' WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)",
+                      [tenant, environment, b],
+                    )
+                    .then(
+                      () => 'succeeded',
+                      (error: unknown) => String((error as Error).message),
+                    );
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              })();
               // Another person holding the permission cannot post or read it.
               const other = randomUUID();
               await pool.query(
@@ -1103,23 +1155,12 @@ test(
               );
               assert.equal(await putAccount('6150', 'yes', 'no'), 'succeeded');
               const third = await assetIdOf(b, 3);
-              const stolen = await refusal(
-                asRuntime(
-                  buyer,
-                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
-                  [b, run, third],
-                ),
+              const stolen = await probe(
+                buyer,
+                'SELECT platform.fixed_asset_run_post($1,$2,$3)',
+                [b, run, third],
               );
-              assert.match(
-                stolen,
-                /fixedAsset\.runUnavailable/u,
-                'another person posted the run: ' + stolen,
-              );
-              assert.equal(
-                await entries(b),
-                before + 1,
-                'another person posted the run',
-              );
+              assert.equal(await entries(b), before + 1);
               assert.match(
                 await refusal(
                   asRuntime(
@@ -1152,12 +1193,31 @@ test(
               // One confirmation, one audit row, however many replays.
               assert.equal(await audited(op('run')), auditedBefore + 1);
               assert.equal(await close('2026-09-30'), 'succeeded');
+              // Checked last, so a red here leaves the books as they would be.
+              assert.match(
+                closing,
+                new RegExp(
+                  `ledger\\.closeDepreciationUnfinished: the depreciation run ${run} of 2026-09`,
+                  'u',
+                ),
+                'September could be closed with a run not posted: ' + closing,
+              );
+              assert.match(
+                stolen,
+                /fixedAsset\.runUnavailable/u,
+                'another person posted the run: ' + stolen,
+              );
             },
           );
 
           await t.test(
             'an in-service month that is closed is refused, naming the first open month',
             async () => {
+              assert.match(
+                await putInService('3', { inService: '2026-09-20' }),
+                /fixedAsset\.inServiceClosed: 2026-10/u,
+                'an asset was put in service in a closed month',
+              );
               const seen = await refusal(
                 review(b, 'put', {
                   entryNumber: bought,
@@ -1166,10 +1226,16 @@ test(
                 }),
               );
               assert.match(seen, /fixedAsset\.inServiceClosed: 2026-10/u);
-              assert.match(
-                await putInService('3', { inService: '2026-09-20' }),
-                /fixedAsset\.inServiceClosed: 2026-10/u,
-                'an asset was put in service in a closed month',
+              // The first open month itself is taken (reviewed only).
+              assert.equal(
+                (
+                  await review(b, 'put', {
+                    entryNumber: bought,
+                    lineNumber: '3',
+                    inService: '2026-10-01',
+                  })
+                ).cost,
+                '300.00',
               );
               assert.equal(
                 ((await review(b, 'register', {})).register as unknown[])
@@ -1221,7 +1287,10 @@ test(
                   'DROP FUNCTION public.fixed_asset_test_fault()',
                 );
               }
-              assert.notEqual(outcome, 'succeeded');
+              // The gateway's own fault path (the fault's text is not shown
+              // to the person); the line itself stays recorded as not posted
+              // on the run, which the review shows below.
+              assert.match(outcome, /semantic operation execution failed/u);
               assert.equal(
                 await count(
                   `SELECT count(*) AS n FROM platform.fixed_asset_depreciations
@@ -1247,6 +1316,64 @@ test(
               );
               assert.equal(await entries(b), before + 2);
               assert.equal(await openLines(b), 0);
+            },
+          );
+
+          await t.test(
+            'the engine refuses a run line at any amount but the schedule',
+            async () => {
+              // A confirmation step that wrote a wrong amount for November:
+              // the engine refuses it at posting and nothing posts (the run
+              // and its line are written and the post tried in one rolled
+              // back transaction).
+              const plan = await review(b, 'run', { month: '2026-11' });
+              const row = (plan.rows as Record<string, unknown>[]).find(
+                (r) => r.assetNumber === 2,
+              )!;
+              assert.equal(row.status, 'due');
+              const doctored = randomUUID();
+              const before = await entries(b);
+              const posted = await probe(
+                manager,
+                'SELECT platform.fixed_asset_run_post($1,$2,$3)',
+                [b, doctored, row.assetId],
+                [
+                  [
+                    `INSERT INTO platform.fixed_asset_runs(tenant_id,environment_id,company_id,run_id,month,confirmed_digest,principal_id,invocation_id,confirmed_at,release_id,fence)
+                     VALUES ($1,$2,$3,$4,'2026-11',$5,$6,gen_random_uuid(),clock_timestamp(),$7,$8)`,
+                    [
+                      tenant,
+                      environment,
+                      b,
+                      doctored,
+                      plan.digest,
+                      manager,
+                      pin.release,
+                      pin.fence,
+                    ],
+                  ],
+                  [
+                    `INSERT INTO platform.fixed_asset_run_lines(tenant_id,environment_id,company_id,run_id,asset_id,period_index,generation,amount)
+                     VALUES ($1,$2,$3,$4,$5,$6,1,$7)`,
+                    [
+                      tenant,
+                      environment,
+                      b,
+                      doctored,
+                      row.assetId,
+                      row.periodIndex,
+                      Number(row.amount) + 1,
+                    ],
+                  ],
+                ],
+              );
+              assert.match(
+                posted,
+                /fixedAsset\.previewChanged/u,
+                'a run line posted an amount the schedule does not hold: ' +
+                  posted,
+              );
+              assert.equal(await entries(b), before);
             },
           );
 
@@ -1319,75 +1446,6 @@ test(
               assert.equal(
                 await close('2026-11-30', '2026-09-30'),
                 'succeeded',
-              );
-            },
-          );
-
-          await t.test(
-            'the engine refuses a run line at any amount but the schedule, and a depreciated asset is not withdrawn',
-            async () => {
-              // A confirmation step that wrote a wrong amount: the engine
-              // refuses it at posting and nothing posts.
-              const plan = await review(b, 'run', { month: '2026-12' });
-              const row = (plan.rows as Record<string, unknown>[]).find(
-                (r) => r.assetNumber === 2,
-              )!;
-              assert.equal(row.status, 'due');
-              const doctored = randomUUID();
-              await pool.query(
-                `INSERT INTO platform.fixed_asset_runs(tenant_id,environment_id,company_id,run_id,month,confirmed_digest,principal_id,invocation_id,confirmed_at,release_id,fence)
-                 VALUES ($1,$2,$3,$4,'2026-12',$5,$6,gen_random_uuid(),clock_timestamp(),$7,$8)`,
-                [
-                  tenant,
-                  environment,
-                  b,
-                  doctored,
-                  plan.digest,
-                  manager,
-                  pin.release,
-                  pin.fence,
-                ],
-              );
-              await pool.query(
-                `INSERT INTO platform.fixed_asset_run_lines(tenant_id,environment_id,company_id,run_id,asset_id,period_index,generation,amount)
-                 VALUES ($1,$2,$3,$4,$5,$6,1,$7)`,
-                [
-                  tenant,
-                  environment,
-                  b,
-                  doctored,
-                  row.assetId,
-                  row.periodIndex,
-                  Number(row.amount) + 1,
-                ],
-              );
-              const before = await entries(b);
-              const posted = await refusal(
-                asRuntime(
-                  manager,
-                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
-                  [b, doctored, row.assetId],
-                ),
-              );
-              assert.match(
-                posted,
-                /fixedAsset\.previewChanged/u,
-                'a run line posted an amount the schedule does not hold: ' +
-                  posted,
-              );
-              assert.equal(await entries(b), before);
-              // An asset with depreciation posted is not taken back.
-              const withdrawn = await task(
-                'bookkeeping_fixed_asset_register',
-                b,
-                {
-                  withdrawAssetNumber: '2',
-                },
-              );
-              assert.match(
-                withdrawn,
-                /fixedAsset\.depreciationLive/u,
-                'an asset with depreciation posted was withdrawn: ' + withdrawn,
               );
             },
           );
