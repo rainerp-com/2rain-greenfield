@@ -245,6 +245,16 @@
       "kills": [
         {
           "file": "test/unit/posting-rule.test.ts",
+          "name": "a posting rule is in the one derivation of frozen values, active or ended (POSTING-RULES-2, review M1)",
+          "expected": "the ticket rule is ended"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
+          "name": "a member replaces or ends a rule through the same path; an ended rule still reverses",
+          "expected": "CANON_SCHEMA_INVALID"
+        },
+        {
+          "file": "test/unit/posting-rule.test.ts",
           "name": "after its end, a rule is added again with the same steps and no replace (BATCH-249C, review R1)",
           "expected": "the ended rule was not kept in the definition"
         },
