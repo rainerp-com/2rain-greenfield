@@ -237,6 +237,13 @@ interface LedgerAction {
    * transaction), by the person who confirmed it, at the confirmed amount.
    */
   readonly fixedAssetRun?: boolean;
+  /**
+   * Owner ruling F (FIXED-ASSETS-WIRING-1): the local demo manager, the
+   * owner's stand-in, does not hold this act's permission by default; only
+   * the owner seat does. Inert on this branch (no explicit-only permission
+   * reaches the demo manager here); batch 246's demo-owner rule reads it.
+   */
+  readonly localDemoOwnerWithheld?: boolean;
 }
 
 const bankAction = (
@@ -370,6 +377,7 @@ const fixedAssetAction = (
     argumentKeys: Object.freeze([...FIXED_ASSET_ARGUMENTS[step]]),
     engineGrants: Object.freeze([grant]),
     explicitRoleOnly: true,
+    localDemoOwnerWithheld: true,
     target: 'company',
     ...(step === 'run' ? { fixedAssetRun: true } : {}),
   });
@@ -384,9 +392,14 @@ const FIXED_ASSET_ACTIONS: readonly LedgerAction[] = Object.freeze([
 /**
  * Post every line of a confirmed run not yet posted, each in its own
  * transaction as the person who confirmed it (`fixed_asset_run_post`: only
- * the run's own principal, only its lines, at the confirmed amount; a line
- * already posted is returned, never posted twice). A refused line is named;
- * the lines after it are still posted, and nothing is posted in its place.
+ * the run's own principal, only its lines, at the confirmed amount and as the
+ * generation the line names; a line already posted is returned, never posted
+ * twice, and a line whose month was reversed since is spent). Every line is
+ * attempted: a refusal or an unexpected error on one line is recorded and the
+ * loop goes on to the next (owner ruling D). Afterwards a refused line is
+ * named (`fixedAsset.runIncomplete`); an unexpected error is rethrown with
+ * every line's outcome attached. A line left unposted stays visible on the
+ * run review and stops Close of the month until a replay or a new run posts it.
  */
 async function postFixedAssetRun(
   service: PostgresCapabilityOperationExecutorContext,
@@ -407,6 +420,7 @@ async function postFixedAssetRun(
     'read committed',
   );
   const refusedLines: string[] = [];
+  let unexpected: unknown = null;
   for (const asset of pending) {
     try {
       await withTrustedRequestTransaction(
@@ -422,14 +436,14 @@ async function postFixedAssetRun(
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (!/^(fixedAsset|ledger)\./u.test(reason)) throw error;
+      if (!/^(fixedAsset|ledger)\./u.test(reason)) unexpected ??= error;
       refusedLines.push(reason);
     }
   }
-  if (refusedLines.length > 0)
-    refused(
-      `fixedAsset.runIncomplete: ${String(refusedLines.length)} of ${String(pending.length)} not posted (${refusedLines.join('; ')}); review again`,
-    );
+  if (refusedLines.length === 0) return;
+  const message = `fixedAsset.runIncomplete: ${String(refusedLines.length)} of ${String(pending.length)} not posted (${refusedLines.join('; ')}); review again`;
+  if (unexpected !== null) throw new Error(message, { cause: unexpected });
+  refused(message);
 }
 
 const BOOKS_START: LedgerAction = Object.freeze({

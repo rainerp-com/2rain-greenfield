@@ -24,9 +24,18 @@ import type { TaskInputReview } from './stock-setup-review.js';
  *     `fixedAsset.reviewChanged` if anything changed since);
  *   - for a disposal, the cost, depreciation to date, proceeds and the gain or
  *     loss, which it binds (the engine refuses `fixedAsset.previewChanged`);
+ *   - for a run, also each confirmed run of the month that still has lines
+ *     not posted (a refused line or a process that stopped between lines),
+ *     and that confirming this review posts them;
+ *   - for a disposal, also the proceeds account, and the engine's own order
+ *     rules (an earlier month not posted, a later month posted, a day outside
+ *     the asset's life) before anything can be confirmed;
  *   - for a reversal (the run Task with an asset number), the posting it
  *     mirrors, under the same bound digest; for the accounts, each account
- *     as it resolves; for putting in service, the cost line.
+ *     as it resolves; for putting in service, the cost line (to a person who
+ *     may read the journal) and that its in-service month is open; for a
+ *     withdrawal (the register Task with only an asset number), the asset it
+ *     takes back.
  * A value the person typed that differs from what the review shows is refused
  * before anything can be confirmed.
  */
@@ -50,6 +59,16 @@ interface RunRow {
   readonly periodIndex: number;
   readonly status: string;
   readonly shown: string | null;
+  readonly expenseCode?: string;
+  readonly accumulatedCode?: string;
+}
+
+interface UnfinishedRun {
+  readonly runId: string;
+  readonly confirmedAt: string;
+  readonly byViewer: boolean;
+  readonly count: number;
+  readonly assetNumbers: readonly (number | null)[];
 }
 
 const refused = (message: string): TaskInputReview => ({
@@ -69,7 +88,34 @@ const PLAIN: Readonly<Record<string, string>> = Object.freeze({
     'That month is not posted for this asset, so there is nothing to reverse.',
   'fixedAsset.disposed': 'That asset is already disposed of.',
   'fixedAsset.costLineRefused':
-    'No such line: type the journal entry number and the line number of the asset cost.',
+    'No such line: type the journal entry number and the line number of a debit on a fixed asset account.',
+  'fixedAsset.costLineRegistered':
+    'That purchase line is already in service as another asset.',
+  'fixedAsset.inServiceBeforeCost':
+    'The in-service date is before the purchase. Choose a date on or after it.',
+  'fixedAsset.invalidTerms':
+    'Fill in the description, the purchase entry and line, the in-service date (YYYY-MM-DD) and the useful life in months; or, to take an asset back, only its asset number.',
+  'fixedAsset.journalReadDenied':
+    'You need permission to read the journal to see the purchase line.',
+  'fixedAsset.withdrawn': 'That asset was taken back (withdrawn).',
+  'fixedAsset.depreciationLive':
+    'That asset has depreciation posted. Reverse its months first (newest first), then take it back.',
+  'fixedAsset.periodSkipped':
+    'An earlier month of this asset is not depreciated yet. Depreciate every month before the disposal month first.',
+  'fixedAsset.laterPeriodPosted':
+    'This asset is depreciated for the disposal month or a later one. Reverse those months first, or dispose of it on a later day.',
+  'fixedAsset.invalidDisposal':
+    'The disposal cannot be posted as typed. Check the day, the proceeds and the proceeds account.',
+  'fixedAsset.proceedsAccount':
+    'Type the account the proceeds were received into when there are proceeds, and leave it empty when there are none.',
+  'fixedAsset.accountRefused':
+    'That account cannot be used here: check its kind, that it is active, and that it is not a control or stock account.',
+  'fixedAsset.previewChanged':
+    'Something changed since the review. Review again.',
+  'fixedAsset.reviewChanged':
+    'Something changed since the review. Review again.',
+  'fixedAsset.runIncomplete':
+    'Some assets of the run were not posted. Review the month again: confirming it posts them.',
 });
 
 /** A ledger refusal of the review, in plain words. */
@@ -85,6 +131,10 @@ export function fixedAssetRefusal(message: string): string {
     return `There is no account with code ${detail ?? ''} in this company.`;
   if (code === 'fixedAsset.amountInvalid')
     return `Not an amount in this currency: ${detail ?? ''}.`;
+  if (code === 'fixedAsset.inServiceClosed')
+    return `That in-service month is closed or before the books start, so its depreciation could never be posted. Choose an in-service date in ${detail ?? 'the first open month'} or later, or reopen the books first.`;
+  if (code === 'fixedAsset.disposalDate')
+    return `Type a disposal day from ${detail ?? 'the in-service date'} up to today.`;
   return PLAIN[code!] ?? `This step cannot be reviewed (${code!}).`;
 }
 
@@ -124,10 +174,24 @@ export function shownRun(month: string, rows: readonly RunRow[]): string {
     rows
       .map(
         (row) =>
-          `${number(row)} ${row.description ?? ''}: ${row.status === 'due' || row.status === 'posted' ? `${row.shown ?? ''} ${row.currency} ` : ''}${RUN_STATUS[row.status] ?? row.status}`,
+          `${number(row)} ${row.description ?? ''}: ${row.status === 'due' || row.status === 'posted' ? `${row.shown ?? ''} ${row.currency} ` : ''}${RUN_STATUS[row.status] ?? row.status}${row.status === 'due' && row.expenseCode ? ` (debit ${row.expenseCode}, credit ${row.accumulatedCode ?? ''})` : ''}`,
       )
       .join('; ')
   );
+}
+
+/** Confirmed runs of the month that still have lines to post. */
+export function shownUnfinished(
+  month: string,
+  runs: readonly UnfinishedRun[] | null | undefined,
+): string | null {
+  if (!runs || runs.length === 0) return null;
+  return runs
+    .map(
+      (run) =>
+        `A run of ${month} confirmed ${run.confirmedAt} by ${run.byViewer ? 'you' : 'another person'} left ${String(run.count)} asset${run.count === 1 ? '' : 's'} not posted (${run.assetNumbers.map((n) => (n === null ? 'unnumbered' : `#${String(n)}`)).join(', ')}); confirming this review posts them.`,
+    )
+    .join(' ');
 }
 
 const ARGUMENTS: Readonly<Record<FixedAssetStep, readonly string[]>> =
@@ -137,9 +201,15 @@ const ARGUMENTS: Readonly<Record<FixedAssetStep, readonly string[]>> =
       'expenseAccountCode',
       'disposalAccountCode',
     ],
-    register: ['entryNumber', 'lineNumber', 'residual'],
+    register: [
+      'entryNumber',
+      'lineNumber',
+      'residual',
+      'inService',
+      'withdrawAssetNumber',
+    ],
     run: ['month', 'reverseAssetNumber'],
-    dispose: ['assetNumber', 'date', 'proceeds'],
+    dispose: ['assetNumber', 'date', 'proceeds', 'proceedsAccountCode'],
   });
 
 const KIND: Readonly<Record<FixedAssetStep, string>> = Object.freeze({
@@ -210,11 +280,13 @@ export function fixedAssetTaskInputReview(pool: Pool) {
           {},
         );
         const registerShown = shownRegister(register.register);
+        const withdraw =
+          step === 'register' ? args.withdrawAssetNumber : undefined;
         const result = await read<Record<string, unknown>>(
           view,
           company,
-          KIND[step],
-          args,
+          withdraw ? 'withdraw' : KIND[step],
+          withdraw ? { assetNumber: withdraw } : args,
         );
         const shown: Record<string, string> = {};
         const bound: Record<string, string> = {};
@@ -244,9 +316,14 @@ export function fixedAssetTaskInputReview(pool: Pool) {
               `${String(result.month)} is closed or before the books start. Reopen the books to post it; nothing is posted into another month.`,
             );
           bound[digestInput] = digest;
+          const unfinished = shownUnfinished(
+            String(result.month),
+            result.unfinished as UnfinishedRun[] | undefined,
+          );
           show(
             'digest',
-            shownRun(String(result.month), result.rows as RunRow[]),
+            shownRun(String(result.month), result.rows as RunRow[]) +
+              (unfinished ? ` ${unfinished}` : ''),
           );
           show('month', registerShown);
           if (reverse) {
@@ -276,7 +353,7 @@ export function fixedAssetTaskInputReview(pool: Pool) {
           bound[gainInput] = gain;
           show(
             'expectedGain',
-            `Cost ${String(result.cost)}, depreciation to date ${String(result.accumulated)}, proceeds ${String(result.proceeds)} ${String(result.currency)}: ${gain.startsWith('-') ? `loss ${gain.slice(1)}` : `gain ${gain}`} to account ${String(result.disposalCode)}`,
+            `Cost ${String(result.cost)}, depreciation to date ${String(result.accumulated)}, proceeds ${String(result.proceeds)} ${String(result.currency)}${typeof result.proceedsCode === 'string' ? ` into ${result.proceedsCode} · ${String(result.proceedsLabel)}` : ''}: ${gain.startsWith('-') ? `loss ${gain.slice(1)}` : `gain ${gain}`} to account ${String(result.disposalCode)}`,
           );
           show('assetNumber', registerShown);
         } else if (step === 'accounts') {
@@ -296,6 +373,12 @@ export function fixedAssetTaskInputReview(pool: Pool) {
               argumentOf[slot.slot]!,
               `${slot.code} · ${slot.label} · ${slot.kind.split('.').at(-1) ?? slot.kind}`,
             );
+        } else if (withdraw) {
+          show(
+            'withdrawAssetNumber',
+            `Takes back asset #${String(result.assetNumber)} ${String(result.description ?? '')} (cost ${String(result.cost)} ${String(result.currency)}, in service ${String(result.inService)}, ${String(result.lifeMonths)} months). Nothing is posted; its history is kept and its purchase line can be put in service again.`,
+          );
+          show('description', registerShown);
         } else {
           show(
             'entryNumber',

@@ -117,7 +117,7 @@ export function bookkeepingCompanyWorkspace(
       ...bookkeepingIntercompanyActions(id),
       ...bookkeepingRecognitionActions(id),
       ...bookkeepingBankActions(id),
-      // FIXED-ASSETS-WIRING-1: the fixed-asset register's five Tasks.
+      // FIXED-ASSETS-WIRING-1: the fixed-asset register's four Tasks.
       ...bookkeepingFixedAssetActions(id),
     ],
   };

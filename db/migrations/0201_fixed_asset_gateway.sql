@@ -12,28 +12,36 @@
 --              each time, used by registrations from then on (an asset keeps
 --              the accounts it was registered with: 0191 terms are frozen)
 --   register   put a posted cost line in service as asset number N
---              (assets_configure; registration posts nothing)
+--              (assets_configure; registration posts nothing), or withdraw
+--              an asset put in service by mistake while nothing of it is
+--              depreciated or disposed of (owner ruling C; posts nothing)
 --   run        confirm a month's depreciation of every due asset by the
 --              digest of what the review showed (assets_depreciate), or, with
 --              reverseAssetNumber, undo one asset's depreciation of that
 --              month (the engine's exact mirror on the original day). The run
---              and its lines are written with the grant; each line is then
---              posted in its own transaction (the writer's one-entry rule,
---              R4) by fixed_asset_run_post, only by the person who confirmed
---              it, at exactly the confirmed amount (the engine refuses
---              fixedAsset.previewChanged otherwise), once (0191's live index)
+--              and its lines are written with the grant, each line naming the
+--              engine generation it posts; each line is then posted in its
+--              own transaction (the writer's one-entry rule, R4) by
+--              fixed_asset_run_post, only by the person who confirmed it, at
+--              exactly the confirmed amount (the engine refuses
+--              fixedAsset.previewChanged otherwise), once and only as its
+--              generation (so a replay after a reversal posts nothing). A run
+--              left with lines not posted is shown on the run review and
+--              stops Close of its month (owner ruling D)
 --   dispose    dispose of an asset at the gain or loss the review showed
 --              (assets_dispose; the engine refuses previewChanged otherwise)
 --
 -- The company page holds at most 24 Tasks (schema v6), so reversal shares the
--- run's Task and capability: both are assets_depreciate in the engine.
+-- run's Task and capability (both assets_depreciate in the engine), and
+-- withdrawal shares the register's (both assets_configure).
 --
 -- The four engine grants are explicit-only (0192/0193): no role's "all"
 -- (the shipped Admin included) holds a fixed-asset permission; the owner seat,
 -- which names every permission, and a role that names one do.
 --
--- Pre-tenant (ADR-0066): new tables and functions only; no existing body is
--- altered.
+-- Pre-tenant (ADR-0066): new tables, functions and triggers; three columns
+-- and a partial unique index on platform.fixed_assets for withdrawal; three
+-- 0191 bodies redefined, each by one predicate (see "Withdrawal" below).
 
 CREATE TABLE platform.fixed_asset_account_settings (
   tenant_id uuid NOT NULL,
@@ -76,6 +84,10 @@ CREATE TABLE platform.fixed_asset_runs (
   principal_id uuid NOT NULL,
   invocation_id uuid NOT NULL,
   confirmed_at timestamptz NOT NULL,
+  -- The release and fence the confirmation held: its lines post only while
+  -- that release is still the active one.
+  release_id uuid NOT NULL,
+  fence bigint NOT NULL,
   PRIMARY KEY (tenant_id, environment_id, company_id, run_id)
 );
 
@@ -86,6 +98,11 @@ CREATE TABLE platform.fixed_asset_run_lines (
   run_id uuid NOT NULL,
   asset_id uuid NOT NULL,
   period_index integer NOT NULL CHECK (period_index >= 1),
+  -- The engine generation this line posts (0191: highest of the asset and
+  -- period + 1, fixed at confirmation). A line is single-use: once a row of
+  -- this generation exists, posted or since reversed, the line is spent, so a
+  -- replayed confirmation never re-posts a month that was reversed.
+  generation integer NOT NULL CHECK (generation >= 1),
   amount bigint NOT NULL CHECK (amount >= 0),
   PRIMARY KEY (tenant_id, environment_id, company_id, run_id, asset_id),
   FOREIGN KEY (tenant_id, environment_id, company_id, run_id) REFERENCES platform.fixed_asset_runs,
@@ -113,6 +130,145 @@ DO $$ DECLARE name text; BEGIN
       EXECUTE FUNCTION north_star_internal.fixed_asset_gateway_frozen()', name || '_frozen', name);
     EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON platform.%I FOR EACH STATEMENT
       EXECUTE FUNCTION north_star_internal.ledger_append_only()', name || '_no_truncate', name); END LOOP; END $$;
+
+-- Withdrawal (owner ruling C, 2026-12-20): an asset put in service by
+-- mistake is taken back by the owner (assets_configure) while it has no live
+-- depreciation (none posted, or every month reversed) and no disposal. It
+-- posts nothing and deletes nothing: the asset row keeps its terms and its
+-- history and is marked withdrawn, once; the engine then refuses to depreciate
+-- or dispose of it, and its cost line may be put in service again (the one
+-- asset per cost line rule now counts assets that are not withdrawn). Three
+-- 0191 bodies change for it, each by one predicate and named in the record:
+-- the row guard (the withdrawal columns, set once), fixed_asset_register (the
+-- cost-line check skips a withdrawn asset) and fixed_asset_source_guard (a
+-- withdrawn asset no longer holds its purchase against a void).
+ALTER TABLE platform.fixed_assets ADD COLUMN withdrawn_at timestamptz, ADD COLUMN withdrawn_by uuid,
+  ADD COLUMN withdrawal_invocation_id uuid,
+  ADD CONSTRAINT fixed_assets_withdrawal_whole CHECK ((withdrawn_at IS NULL) = (withdrawn_by IS NULL)
+    AND (withdrawn_at IS NULL) = (withdrawal_invocation_id IS NULL)),
+  ADD CONSTRAINT fixed_assets_withdrawn_not_disposed CHECK (withdrawn_at IS NULL OR disposed_on IS NULL);
+DO $$ DECLARE name text; BEGIN
+  SELECT c.conname INTO STRICT name FROM pg_constraint c WHERE c.conrelid = 'platform.fixed_assets'::regclass AND c.contype = 'u'
+    AND c.conkey::smallint[] @> ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = 'platform.fixed_assets'::regclass
+      AND a.attname IN ('source_entry_id', 'source_line_number'));
+  EXECUTE format('ALTER TABLE platform.fixed_assets DROP CONSTRAINT %I', name); END $$;
+-- One asset per cost line, among the assets that are not withdrawn.
+CREATE UNIQUE INDEX fixed_assets_cost_line_once ON platform.fixed_assets
+  (tenant_id, environment_id, source_entry_id, source_line_number) WHERE withdrawn_at IS NULL;
+
+-- No hard delete. An asset's terms never change; disposal or withdrawal is
+-- set once, never both. A depreciation row never changes except its reversal.
+CREATE OR REPLACE FUNCTION north_star_internal.fixed_asset_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE disposal text[] := ARRAY['disposed_on','disposal_entry_id','disposal_proceeds','disposal_proceeds_account_id','disposal_gain','disposed_by'];
+  withdrawal text[] := ARRAY['withdrawn_at','withdrawn_by','withdrawal_invocation_id']; BEGIN
+  IF TG_OP <> 'UPDATE' THEN RAISE EXCEPTION 'fixedAsset.immutable'; END IF;
+  IF TG_TABLE_NAME = 'fixed_assets' THEN
+    IF OLD.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
+    IF OLD.disposed_on IS NOT NULL
+       OR NOT ((NEW.disposed_on IS NOT NULL AND NEW.withdrawn_at IS NULL AND (to_jsonb(NEW) - disposal) = (to_jsonb(OLD) - disposal))
+         OR (NEW.withdrawn_at IS NOT NULL AND NEW.disposed_on IS NULL AND (to_jsonb(NEW) - withdrawal) = (to_jsonb(OLD) - withdrawal))) THEN
+      RAISE EXCEPTION 'fixedAsset.immutable'; END IF;
+  ELSIF OLD.reversed_at IS NOT NULL OR NEW.reversed_at IS NULL
+     OR (to_jsonb(NEW) - ARRAY['reversed_at','reversal_entry_id','reversed_by'])
+        <> (to_jsonb(OLD) - ARRAY['reversed_at','reversal_entry_id','reversed_by']) THEN
+    RAISE EXCEPTION 'fixedAsset.immutable'; END IF;
+  RETURN NEW; END $$;
+
+-- A withdrawn asset takes no depreciation row (the engine's depreciate
+-- inserts one under the asset's row lock, which the withdrawal also holds).
+CREATE FUNCTION north_star_internal.fixed_asset_withdrawn_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.fixed_assets a WHERE (a.tenant_id, a.environment_id, a.company_id, a.asset_id)
+      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.asset_id) AND a.withdrawn_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER fixed_asset_depreciations_withdrawn BEFORE INSERT ON platform.fixed_asset_depreciations
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.fixed_asset_withdrawn_guard();
+
+-- 0191's journal guard, one predicate changed: a withdrawn asset no longer
+-- holds its purchase against a void.
+CREATE OR REPLACE FUNCTION north_star_internal.fixed_asset_source_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE original uuid; BEGIN
+  IF NEW.reverses_entry_id IS NULL AND coalesce(NEW.reason_code, '') NOT IN ('openItem.void','openItem.carryInVoid') THEN
+    RETURN NEW; END IF;
+  FOR original IN SELECT x.entry_id FROM platform.ledger_entries x
+      WHERE (x.tenant_id, x.environment_id, x.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+        AND (x.entry_id = NEW.reverses_entry_id OR (NEW.reason_code IN ('openItem.void','openItem.carryInVoid')
+          AND x.reason_code IN ('openItem.issue','openItem.carryIn')
+          AND (x.source_type_id, x.record_id) = (NEW.source_type_id, NEW.record_id)))
+      ORDER BY x.entry_id LOOP
+    PERFORM north_star_internal.fixed_asset_source_lock(original);
+    IF EXISTS (SELECT FROM platform.fixed_assets a
+        WHERE (a.tenant_id, a.environment_id, a.company_id, a.source_entry_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id, original)
+          AND a.disposed_on IS NULL AND a.withdrawn_at IS NULL) THEN
+      RAISE EXCEPTION 'fixedAsset.sourceCapitalized'; END IF; END LOOP;
+  RETURN NEW; END $$;
+
+-- 0191's register, one predicate changed: a cost line held only by withdrawn
+-- assets may be put in service again (the partial unique index above is the
+-- storage rule; this is its named refusal).
+CREATE OR REPLACE FUNCTION platform.fixed_asset_register(company uuid, asset uuid, terms jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  who uuid; src record; prior platform.fixed_assets; residual bigint; life integer; in_service date; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  who := north_star_internal.fixed_asset_require(company, 'assets_configure');
+  IF asset IS NULL OR jsonb_typeof(terms) IS DISTINCT FROM 'object' OR terms - ARRAY['entityId','recordId',
+      'sourceEntryId','sourceLineNumber','residual','inService','lifeMonths','method','accumulatedAccountId',
+      'expenseAccountId','disposalAccountId'] <> '{}'
+     OR jsonb_typeof(terms->'residual') IS DISTINCT FROM 'string' OR terms->>'residual' !~ '^(0|[1-9][0-9]{0,17})$'
+     OR jsonb_typeof(terms->'lifeMonths') IS DISTINCT FROM 'number'
+     OR coalesce(terms->>'method', '') <> 'straightLine'
+     OR jsonb_typeof(terms->'entityId') IS DISTINCT FROM 'string' OR jsonb_typeof(terms->'recordId') IS DISTINCT FROM 'string' THEN
+    RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  residual := (terms->>'residual')::bigint;
+  life := (terms->>'lifeMonths')::integer;
+  in_service := north_star_internal.ledger_civil_date(terms->>'inService');
+  IF life IS NULL OR life < 1 OR life > 1200 OR in_service IS NULL THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  -- An exact repeat of a registration returns it; anything else is refused.
+  SELECT * INTO prior FROM platform.fixed_assets
+    WHERE (tenant_id, environment_id, company_id, asset_id) = (t, e, company, asset);
+  IF FOUND THEN
+    IF (prior.entity_id, prior.record_id, prior.source_entry_id, prior.source_line_number, prior.residual,
+        prior.in_service, prior.life_months, prior.accumulated_account_id, prior.expense_account_id, prior.disposal_account_id)
+       IS DISTINCT FROM (terms->>'entityId', (terms->>'recordId')::uuid, (terms->>'sourceEntryId')::uuid,
+        (terms->>'sourceLineNumber')::integer, residual, in_service, life, (terms->>'accumulatedAccountId')::uuid,
+        (terms->>'expenseAccountId')::uuid, (terms->>'disposalAccountId')::uuid) THEN
+      RAISE EXCEPTION 'fixedAsset.alreadyRegistered'; END IF;
+    RETURN jsonb_build_object('assetId', asset, 'cost', prior.cost::text, 'replayed', true); END IF;
+  IF EXISTS (SELECT FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.entity_id, x.record_id)
+      = (t, e, company, terms->>'entityId', (terms->>'recordId')::uuid)) THEN
+    RAISE EXCEPTION 'fixedAsset.recordRegistered'; END IF;
+  -- The cost line: posted, in this company, a debit on an active fixed-asset
+  -- account, in an entry that still stands (never mirrored, never a mirror).
+  PERFORM north_star_internal.fixed_asset_source_lock((terms->>'sourceEntryId')::uuid);
+  SELECT l.account_id, l.amount, l.side, l.currency_code, x.accounting_date INTO src
+    FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, company_id, entry_id)
+    WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id, l.line_number)
+      = (t, e, company, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer);
+  IF NOT FOUND OR src.side <> 'D' OR NOT north_star_internal.fixed_asset_entry_stands(company, (terms->>'sourceEntryId')::uuid) THEN
+    RAISE EXCEPTION 'fixedAsset.costLineRefused'; END IF;
+  IF EXISTS (SELECT FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.source_entry_id, x.source_line_number)
+      = (t, e, (terms->>'sourceEntryId')::uuid, (terms->>'sourceLineNumber')::integer) AND x.withdrawn_at IS NULL) THEN
+    RAISE EXCEPTION 'fixedAsset.costLineRegistered'; END IF;
+  -- Depreciation never starts before the cost is in the books.
+  IF in_service < src.accounting_date THEN RAISE EXCEPTION 'fixedAsset.inServiceBeforeCost'; END IF;
+  PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL);
+  PERFORM north_star_internal.fixed_asset_account(company, (terms->>'accumulatedAccountId')::uuid,
+    ARRAY['northstar.ledger:role.accumulated_depreciation'], NULL);
+  PERFORM north_star_internal.fixed_asset_account(company, (terms->>'expenseAccountId')::uuid, NULL, ARRAY['expense']);
+  PERFORM north_star_internal.fixed_asset_account(company, (terms->>'disposalAccountId')::uuid, NULL, ARRAY['income','expense']);
+  IF residual >= src.amount THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  INSERT INTO platform.fixed_assets (tenant_id, environment_id, company_id, asset_id, entity_id, record_id, currency_code,
+      cost, residual, in_service, life_months, method, asset_account_id, accumulated_account_id, expense_account_id,
+      disposal_account_id, source_entry_id, source_line_number, registered_by, registered_at)
+    VALUES (t, e, company, asset, terms->>'entityId', (terms->>'recordId')::uuid, src.currency_code, src.amount, residual,
+      in_service, life, 'straightLine', src.account_id, (terms->>'accumulatedAccountId')::uuid,
+      (terms->>'expenseAccountId')::uuid, (terms->>'disposalAccountId')::uuid, (terms->>'sourceEntryId')::uuid,
+      (terms->>'sourceLineNumber')::integer, who, clock_timestamp());
+  RETURN jsonb_build_object('assetId', asset, 'cost', src.amount::text, 'replayed', false); END $$;
 
 -- The common head of every fixed-asset apply (bank_apply_head's shape, on the
 -- fixed-asset capability): the input shape, the consumed grant, the pinned
@@ -206,24 +362,73 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
     ORDER BY s.version DESC LIMIT 1 $$;
 
--- What a run of `month` would post: the engine's own preview of every asset,
--- each with its number, and the digest of exactly those rows. Any change to
--- any asset's row (a new asset, a period posted or reversed, a disposal)
--- changes the digest. `closed`: the month is not open for posting.
+-- The lines of confirmed runs not posted yet: no engine row of the line's
+-- generation exists (posted or reversed), and the asset is neither disposed
+-- of nor withdrawn (either ends what a month can post). A process that stops
+-- between lines, or a refused line, leaves its line here until a replay of
+-- the confirmation or a new run of the month posts it.
+CREATE FUNCTION north_star_internal.fixed_asset_open_lines(company uuid)
+RETURNS TABLE (run_id uuid, month text, confirmed_at timestamptz, principal_id uuid, asset_id uuid, period_index integer,
+  generation integer, amount bigint)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT r.run_id, r.month, r.confirmed_at, r.principal_id, l.asset_id, l.period_index, l.generation, l.amount
+    FROM platform.fixed_asset_runs r
+    JOIN platform.fixed_asset_run_lines l USING (tenant_id, environment_id, company_id, run_id)
+    JOIN platform.fixed_assets a USING (tenant_id, environment_id, company_id, asset_id)
+    WHERE (r.tenant_id, r.environment_id, r.company_id)
+        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
+      AND a.disposed_on IS NULL AND a.withdrawn_at IS NULL
+      AND NOT EXISTS (SELECT FROM platform.fixed_asset_depreciations d
+        WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id, d.period_index, d.generation)
+          = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, l.generation)) $$;
+
+-- The first month whose depreciation the writer still takes: its month end is
+-- on or after the books start and after closed-through. NULL before books.
+CREATE FUNCTION north_star_internal.fixed_asset_first_open_month(company uuid) RETURNS date
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT date_trunc('month', greatest(c.books_start, coalesce(c.closed_through + 1, c.books_start)))::date
+    FROM platform.ledger_companies c
+    WHERE (c.tenant_id, c.environment_id, c.company_id)
+      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) $$;
+
+-- What a run of `month` would post: the engine's own preview of every asset
+-- not withdrawn, each with its number, and the digest of exactly those rows.
+-- Any change to any asset's row (a new asset, a period posted or reversed, a
+-- disposal, a withdrawal) changes the digest. `closed`: the month is not open
+-- for posting. Outside the digest: each asset's frozen accounts, and the
+-- confirmed runs of the month that still have lines to post (`unfinished`:
+-- confirming this review posts them, as each is due again).
 CREATE FUNCTION north_star_internal.fixed_asset_run_plan(company uuid, month text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  preview jsonb := platform.fixed_asset_preview(company, month, 'depreciate'); rows jsonb; month_end date; closed boolean; BEGIN
+  preview jsonb := platform.fixed_asset_preview(company, month, 'depreciate'); rows jsonb; shown jsonb; unfinished jsonb;
+  month_end date; closed boolean; BEGIN
   SELECT coalesce(jsonb_agg(r || jsonb_build_object('assetNumber', n.asset_number, 'description', n.description,
       'shown', north_star_internal.fixed_asset_decimal((r->>'amount')::bigint, r->>'currency'))
       ORDER BY n.asset_number NULLS LAST, r->>'assetId'), '[]')
     INTO rows FROM jsonb_array_elements(preview->'assets') r
+    JOIN platform.fixed_assets a ON (a.tenant_id, a.environment_id, a.company_id, a.asset_id) = (t, e, company, (r->>'assetId')::uuid)
     LEFT JOIN platform.fixed_asset_numbers n
-      ON (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, (r->>'assetId')::uuid);
+      ON (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, (r->>'assetId')::uuid)
+    WHERE a.withdrawn_at IS NULL;
+  SELECT coalesce(jsonb_agg(r || jsonb_build_object('expenseCode', x.account_code, 'accumulatedCode', y.account_code)
+      ORDER BY o.n), '[]')
+    INTO shown FROM jsonb_array_elements(rows) WITH ORDINALITY o(r, n)
+    JOIN platform.fixed_assets a ON (a.tenant_id, a.environment_id, a.company_id, a.asset_id) = (t, e, company, (o.r->>'assetId')::uuid)
+    JOIN platform.ledger_accounts x ON (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, a.expense_account_id)
+    JOIN platform.ledger_accounts y ON (y.tenant_id, y.environment_id, y.company_id, y.account_id) = (t, e, company, a.accumulated_account_id);
+  SELECT coalesce(jsonb_agg(jsonb_build_object('runId', u.run_id, 'confirmedAt', to_char(u.confirmed_at AT TIME ZONE 'UTC',
+      'YYYY-MM-DD HH24:MI "UTC"'), 'byViewer', u.principal_id = north_star_internal.fixed_asset_principal(), 'count', u.lines,
+      'assetNumbers', u.numbers) ORDER BY u.confirmed_at, u.run_id), '[]')
+    INTO unfinished FROM (SELECT o.run_id, o.confirmed_at, o.principal_id, count(*) AS lines,
+        jsonb_agg(n.asset_number ORDER BY n.asset_number) AS numbers
+      FROM north_star_internal.fixed_asset_open_lines(company) o
+      LEFT JOIN platform.fixed_asset_numbers n ON (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, o.asset_id)
+      WHERE o.month = fixed_asset_run_plan.month GROUP BY o.run_id, o.confirmed_at, o.principal_id) u;
   month_end := (north_star_internal.fixed_asset_month(month) + interval '1 month' - interval '1 day')::date;
   SELECT c.books_start IS NULL OR month_end < c.books_start OR coalesce(c.closed_through >= month_end, false) INTO closed
     FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
-  RETURN jsonb_build_object('month', month, 'rows', rows, 'closed', coalesce(closed, true),
+  RETURN jsonb_build_object('month', month, 'rows', shown, 'closed', coalesce(closed, true), 'unfinished', unfinished,
     'due', (SELECT count(*) FROM jsonb_array_elements(rows) r WHERE r->>'status' = 'due'),
     'digest', encode(sha256(convert_to(jsonb_build_array('fixed-asset-run/v1', month, rows)::text, 'UTF8')), 'hex')); END $$;
 
@@ -233,15 +438,42 @@ CREATE FUNCTION north_star_internal.fixed_asset_register_rows(company uuid) RETU
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   RETURN (SELECT coalesce(jsonb_agg(r || jsonb_build_object('assetNumber', n.asset_number, 'description', n.description,
-      'status', CASE WHEN r->>'disposedOn' IS NOT NULL THEN 'disposed'
+      'status', CASE WHEN fa.withdrawn_at IS NOT NULL THEN 'withdrawn' WHEN r->>'disposedOn' IS NOT NULL THEN 'disposed'
         WHEN (r->>'periodsPosted')::integer >= (r->>'lifeMonths')::integer THEN 'fully depreciated' ELSE 'in service' END,
       'costShown', north_star_internal.fixed_asset_decimal((r->>'cost')::bigint, r->>'currency'),
       'accumulatedShown', north_star_internal.fixed_asset_decimal((r->>'accumulated')::bigint, r->>'currency'),
       'netShown', north_star_internal.fixed_asset_decimal((r->>'netBookValue')::bigint, r->>'currency'))
       ORDER BY n.asset_number NULLS LAST, r->>'assetId'), '[]')
     FROM jsonb_array_elements(platform.fixed_asset_read(company)) r
+    JOIN platform.fixed_assets fa ON (fa.tenant_id, fa.environment_id, fa.company_id, fa.asset_id) = (t, e, company, (r->>'assetId')::uuid)
     LEFT JOIN platform.fixed_asset_numbers n
       ON (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, (r->>'assetId')::uuid)); END $$;
+
+-- Owner ruling E: an in-service month must still take its depreciation. The
+-- engine posts period k at its own month end and never catches missed months
+-- up in a later one (FIXED-ASSETS-1 ruling 7), so an in-service date whose
+-- month is closed or before the books start would leave an asset that could
+-- never be depreciated or disposed of: refused, naming the first open month.
+CREATE FUNCTION north_star_internal.fixed_asset_in_service_open(company uuid, day text) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE in_service date := north_star_internal.ledger_civil_date(day); first_open date; BEGIN
+  IF in_service IS NULL THEN RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  first_open := north_star_internal.fixed_asset_first_open_month(company);
+  IF first_open IS NULL THEN RAISE EXCEPTION 'ledger.closedBooks'; END IF;
+  IF date_trunc('month', in_service)::date < first_open THEN
+    RAISE EXCEPTION 'fixedAsset.inServiceClosed: %', to_char(first_open, 'YYYY-MM'); END IF; END $$;
+
+-- Whether an asset may be withdrawn (owner ruling C): not withdrawn, not
+-- disposed of, and no live depreciation (none posted, or every month reversed).
+CREATE FUNCTION north_star_internal.fixed_asset_withdrawable(a platform.fixed_assets) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF a.asset_id IS NULL THEN RAISE EXCEPTION 'fixedAsset.unavailable'; END IF;
+  IF a.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
+  IF a.disposed_on IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
+  IF EXISTS (SELECT FROM platform.fixed_asset_depreciations d
+      WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (a.tenant_id, a.environment_id, a.company_id, a.asset_id)
+        AND d.reversed_at IS NULL) THEN
+    RAISE EXCEPTION 'fixedAsset.depreciationLive'; END IF; END $$;
 
 -- The review read of every fixed-asset Task, as the signed-in person: the
 -- pointer at the pinned fence, a live company and one of the fixed-asset
@@ -249,15 +481,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 --   register  the register and the company's account choice
 --   run       args {month}: the run plan and its digest
 --   reverse   args {assetNumber, month}: the posting the reversal mirrors
---   dispose   args {assetNumber, date, proceeds}: the disposal's lines, gain
+--   dispose   args {assetNumber, date, proceeds, proceedsAccountCode}: the
+--             disposal's lines and gain, after the engine's own order rules
 --   accounts  args {accumulatedAccountCode, expenseAccountCode,
 --             disposalAccountCode}: each account as it resolves
---   put       args {entryNumber, lineNumber, residual}: the cost line
+--   put       args {entryNumber, lineNumber, residual, inService}: the cost
+--             line (a debit on a fixed-asset account; journal_read needed to
+--             see it) and whether its in-service month is still open
+--   withdraw  args {assetNumber}: the asset a withdrawal takes back
 CREATE FUNCTION platform.fixed_asset_review(company uuid, released uuid, pinned_fence bigint, kind text, args jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   revision bigint; s platform.fixed_asset_account_settings; a platform.fixed_assets; asset uuid; live platform.fixed_asset_depreciations;
-  accumulated bigint; proceeds bigint; gain bigint; account uuid; line record; k integer; result jsonb; BEGIN
+  accumulated bigint; proceeds bigint; gain bigint; account uuid; line record; k integer; result jsonb; day date;
+  live_count integer; later integer; proceeds_account record; BEGIN
   PERFORM north_star_internal.fixed_asset_principal();
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence)) THEN
@@ -303,16 +540,35 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     PERFORM north_star_internal.fixed_asset_require(company, 'assets_dispose');
     asset := north_star_internal.fixed_asset_by_number(company, north_star_internal.fixed_asset_arg(args, 'assetNumber'));
     SELECT * INTO a FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id) = (t, e, company, asset);
+    IF a.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.withdrawn'; END IF;
     IF a.disposed_on IS NOT NULL THEN RAISE EXCEPTION 'fixedAsset.disposed'; END IF;
-    SELECT coalesce(sum(d.amount), 0) INTO accumulated FROM platform.fixed_asset_depreciations d
-      WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (t, e, company, asset) AND d.reversed_at IS NULL;
     proceeds := north_star_internal.fixed_asset_minor(coalesce(north_star_internal.fixed_asset_arg(args, 'proceeds'), '0'), a.currency_code);
     IF proceeds < 0 THEN RAISE EXCEPTION 'fixedAsset.amountInvalid: %', args->>'proceeds'; END IF;
+    -- The engine's own order rules (0191 fixed_asset_dispose), read here so
+    -- the review names them before anything is confirmed.
+    day := north_star_internal.ledger_civil_date(north_star_internal.fixed_asset_arg(args, 'date'));
+    IF day IS NULL OR day < a.in_service OR day > north_star_internal.ledger_business_day(company, clock_timestamp()) THEN
+      RAISE EXCEPTION 'fixedAsset.disposalDate: %', to_char(a.in_service, 'YYYY-MM-DD'); END IF;
+    k := north_star_internal.fixed_asset_period_index(a.in_service, day);
+    SELECT count(*) FILTER (WHERE d.period_index < k), count(*) FILTER (WHERE d.period_index >= k), coalesce(sum(d.amount), 0)
+      INTO live_count, later, accumulated FROM platform.fixed_asset_depreciations d
+      WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id) = (t, e, company, asset) AND d.reversed_at IS NULL;
+    IF later > 0 THEN RAISE EXCEPTION 'fixedAsset.laterPeriodPosted'; END IF;
+    IF live_count <> least(k - 1, a.life_months) THEN RAISE EXCEPTION 'fixedAsset.periodSkipped'; END IF;
+    IF (proceeds > 0) <> (north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode') IS NOT NULL) THEN
+      RAISE EXCEPTION 'fixedAsset.proceedsAccount'; END IF;
+    IF proceeds > 0 THEN
+      account := north_star_internal.fixed_asset_code(company, north_star_internal.fixed_asset_arg(args, 'proceedsAccountCode'));
+      PERFORM north_star_internal.fixed_asset_account(company, account, ARRAY['northstar.ledger:role.cash',
+        'northstar.ledger:role.undeposited_funds','northstar.ledger:role.currency_clearing'], NULL);
+      SELECT x.account_code AS code, x.label INTO proceeds_account FROM platform.ledger_accounts x
+        WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, account); END IF;
     gain := proceeds - (a.cost - accumulated);
     RETURN jsonb_build_object('revision', revision, 'assetNumber', args->>'assetNumber', 'currency', a.currency_code,
       'cost', north_star_internal.fixed_asset_decimal(a.cost, a.currency_code),
       'accumulated', north_star_internal.fixed_asset_decimal(accumulated, a.currency_code),
       'proceeds', north_star_internal.fixed_asset_decimal(proceeds, a.currency_code),
+      'proceedsCode', proceeds_account.code, 'proceedsLabel', proceeds_account.label,
       'gain', north_star_internal.fixed_asset_decimal(gain, a.currency_code),
       'disposalCode', (SELECT x.account_code FROM platform.ledger_accounts x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id) = (t, e, company, a.disposal_account_id)));
   ELSIF kind = 'accounts' THEN
@@ -328,6 +584,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   ELSIF kind = 'put' THEN
     PERFORM north_star_internal.fixed_asset_require(company, 'assets_configure');
     IF s.version IS NULL THEN RAISE EXCEPTION 'fixedAsset.accountsNotSet'; END IF;
+    -- A journal line is shown only to a person who may read the journal, and
+    -- only a debit on a fixed-asset account (the only line the apply takes).
+    IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'fixedAsset.journalReadDenied'; END IF;
     SELECT l.amount, l.side, l.currency_code, x.entry_id, to_char(x.accounting_date, 'YYYY-MM-DD') AS day, acct.account_code, acct.kind_role_id
       INTO line FROM platform.ledger_entries x
       JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
@@ -335,13 +594,24 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
       WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
         AND x.entry_number::text = coalesce(north_star_internal.fixed_asset_arg(args, 'entryNumber'), '')
-        AND l.line_number::text = coalesce(north_star_internal.fixed_asset_arg(args, 'lineNumber'), '');
+        AND l.line_number::text = coalesce(north_star_internal.fixed_asset_arg(args, 'lineNumber'), '')
+        AND l.side = 'D' AND acct.kind_role_id = 'northstar.ledger:role.fixed_asset';
     IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.costLineRefused'; END IF;
+    PERFORM north_star_internal.fixed_asset_in_service_open(company, north_star_internal.fixed_asset_arg(args, 'inService'));
     RETURN jsonb_build_object('revision', revision, 'date', line.day, 'currency', line.currency_code,
       'cost', north_star_internal.fixed_asset_decimal(line.amount, line.currency_code), 'side', line.side,
       'accountCode', line.account_code, 'accountKind', line.kind_role_id,
       'residual', north_star_internal.fixed_asset_decimal(north_star_internal.fixed_asset_minor(
-        coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code), line.currency_code)); END IF;
+        coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code), line.currency_code));
+  ELSIF kind = 'withdraw' THEN
+    PERFORM north_star_internal.fixed_asset_require(company, 'assets_configure');
+    asset := north_star_internal.fixed_asset_by_number(company, north_star_internal.fixed_asset_arg(args, 'assetNumber'));
+    SELECT * INTO a FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id) = (t, e, company, asset);
+    PERFORM north_star_internal.fixed_asset_withdrawable(a);
+    RETURN jsonb_build_object('revision', revision, 'assetNumber', args->>'assetNumber', 'currency', a.currency_code,
+      'description', (SELECT n.description FROM platform.fixed_asset_numbers n WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_id) = (t, e, company, asset)),
+      'cost', north_star_internal.fixed_asset_decimal(a.cost, a.currency_code), 'inService', to_char(a.in_service, 'YYYY-MM-DD'),
+      'lifeMonths', a.life_months); END IF;
   RAISE EXCEPTION 'ledger.invalidOperation'; END $$;
 
 -- 1. The company's accounts: input arguments {accumulatedAccountCode,
@@ -375,35 +645,49 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'old', prior.version::text, 'new', next_version::text))); END $$;
 
 -- 2. Put a posted cost line in service: arguments {description, entryNumber,
--- lineNumber, inService, lifeMonths, residual, entityId?, recordId?}. The cost
--- line is named by the entry number the journal shows; the residual is a
--- decimal in its currency. An asset that is not an owner-built record is its
--- own record (entity northstar.ledger:source.fixed_asset, record = asset).
+-- lineNumber, inService, lifeMonths, residual}. The cost line is named by the
+-- entry number the journal shows; the residual is a decimal in its currency.
+-- The asset is its own record (entity northstar.ledger:source.fixed_asset,
+-- record = asset) until an owner-built record can be declared its source
+-- (owner ruling B: a later packet adds that with its checks). The in-service
+-- month must be open (ruling E). Or, with {withdrawAssetNumber} and nothing
+-- else, take back an asset put in service by mistake (ruling C): nothing is
+-- posted or deleted; the asset is marked withdrawn under its row lock.
 CREATE FUNCTION platform.ledger_apply_fixed_asset_register(grant_key uuid, released uuid, expected_fence bigint,
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   h record; args jsonb := input->'arguments'; s platform.fixed_asset_account_settings; entry uuid; currency text;
-  asset uuid := gen_random_uuid(); number integer; entity text; record_key text; BEGIN
+  asset uuid := gen_random_uuid(); number integer; a platform.fixed_assets; BEGIN
   SELECT * INTO h FROM north_star_internal.fixed_asset_apply_head(grant_key, 'northstar.ledger:capability.ledger_fixed_asset_register',
     'assets_configure', released, expected_fence, operation, request_key, channel, policy_version, input,
-    ARRAY['description','entryNumber','lineNumber','inService','lifeMonths','residual','entityId','recordId']);
+    ARRAY['description','entryNumber','lineNumber','inService','lifeMonths','residual','withdrawAssetNumber']);
+  IF north_star_internal.fixed_asset_arg(args, 'withdrawAssetNumber') IS NOT NULL THEN
+    IF EXISTS (SELECT FROM jsonb_each_text(args) x WHERE x.key <> 'withdrawAssetNumber' AND nullif(btrim(x.value), '') IS NOT NULL) THEN
+      RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+    asset := north_star_internal.fixed_asset_by_number(h.company, north_star_internal.fixed_asset_arg(args, 'withdrawAssetNumber'));
+    SELECT * INTO a FROM platform.fixed_assets x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id) = (t, e, h.company, asset) FOR UPDATE;
+    PERFORM north_star_internal.fixed_asset_withdrawable(a);
+    UPDATE platform.fixed_assets SET withdrawn_at = clock_timestamp(), withdrawn_by = north_star_internal.fixed_asset_principal(),
+        withdrawal_invocation_id = h.invocation
+      WHERE (tenant_id, environment_id, company_id, asset_id) = (t, e, h.company, asset) AND withdrawn_at IS NULL;
+    RETURN jsonb_build_object('invocationId', h.invocation, 'policyVersion', 'northstar.current-policy/' || h.locked,
+      'revision', h.stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'fixedAssetWithdrawal',
+        'old', args->>'withdrawAssetNumber', 'new', NULL))); END IF;
   s := north_star_internal.fixed_asset_settings(h.company);
   IF s.version IS NULL THEN RAISE EXCEPTION 'fixedAsset.accountsNotSet'; END IF;
   IF north_star_internal.fixed_asset_arg(args, 'description') IS NULL
      OR coalesce(north_star_internal.fixed_asset_arg(args, 'lifeMonths'), '') !~ '^[1-9][0-9]{0,3}$'
-     OR coalesce(north_star_internal.fixed_asset_arg(args, 'lineNumber'), '') !~ '^[1-9][0-9]{0,8}$'
-     OR (north_star_internal.fixed_asset_arg(args, 'entityId') IS NULL) <> (north_star_internal.fixed_asset_arg(args, 'recordId') IS NULL)
-     OR coalesce(north_star_internal.fixed_asset_arg(args, 'recordId'), asset::text) !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+     OR coalesce(north_star_internal.fixed_asset_arg(args, 'lineNumber'), '') !~ '^[1-9][0-9]{0,8}$' THEN
     RAISE EXCEPTION 'fixedAsset.invalidTerms'; END IF;
+  PERFORM north_star_internal.fixed_asset_in_service_open(h.company, north_star_internal.fixed_asset_arg(args, 'inService'));
   SELECT x.entry_id, x.currency_code INTO entry, currency FROM platform.ledger_entries x
     WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, h.company)
       AND x.entry_number::text = coalesce(north_star_internal.fixed_asset_arg(args, 'entryNumber'), '');
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.costLineRefused'; END IF;
-  entity := coalesce(north_star_internal.fixed_asset_arg(args, 'entityId'), 'northstar.ledger:source.fixed_asset');
-  record_key := coalesce(north_star_internal.fixed_asset_arg(args, 'recordId'), asset::text);
-  PERFORM platform.fixed_asset_register(h.company, asset, jsonb_build_object('entityId', entity, 'recordId', record_key,
-    'sourceEntryId', entry, 'sourceLineNumber', (args->>'lineNumber')::integer,
+  PERFORM platform.fixed_asset_register(h.company, asset, jsonb_build_object('entityId', 'northstar.ledger:source.fixed_asset',
+    'recordId', asset::text, 'sourceEntryId', entry, 'sourceLineNumber', (args->>'lineNumber')::integer,
     'residual', north_star_internal.fixed_asset_minor(coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), currency)::text,
     'inService', north_star_internal.fixed_asset_arg(args, 'inService'), 'lifeMonths', (args->>'lifeMonths')::integer,
     'method', 'straightLine', 'accumulatedAccountId', s.accumulated_account_id, 'expenseAccountId', s.expense_account_id,
@@ -452,44 +736,94 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         'old', reversed->>'amount', 'new', NULL))); END IF;
   IF (plan->>'due')::integer = 0 THEN RAISE EXCEPTION 'fixedAsset.nothingDue'; END IF;
   INSERT INTO platform.fixed_asset_runs (tenant_id, environment_id, company_id, run_id, month, confirmed_digest, principal_id,
-      invocation_id, confirmed_at)
-    VALUES (t, e, h.company, run, month, plan->>'digest', north_star_internal.fixed_asset_principal(), h.invocation, clock_timestamp());
-  INSERT INTO platform.fixed_asset_run_lines (tenant_id, environment_id, company_id, run_id, asset_id, period_index, amount)
-    SELECT t, e, h.company, run, (r->>'assetId')::uuid, (r->>'periodIndex')::integer, (r->>'amount')::bigint
+      invocation_id, confirmed_at, release_id, fence)
+    VALUES (t, e, h.company, run, month, plan->>'digest', north_star_internal.fixed_asset_principal(), h.invocation, clock_timestamp(),
+      released, expected_fence);
+  -- Each line names the generation it posts: the engine's next one for the
+  -- asset and period, read under the asset row locks held above.
+  INSERT INTO platform.fixed_asset_run_lines (tenant_id, environment_id, company_id, run_id, asset_id, period_index, generation, amount)
+    SELECT t, e, h.company, run, (r->>'assetId')::uuid, (r->>'periodIndex')::integer,
+        (SELECT coalesce(max(d.generation), 0) + 1 FROM platform.fixed_asset_depreciations d
+          WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id, d.period_index)
+            = (t, e, h.company, (r->>'assetId')::uuid, (r->>'periodIndex')::integer)),
+        (r->>'amount')::bigint
       FROM jsonb_array_elements(plan->'rows') r WHERE r->>'status' = 'due';
   RETURN jsonb_build_object('invocationId', h.invocation, 'policyVersion', 'northstar.current-policy/' || h.locked,
     'revision', h.stored, 'changes', jsonb_build_array(jsonb_build_object('fact', 'fixedAssetRun',
       'old', NULL, 'new', run::text))); END $$;
 
--- The lines of a run not yet posted, for the person who confirmed it.
+-- The lines of a run not yet posted (fixed_asset_open_lines), for the person
+-- who confirmed it. A line whose generation was posted, and perhaps reversed
+-- since, is spent: a replay of the confirmation after a reversal lists
+-- nothing and posts nothing.
 CREATE FUNCTION platform.fixed_asset_run_pending(company uuid, run uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); r platform.fixed_asset_runs; BEGIN
   SELECT * INTO r FROM platform.fixed_asset_runs x WHERE (x.tenant_id, x.environment_id, x.company_id, x.run_id) = (t, e, company, run);
   IF NOT FOUND OR r.principal_id IS DISTINCT FROM north_star_internal.fixed_asset_principal() THEN
     RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;
-  RETURN (SELECT coalesce(jsonb_agg(l.asset_id ORDER BY l.asset_id), '[]') FROM platform.fixed_asset_run_lines l
-    WHERE (l.tenant_id, l.environment_id, l.company_id, l.run_id) = (t, e, company, run)
-      AND NOT EXISTS (SELECT FROM platform.fixed_asset_depreciations d
-        WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id, d.period_index) = (t, e, company, l.asset_id, l.period_index)
-          AND d.reversed_at IS NULL)); END $$;
+  RETURN (SELECT coalesce(jsonb_agg(o.asset_id ORDER BY o.asset_id), '[]')
+    FROM north_star_internal.fixed_asset_open_lines(company) o WHERE o.run_id = run); END $$;
 
 -- Post one confirmed line of a run, in its own transaction, by the person who
--- confirmed the run: the engine's depreciation of that asset for the run's
--- month at the confirmed amount (it refuses previewChanged on any other, and
--- returns the live posting instead of a second one).
+-- confirmed the run, while the company is live and the release the
+-- confirmation held is still active: the engine's depreciation of that asset
+-- for the run's month at the confirmed amount (it refuses previewChanged on
+-- any other) and only as the generation the line names. A live posting of
+-- that generation is returned (a replay); any other next generation (the
+-- month was posted and reversed since) refuses reviewChanged, so a stale
+-- confirmation never re-posts a corrected month.
 CREATE FUNCTION platform.fixed_asset_run_post(company uuid, run uuid, asset uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  r platform.fixed_asset_runs; l platform.fixed_asset_run_lines; BEGIN
+  r platform.fixed_asset_runs; l platform.fixed_asset_run_lines; d platform.fixed_asset_depreciations; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   SELECT * INTO r FROM platform.fixed_asset_runs x WHERE (x.tenant_id, x.environment_id, x.company_id, x.run_id) = (t, e, company, run);
   IF NOT FOUND OR r.principal_id IS DISTINCT FROM north_star_internal.fixed_asset_principal() THEN
     RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;
+  IF north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  PERFORM FROM platform.active_release_pointers p
+    WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, r.release_id, r.fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
   SELECT * INTO l FROM platform.fixed_asset_run_lines x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.run_id, x.asset_id) = (t, e, company, run, asset);
   IF NOT FOUND THEN RAISE EXCEPTION 'fixedAsset.runUnavailable'; END IF;
+  PERFORM FROM platform.fixed_assets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id) = (t, e, company, asset) FOR UPDATE;
+  SELECT * INTO d FROM platform.fixed_asset_depreciations x
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id, x.period_index, x.generation) = (t, e, company, asset, l.period_index, l.generation);
+  IF FOUND AND d.reversed_at IS NULL THEN
+    RETURN jsonb_build_object('assetId', asset, 'periodIndex', d.period_index, 'amount', d.amount::text, 'entryId', d.entry_id,
+      'replayed', true, 'runId', run); END IF;
+  IF (SELECT coalesce(max(x.generation), 0) + 1 FROM platform.fixed_asset_depreciations x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.asset_id, x.period_index) = (t, e, company, asset, l.period_index))
+     IS DISTINCT FROM l.generation THEN RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;
   RETURN platform.fixed_asset_depreciate(company, asset, r.month, l.amount) || jsonb_build_object('runId', run); END $$;
+
+-- Owner ruling D: Close (any move of closed-through forward) refuses while a
+-- confirmed depreciation run of a month it would close has lines not posted,
+-- and names the run (ledger_recognition_close_guard's shape, 0198). Reopen
+-- and books start are untouched.
+CREATE FUNCTION north_star_internal.fixed_asset_close_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE hit record; BEGIN
+  IF NEW.closed_through IS NOT NULL AND (OLD.closed_through IS NULL OR NEW.closed_through > OLD.closed_through) THEN
+    SELECT r.run_id, r.month, r.confirmed_at, count(*) AS lines INTO hit
+      FROM platform.fixed_asset_runs r
+      JOIN platform.fixed_asset_run_lines l USING (tenant_id, environment_id, company_id, run_id)
+      JOIN platform.fixed_assets a USING (tenant_id, environment_id, company_id, asset_id)
+      WHERE (r.tenant_id, r.environment_id, r.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
+        AND (north_star_internal.fixed_asset_month(r.month) + interval '1 month' - interval '1 day')::date <= NEW.closed_through
+        AND a.disposed_on IS NULL AND a.withdrawn_at IS NULL
+        AND NOT EXISTS (SELECT FROM platform.fixed_asset_depreciations d
+          WHERE (d.tenant_id, d.environment_id, d.company_id, d.asset_id, d.period_index, d.generation)
+            = (l.tenant_id, l.environment_id, l.company_id, l.asset_id, l.period_index, l.generation))
+      GROUP BY r.run_id, r.month, r.confirmed_at ORDER BY r.month, r.confirmed_at, r.run_id LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'ledger.closeDepreciationUnfinished: the depreciation run % of % confirmed % has % assets not posted; review and confirm Depreciate fixed assets for % first',
+        hit.run_id, hit.month, to_char(hit.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), hit.lines, hit.month; END IF; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER fixed_asset_close_guard BEFORE UPDATE OF closed_through ON platform.ledger_companies
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.fixed_asset_close_guard();
 
 -- 4. Dispose: arguments {assetNumber, date, proceeds, proceedsAccountCode,
 -- expectedGain}; decimals in the asset's currency, the gain as the review
@@ -518,6 +852,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'old', NULL, 'new', disposed->>'entryId'))); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.fixed_asset_gateway_frozen(),
+  north_star_internal.fixed_asset_withdrawn_guard(),
+  north_star_internal.fixed_asset_close_guard(),
+  north_star_internal.fixed_asset_open_lines(uuid),
+  north_star_internal.fixed_asset_first_open_month(uuid),
+  north_star_internal.fixed_asset_in_service_open(uuid,text),
+  north_star_internal.fixed_asset_withdrawable(platform.fixed_assets),
   north_star_internal.fixed_asset_apply_head(uuid,text,text,uuid,bigint,text,uuid,text,text,jsonb,text[]),
   north_star_internal.fixed_asset_arg(jsonb,text),
   north_star_internal.fixed_asset_minor(text,text),

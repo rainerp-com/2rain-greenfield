@@ -17,7 +17,14 @@ import { withEphemeralPostgres } from '../helpers/postgres.js';
 // the review showed, and the ledger ties to the cent. Each act consumes the
 // person's single-use grant and leaves one SUCCEEDED trust invocation: the
 // audit row. The fixed-asset permissions are explicit-only: no "all" role
-// holds them, so the test names them on a role for the demo manager.
+// holds them, so the test names them on a role for the demo manager (and
+// never relies on how the demo manager is set up otherwise: owner ruling F).
+// Then, on company B: an asset put in service by mistake is withdrawn and its
+// line put in service again; a run line refused, posted by nobody else and
+// finished by a replay; an unexpected error on one line that stops no other;
+// a run left unfinished as a stopped process leaves it, shown on the review,
+// stopping Close and finished by a new run; and the engine's own refusal of
+// a run line at another amount (owner rulings C, D, E and G).
 
 const NS = 'northstar.app:';
 const op = (step: string) => `${NS}operation.bookkeeping_fixed_asset_${step}`;
@@ -91,6 +98,17 @@ test(
                 )
               ).rows[0]!.revision,
             );
+          const member = async (roleKey: string) =>
+            (
+              await pool.query<{ principal: string }>(
+                `SELECT m.principal_id::text AS principal FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                 WHERE (m.tenant_id, m.environment_id) = ($1,$2) AND r.role_key = $3
+                   AND m.revoked_at IS NULL AND r.revoked_at IS NULL LIMIT 1`,
+                [tenant, environment, roleKey],
+              )
+            ).rows[0]!.principal;
+          const buyer = await member('local-demo-full-release');
           const settled = (pending: Promise<{ outcome: string }>) =>
             pending.then(
               (result) => result.outcome,
@@ -104,6 +122,7 @@ test(
             options: {
               actor?: 'buyer' | 'manager';
               idempotencyKey?: string;
+              revision?: number;
             } = {},
           ) =>
             settled(
@@ -111,10 +130,16 @@ test(
                 local,
                 {
                   recordId: company,
-                  expectedRevision: await revisionOf(company),
+                  expectedRevision:
+                    options.revision ?? (await revisionOf(company)),
                   arguments: args,
                 },
-                options,
+                {
+                  ...(options.actor && { actor: options.actor }),
+                  ...(options.idempotencyKey && {
+                    idempotencyKey: options.idempotencyKey,
+                  }),
+                },
               ),
             );
           const count = async (sql: string, params: unknown[]) =>
@@ -147,28 +172,77 @@ test(
                WHERE (l.tenant_id,l.environment_id,l.company_id,a.account_code)=($1,$2,$3,$4)`,
               [tenant, environment, company, code],
             );
-          /** A read as the runtime role with the manager as principal. */
-          const review = async (
-            company: string,
-            kind: string,
-            args: Record<string, string>,
+          /** One statement as the runtime role with `principal` signed in. */
+          const asRuntime = async (
+            principal: string,
+            sql: string,
+            params: unknown[],
           ) => {
             const client = await runtime.connect();
             try {
               await client.query(
                 "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
-                [tenant, environment, manager],
+                [tenant, environment, principal],
               );
               return (
-                await client.query<{ r: Record<string, unknown> }>(
-                  'SELECT platform.fixed_asset_review($1,$2,$3,$4,$5) AS r',
-                  [company, pin.release, pin.fence, kind, JSON.stringify(args)],
-                )
-              ).rows[0]!.r;
+                await client.query<{ r: Record<string, unknown> }>(sql, params)
+              ).rows[0]?.r;
             } finally {
               client.release();
             }
           };
+          /** A refusal's message, or 'succeeded'. */
+          const refusal = (pending: Promise<unknown>) =>
+            pending.then(
+              () => 'succeeded',
+              (error: unknown) => String((error as Error).message),
+            );
+          /** A review read as the manager. */
+          const review = async (
+            company: string,
+            kind: string,
+            args: Record<string, string>,
+          ) =>
+            (await asRuntime(
+              manager,
+              'SELECT platform.fixed_asset_review($1,$2,$3,$4,$5) AS r',
+              [company, pin.release, pin.fence, kind, JSON.stringify(args)],
+            ))!;
+          const runIds = async (company: string) =>
+            new Set(
+              (
+                await pool.query<{ id: string }>(
+                  'SELECT run_id::text AS id FROM platform.fixed_asset_runs WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                  [tenant, environment, company],
+                )
+              ).rows.map((r) => r.id),
+            );
+          /** The run confirmed since `before` (exactly one). */
+          const newRun = async (company: string, before: Set<string>) => {
+            const fresh = [...(await runIds(company))].filter(
+              (id) => !before.has(id),
+            );
+            assert.equal(fresh.length, 1, 'expected one new run');
+            return fresh[0]!;
+          };
+          const assetIdOf = async (company: string, number: number) =>
+            (
+              await pool.query<{ id: string }>(
+                'SELECT asset_id::text AS id FROM platform.fixed_asset_numbers WHERE (tenant_id,environment_id,company_id,asset_number)=($1,$2,$3,$4)',
+                [tenant, environment, company, number],
+              )
+            ).rows[0]!.id;
+          /** Lines of confirmed runs of `company` still to post. */
+          const openLines = (company: string) =>
+            count(
+              `SELECT count(*) AS n FROM platform.fixed_asset_run_lines l
+               JOIN platform.fixed_assets a USING (tenant_id,environment_id,company_id,asset_id)
+               WHERE (l.tenant_id,l.environment_id,l.company_id)=($1,$2,$3) AND a.disposed_on IS NULL AND a.withdrawn_at IS NULL
+                 AND NOT EXISTS (SELECT FROM platform.fixed_asset_depreciations d
+                   WHERE (d.tenant_id,d.environment_id,d.company_id,d.asset_id,d.period_index,d.generation)
+                       = (l.tenant_id,l.environment_id,l.company_id,l.asset_id,l.period_index,l.generation))`,
+              [tenant, environment, company],
+            );
           const digestOf = async (company: string, month: string) =>
             String((await review(company, 'run', { month })).digest);
 
@@ -229,7 +303,8 @@ test(
                 [tenant, environment, id, code],
               )
             ).rows[0]!.id;
-          const purchase = await (async () => {
+          /** A cash purchase on 1500 dated 2026-08-15; its entry number. */
+          const buy = async (id: string, amounts: number[]) => {
             const client = await pool.connect();
             try {
               await client.query(
@@ -237,28 +312,24 @@ test(
                 [tenant, environment],
               );
               await client.query('BEGIN');
-              const id = (
+              const asset = await accountOf(id, '1500');
+              const entry = (
                 await client.query<{ id: string }>(
                   "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL) AS id",
                   [
                     pin.release,
-                    a,
+                    id,
                     JSON.stringify({ civil: '2026-08-15' }),
                     JSON.stringify([
-                      {
-                        accountId: await accountOf(a, '1500'),
+                      ...amounts.map((amount) => ({
+                        accountId: asset,
                         side: 'D',
-                        amount: 100000,
-                      },
+                        amount,
+                      })),
                       {
-                        accountId: await accountOf(a, '1500'),
-                        side: 'D',
-                        amount: 120000,
-                      },
-                      {
-                        accountId: await accountOf(a, '1000'),
+                        accountId: await accountOf(id, '1000'),
                         side: 'C',
-                        amount: 220000,
+                        amount: amounts.reduce((x, y) => x + y, 0),
                       },
                     ]),
                     JSON.stringify({
@@ -272,34 +343,35 @@ test(
               return (
                 await pool.query<{ n: string }>(
                   'SELECT entry_number::text AS n FROM platform.ledger_entries WHERE entry_id=$1',
-                  [id],
+                  [entry],
                 )
               ).rows[0]!.n;
             } finally {
               client.release();
             }
-          })();
+          };
+          const purchase = await buy(a, [100000, 120000]);
 
           await t.test(
             'no role holds a fixed-asset permission without naming it',
             async () => {
-              // The demo manager and the full role are refused before any
-              // permission is named.
-              for (const actor of ['manager', 'buyer'] as const)
-                assert.match(
-                  await task(
-                    'bookkeeping_fixed_asset_accounts',
-                    a,
-                    {
-                      accumulatedAccountCode: '1590',
-                      expenseAccountCode: '6100',
-                      disposalAccountCode: '6900',
-                    },
-                    { actor },
-                  ),
-                  /current policy denied operation/u,
-                  `the ${actor} chose fixed asset accounts without the permission`,
-                );
+              // The full role is refused before any permission is named. (The
+              // demo manager is not asked: how it is set up is not this
+              // test's rule, owner ruling F.)
+              assert.match(
+                await task(
+                  'bookkeeping_fixed_asset_accounts',
+                  a,
+                  {
+                    accumulatedAccountCode: '1590',
+                    expenseAccountCode: '6100',
+                    disposalAccountCode: '6900',
+                  },
+                  { actor: 'buyer' },
+                ),
+                /current policy denied operation/u,
+                'the full role chose fixed asset accounts without the permission',
+              );
               // The published-role rule: "all" (the shipped Admin) holds none
               // of the three app permissions and no fixed-asset engine grant;
               // a role naming them holds both.
@@ -429,8 +501,6 @@ test(
                   inService: '2026-09-01',
                   lifeMonths: '12',
                   residual: '100.00',
-                  entityId: null,
-                  recordId: null,
                 }),
                 'succeeded',
               );
@@ -622,7 +692,7 @@ test(
               const text = decoded(reviewed.html);
               assert.ok(
                 text.includes(
-                  'Depreciation for 2026-11: #1 Machine: 75.00 CAD posts; #2 Lathe: 200.00 CAD posts',
+                  'Depreciation for 2026-11: #1 Machine: 75.00 CAD posts (debit 6100, credit 1590); #2 Lathe: 200.00 CAD posts (debit 6100, credit 1590)',
                 ),
                 'the review did not show every asset and amount',
               );
@@ -646,16 +716,68 @@ test(
             'a month is corrected by its exact reversal and posted again',
             async () => {
               const before = await entries(a);
-              assert.equal(
-                await task('bookkeeping_fixed_asset_run', a, {
+              const reverse = async () =>
+                task('bookkeeping_fixed_asset_run', a, {
                   month: '2026-11',
                   digest: await digestOf(a, '2026-11'),
                   reverseAssetNumber: '1',
+                });
+              assert.equal(await reverse(), 'succeeded');
+              assert.equal(await entries(a), before + 1);
+              assert.equal(await balance(a, '6100'), 7500 * 2 + 20000 * 2);
+              // Posted again by a confirmation with its own key.
+              const key = randomUUID();
+              const revision = await revisionOf(a);
+              const runsBefore = await runIds(a);
+              const repost = {
+                month: '2026-11',
+                digest: await digestOf(a, '2026-11'),
+              };
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', a, repost, {
+                  idempotencyKey: key,
+                  revision,
                 }),
                 'succeeded',
               );
-              assert.equal(await entries(a), before + 1);
+              const run = await newRun(a, runsBefore);
+              assert.equal(await entries(a), before + 2);
+              // Reversed again; then that confirmation is replayed (an API
+              // retry, a page retry). It posts nothing: its line was spent.
+              assert.equal(await reverse(), 'succeeded');
+              assert.equal(await entries(a), before + 3);
+              const replayed = await task(
+                'bookkeeping_fixed_asset_run',
+                a,
+                repost,
+                { idempotencyKey: key, revision },
+              );
+              assert.equal(
+                replayed,
+                'succeeded',
+                'a replay after a reversal was not quiet: ' + replayed,
+              );
+              assert.equal(
+                await entries(a),
+                before + 3,
+                'a replayed confirmation re-posted a reversed month',
+              );
+              // Its line, posted straight through the run, refuses.
+              const direct = await refusal(
+                asRuntime(
+                  manager,
+                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
+                  [a, run, await assetIdOf(a, 1)],
+                ),
+              );
+              assert.match(
+                direct,
+                /fixedAsset\.reviewChanged/u,
+                'a spent run line re-posted a reversed month: ' + direct,
+              );
+              assert.equal(await entries(a), before + 3);
               assert.equal(await balance(a, '6100'), 7500 * 2 + 20000 * 2);
+              // A new review and confirmation posts it again.
               assert.equal(
                 await task('bookkeeping_fixed_asset_run', a, {
                   month: '2026-11',
@@ -663,7 +785,7 @@ test(
                 }),
                 'succeeded',
               );
-              assert.equal(await entries(a), before + 2);
+              assert.equal(await entries(a), before + 4);
               assert.equal(await balance(a, '6100'), 7500 * 3 + 20000 * 2);
             },
           );
@@ -675,8 +797,23 @@ test(
                 assetNumber: '1',
                 date: '2026-12-05',
                 proceeds: '700.00',
+                proceedsAccountCode: '1000',
               });
               assert.equal(seen.gain, '-75.00');
+              assert.equal(seen.proceedsCode, '1000');
+              // The review applies the engine's order rules: a disposal in
+              // October, with October and November posted, is named.
+              assert.match(
+                await refusal(
+                  review(a, 'dispose', {
+                    assetNumber: '1',
+                    date: '2026-10-05',
+                    proceeds: '700.00',
+                    proceedsAccountCode: '1000',
+                  }),
+                ),
+                /fixedAsset\.laterPeriodPosted/u,
+              );
               assert.match(
                 await task('bookkeeping_fixed_asset_dispose', a, {
                   assetNumber: '1',
@@ -766,6 +903,492 @@ test(
                 /ledger\.closedBooks/u,
               );
               assert.equal(await entries(a), before);
+            },
+          );
+
+          // Company B: its own purchase of three machines, and a second
+          // expense account so its assets can differ in where they post.
+          const putAccount = (
+            code: string,
+            active: 'yes' | 'no',
+            prior: '' | 'yes' | 'no',
+          ) =>
+            task('bookkeeping_account_put', b, {
+              code,
+              kind: 'expense',
+              label: `Account ${code}`,
+              active,
+              expectedLabel: prior === '' ? '' : `Account ${code}`,
+              expectedActive: prior,
+            });
+          assert.equal(await putAccount('6150', 'yes', ''), 'succeeded');
+          const bought = await buy(b, [60000, 120000, 30000]);
+          const putInService = (
+            line: string,
+            extra: Record<string, string> = {},
+          ) =>
+            task('bookkeeping_fixed_asset_register', b, {
+              description: `Machine ${line}`,
+              entryNumber: bought,
+              lineNumber: line,
+              inService: '2026-09-01',
+              lifeMonths: '12',
+              residual: '',
+              ...extra,
+            });
+          /** Close company B's books through `date` on its company page. */
+          const close = (date: string, expectedPrior = '') =>
+            task('bookkeeping_books_close', b, {
+              date,
+              expectedPrior,
+              span: 'period',
+              acknowledged: '',
+            });
+
+          await t.test(
+            'an asset put in service by mistake is withdrawn, keeping its history',
+            async () => {
+              // Three months of life typed instead of twelve.
+              assert.equal(
+                await putInService('1', { lifeMonths: '3' }),
+                'succeeded',
+              );
+              assert.match(
+                await putInService('1'),
+                /fixedAsset\.costLineRegistered/u,
+              );
+              // A withdrawal names only the asset.
+              assert.match(
+                await task('bookkeeping_fixed_asset_register', b, {
+                  description: 'Machine 1',
+                  withdrawAssetNumber: '1',
+                }),
+                /fixedAsset\.invalidTerms/u,
+              );
+              const seen = await review(b, 'withdraw', { assetNumber: '1' });
+              assert.equal(seen.cost, '600.00');
+              const before = await entries(b);
+              assert.equal(
+                await task('bookkeeping_fixed_asset_register', b, {
+                  withdrawAssetNumber: '1',
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before, 'a withdrawal posted');
+              assert.match(
+                await task('bookkeeping_fixed_asset_register', b, {
+                  withdrawAssetNumber: '1',
+                }),
+                /fixedAsset\.withdrawn/u,
+              );
+              // The engine never depreciates it, even when asked directly.
+              const direct = await refusal(
+                asRuntime(
+                  manager,
+                  'SELECT platform.fixed_asset_depreciate($1,$2,$3,$4) AS r',
+                  [b, await assetIdOf(b, 1), '2026-09', 20000],
+                ),
+              );
+              assert.match(
+                direct,
+                /fixedAsset\.withdrawn/u,
+                'a withdrawn asset was depreciated: ' + direct,
+              );
+              assert.equal(await entries(b), before);
+              // Its line goes in service again, correctly, as number 2.
+              assert.equal(await putInService('1'), 'succeeded');
+              const register = (await review(b, 'register', {}))
+                .register as Record<string, unknown>[];
+              assert.deepEqual(
+                register.map((r) => [r.assetNumber, r.costShown, r.status]),
+                [
+                  [1, '600.00', 'withdrawn'],
+                  [2, '600.00', 'in service'],
+                ],
+              );
+              const plan = await review(b, 'run', { month: '2026-09' });
+              assert.deepEqual(
+                (plan.rows as Record<string, unknown>[]).map(
+                  (r) => r.assetNumber,
+                ),
+                [2],
+                'a withdrawn asset is in the run',
+              );
+              // Three more audit rows: the mistake, its withdrawal, the fix.
+              assert.equal(await audited(op('register')), 2 + 3);
+            },
+          );
+
+          await t.test(
+            'a refused run line is named, nobody else posts it, Close waits and a replay finishes it',
+            async () => {
+              // Asset 3 posts to 6150, which is then made inactive: the run
+              // confirms (the review does not read accounts) and that line is
+              // refused by the engine; the other line posts.
+              assert.equal(
+                await task('bookkeeping_fixed_asset_accounts', b, {
+                  accumulatedAccountCode: '1595',
+                  expenseAccountCode: '6150',
+                  disposalAccountCode: '6900',
+                }),
+                'succeeded',
+              );
+              assert.equal(await putInService('2'), 'succeeded');
+              assert.equal(await putAccount('6150', 'no', 'yes'), 'succeeded');
+              const before = await entries(b);
+              const auditedBefore = await audited(op('run'));
+              const key = randomUUID();
+              const revision = await revisionOf(b);
+              const confirm = {
+                month: '2026-09',
+                digest: await digestOf(b, '2026-09'),
+              };
+              const runsBefore = await runIds(b);
+              const first = await task(
+                'bookkeeping_fixed_asset_run',
+                b,
+                confirm,
+                {
+                  idempotencyKey: key,
+                  revision,
+                },
+              );
+              assert.match(
+                first,
+                /fixedAsset\.runIncomplete: 1 of 2 not posted \(fixedAsset\.accountRefused/u,
+              );
+              const run = await newRun(b, runsBefore);
+              assert.equal(await entries(b), before + 1);
+              assert.equal(await balance(b, '6100'), 5000);
+              assert.equal(await balance(b, '6150'), 0);
+              assert.equal(await openLines(b), 1);
+              // The run review shows the unfinished run and how to finish it.
+              const plan = await review(b, 'run', { month: '2026-09' });
+              assert.deepEqual(
+                (plan.unfinished as Record<string, unknown>[]).map((u) => [
+                  u.runId,
+                  u.count,
+                  u.byViewer,
+                  u.assetNumbers,
+                ]),
+                [[run, 1, true, [3]]],
+              );
+              // Close of September refuses and names the run.
+              const closing = await close('2026-09-30');
+              assert.match(
+                closing,
+                new RegExp(
+                  `ledger\\.closeDepreciationUnfinished: the depreciation run ${run} of 2026-09`,
+                  'u',
+                ),
+                'September closed with a run not posted: ' + closing,
+              );
+              // Another person holding the permission cannot post or read it.
+              const other = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [tenant, environment, other, 'test-names-depreciate'],
+              );
+              for (const grant of [
+                [APP('depreciate'), NS + 'entity.legal_entity'],
+                [LEDGER('depreciate'), RESOURCE],
+              ])
+                await pool.query(
+                  'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+                  [tenant, environment, other, ...grant],
+                );
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES ($1,$2,gen_random_uuid(),$3,$4)',
+                [tenant, environment, buyer, other],
+              );
+              assert.equal(await putAccount('6150', 'yes', 'no'), 'succeeded');
+              const third = await assetIdOf(b, 3);
+              const stolen = await refusal(
+                asRuntime(
+                  buyer,
+                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
+                  [b, run, third],
+                ),
+              );
+              assert.match(
+                stolen,
+                /fixedAsset\.runUnavailable/u,
+                'another person posted the run: ' + stolen,
+              );
+              assert.equal(
+                await entries(b),
+                before + 1,
+                'another person posted the run',
+              );
+              assert.match(
+                await refusal(
+                  asRuntime(
+                    buyer,
+                    'SELECT platform.fixed_asset_run_pending($1,$2) AS r',
+                    [b, run],
+                  ),
+                ),
+                /fixedAsset\.runUnavailable/u,
+              );
+              // The replay of the same confirmation posts the rest, once.
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', b, confirm, {
+                  idempotencyKey: key,
+                  revision,
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before + 2);
+              assert.equal(await balance(b, '6150'), 10000);
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', b, confirm, {
+                  idempotencyKey: key,
+                  revision,
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before + 2);
+              assert.equal(await openLines(b), 0);
+              // One confirmation, one audit row, however many replays.
+              assert.equal(await audited(op('run')), auditedBefore + 1);
+              assert.equal(await close('2026-09-30'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'an in-service month that is closed is refused, naming the first open month',
+            async () => {
+              const seen = await refusal(
+                review(b, 'put', {
+                  entryNumber: bought,
+                  lineNumber: '3',
+                  inService: '2026-09-20',
+                }),
+              );
+              assert.match(seen, /fixedAsset\.inServiceClosed: 2026-10/u);
+              assert.match(
+                await putInService('3', { inService: '2026-09-20' }),
+                /fixedAsset\.inServiceClosed: 2026-10/u,
+                'an asset was put in service in a closed month',
+              );
+              assert.equal(
+                ((await review(b, 'register', {})).register as unknown[])
+                  .length,
+                3,
+              );
+            },
+          );
+
+          await t.test(
+            'an unexpected error on one run line is recorded and the other lines still post',
+            async () => {
+              // A fault on the first line (in posting order) of October.
+              const [first, second] = [
+                await assetIdOf(b, 2),
+                await assetIdOf(b, 3),
+              ].sort();
+              await pool.query(
+                `CREATE FUNCTION public.fixed_asset_test_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                   IF NEW.asset_id = '${first!}'::uuid THEN RAISE EXCEPTION 'connection lost (injected)'; END IF;
+                   RETURN NEW; END $$`,
+              );
+              await pool.query(
+                'CREATE TRIGGER fixed_asset_test_fault BEFORE INSERT ON platform.fixed_asset_depreciations FOR EACH ROW EXECUTE FUNCTION public.fixed_asset_test_fault()',
+              );
+              const before = await entries(b);
+              const key = randomUUID();
+              const revision = await revisionOf(b);
+              const confirm = {
+                month: '2026-10',
+                digest: await digestOf(b, '2026-10'),
+              };
+              let outcome: string;
+              try {
+                outcome = await task(
+                  'bookkeeping_fixed_asset_run',
+                  b,
+                  confirm,
+                  {
+                    idempotencyKey: key,
+                    revision,
+                  },
+                );
+              } finally {
+                await pool.query(
+                  'DROP TRIGGER fixed_asset_test_fault ON platform.fixed_asset_depreciations',
+                );
+                await pool.query(
+                  'DROP FUNCTION public.fixed_asset_test_fault()',
+                );
+              }
+              assert.notEqual(outcome, 'succeeded');
+              assert.equal(
+                await count(
+                  `SELECT count(*) AS n FROM platform.fixed_asset_depreciations
+                   WHERE (tenant_id,environment_id,company_id,asset_id,period_index)=($1,$2,$3,$4,2) AND reversed_at IS NULL`,
+                  [tenant, environment, b, second],
+                ),
+                1,
+                'the line after the failing one was not posted',
+              );
+              assert.equal(await entries(b), before + 1);
+              assert.equal(await openLines(b), 1);
+              const plan = await review(b, 'run', { month: '2026-10' });
+              assert.equal(
+                (plan.unfinished as Record<string, unknown>[])[0]!.count,
+                1,
+              );
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', b, confirm, {
+                  idempotencyKey: key,
+                  revision,
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before + 2);
+              assert.equal(await openLines(b), 0);
+            },
+          );
+
+          await t.test(
+            'a run a stopped process left unposted is shown, stops Close and is finished by a new run',
+            async () => {
+              // What a process that stops right after the confirmation
+              // commits leaves behind: the run and its lines, nothing posted.
+              const plan = await review(b, 'run', { month: '2026-11' });
+              const due = (plan.rows as Record<string, unknown>[]).filter(
+                (r) => r.status === 'due',
+              );
+              assert.equal(due.length, 2);
+              const stopped = randomUUID();
+              await pool.query(
+                `INSERT INTO platform.fixed_asset_runs(tenant_id,environment_id,company_id,run_id,month,confirmed_digest,principal_id,invocation_id,confirmed_at,release_id,fence)
+                 VALUES ($1,$2,$3,$4,'2026-11',$5,$6,gen_random_uuid(),clock_timestamp(),$7,$8)`,
+                [
+                  tenant,
+                  environment,
+                  b,
+                  stopped,
+                  plan.digest,
+                  manager,
+                  pin.release,
+                  pin.fence,
+                ],
+              );
+              for (const row of due)
+                await pool.query(
+                  `INSERT INTO platform.fixed_asset_run_lines(tenant_id,environment_id,company_id,run_id,asset_id,period_index,generation,amount)
+                   VALUES ($1,$2,$3,$4,$5,$6,1,$7)`,
+                  [
+                    tenant,
+                    environment,
+                    b,
+                    stopped,
+                    row.assetId,
+                    row.periodIndex,
+                    row.amount,
+                  ],
+                );
+              const shown = await review(b, 'run', { month: '2026-11' });
+              assert.deepEqual(
+                (shown.unfinished as Record<string, unknown>[]).map((u) => [
+                  u.runId,
+                  u.count,
+                ]),
+                [[stopped, 2]],
+              );
+              const closing = await close('2026-11-30', '2026-09-30');
+              assert.match(
+                closing,
+                new RegExp(
+                  `ledger\\.closeDepreciationUnfinished: the depreciation run ${stopped} of 2026-11`,
+                  'u',
+                ),
+                'November closed with a run not posted: ' + closing,
+              );
+              const before = await entries(b);
+              assert.equal(
+                await task('bookkeeping_fixed_asset_run', b, {
+                  month: '2026-11',
+                  digest: String(shown.digest),
+                }),
+                'succeeded',
+              );
+              assert.equal(await entries(b), before + 2);
+              assert.equal(await openLines(b), 0);
+              assert.equal(
+                await close('2026-11-30', '2026-09-30'),
+                'succeeded',
+              );
+            },
+          );
+
+          await t.test(
+            'the engine refuses a run line at any amount but the schedule, and a depreciated asset is not withdrawn',
+            async () => {
+              // A confirmation step that wrote a wrong amount: the engine
+              // refuses it at posting and nothing posts.
+              const plan = await review(b, 'run', { month: '2026-12' });
+              const row = (plan.rows as Record<string, unknown>[]).find(
+                (r) => r.assetNumber === 2,
+              )!;
+              assert.equal(row.status, 'due');
+              const doctored = randomUUID();
+              await pool.query(
+                `INSERT INTO platform.fixed_asset_runs(tenant_id,environment_id,company_id,run_id,month,confirmed_digest,principal_id,invocation_id,confirmed_at,release_id,fence)
+                 VALUES ($1,$2,$3,$4,'2026-12',$5,$6,gen_random_uuid(),clock_timestamp(),$7,$8)`,
+                [
+                  tenant,
+                  environment,
+                  b,
+                  doctored,
+                  plan.digest,
+                  manager,
+                  pin.release,
+                  pin.fence,
+                ],
+              );
+              await pool.query(
+                `INSERT INTO platform.fixed_asset_run_lines(tenant_id,environment_id,company_id,run_id,asset_id,period_index,generation,amount)
+                 VALUES ($1,$2,$3,$4,$5,$6,1,$7)`,
+                [
+                  tenant,
+                  environment,
+                  b,
+                  doctored,
+                  row.assetId,
+                  row.periodIndex,
+                  Number(row.amount) + 1,
+                ],
+              );
+              const before = await entries(b);
+              const posted = await refusal(
+                asRuntime(
+                  manager,
+                  'SELECT platform.fixed_asset_run_post($1,$2,$3) AS r',
+                  [b, doctored, row.assetId],
+                ),
+              );
+              assert.match(
+                posted,
+                /fixedAsset\.previewChanged/u,
+                'a run line posted an amount the schedule does not hold: ' +
+                  posted,
+              );
+              assert.equal(await entries(b), before);
+              // An asset with depreciation posted is not taken back.
+              const withdrawn = await task(
+                'bookkeeping_fixed_asset_register',
+                b,
+                {
+                  withdrawAssetNumber: '2',
+                },
+              );
+              assert.match(
+                withdrawn,
+                /fixedAsset\.depreciationLive/u,
+                'an asset with depreciation posted was withdrawn: ' + withdrawn,
+              );
             },
           );
         } finally {
