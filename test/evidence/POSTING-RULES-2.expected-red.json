@@ -34,7 +34,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
-          "expected": "the linked\\-step check admitted a step on forfeit \\(rule first\\)"
+          "expected": "the linked-step check admitted a step on forfeit \\(rule first\\)"
         }
       ]
     },
@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/posted-freeze.test.ts",
           "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
-          "expected": "POSTED\\-FREEZE\\-1 M\\-b: a revised calculation showed two versions on an issued line"
+          "expected": "POSTED-FREEZE-1 M-b: a revised calculation showed two versions on an issued line"
         }
       ]
     }
