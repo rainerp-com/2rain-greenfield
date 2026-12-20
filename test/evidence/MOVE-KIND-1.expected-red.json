@@ -221,6 +221,11 @@
           "file": "test/unit/move-kind.test.ts",
           "name": "the owner’s tick, never the label, stores the meaning on an added action too",
           "expected": "Void has no stored meaning"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "Customize: the box on a new move, the form for existing moves, and the suggestion",
+          "expected": "html.includes\\(MOVE_KIND_SENTENCES.suggest\\('Withdraw'\\)\\)"
         }
       ]
     }
