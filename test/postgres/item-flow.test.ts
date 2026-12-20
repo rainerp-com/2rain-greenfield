@@ -22,6 +22,7 @@
  * A repair order and a transfer in are test cases only (rule 17).
  */
 import assert from 'node:assert/strict';
+import { visibleText } from '../helpers/visible-text.js';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
@@ -75,7 +76,7 @@ async function listPage(
         ...match[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((cell) => [cell[1]!, visibleText(cell[2]!).trim()]),
     ),
   }));
   return { status: response.status, html, rows };

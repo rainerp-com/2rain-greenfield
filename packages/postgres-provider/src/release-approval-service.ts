@@ -129,6 +129,8 @@ interface PreparationRow {
 
 interface ApprovalRow {
   activation_attempt_id: MintedUuid;
+  /** SOLE-OWNER-APPROVAL-1: set only by the database's own-approval trigger. */
+  staff_own_approval?: unknown;
   approval_contract_version: typeof APPROVAL_CONTRACT_VERSION;
   approval_id: MintedUuid;
   authority_policy_version: string;
@@ -220,6 +222,12 @@ export class PostgresReleaseApprovalService {
       readonly staffProofId?: MintedUuid;
       readonly customizationUpgradeId?: MintedUuid;
       readonly recoveryOfAttemptId?: MintedUuid;
+      /**
+       * SOLE-OWNER-APPROVAL-1: the staff proof's verified terms say the maker
+       * approves their own design as the sole owner. The database's
+       * `zzz_staff_own_approval` trigger decides; this only lets the row reach it.
+       */
+      readonly ownApproval?: true;
     },
   ): Promise<CreatedReleaseApproval> {
     validateCommandIdentity(context, command);
@@ -245,7 +253,12 @@ export class PostgresReleaseApprovalService {
       command.approvingHumanId,
     );
 
-    assertCurrentApprover(authority, release, command);
+    assertCurrentApprover(
+      authority,
+      release,
+      command,
+      command.ownApproval === true && command.staffProofId !== undefined,
+    );
     const direction = await assertCanonicalBinding(
       client,
       context,
@@ -415,6 +428,16 @@ export class PostgresReleaseApprovalService {
       approvalResult.rows[0],
       'canonical preparation disappeared while approval was being created',
     );
+    if (
+      (release.created_by === command.approvingHumanId ||
+        command.ownApproval === true) &&
+      approvalRow.staff_own_approval == null
+    ) {
+      fail(
+        'MAKER_CHECKER_VIOLATION',
+        'release maker cannot approve the same release',
+      );
+    }
 
     const attemptResult = await client.query<AttemptRow>(
       `INSERT INTO platform.release_activation_attempts (
@@ -671,11 +694,15 @@ function assertCurrentApprover(
   authority: { eligible: boolean; policyVersion: number },
   release: ReleaseRow,
   command: CreateReleaseApprovalCommand,
+  ownApproval: boolean,
 ): void {
   if (!authority.eligible) {
     fail('APPROVER_REVOKED', 'approving human is not currently eligible');
   }
-  if (release.created_by === command.approvingHumanId) {
+  // SOLE-OWNER-APPROVAL-1: a sole owner's own design, decided by a staff
+  // proof, reaches the insert, where the database records it or refuses it;
+  // the row is checked below. Nothing else passes the maker check.
+  if (release.created_by === command.approvingHumanId && !ownApproval) {
     fail(
       'MAKER_CHECKER_VIOLATION',
       'release maker cannot approve the same release',

@@ -2,6 +2,7 @@ import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
+import { withoutEdges } from '../../canonical-model/src/linear-text.js';
 import type {
   CompiledDerivedField,
   CompiledResolvedValue,
@@ -375,6 +376,7 @@ export class PostgresReleaseVerificationService {
     executor: VerificationScenarioExecutor,
     view?: IssuedRequestRuntimeView,
     leftovers?: LeftoverHooks,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<() => Promise<DurableReleaseVerificationEvidence>> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
@@ -433,8 +435,20 @@ export class PostgresReleaseVerificationService {
       );
     }
 
-    return () =>
-      this.#persistEvidence(context, command, binding, executed, workflows);
+    // STAFF-APPROVAL-MERGE-1 (BATCH-248A port): the staff worker's witness
+    // is written inside the persisting step, so only for a run whose probe
+    // cleanup succeeded and whose evidence is about to be stored. An existing
+    // evidence row returns above without calling it.
+    return async () => {
+      await beforePersist?.(executed);
+      return this.#persistEvidence(
+        context,
+        command,
+        binding,
+        executed,
+        workflows,
+      );
+    };
   }
 
   async #persistEvidence(
@@ -666,6 +680,13 @@ export class PostgresReleaseVerificationService {
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): called with the
+     * executed result set after it conforms and before it is persisted, so
+     * the staff worker can record the digest it produced where the runtime
+     * login cannot write. Not called when evidence already exists.
+     */
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
@@ -686,6 +707,7 @@ export class PostgresReleaseVerificationService {
       snapshot,
       interpreter,
       actorIssuer,
+      beforePersist,
     );
   }
 
@@ -730,6 +752,7 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const binding = releaseVerificationBinding(command.compiledRelease);
     const persist = await this.#executeSemanticCandidateWithExecutor(
@@ -749,6 +772,7 @@ export class PostgresReleaseVerificationService {
             archiveLeftovers: (findings, records) =>
               executor.archiveLeftoverProbeRecords(findings, records),
           },
+          beforePersist,
         ),
     );
     // Review H1: reached only once the probe cleanup has succeeded.
@@ -4953,7 +4977,7 @@ function booleanPredicateValue(
 ): boolean | null {
   const normalizedTerms = predicate
     .split(/\s+AND\s+/iu)
-    .map((term) => term.trim().replace(/^\(+|\)+$/gu, ''));
+    .map((term) => withoutEdges(term.trim(), '(', ')'));
   const fieldTerm = normalizedTerms.find(
     (term) =>
       term.split(/\s+/u)[0]?.toLowerCase() === physicalColumnName.toLowerCase(),

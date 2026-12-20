@@ -256,6 +256,57 @@
           "expected": "a killed check of a change adding a stored computation is not approved on the retry"
         }
       ]
+    },
+    {
+      "name": "publish-retry-1-staff-codes-from-sentences",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 1): the staff worker never reports a leftover or cleanup refusal of this family as \"not reproducible\"; its set is built from the sentence map, so the four codes this packet added keep their code and sentence.",
+      "original": "  Object.keys(VERIFICATION_REFUSAL_SENTENCES),\n",
+      "replacement": "  ['VERIFICATION_PROBE_RECORDS_LEFT_LIVE', 'VERIFICATION_PROBE_RECORD_UNREADABLE'],\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every leftover and cleanup refusal keeps its own code at the staff worker, never \"not reproducible\"",
+          "expected": "the staff worker's leftover codes leave out VERIFICATION_PROBE_RECORDS_TOUCHED"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-upgrade-staging-sentence",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 2): the upgrade staging's admitReleaseVerifiedHere call leads a refusal of this family with its sentence.",
+      "original": "            // PUBLISH-RETRY-1: as at every other admission call.\n            throw leadWithVerificationSentence(error);\n",
+      "replacement": "            throw error;\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every admission call in the Customize service leads a refusal of this family with its sentence",
+          "expected": "rethrows a refusal without its sentence"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-staff-worker-sentence",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 2): the staff worker's admission (admitReleaseVerifiedHere or ensureReleaseAdmitted) leads a refusal of this family with its sentence, inside 248B's catch.",
+      "original": "        // PUBLISH-RETRY-1: a leftover or cleanup refusal leads with the\n        // sentence that says what to do, its code kept.\n        throw leadWithVerificationSentence(error);\n",
+      "replacement": "        throw error;\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every admission call in the Customize service leads a refusal of this family with its sentence",
+          "expected": "rethrows a refusal without its sentence"
+        }
+      ]
     }
   ]
 }

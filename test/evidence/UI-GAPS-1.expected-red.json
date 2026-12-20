@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "packet": "UI-GAPS-1",
+  "entries": [
+    {
+      "name": "ui-gaps-label-refused-read",
+      "claim": "A stock review row never names a linked record the person may not read: a refused or failed read shows 'a record you cannot open', never the record's id or a name.",
+      "file": "packages/postgres-provider/src/record-labels.ts",
+      "original": "  } catch {\n    return UNOPENABLE_RECORD;\n  }\n",
+      "replacement": "  } catch {\n    return id;\n  }\n",
+      "test": {
+        "files": ["test/unit/ui-gaps-1.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ui-gaps-1.test.ts",
+          "name": "a label read the gateway refuses names \"a record you cannot open\", never the id",
+          "expected": "a record you cannot open"
+        }
+      ]
+    },
+    {
+      "name": "ui-gaps-refusal-only-listed",
+      "claim": "Only a refusal whose words the provider writes from a fixed table, or a Task engine's own sentence, reaches the page; any other refusal message (one that may name a record or an amount the person may not see) keeps the ordinary diagnostic.",
+      "file": "apps/web/src/plain-refusals.ts",
+      "original": "    PLAIN_STOCK_REFUSAL_CODES.has(code)\n",
+      "replacement": "    true\n",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "UI-GAPS-1"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: a stock refusal whose code has no sentence table on the page",
+          "expected": "data-plain-refusal"
+        }
+      ]
+    },
+    {
+      "name": "ui-gaps-task-sentence-shown",
+      "claim": "A Task the provider refused in words (Bill lines with nothing new to bill, a stock posting from the fixed table) shows those words on the page, not 'Save unavailable'.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    const plainSentence = plainRefusalSentence(error);\n    if (plainSentence)\n      return {",
+      "replacement": "    const plainSentence = plainRefusalSentence(error);\n    if (false)\n      return {",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "UI-GAPS-1"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: a Task engine sentence (Bill lines with nothing new) on the page",
+          "expected": "data-plain-refusal"
+        },
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: a stock posting refusal from the fixed sentence table on the page",
+          "expected": "data-plain-refusal"
+        },
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: the freeze of an issued value on the page",
+          "expected": "data-plain-refusal"
+        }
+      ]
+    },
+    {
+      "name": "ui-gaps-issue-from-draft",
+      "claim": "An issued document's page offers Void and not Issue: a capability Issue is offered only from the draft status its binding leaves.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "      (!command.stateGuard ||\n",
+      "replacement": "      (true ||\n",
+      "test": {
+        "files": ["test/postgres/open-item-issue-confirmation.test.ts"],
+        "namePattern": "the Issue task binds exactly the four displayed legs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-confirmation.test.ts",
+          "name": "UI-GAPS-1: an issued note offers Void and no longer offers Issue",
+          "expected": "an issued note still offers Issue"
+        }
+      ]
+    }
+  ]
+}
