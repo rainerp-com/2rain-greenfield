@@ -4156,7 +4156,14 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.recordId ?? '',
         submission.confirmationGrant,
       );
-    } catch {
+    } catch (error) {
+      if (reviewExpired(error))
+        return renderReviewExpired(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+        );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
   } else {
@@ -4351,6 +4358,19 @@ async function submitSurfaceRuntimeIntentInContext(
         statusCode: 422,
         html: `<main role="alert"><h1>Not posted</h1><p>${escapeHtml(ledgerSentence)}</p></main>`,
       };
+    // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
+    // restart, says so and offers a fresh review with what was typed.
+    if (
+      reviewExpired(error) &&
+      typeof submission.confirmationGrant === 'string' &&
+      !boardOperation
+    )
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+      );
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -7139,6 +7159,42 @@ function renderConfirmationTransition(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
+  });
+}
+
+/**
+ * TASKS-SURVIVE-1 S0: the grant on the page is not one this server can read
+ * (its envelope or signature): it was drawn by a server that has restarted
+ * since, or by another server. Nothing was written. A grant this server
+ * issued whose claims no longer match keeps the stale-confirmation answer.
+ */
+function reviewExpired(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === 'SemanticOperationConfirmationGrantError'
+  );
+}
+
+/** The expired-review answer: a Review again form carrying every typed value. */
+function renderReviewExpired(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = `${requestLocation.pathname}${requestLocation.search}`;
+  const preserved = Object.entries(submission)
+    .filter(([key]) => key !== 'confirmationGrant' && key !== 'confirmed')
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const ref = { code: 'OPERATION_REVIEW_EXPIRED' } as const;
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="expired"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><div role="alert" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}</div><form method="post" action="${escapeHtml(action)}">${preserved}<button class="primary-action" type="submit">Review again</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: 409,
   });
 }
 

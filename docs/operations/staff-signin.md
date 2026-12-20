@@ -53,6 +53,11 @@ Give the separate activation verifier service account its own `STAFF_ACTIVATION_
 
 Retry writes the operator decision and journal entry and restores the run to its approved fence in one transaction. The scheduler stays disabled outside the local demo. When a worker later steps a run, it checks committed effect receipts before dispatch. Provider enablement and outward-send confirmation await CONNECT-1’s canonical pending records and writers.
 
+## Restarts, deploys and more than one ERP server
+
+A review page (the "Confirm …" step) is bound to the ERP process that drew it. After that process restarts or is replaced, or on another replica, pressing Confirm writes nothing and says **This review has expired**; **Review again** keeps what was typed. A Task that was opened but not yet confirmed is lost the same way: the person reopens the record and starts it again.
+With more than one ERP replica, route each signed-in session to one replica (sticky routing). Until confirmation grants are stored in the database, reviews and open Tasks are refused on any other replica. Board moves, unsaved document-editor drafts, assistant conversations and "more" links also need sticky routing, and a restart loses them regardless.
+
 ## Customer updates
 
 The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed HTTPS origin and `CONTACT_RP_ID` to its permanent registrable domain. Use a domain separate from the staff RP. Generate a random UUID for `CONTACT_RESTORE_GENERATION` and store it in deployment configuration outside the database backup. The installer runs `corepack pnpm --filter @north-star/api staff contact-provision` against the installed staff realm.

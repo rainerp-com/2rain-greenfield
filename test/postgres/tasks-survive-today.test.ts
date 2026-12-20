@@ -192,17 +192,32 @@ test(
           return form(review.html, 'Confirm Archive');
         };
 
+        /** The refusal a page from another process meets: it says so, keeps what was typed. */
+        const expired = (
+          answer: { status: number; html: string },
+          sent: Record<string, string>,
+        ) => {
+          assert.equal(answer.status, 409);
+          assert.doesNotMatch(answer.html, /Archive complete/u);
+          assert.match(answer.html, /This review has expired/u);
+          // Not the false sentence: nothing changed after the preview.
+          assert.doesNotMatch(answer.html, /Confirmation expired/u);
+          const again = form(answer.html, 'Review again');
+          const typed = Object.fromEntries(
+            Object.entries(sent).filter(([key]) => key !== 'confirmationGrant'),
+          );
+          assert.deepEqual(again.fields, typed, 'a typed value was dropped');
+          return again;
+        };
+
         await t.test(
-          'a. a confirmation page reviewed on A is refused on B, and after a restart; nothing is written',
+          'a. a confirmation page reviewed on A is refused on B, and after a restart, as an expired review; Review again keeps what was typed; nothing is written until it is confirmed again',
           async () => {
             const across = await party('Across processes');
             const confirm = await reviewArchive(A, across);
             assert.ok(confirm.fields.confirmationGrant);
             const onB = await post(B.baseUrl, confirm.action, confirm.fields);
-            assert.notEqual(onB.status, 303);
-            assert.doesNotMatch(onB.html, /Archive complete/u);
-            // The words are wrong: nothing changed after the preview.
-            assert.match(onB.html, /Confirmation expired/u);
+            const again = expired(onB, confirm.fields);
             t.diagnostic(
               `a1 reviewed on A, confirmed on B: HTTP ${String(onB.status)} "${said(onB.html)}"`,
             );
@@ -211,9 +226,22 @@ test(
               revision: '1',
               archived: null,
             });
-            // The same page confirmed where it was drawn still works.
+            // Review again on B: a fresh review there, confirmed once.
+            const review = await post(B.baseUrl, again.action, again.fields);
+            assert.match(review.html, /<h1>Confirm Archive<\/h1>/u);
+            const onBAgain = await post(
+              B.baseUrl,
+              again.action,
+              form(review.html, 'Confirm Archive').fields,
+            );
+            assert.match(onBAgain.html, /Archive complete/u);
+            assert.equal((await partyRow(across)).revision, '2');
+            // The first page, confirmed where it was drawn, is answered by
+            // the receipt of the same request: no second write.
             const onA = await post(A, confirm.action, confirm.fields);
-            assert.match(onA.html, /Archive complete/u);
+            t.diagnostic(
+              `a1 the first page confirmed on A afterwards: HTTP ${String(onA.status)} "${said(onA.html)}"`,
+            );
             assert.equal((await partyRow(across)).revision, '2');
 
             const restart = await party('Across a restart');
@@ -225,9 +253,7 @@ test(
               before.action,
               before.fields,
             );
-            assert.notEqual(afterRestart.status, 303);
-            assert.doesNotMatch(afterRestart.html, /Archive complete/u);
-            assert.match(afterRestart.html, /Confirmation expired/u);
+            expired(afterRestart, before.fields);
             t.diagnostic(
               `a2 reviewed, restarted, confirmed: HTTP ${String(afterRestart.status)} "${said(afterRestart.html)}"`,
             );
@@ -240,7 +266,7 @@ test(
         );
 
         await t.test(
-          'b. a confirm committed whose answer is lost: pressed again on the same process it replays; after a restart it is refused; reviewed again it is not offered; one write',
+          'b. a confirm committed whose answer is lost: pressed again on the same process it replays; after a restart it is an expired review, and Review again writes nothing more; one write',
           async () => {
             const lost = await party('Answer lost');
             const confirm = await reviewArchive(B.baseUrl, lost);
@@ -257,11 +283,28 @@ test(
             await B.kill();
             B = await start();
             const again = await post(B.baseUrl, confirm.action, confirm.fields);
-            assert.doesNotMatch(again.html, /Archive complete/u);
-            // Not "already done": the person is told to preview again.
-            assert.match(again.html, /Confirmation expired/u);
+            const reviewAgain = expired(again, confirm.fields);
             t.diagnostic(
               `b re-pressed after restart: HTTP ${String(again.status)} "${said(again.html)}"`,
+            );
+            // Review again, and confirm whatever it offers: the request key
+            // is the one that committed, so no second write can follow.
+            const review = await post(
+              B.baseUrl,
+              reviewAgain.action,
+              reviewAgain.fields,
+            );
+            const offered = /<button[^>]*>Confirm Archive<\/button>/u.test(
+              review.html,
+            )
+              ? await post(
+                  B.baseUrl,
+                  reviewAgain.action,
+                  form(review.html, 'Confirm Archive').fields,
+                )
+              : review;
+            t.diagnostic(
+              `b reviewed again and confirmed: HTTP ${String(offered.status)} "${said(offered.html)}"`,
             );
             const page = await (
               await fetch(new URL(partyPath(lost), B.baseUrl))
