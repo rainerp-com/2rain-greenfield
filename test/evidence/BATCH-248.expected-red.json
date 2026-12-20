@@ -55,6 +55,23 @@
           "expected": "one run below the tag"
         }
       ]
+    },
+    {
+      "name": "batch-248-receipts-own-allowance",
+      "claim": "Asking what became of a decision (the page does it by itself after each confirmation) never uses up the allowance to review and decide.",
+      "file": "apps/api/src/staff-identity-http.ts",
+      "original": "url.pathname === '/receipt' ? 'receipt' : 'source'",
+      "replacement": "url.pathname === '/receipt' ? 'source' : 'source'",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "asking for receipts used up the allowance to decide"
+        }
+      ]
     }
   ]
 }

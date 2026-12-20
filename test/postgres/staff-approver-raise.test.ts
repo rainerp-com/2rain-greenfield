@@ -442,6 +442,29 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         );
         assert.equal(await designOnly(later), true);
         await nextWindow();
+        // BATCH-248: the page itself asks for receipts after a confirmation.
+        // They have their own allowance, as limited as the one to decide.
+        const asked: number[] = [];
+        for (let i = 0; i < 31; i++)
+          asked.push(
+            (
+              (await ownerCall('/receipt', { reference: second.proof })) as {
+                status: number;
+              }
+            ).status,
+          );
+        assert.equal(asked[0], 200, 'the receipt could not be read');
+        assert.equal(asked.at(-1), 403, 'receipts are not limited');
+        assert.equal(
+          (
+            (await ownerCall('/choices', { search: '', after: '' })) as {
+              status: number;
+            }
+          ).status,
+          200,
+          'asking for receipts used up the allowance to decide',
+        );
+        await nextWindow();
 
         // 5. The owner drafts a design; the raised approver approves it and
         // the staff worker makes it live.

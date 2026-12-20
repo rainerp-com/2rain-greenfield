@@ -494,7 +494,11 @@ export function identityHandler(
           '/receipt',
         ].includes(url.pathname)
       ) {
-        await identity.spend('source', sourceOf(req), 30);
+        // BATCH-248: the page asks for a decision's receipt by itself after
+        // every confirmation. Receipts have an allowance of the same size, so
+        // asking what became of a decision never uses up the one to decide.
+        const allowance = url.pathname === '/receipt' ? 'receipt' : 'source';
+        await identity.spend(allowance, sourceOf(req), 30);
       }
       const input = await readJson(req);
       if (url.pathname === '/contact-review') {
