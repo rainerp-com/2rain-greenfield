@@ -118,6 +118,7 @@ import {
   insertModuleReleasePreparation,
   insertReleasePreparationWithoutStorageTransition,
   approveReleaseWithoutStorageTransition,
+  prepareReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
   ensureReleaseAdmitted,
@@ -180,10 +181,14 @@ import {
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
+import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
 import {
   changedLogicBlockIssues,
+  logicBlockUseIssues,
   verifyLogicBlockInSandbox,
+  withCompiledLogicBlock,
 } from './logic-block-verification.js';
 import {
   readWorkflowBundle,
@@ -242,6 +247,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
+  | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
   // ROLE-PUBLISH-SIGNED-1: a role naming a permission its author cannot delegate.
   | 'CUSTOMIZE_ROLE_NOT_DELEGABLE';
 
@@ -363,7 +369,7 @@ export class CustomizationServiceRefusal extends Error {
 
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
-  /** The checked-in first-party lineage (`app.compiled.json`). */
+  /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
   readonly firstPartyAuthored: Readonly<Record<string, unknown>>;
@@ -785,7 +791,12 @@ function matchesStaffPreview(
   );
 }
 
+const LOGIC_CHECK_BUSY =
+  'A calculation check is already running. Wait for it to finish.';
+
 export class PostgresCustomizationService {
+  /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
+  readonly #logicChecks = new Set<string>();
   readonly #tip: ParsedRelease;
   /**
    * G18: compiled steps by the digest of their inputs, so reproducing a
@@ -2336,7 +2347,7 @@ export class PostgresCustomizationService {
     input: unknown,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockCheck> {
-    await this.#context(actor);
+    const context = await this.#context(actor);
     const parsed = LogicBlockDefinitionSchema.safeParse(input);
     if (!parsed.success)
       return {
@@ -2347,7 +2358,37 @@ export class PostgresCustomizationService {
           .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
           .join(' '),
       };
-    return verifyLogicBlockInSandbox(parsed.data, this.options.sandbox);
+    try {
+      return await this.#checkLogicBlockOnce(context, parsed.data);
+    } catch (error) {
+      if (error instanceof SandboxFailure)
+        return {
+          status: 'refused',
+          code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+          message: error.message,
+        };
+      throw error;
+    }
+  }
+
+  /**
+   * SANDBOXED-LOGIC-2: one calculation check in flight per person and
+   * environment (each forks a 512 MB, 60 s child); a second press while one
+   * runs is refused, not queued.
+   */
+  async #checkLogicBlockOnce(
+    context: TrustedRequestContext,
+    block: LogicBlockDefinition,
+  ): Promise<LogicBlockCheck> {
+    const key = `${context.tenantId}/${context.environmentId}/${context.principalId}`;
+    if (this.#logicChecks.has(key))
+      throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
+    this.#logicChecks.add(key);
+    try {
+      return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+    } finally {
+      this.#logicChecks.delete(key);
+    }
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -2413,7 +2454,7 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
-    const change = parsed.patch;
+    let change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
         (m) => m.kind === 'declareOpenItemPosting' && m.shape,
@@ -2494,16 +2535,33 @@ export class PostgresCustomizationService {
     }
     // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
     // and every example returns exactly its expected output, twice.
+    // SANDBOXED-LOGIC-2: the recorded block carries the executable its body
+    // compiled to in the sandbox (never one the author sent), and a check
+    // that ran out of time is an invalid draft, not a thrown failure.
     if (change.kind === 'saveLogicBlock') {
-      const issues = logicBlockCheckIssues(
-        await verifyLogicBlockInSandbox(change.block, this.options.sandbox),
-      );
-      if (issues.length)
+      let check: LogicBlockCheck;
+      try {
+        check = await this.#checkLogicBlockOnce(context, change.block);
+      } catch (error) {
+        if (error instanceof SandboxFailure)
+          return {
+            status: 'invalid',
+            message: 'The calculation did not pass its examples.',
+            issues: [error.message],
+          };
+        throw error;
+      }
+      const issues = logicBlockCheckIssues(check);
+      if (issues.length || check.status !== 'passed')
         return {
           status: 'invalid',
           message: 'The calculation did not pass its examples.',
-          issues,
+          issues: issues.length ? issues : ['The calculation did not compile.'],
         };
+      change = {
+        ...change,
+        block: withCompiledLogicBlock(change.block, check),
+      };
     }
     if (
       change.kind === 'narrowPermission' ||
@@ -2530,7 +2588,7 @@ export class PostgresCustomizationService {
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
     const provisional = preparePatchForRecording(
-      parsed.patch,
+      change,
       parseNormalizedApplicationPackageJson(
         reproduced.candidate.normalizedDefinitionBytes,
       ),
@@ -2556,6 +2614,22 @@ export class PostgresCustomizationService {
     const normalized = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
+    // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
+    // that cannot meet its fields, or targets a field the platform writes,
+    // is refused while it is drafted, with the field's label.
+    const useIssues = logicBlockUseIssues(
+      normalized,
+      projectionBinding(
+        candidate.compiled,
+        PROJECTION_FAMILY_IDS.operationCatalog,
+      ).payload,
+    );
+    if (useIssues.length)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+        message: useIssues.join(' '),
+      };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
@@ -3264,10 +3338,46 @@ export class PostgresCustomizationService {
     patchId: string,
     reviewedDigest?: string,
   ): Promise<ApprovalOutcome> {
+    return this.#approveOrStage(
+      patchId,
+      reviewedDigest,
+      false,
+    ) as Promise<ApprovalOutcome>;
+  }
+
+  /**
+   * OWNER-SEAT-2: stages a drafted platform upgrade for an independent staff
+   * decision. Every check `approve` runs for an upgrade runs (reproduction,
+   * base, stored computations, calculation examples, admission), and the
+   * same preparation is written, but no approval: a full approver other than
+   * any author of a replayed patch decides it (`customize` decision kind) and
+   * the activation worker makes it live. Nothing in production calls this yet.
+   */
+  async prepareUpgradeReview(
+    upgradeId: string,
+  ): Promise<{ status: 'prepared'; preparationId: MintedUuid }> {
+    return this.#approveOrStage(upgradeId, undefined, true) as Promise<{
+      status: 'prepared';
+      preparationId: MintedUuid;
+    }>;
+  }
+
+  async #approveOrStage(
+    patchId: string,
+    reviewedDigest: string | undefined,
+    stage: boolean,
+  ): Promise<
+    ApprovalOutcome | { status: 'prepared'; preparationId: MintedUuid }
+  > {
     return this.#locked(async (admin, context, active) => {
       const upgrade = (await this.#upgrades(context)).find(
         (entry) => entry.upgradeId === patchId,
       );
+      if (stage && !upgrade)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_CHANGE_NOT_FOUND',
+          'there is no drafted upgrade to stage',
+        );
       const record = upgrade
         ? {
             resultingReleaseId: upgrade.candidateReleaseId,
@@ -3317,6 +3427,10 @@ export class PostgresCustomizationService {
         candidate,
       ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
+      // Review announce item: a release whose calculation fails its own
+      // examples is refused with that sentence, as a Customize refusal, not
+      // as a generic failure. Admission runs under this scope lock: at most
+      // 32 calculations, each example through two fresh workers in turn.
       const admit = () =>
         ensureReleaseAdmitted(
           this.connection.runtimePool,
@@ -3327,7 +3441,14 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
-        );
+        ).catch((error: unknown) => {
+          if (error instanceof LogicBlockReleaseRefusal)
+            throw new CustomizationServiceRefusal(
+              'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+              error.message,
+            );
+          throw error;
+        });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
       const logicIssues = await changedLogicBlockIssues(
@@ -3341,6 +3462,22 @@ export class PostgresCustomizationService {
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
           `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
+        );
+      // SANDBOXED-LOGIC-2 (owner ruling 2): approval re-checks every use
+      // against the candidate it would make live.
+      const useIssues = logicBlockUseIssues(
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        projectionBinding(
+          candidate.compiled,
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ).payload,
+      );
+      if (useIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+          useIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {
@@ -3368,10 +3505,46 @@ export class PostgresCustomizationService {
             'Review the workflow source and sample runs before approving this change.',
           );
       }
+      await assertExactSwapTriggerEnabled(admin);
+      if (stage) {
+        if (storageElements(candidate.compiled).length === 0) {
+          await admit();
+          const preparationId = await prepareReleaseWithoutStorageTransition(
+            this.connection.runtimePool,
+            context,
+            active.pointer,
+            parent.compiled.releaseRoot,
+            identity,
+            candidate.compiled,
+            binding,
+          );
+          return { status: 'prepared' as const, preparationId };
+        }
+        const { prepared, preparationId } = await this.#prepareStorage(
+          context,
+          identity,
+        );
+        await admit();
+        await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            insertModuleReleasePreparation(
+              client,
+              context,
+              active.pointer,
+              identity,
+              candidate.compiled,
+              prepared,
+              preparationId,
+              binding,
+            ),
+        );
+        return { status: 'prepared' as const, preparationId };
+      }
       const approver = await trustedContext(
         this.connection.identities.approver,
       );
-      await assertExactSwapTriggerEnabled(admin);
       let activationAttemptId: MintedUuid;
       if (storageElements(candidate.compiled).length === 0) {
         await admit();
@@ -4951,6 +5124,9 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_LINE_FILL_INVALID',
   // BOM-3a: a structure naming a link or field the record type lacks.
   'CUSTOMIZE_STRUCTURE_INVALID',
+  // SANDBOXED-LOGIC-2: a calculation use whose port does not meet its field,
+  // or that targets a field the platform writes.
+  'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

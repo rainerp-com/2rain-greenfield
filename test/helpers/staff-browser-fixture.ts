@@ -9,6 +9,7 @@ import {
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
   serviceActivatesApprovedRelease,
+  serviceAppliesReviewerDecision,
   serviceMaterializesApprovedStorage,
 } from './from-blank-debts.js';
 import {
@@ -67,6 +68,7 @@ import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -226,9 +228,7 @@ export async function withStaffBrowser<T>(
         '/postgres';
       const compiled: unknown =
         options.initial?.compiled ??
-        JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
-        );
+        readCompiledRelease('apps/web/release/app.compiled');
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
@@ -504,53 +504,60 @@ export async function withStaffBrowser<T>(
           );
           review = {
             databaseUrl: db,
-            activations: async (options) => {
-              const key = options?.logins && JSON.stringify(options.logins);
-              const reused = key && !options?.seams ? kept.get(key) : undefined;
-              const cut =
-                !reused &&
-                (options?.seams || options?.logins) &&
-                (await openStaffPublisher(
-                  db('postgres'),
-                  r,
-                  verifier,
-                  {
-                    authored,
-                    compiled,
-                    acknowledgement: readUnboundPermissionAcknowledgementFor(
-                      authoredPath,
-                      authored.package.packageId,
-                    ),
-                  },
-                  {
-                    ...(options.seams && { seams: options.seams }),
-                    ...(options.logins && { logins: options.logins }),
-                  },
-                ));
-              try {
-                const worker = {
-                  verifier,
-                  publisher: (reused || cut || published).publisher,
-                  failures: options?.failures ?? failures,
-                  ...(options?.retryLimit
-                    ? { retryLimit: options.retryLimit }
-                    : {}),
-                  ...(options?.waits && { waits: options.waits }),
-                  ...(options?.noticeAfter && {
-                    noticeAfter: options.noticeAfter,
-                  }),
-                  ...(options?.upgrades === false && { upgrades: false }),
-                };
-                return options?.realm
-                  ? await runApprovedActivations(worker, options.realm)
-                  : (await runStaffWorkerPass(worker, r)).activations;
-              } finally {
-                if (cut && key && !options?.seams) {
-                  kept.set(key, cut);
-                  cleanup.push(() => cut.close());
-                } else if (cut) await cut.close();
-              }
-            },
+            // OWNER-JOURNEYS-2 review M1: an in-process worker pass applies
+            // passkey decisions and makes designs live, both retired steps.
+            activations: (options) =>
+              serviceAppliesReviewerDecision(debts, () =>
+                serviceActivatesApprovedRelease(debts, async () => {
+                  const key = options?.logins && JSON.stringify(options.logins);
+                  const reused =
+                    key && !options?.seams ? kept.get(key) : undefined;
+                  const cut =
+                    !reused &&
+                    (options?.seams || options?.logins) &&
+                    (await openStaffPublisher(
+                      db('postgres'),
+                      r,
+                      verifier,
+                      {
+                        authored,
+                        compiled,
+                        acknowledgement:
+                          readUnboundPermissionAcknowledgementFor(
+                            authoredPath,
+                            authored.package.packageId,
+                          ),
+                      },
+                      {
+                        ...(options.seams && { seams: options.seams }),
+                        ...(options.logins && { logins: options.logins }),
+                      },
+                    ));
+                  try {
+                    const worker = {
+                      verifier,
+                      publisher: (reused || cut || published).publisher,
+                      failures: options?.failures ?? failures,
+                      ...(options?.retryLimit
+                        ? { retryLimit: options.retryLimit }
+                        : {}),
+                      ...(options?.waits && { waits: options.waits }),
+                      ...(options?.noticeAfter && {
+                        noticeAfter: options.noticeAfter,
+                      }),
+                      ...(options?.upgrades === false && { upgrades: false }),
+                    };
+                    return options?.realm
+                      ? await runApprovedActivations(worker, options.realm)
+                      : (await runStaffWorkerPass(worker, r)).activations;
+                  } finally {
+                    if (cut && key && !options?.seams) {
+                      kept.set(key, cut);
+                      cleanup.push(() => cut.close());
+                    } else if (cut) await cut.close();
+                  }
+                }),
+              ),
             onClose: (close) => {
               cleanup.push(close);
             },
@@ -558,9 +565,17 @@ export async function withStaffBrowser<T>(
             runtime,
             approvals,
             saved: () => saved,
-            draft: writer.service.draftStaffPreview.bind(writer.service),
+            draft: (...args) =>
+              hosted(() => writer.service.draftStaffPreview(...args)),
             draftByAi: (input, actor) =>
-              writer.service.draft(input, 'conversationalAi', undefined, actor),
+              hosted(() =>
+                writer.service.draft(
+                  input,
+                  'conversationalAi',
+                  undefined,
+                  actor,
+                ),
+              ),
             prepare: async (...args) => {
               await review?.beforeWriter?.('submit');
               return hosted(() => writer.service.prepareStaffReview(...args));

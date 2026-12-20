@@ -27,11 +27,20 @@ import {
   linkedStepSentence,
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
+import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import {
   draftLineStock,
+  lineStockHoldSentence,
+  lineStockTakeInSentence,
   lineStockSentence,
   type LineStockTarget,
 } from '../../../packages/customization/src/line-stock-draft.js';
+import {
+  draftMoveKinds,
+  moveKindSentences,
+  type MoveKindTarget,
+} from '../../../packages/customization/src/move-kind.js';
+import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
   draftRatePlanBinding,
   type RatePlanBindingTargets,
@@ -203,6 +212,7 @@ interface CustomizationTargets {
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
+  readonly moveKinds?: ServiceTargets['moveKinds'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly collect?: ServiceTargets['collect'];
@@ -356,6 +366,15 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import { formulaFields, NEW_VALUE } from './customize-formula.js';
+import {
+  formulaSampleId,
+  formulaSampleKey,
+  formulaText,
+  parseFormula,
+  previewFormula,
+  type CustomizationPatch as FormulaPatch,
+} from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
@@ -363,11 +382,6 @@ import {
   type LogicBlockForm,
 } from '../../../packages/customization/src/logic-block-draft.js';
 import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
-import {
-  formulaForm,
-  formulaSelector,
-  formulaSubmission,
-} from './customize-formula.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
@@ -869,6 +883,26 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        if (submission.kind === 'declareMoveKinds') {
+          const targets = (await loadTargets()).moveKinds ?? [];
+          const { entity, cancelling, shownTicked } =
+            moveKindSubmission(submission);
+          const member = draftMoveKinds(
+            targets,
+            entity,
+            cancelling,
+            shownTicked,
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
+              targets.find((t) => t.entity === entity)!,
+              member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
         if (submission.kind === 'declareLineStock') {
           const targets = (await loadTargets()).lineStock ?? [];
           const member = draftLineStock(
@@ -881,8 +915,32 @@ export async function renderCustomizeScreen(
               lineStockSentence(
                 targets.find((t) => t.lines === member.lines)!,
                 member.costing,
+                member.costObjectLink !== undefined,
               ),
-            )}</p></section>`,
+            )}</p>${
+              member.hold
+                ? `<p>${escapeHtml(
+                    lineStockHoldSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.hold,
+                      member.take.when === 'button'
+                        ? member.take.inStates
+                        : undefined,
+                    ),
+                  )}</p>`
+                : ''
+            }${
+              member.take.when === 'button' && member.take.inStates
+                ? `<p>${escapeHtml(
+                    lineStockTakeInSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.take.inStates,
+                      member.hold?.on,
+                      member.beforeApproval?.hold,
+                    ),
+                  )}</p>`
+                : ''
+            }</section>`,
           );
         }
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
@@ -1578,6 +1636,7 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        moveKindForms(targets.moveKinds ?? []) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
         stageTotalPicker(targets) +
@@ -1779,6 +1838,50 @@ function extendRecordTypeForm(targets: CustomizationTargets): string {
   return `<form method="post" data-customize-form="extendRecordType"><fieldset class="panel"><legend>Lines and actions</legend><label>Record type <select name="entity" required>${options}</select></label>${recordTypeDetails()}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendRecordType"><button class="primary-action">Draft changes</button></fieldset></form>`;
 }
 
+/**
+ * MOVE-KIND-1: "What a move means", one form per record type you built that
+ * has a lifecycle: a box per move, ticked when the move cancels the record.
+ * A label that reads like a cancellation is suggested, never ticked for
+ * the owner. The change is reviewed like any other.
+ */
+export function moveKindForms(targets: readonly MoveKindTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="declareMoveKinds"><fieldset class="panel"><legend>What ${escapeHtml(t.label)} moves mean</legend><p>${escapeHtml(MOVE_KIND_SENTENCES.cancels)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareMoveKinds"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}">${t.moves
+          .map(
+            (m) =>
+              `${m.cancels ? `<input type="hidden" name="shown:${escapeHtml(m.label)}" value="1">` : ''}<label><input type="checkbox" name="cancels:${escapeHtml(m.label)}" value="1"${m.cancels ? ' checked' : ''}> ${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)}) cancels the record</label>${m.suggested ? `<p class="hint" data-move-suggest>${escapeHtml(MOVE_KIND_SENTENCES.suggest(m.label))}</p>` : ''}`,
+          )
+          .join(
+            '',
+          )}<button class="primary-action">Review what the moves mean</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/** The ticked "cancels" boxes of a submitted "What a move means" form. */
+export function moveKindSubmission(form: CustomizeScreenSubmission): {
+  entity: string;
+  cancelling: string[];
+  shownTicked: string[];
+} {
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter(
+        (key) =>
+          key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
+      )
+      .map((key) => key.slice(prefix.length));
+  // Review L3: the boxes ticked when the form was shown (hidden fields), so
+  // a form opened before another change only sends what the owner changed.
+  return {
+    entity: String(form.entity ?? ''),
+    cancelling: ticked('cancels:'),
+    shownTicked: ticked('shown:'),
+  };
+}
+
 function recordTypeDetails(
   linkTargets?: CustomizationTargets['linkTargets'],
 ): string {
@@ -1798,9 +1901,9 @@ function recordTypeDetails(
   }).join('');
   const actions = Array.from({ length: 12 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label></div>`;
+    return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label><label><input type="checkbox" name="transition_${n}_cancels" value="1"> This move cancels the record</label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -2766,10 +2869,13 @@ export function patchFromForm(
       }).filter((entry) => entry.label || entry.role);
       const transitions = Array.from({ length: 12 }, (_, index) => {
         const key = `transition_${index + 1}`;
+        // MOVE-KIND-1: only the owner's tick says a move cancels.
+        const cancels = ['1', 'on'].includes(value(`${key}_cancels`));
         return {
           label: value(`${key}_label`),
           from: value(`${key}_from`),
           to: value(`${key}_to`),
+          ...(cancels && { cancels: true as const }),
         };
       }).filter((entry) => entry.from || entry.to || entry.label);
       const tableLabel = value('lines_label');
@@ -4622,16 +4728,103 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label><p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<button>Review lines take stock</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
 
-function lineStockSubmission(form: CustomizeScreenSubmission) {
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: "Hold stock when", one box per move (a plain
+ * form posts one value per name, so each move has its own box). Nothing is
+ * held unless the owner ticks a move.
+ */
+function lineStockHoldChoices(t: LineStockTarget): string {
+  if (!t.moves.length) return '';
+  if (t.heldLines !== undefined)
+    return `<p>${escapeHtml(LINE_STOCK_SENTENCES.secondHold(t.label, t.heldLines, t.linesLabel))}</p>`;
+  const box = (name: string, id: string, label: string, checked = false) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"${checked ? ' checked' : ''}> ${escapeHtml(label)}</label>`;
+  // APPROVAL-COMPOSES-1 (review round 4, rule A): the release boxes of the
+  // moves that end the record and the moves back to the start are pre-ticked
+  // as a suggestion; only the boxes ticked when the owner submits are stored.
+  const suggested = (m: LineStockTarget['moves'][number]) =>
+    m.ends || m.toStart;
+  // MOVE-KIND-1: a move declared as cancelling the record always releases;
+  // its box is shown ticked and fixed (apply adds it whatever is posted).
+  const fixed = (m: LineStockTarget['moves'][number]) =>
+    `<label><input type="checkbox" checked disabled> Release at ${escapeHtml(m.label)} (it cancels the record, so it always releases)</label>`;
+  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it until a confirmed slip takes it. Only the moves you tick hold or release it, and a move that cancels the record always releases it. A move that ends the record must release it; those and the moves back to the start are ticked for you. Every way into a step where Take works must pass a move that holds after the last move that releases. A declined approval releases a hold placed before it only for a move on toward such a step (declining a move that releases, such as one that cancels the record, keeps it); the next approved move holds again for that record only. What is put back is held again only at a step the record reaches holding on every way in.</p>${t.moves
+    .filter((m) => !m.toStart && !m.ends && !m.cancels)
+    .map((m) => box('hold_on', m.id, `Hold at ${m.label}`))
+    .join('')}${t.moves
+    .map((m) =>
+      m.cancels
+        ? fixed(m)
+        : box('hold_release', m.id, `Release at ${m.label}`, suggested(m)),
+    )
+    .join('')}</fieldset>`;
+}
+
+/**
+ * APPROVAL-COMPOSES-1: the steps in which Take works, one box per state.
+ * None ticked: Take works at every step, as before. With an approval on the
+ * lifecycle the steps are required, a step is marked "(after approval)" only
+ * when every way into it crosses the approval, and the owner may allow, by
+ * name, a step or hold move to run before it (review fix).
+ */
+export function lineStockTakeInChoices(t: LineStockTarget): string {
+  if (!t.states.length) return '';
+  const box = (name: string, id: string, label: string) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
+  const steps = t.states
+    .map((st) =>
+      box(
+        'take_in',
+        st.id,
+        st.approved ? `${st.label} (after approval)` : st.label,
+      ),
+    )
+    .join('');
+  if (!t.approval)
+    return `<fieldset><legend>Take only while the record is (optional)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them.</p>${steps}</fieldset>`;
+  const early = [
+    ...t.states
+      .filter((st) => !st.approved)
+      .map((st) =>
+        box(
+          'take_early',
+          st.id,
+          `Allow Take before the approval at ${st.label}`,
+        ),
+      ),
+    ...t.moves
+      .filter((m) => !m.toStart && !m.ends && !m.approved)
+      .map((m) =>
+        box(
+          'hold_early',
+          m.id,
+          `Allow the hold before the approval on ${m.label}`,
+        ),
+      ),
+  ].join('');
+  return `<fieldset><legend>Take only while the record is (required: this lifecycle has an approval)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them. Stock is taken and held only after the approval, unless you allow a step or move below by name. The approval covers the record as it was when approved; its lines can still change after it.</p>${steps}${early}</fieldset>`;
+}
+
+export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
   const unit = String(form.unit ?? '');
   const costing = String(form.costing ?? '');
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter((key) => key.startsWith(`${prefix}:`) && form[key] === '1')
+      .map((key) => key.slice(prefix.length + 1))
+      .sort();
+  const holdOn = ticked('hold_on');
+  const releaseOn = ticked('hold_release');
+  const takeIn = ticked('take_in');
+  const takeEarly = ticked('take_early');
+  const holdEarly = ticked('hold_early');
   return {
     kind: 'declareLineStock',
     ...((costing === 'withCost' || costing === 'quantityOnly') && {
@@ -4643,6 +4836,19 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
     quantity: String(form.quantity ?? ''),
     ...(unit && { unit }),
     location: { on, link },
+    ...(holdOn.length && {
+      hold: { on: holdOn, ...(releaseOn.length && { releaseOn }) },
+    }),
+    ...(takeIn.length && { takeIn }),
+    ...((takeEarly.length || holdEarly.length) && {
+      beforeApproval: {
+        ...(takeEarly.length && { take: takeEarly }),
+        ...(holdEarly.length && { hold: holdEarly }),
+      },
+    }),
+    ...(form.costObjectLink === 'record' && {
+      costObjectLink: 'record' as const,
+    }),
   };
 }
 
@@ -4962,6 +5168,7 @@ const EMPTY: LogicBlockForm = {
   outputs: '',
   body: '',
   examples: '',
+  uses: '',
 };
 
 function results(check: LogicBlockCheckView): string {
@@ -4991,7 +5198,202 @@ export function logicBlockEditor(
     problem
       ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><label>Where it is used (optional JSON: the record type, the field each input reads, the fields it sets always or only when left empty, and yes-or-no guards that refuse a save; every value is checked against its field before it is saved) <textarea name="uses" rows="8" spellcheck="false">${field('uses')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+}
+
+/** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */
+type FormulaInput = Readonly<Record<string, string>>;
+
+export function formulaSelector(
+  targets: readonly LiteralValidationTarget[] | undefined,
+): string {
+  const offered = (targets ?? []).filter(
+    (target) => formulaFields(target).fillable.length,
+  );
+  if (!offered.length) return '';
+  const options = offered
+    .map(
+      ({ entityId, label }) =>
+        `<option value="${escapeHtml(entityId)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  return `<form method="get" data-customize-form="formulaPicker"><fieldset class="panel"><legend>Calculate a field with a formula</legend><p>Amounts, discounts, margins, commissions, hours and rental days: the system computes the field from a formula and keeps it up to date.</p><input type="hidden" name="customize" value=""><label>Record type <select name="formula" required>${options}</select></label><p><button class="primary-action">Write a formula</button></p></fieldset></form>`;
+}
+
+const HELP =
+  'Use [Field name], header[Field name] for a number of the record this line belongs to, [Link].[Field name] for a number of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places, sum([Lines].[Amount]), count([Lines]), lowest(...) and highest(...) for a total of the records a collection holds (a formula over totals is a new value of the record, computed when it is read). A leading minus negates a value (-[Margin]).';
+
+/** The editor, with the owner's last input, a message and a sample result. */
+export function formulaForm(
+  target: LiteralValidationTarget | undefined,
+  input: FormulaInput = {},
+  outcome = '',
+): string {
+  if (!target)
+    return '<h1>Choose a record type</h1><p><a href="/?customize">Back to Customize</a></p>';
+  const { picker, fillable } = formulaFields(target);
+  const targets =
+    fillable
+      .map(
+        ({ fieldId, label }) =>
+          `<option value="${escapeHtml(fieldId)}"${input.fieldId === fieldId ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+      )
+      .join('') +
+    `<option value="${NEW_VALUE}"${input.fieldId === NEW_VALUE ? ' selected' : ''}>A new value (a formula over totals)</option>`;
+  const names = picker
+    .map(
+      ({ label, relationId, link, collection }) =>
+        `<li><code>${escapeHtml(collection !== undefined ? `sum([${collection}].[${label}])` : link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
+    )
+    .join('');
+  // A collection's numbers are sampled as the totals the formula uses.
+  const used = parseFormula(input.formula ?? '', picker);
+  const totalSamples = (
+    used.status === 'parsed' ? (used.aggregates ?? []) : []
+  ).map(({ label }) => {
+    const key = `sample:${formulaSampleId(label)}`;
+    return `<label>${escapeHtml(label)} <input name="${escapeHtml(key)}" value="${escapeHtml(input[key] ?? '')}" maxlength="40" inputmode="decimal" placeholder="number"></label>`;
+  });
+  const samples = picker
+    .filter(({ collection }) => collection === undefined)
+    .map((entry) => ({ ...entry, fieldId: formulaSampleKey(entry) }))
+    .map(
+      ({ fieldId, label, relationId, link, date }) =>
+        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
+    )
+    .concat(totalSamples)
+    .join('');
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+}
+
+export type FormulaSubmission =
+  | { readonly status: 'form'; readonly html: string }
+  | {
+      readonly status: 'draft';
+      /** One addDerivedValue member, or a changeSet of them (b). */
+      readonly member: FormulaPatch;
+      readonly preview: string;
+    };
+
+/**
+ * Read one submission: re-show the editor with the reason or the sample
+ * result (Check, or any refusal), or the member to draft (Draft).
+ */
+export function formulaSubmission(
+  target: LiteralValidationTarget | undefined,
+  submission: FormulaInput,
+): FormulaSubmission {
+  if (!target) return { status: 'form', html: formulaForm(undefined) };
+  const { picker, fillable } = formulaFields(target);
+  const message = (text: string) =>
+    `<p role="alert" data-formula-refusal>${escapeHtml(text)}</p>`;
+  const again = (text: string): FormulaSubmission => ({
+    status: 'form',
+    html: formulaForm(target, submission, message(text)),
+  });
+  // UNIVERSAL-CALCULATIONS-2 (b): a formula over totals fills a new value of
+  // the record (a derived total, computed when read), named here.
+  const fresh = submission.fieldId === NEW_VALUE;
+  const newLabel = (submission.newLabel ?? '').trim();
+  const newScale = Number((submission.newScale ?? '2').trim());
+  const fill = fresh
+    ? newLabel && Number.isInteger(newScale) && newScale >= 0 && newScale <= 6
+      ? { fieldId: NEW_VALUE, label: newLabel, precision: 18, scale: newScale }
+      : undefined
+    : fillable.find(({ fieldId }) => fieldId === submission.fieldId);
+  if (!fill)
+    return again(
+      fresh
+        ? 'Name the new value and give it 0 to 6 decimal places.'
+        : 'Choose the number field the formula fills.',
+    );
+  const parsed = parseFormula(submission.formula ?? '', picker);
+  if (parsed.status === 'refused') return again(parsed.message);
+  const aggregates = parsed.aggregates ?? [];
+  // UNIVERSAL-CALCULATIONS-2 ruling 3: a formula over a total of the
+  // record's lines may also fill one of its number fields: stored,
+  // recomputed at every save and line change while a draft, frozen once
+  // posted or issued. (The compile refuses a total it cannot keep current.)
+  const samples = Object.fromEntries(
+    [
+      ...picker.map(formulaSampleKey),
+      ...aggregates.map(({ label }) => formulaSampleId(label)),
+    ].flatMap((fieldId) => {
+      const value = (submission[`sample:${fieldId}`] ?? '').trim();
+      return value ? [[fieldId, value]] : [];
+    }),
+  );
+  const result = previewFormula(parsed.term, fill, samples);
+  const sample =
+    result.status === 'value'
+      ? `<p role="status" data-formula-sample="${escapeHtml(result.value)}">With these samples, ${escapeHtml(fill.label)} is ${escapeHtml(result.value)}.</p>`
+      : result.status === 'empty'
+        ? `<p role="status" data-formula-sample="">With these samples, ${escapeHtml(fill.label)} stays empty: give every value the formula reads.</p>`
+        : message(result.message);
+  if (submission.step !== 'draft')
+    return { status: 'form', html: formulaForm(target, submission, sample) };
+  const totalMembers = aggregates.map((entry) => ({
+    kind: 'addDerivedValue' as const,
+    schemaVersion: 'v6' as const,
+    entity: target.entityId,
+    value: {
+      kind: 'total' as const,
+      label: entry.label,
+      relationId: entry.relationId,
+      operator: entry.operator,
+      ...(entry.aggregandFieldId
+        ? { aggregandFieldId: entry.aggregandFieldId }
+        : {}),
+    },
+  }));
+  const members = fresh
+    ? [
+        ...aggregates.map((entry) => ({
+          kind: 'addDerivedValue' as const,
+          schemaVersion: 'v6' as const,
+          entity: target.entityId,
+          value: {
+            kind: 'total' as const,
+            label: entry.label,
+            relationId: entry.relationId,
+            operator: entry.operator,
+            ...(entry.aggregandFieldId
+              ? { aggregandFieldId: entry.aggregandFieldId }
+              : {}),
+          },
+        })),
+        {
+          kind: 'addDerivedValue' as const,
+          schemaVersion: 'v6' as const,
+          entity: target.entityId,
+          value: {
+            kind: 'derivedTotal' as const,
+            label: fill.label,
+            scale: fill.scale,
+            expression: parsed.term,
+          },
+        },
+      ]
+    : [
+        ...totalMembers,
+        {
+          kind: 'addDerivedValue' as const,
+          schemaVersion: 'v6' as const,
+          entity: target.entityId,
+          value: {
+            kind: 'derived' as const,
+            fieldId: fill.fieldId,
+            expression: parsed.term,
+          },
+        },
+      ];
+  return {
+    status: 'draft',
+    member: (members.length === 1
+      ? members[0]!
+      : { kind: 'changeSet', patches: members }) as FormulaPatch,
+    preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
+  };
 }
 
 /**

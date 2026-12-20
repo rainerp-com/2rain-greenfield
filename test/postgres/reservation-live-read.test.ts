@@ -56,6 +56,7 @@ import {
   staffStockCommands,
 } from '../helpers/staff-priced-receipt.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const ns = 'northstar.app:';
 const local = 'custom_dispatch_orders';
@@ -415,9 +416,7 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
         authored: JSON.parse(
           readFileSync('apps/web/release/app.authored.json', 'utf8'),
         ),
-        compiled: JSON.parse(
-          readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-        ),
+        compiled: readCompiledRelease('apps/web/release/app.compiled'),
         excludePermissions: [RESERVATION_READ],
       },
     },

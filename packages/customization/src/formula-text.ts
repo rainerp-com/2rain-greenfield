@@ -32,7 +32,10 @@
  * evaluator (`evaluateDerivedField`), so the live sample result and the
  * stored value cannot drift apart.
  */
-import { evaluateDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  evaluateDerivedField,
+  pathOperandKey,
+} from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 
 import { placeDerivedTerm } from './apply/derived-value.js';
@@ -267,6 +270,21 @@ export function parseFormula(
     const label = hit
       ? `${{ sum: 'Sum', min: 'Lowest', max: 'Highest', count: 'Count' }[operator]} of ${hit.label} (${collection})`
       : `Count of ${collection}`;
+    // UNIVERSAL-CALCULATIONS-2 fix (L4): the total is placed under this
+    // name. A record that already has a value of that name (an earlier
+    // formula's total, or an owner's own, perhaps filtered) is never
+    // silently reused nor collided with: the owner names it instead.
+    if (
+      fields.some(
+        (entry) =>
+          entry.collection === undefined &&
+          entry.relationId === undefined &&
+          entry.label.trim().toLowerCase() === label.toLowerCase(),
+      )
+    )
+      return fail(
+        `This record already has a value named “${label}”: use [${label}] in place of ${text}.`,
+      );
     if (!aggregates.some((entry) => entry.label === label))
       aggregates.push({
         label,
@@ -745,6 +763,19 @@ export function formulaText(
 
 /** UNIVERSAL-CALCULATIONS-2 (b): the sample key of a total, by its label. */
 export const formulaSampleId = (label: string): string => `total:${label}`;
+
+/**
+ * UNIVERSAL-CALCULATIONS-2 fix (S1): the sample key of one picker entry, as
+ * the evaluator reads it: a total by its label, a value read through a link
+ * (the header or a linked record) by the link and the field, so two links
+ * to one record type get two sample boxes, each read by its own formula.
+ */
+export function formulaSampleKey(entry: FormulaField): string {
+  if (entry.total) return formulaSampleId(entry.label);
+  if (entry.relationId !== undefined)
+    return pathOperandKey(entry.relationId, entry.fieldId);
+  return entry.fieldId;
+}
 
 export type FormulaPreview =
   | { readonly status: 'value'; readonly value: string }

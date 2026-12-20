@@ -56,6 +56,7 @@ import {
 } from '../helpers/price-source-fixture.js';
 import { datedProgressApplication } from '../helpers/dated-progress-fixture.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const ns = 'northstar.app';
 
@@ -1591,7 +1592,7 @@ test('G15 a Sales line grant is ineligible for unattended creation and the worke
   const {
     application: { compiled },
   } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const operation = ns + ':operation.sales_order_line_create';
   assert.deepEqual(

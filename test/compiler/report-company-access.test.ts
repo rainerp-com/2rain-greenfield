@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
@@ -54,6 +53,7 @@ import {
   compileReportFixture,
   reportsPredecessor,
 } from '../helpers/reports-preceding-release.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 const inspection = {
   kind: 'addRecordType',
   label: 'Inspection',
@@ -435,7 +435,7 @@ test('report publish alone plans the Invoice date index in the approved attempt 
     }),
   );
   const app = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application;
   const storage = (compiled: typeof app.compiled) =>
     projectionPayload<StorageTargetPayloadV1>(

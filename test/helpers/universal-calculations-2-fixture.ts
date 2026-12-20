@@ -206,3 +206,220 @@ export function linkedAuthored(): Authored {
 }
 
 export { CONTRACT, LINES, PARENT, h, l };
+
+// ------------------------------------------------- S1: links keyed by link
+// UNIVERSAL-CALCULATIONS-2 fix (S1): two links to one record type (Client
+// and Ship to), a line's link to its header's own type (Original contract)
+// and a record's link to its own type (Parent client). Each formula must
+// read its own link's record.
+export const SHIP_TO = `${NS}:relation.custom_rental_contract_ship_to`;
+export const PARENT_CLIENT = `${NS}:relation.custom_client_parent_client`;
+export const JOB = `${NS}:entity.custom_job`;
+export const JOB_LINES = `${NS}:entity.custom_job_lines`;
+export const JOB_PARENT = `${NS}:relation.custom_job_lines_parent`;
+export const ORIGINAL = `${NS}:relation.custom_job_lines_original_job`;
+export const j = (local: string) => `${NS}:field.custom_job_${local}`;
+export const jl = (local: string) => `${NS}:field.custom_job_lines_${local}`;
+
+const MULTI_LINK_TYPES = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addField',
+      entity: CLIENT,
+      field: { label: 'Parent discount', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addField',
+      entity: CLIENT,
+      field: { label: 'Own share', type: 'decimal', scale: 4 },
+    },
+    {
+      kind: 'addLink',
+      entity: CLIENT,
+      label: 'Parent client',
+      target: CLIENT,
+      required: false,
+    },
+    {
+      kind: 'addField',
+      entity: CONTRACT,
+      field: { label: 'Ship discount', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'addLink',
+      entity: CONTRACT,
+      label: 'Ship to',
+      target: CLIENT,
+      required: false,
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Job',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text' },
+        { label: 'Rate', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: JOB,
+      label: 'Lines',
+      fields: [
+        { label: 'Task', type: 'text' },
+        { label: 'Hours', type: 'decimal', scale: 2 },
+        { label: 'Header rate', type: 'decimal', scale: 2 },
+        { label: 'Original rate', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: JOB_LINES,
+      label: 'Original job',
+      target: JOB,
+      required: false,
+    },
+  ],
+};
+
+const CLIENT_PICKER: readonly customization.FormulaField[] = [
+  { label: 'Discount percent', fieldId: c('discount_percent') },
+  {
+    label: 'Discount percent',
+    fieldId: c('discount_percent'),
+    relationId: PARENT_CLIENT,
+    link: 'Parent client',
+  },
+];
+const CONTRACT_PICKER: readonly customization.FormulaField[] = [
+  ...HEADER_PICKER_2,
+  {
+    label: 'Discount percent',
+    fieldId: c('discount_percent'),
+    relationId: SHIP_TO,
+    link: 'Ship to',
+  },
+];
+const JOB_LINE_PICKER: readonly customization.FormulaField[] = [
+  { label: 'Hours', fieldId: jl('hours') },
+  { label: 'Rate', fieldId: j('rate'), relationId: JOB_PARENT },
+  {
+    label: 'Rate',
+    fieldId: j('rate'),
+    relationId: ORIGINAL,
+    link: 'Original job',
+  },
+];
+
+function memberOver(
+  picker: readonly customization.FormulaField[],
+  entity: string,
+  fieldId: string,
+  text: string,
+) {
+  const parsed = customization.parseFormula(text, picker);
+  assert.equal(parsed.status, 'parsed', `${text}: ${JSON.stringify(parsed)}`);
+  return {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity,
+    value: {
+      kind: 'derived',
+      fieldId,
+      expression: (parsed as { term: unknown }).term,
+    },
+  };
+}
+
+/** The formulas of the S1 cases, each reading through its own link. */
+export const MULTI_LINK_FORMULAS = [
+  memberOver(
+    CLIENT_PICKER,
+    CLIENT,
+    c('parent_discount'),
+    '[Parent client].[Discount percent]',
+  ),
+  memberOver(CLIENT_PICKER, CLIENT, c('own_share'), '[Discount percent] / 100'),
+  memberOver(
+    CONTRACT_PICKER,
+    CONTRACT,
+    h('ship_discount'),
+    '[Ship to].[Discount percent]',
+  ),
+  // A line reads the same field ID through its parent link and through a
+  // link to another record of its header's type.
+  memberOver(JOB_LINE_PICKER, JOB_LINES, jl('header_rate'), 'header[Rate]'),
+  memberOver(
+    JOB_LINE_PICKER,
+    JOB_LINES,
+    jl('original_rate'),
+    '[Original job].[Rate]',
+  ),
+];
+
+/** S1: linkedAuthored's package plus the four links of the S1 cases. */
+export function multiLinkAuthored(): Authored {
+  const base = applyCalculations([MULTI_LINK_TYPES], linkedPatched());
+  assert.ok(base.status === 'applied', JSON.stringify(base));
+  const result = applyCalculations(
+    [
+      HEADER_LIFECYCLE,
+      CURRENCY_CREATE_ONLY,
+      ...LINK_FORMULAS.map(linkFormulaMember),
+      ...FORMULAS.map((formula) =>
+        linkFormulaMember(
+          formula[1] === 'Discount share' ? LINKED_SHARE : formula,
+        ),
+      ),
+      ...NET_OF_COMMISSION([...HEADER_PICKER_2, ...CONTRACT_COLLECTION]),
+      ...MULTI_LINK_FORMULAS,
+    ],
+    base.authored as Authored,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}
+
+// ------------------------------- ruling 3: a stored formula over a total
+/**
+ * UNIVERSAL-CALCULATIONS-2 ruling 3: a stored number of the contract whose
+ * formula reads the total of its lines (`[Sum of Rental net (Lines)]`, the
+ * total NET_OF_COMMISSION places), drafted as the editor drafts it for a
+ * stored field: recomputed at every save and line write while a draft.
+ */
+export const STORED_TOTAL_FORMULA = [
+  {
+    kind: 'addField',
+    entity: CONTRACT,
+    field: {
+      label: 'Lines eighth',
+      type: 'money',
+      currency: { kind: 'stored', fieldLabel: 'Currency' },
+    },
+  },
+  (() => {
+    const parsed = customization.parseFormula(
+      'round([Sum of Rental net (Lines)] / 8, 2, half_even)',
+      [{ label: 'Sum of Rental net (Lines)', fieldId: 'total', total: true }],
+    );
+    assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+    return {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: CONTRACT,
+      value: {
+        kind: 'derived',
+        fieldId: h('lines_eighth'),
+        expression: (parsed as { term: unknown }).term,
+      },
+    };
+  })(),
+];
+
+/** multiLinkAuthored plus the stored formula over the lines total. */
+export function storedTotalAuthored(): Authored {
+  const result = applyCalculations(STORED_TOTAL_FORMULA, multiLinkAuthored());
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}

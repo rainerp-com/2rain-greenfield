@@ -92,6 +92,13 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       inserts: 3,
       records: 3,
     },
+    'packages/postgres-provider/src/line-stock-hold.ts': {
+      // CUSTOM-RESERVATION-SOURCE-1: a hold is a supplied reservation row and
+      // records its creation (a hold move, or the rest held again when a
+      // slip's posting relieves part of a hold).
+      inserts: 1,
+      records: 1,
+    },
     'packages/postgres-provider/src/goods-receipt.ts': {
       inserts: 1,
       records: 0,

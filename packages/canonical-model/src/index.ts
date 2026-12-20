@@ -1,5 +1,6 @@
 export * from './board.js';
 export * from './logic-block.js';
+export * from './logic-block-use.js';
 export * from './capability-inserts.js';
 export * from './capability-moves.js';
 export * from './time-totals.js';
@@ -120,6 +121,8 @@ export {
   type VersionedPredicateExpression,
   FormulaValidationRuleDefinitionSchema,
   OperationRoleKeySchema,
+  TRANSITION_MEANINGS,
+  type TransitionMeaning,
   isNarrowableOperationId,
 } from './schemas.js';
 export {

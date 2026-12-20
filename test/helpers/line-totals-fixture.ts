@@ -35,6 +35,7 @@ import {
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 export const CONTRACT = `${NS}:entity.custom_rental_contract`;
@@ -404,7 +405,7 @@ export function compileRental(
 ): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const normalized = normalizeApplicationPackage({
     ...authored,
@@ -457,7 +458,7 @@ export function rentalApplication(
   previous?: CompileSuccess | ParsedRelease,
 ) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const compiled = compileRental(authored, permissionBindings, previous);
   assert.ok(

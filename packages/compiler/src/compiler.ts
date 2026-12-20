@@ -50,6 +50,13 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_CANCEL_KEEPS,
+  LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+  LINE_STOCK_SECOND_HOLD,
+  LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+  moveMeaningProblem,
+} from '../../canonical-model/src/line-stock.js';
+import {
   hasRecordInquiries,
   RECORD_INQUIRY_QUERY_READER,
 } from '../../canonical-model/src/read-model-dependencies.js';
@@ -1003,6 +1010,23 @@ function compileApplicationInternal(
             approvalProblem.subject,
           ),
           rule: approvalProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // MOVE-KIND-1 (owner ruling 2): a line table's own move cannot cancel yet.
+  const meaningProblem = moveMeaningProblem(packageRevision);
+  if (meaningProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.meaning',
+            meaningProblem.subject,
+          ),
+          rule: meaningProblem.rule,
         },
       ],
       maximumDiagnostics,
@@ -3115,6 +3139,12 @@ function verifyCompleteness(
           packageRevision.package.packageId,
       ),
       rule: documentPostingProblem?.reason ?? 'catalog',
+      ...(documentPostingProblem?.reason === LINE_STOCK_SECOND_HOLD && {
+        acceptedAlternative: LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+      }),
+      ...(documentPostingProblem?.reason === LINE_STOCK_CANCEL_KEEPS && {
+        acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+      }),
     });
   }
   const storageFieldIds = isStorageTargetV1(emittedStorage)

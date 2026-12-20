@@ -21,6 +21,7 @@ import {
   bindLineTotals,
   canonicalDecimalText,
   evaluateDerivedChain,
+  pathOperandKey,
   exactOf,
 } from '../../packages/canonical-model/src/line-totals.js';
 import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
@@ -36,7 +37,7 @@ import {
   formulaForm,
   formulaSelector,
   formulaSubmission,
-} from '../../apps/web/src/customize-formula.js';
+} from '../../apps/web/src/customize-screen.js';
 import type { Authored } from '../helpers/line-totals-fixture.js';
 import {
   applyCalculations,
@@ -296,7 +297,7 @@ test('weekend rental: minimum duration, weekend rate and the header customer dis
     [l('minimum_days')]: '5',
     [l('weekday_rate')]: '40.35',
     [l('weekend_rate')]: '25',
-    [h('customer_discount')]: '10',
+    [pathOperandKey(PARENT, h('customer_discount'))]: '10',
   });
   assert.equal(values[l('weekend_days')], '2');
   // max(1 weekday, 5 minimum - 2 weekend days) = 3
@@ -311,7 +312,7 @@ test('weekend rental: minimum duration, weekend rate and the header customer dis
     [l('minimum_days')]: '5',
     [l('weekday_rate')]: '40',
     [l('weekend_rate')]: '25',
-    [h('customer_discount')]: '0',
+    [pathOperandKey(PARENT, h('customer_discount'))]: '0',
   });
   assert.equal(longer[l('billable_weekdays')], '10');
   assert.equal(longer[l('rental_net')], '500');

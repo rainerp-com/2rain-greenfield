@@ -2776,9 +2776,12 @@ class SemanticVerificationExecutor {
         [relation.relationId]: parent.recordId,
       },
     );
+    // UNIVERSAL-CALCULATIONS-2 ruling 3: a child write may refresh the
+    // parent's stored formula over a total of its lines (a new revision),
+    // so the parent's revision is read, never assumed.
     const rejected = await this.#captureRejection(
       this.#invokeEffect(relation.targetEntityId, 'archiveRecordEffect', {
-        expectedRevision: 1,
+        expectedRevision: await this.#currentRevision(parent),
         recordId: parent.recordId,
       }),
       ['MODULE_ARCHIVE_RESTRICTED'],
@@ -2820,6 +2823,41 @@ class SemanticVerificationExecutor {
       relations[key] = record.recordId;
     }
     return { values, relations };
+  }
+
+  /**
+   * A probe record's current revision, read through its get. A type with
+   * no by-id get keeps the probe's earlier assumption, revision 1 (fix
+   * round 3); were it moved, the archive answers a revision conflict, not
+   * the restriction the witness demands, so the release fails loudly.
+   */
+  async #currentRevision(record: VerificationRecord): Promise<number> {
+    const get = this.#findQueryForEntity(
+      record.entityId,
+      'get',
+      returnsAnyLiveRecordById,
+    );
+    if (!get) return 1;
+    const current = await this.#invokeQuery(
+      get,
+      { recordId: record.recordId },
+      record,
+    );
+    const row =
+      isRecord(current) &&
+      current.outcome === 'exact' &&
+      Array.isArray(current.records)
+        ? current.records.find(
+            (candidate) =>
+              isRecord(candidate) && candidate.recordId === record.recordId,
+          )
+        : null;
+    if (!isRecord(row) || !Number.isSafeInteger(row.revision))
+      throw failure(
+        'VERIFICATION_PROBE_RECORD_UNREADABLE',
+        `verification could not read the revision of ${record.recordId} of ${record.entityId}`,
+      );
+    return Number(row.revision);
   }
 
   async #arrange(
@@ -3251,7 +3289,12 @@ class SemanticVerificationExecutor {
         );
         if (
           Object.keys(pendingLinks).length ||
-          Object.values(pendingValues).some((v) => v && typeof v === 'object')
+          Object.values(pendingValues).some(
+            (v) => v && typeof v === 'object',
+          ) ||
+          // CALCULATIONS-JOINT-1: a quantity in one fixed base unit names no
+          // record, yet its save needs the unit to exist. Arranged once.
+          d.arrange.some((spec) => spec.shared)
         )
           await this.#arrange(
             d.arrange,

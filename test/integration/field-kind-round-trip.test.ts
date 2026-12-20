@@ -47,6 +47,7 @@ import {
   EVERY_KIND_FIELD_IDS,
   everyFieldKindModule,
 } from '../fixtures/g2/module-conformance/field-kinds.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const identity = {
   environmentId: 'c2000000-0000-4000-8000-000000000001',
@@ -295,7 +296,7 @@ test('a v2 payload survives the production reader with its kinds and options', a
   // Address first appeared in tenant-authored v6. Read that release as well as the historical fixture.
   const authored = 'apps/web/release/app.authored.json';
   const parent = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application;
   const fieldId = 'northstar.app:field.custom_item_site';
   const candidate = await compileInSandbox({

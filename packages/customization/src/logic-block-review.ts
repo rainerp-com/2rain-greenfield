@@ -20,33 +20,83 @@ const TYPE_WORDS = Object.freeze({
 function port(entry: LogicBlockPort): string {
   const columns =
     entry.type === 'rows' ? ` of ${entry.columns.map(port).join(', ')}` : '';
-  return `${entry.label} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns})`;
+  // SANDBOXED-LOGIC-2 (owner ruling 1): an optional input is null when its
+  // field is empty; its null example below shows what the block gives then.
+  const optional =
+    entry.type !== 'rows' && entry.optional ? ', optional: empty is null' : '';
+  return `${visible(entry.label)} (${entry.key}, ${TYPE_WORDS[entry.type]}${columns}${optional})`;
+}
+
+/**
+ * SANDBOXED-LOGIC-2: author text is shown so it cannot pose as a platform
+ * line: every description and code line carries a quote prefix, and any
+ * control or text-direction character is shown as its code point.
+ */
+function visible(text: string): string {
+  return text.replace(
+    /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu,
+    (character) =>
+      `\\u{${character.codePointAt(0)!.toString(16).toUpperCase()}}`,
+  );
 }
 
 function values(record: Readonly<Record<string, unknown>>): string {
   return Object.entries(record)
-    .map(([key, value]) => `${key} ${canonicalize(value)}`)
+    .map(([key, value]) => `${key} ${visible(canonicalize(value))}`)
     .join(', ');
 }
 
-export function logicBlockSummary(block: LogicBlockDefinition): string[] {
+/**
+ * SANDBOXED-LOGIC-2 (review S2): the reviewer reads a field or record type by
+ * its label, with its ID after it, never by the raw ID alone.
+ */
+export type LogicBlockLabels = (id: string) => string | undefined;
+
+function named(id: string, labels: LogicBlockLabels): string {
+  const label = labels(id);
+  return label ? `${visible(label)} (${id})` : id;
+}
+
+export function logicBlockSummary(
+  block: LogicBlockDefinition,
+  labels: LogicBlockLabels = () => undefined,
+): string[] {
   return [
-    `${block.description}`,
+    'Described by its author as:',
+    ...block.description.split('\n').map((line) => `  > ${visible(line)}`),
     `Reads only: ${block.inputs.map(port).join('; ')}.`,
     `Returns: ${block.outputs.map(port).join('; ')}.`,
+    ...(block.uses ?? []).flatMap((use) => [
+      `Used whenever a ${named(use.entityId, labels)} record is written (created, edited, moved with values, or given lines):`,
+      ...use.inputs.map(
+        (input) =>
+          `  reads ${input.port} from ${named(input.fieldId, labels)}${input.decimals ? ` (${String(input.decimals)} decimal places)` : ''};`,
+      ),
+      ...use.sets.map(
+        (set) =>
+          `  sets ${named(set.fieldId, labels)} from ${set.port} ${set.when === 'always' ? 'on every save' : 'when it is left empty on create'}${set.decimals ? ` (${String(set.decimals)} decimal places)` : ''}${set.minimum !== undefined ? `, at least ${String(set.minimum)}` : ''}${set.maximum !== undefined ? `, at most ${String(set.maximum)}` : ''};`,
+      ),
+      ...use.guards.map(
+        (guard) =>
+          `  refuses the save unless ${guard.port} is yes, saying “${visible(guard.message)}”;`,
+      ),
+      '  each value is checked against its field before it is saved, with the rest of the save, and the platform recalculates its own formulas that read it;',
+      `  ${named(use.entityId, labels)} records already stored keep their values until each is next written.`,
+    ]),
     'It cannot read other records, post, approve or call anything; it only returns these values, and every example must pass again at approval.',
     ...block.examples.map(
       (example) =>
-        `Example “${example.label}”: ${values(example.input)} gives ${values(example.output)}.`,
+        `Example “${visible(example.label)}”: ${values(example.input)} gives ${values(example.output)}.`,
     ),
     'Code:',
-    ...block.body.split('\n').map((line) => `  | ${line}`),
+    ...block.body.split('\n').map((line) => `  | ${visible(line)}`),
   ];
 }
 
 export function logicBlockReviewLines(
   from: readonly LogicBlockDefinition[] | undefined,
   to: readonly LogicBlockDefinition[] | undefined,
+  labels: LogicBlockLabels = () => undefined,
 ): string[] {
   const lines: string[] = [];
   for (const block of to ?? []) {
@@ -55,14 +105,14 @@ export function logicBlockReviewLines(
     );
     if (previous && canonicalize(previous) === canonicalize(block)) continue;
     lines.push(
-      `${previous ? 'Updates' : 'Adds'} calculation “${block.label}” (${block.logicBlockId}).`,
-      ...logicBlockSummary(block),
+      `${previous ? 'Updates' : 'Adds'} calculation “${visible(block.label)}” (${block.logicBlockId}).`,
+      ...logicBlockSummary(block, labels),
     );
   }
   for (const block of from ?? [])
     if (!to?.some(({ logicBlockId }) => logicBlockId === block.logicBlockId))
       lines.push(
-        `Removes calculation “${block.label}” (${block.logicBlockId}).`,
+        `Removes calculation “${visible(block.label)}” (${block.logicBlockId}).`,
       );
   return lines;
 }

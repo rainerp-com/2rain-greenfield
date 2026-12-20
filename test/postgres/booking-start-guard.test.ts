@@ -38,6 +38,7 @@ import {
   visitId,
 } from '../helpers/booking-rule-fixture.js';
 import { day, interval, visitWorld } from '../helpers/booking-slot-ui-world.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 type Args = Readonly<Record<string, ImmutableJsonValue>>;
@@ -78,7 +79,7 @@ function trackedRelease() {
   const authored = result.authored;
   authored.package = base.package;
   return nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
     authored,
     customPermissionBindings(authored),
   );

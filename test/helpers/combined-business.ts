@@ -8,7 +8,6 @@
  * same thing, the owner of the combined business does what the screen offers
  * (`ADAPTED`), and the test records it; nothing is renamed or skipped silently.
  */
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -45,6 +44,7 @@ import {
   STEPS as RENTAL,
   type Authored,
 } from './rental-discovery-steps.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export { acknowledgement, base, tip, type Authored };
 
@@ -233,7 +233,7 @@ export function installableRelease(chain: readonly CustomizationPatch[]) {
   if (applied.status !== 'applied') throw new Error(JSON.stringify(applied));
   const authored = applied.authored as Authored;
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const normalized = normalizeApplicationPackage({
     ...authored,

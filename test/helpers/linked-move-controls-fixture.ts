@@ -18,7 +18,6 @@
  * guard is written into the authored package directly; the language admits it
  * and the runtime applies it through requireExistingParentGuards.
  */
-import { readFileSync } from 'node:fs';
 
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
@@ -28,6 +27,7 @@ import {
   sendOutOp,
   visitId,
 } from './linked-move-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const v = 'v6';
 const id = (local: string) => `northstar.app:${local}`;
@@ -46,6 +46,10 @@ export const dispatchId = id('entity.custom_dispatch');
 export const dispatchStop = id('relation.custom_dispatch_stop');
 export const closeOp = id('operation.custom_dispatch_action_close');
 export const stopStepId = id('linkedstep.custom_dispatch_close.move');
+export const roundId = id('entity.custom_round');
+const callsId = id('entity.custom_round_lines');
+const errandId = id('entity.custom_errand');
+export const errandCloseOp = id('operation.custom_errand_action_close');
 
 export const controlPatches = (): CustomizationPatch[] =>
   [
@@ -138,6 +142,78 @@ export const controlPatches = (): CustomizationPatch[] =>
       link: dispatchStop,
       operation: finishOp,
     },
+    // CALCULATIONS-JOINT-1: a "Round" stores the hours of its Calls that are
+    // Done (a stored formula over a total by stage), and closing an "Errand"
+    // also does Finish on the Call it links to.
+    {
+      kind: 'addRecordType',
+      label: 'Round',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text' },
+        { label: 'Hours done', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: roundId,
+      label: 'Calls',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Hours', type: 'decimal', scale: 2, required: true },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: callsId,
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Done' }],
+      transitions: [{ from: 'Planned', to: 'Done', label: 'Finish' }],
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: v,
+      entity: roundId,
+      value: {
+        kind: 'total',
+        label: 'Hours of calls done',
+        relationId: id('relation.custom_round_lines_parent'),
+        operator: 'sum',
+        aggregandFieldId: id('field.custom_round_lines_hours'),
+        stages: ['Done'],
+      },
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: v,
+      entity: roundId,
+      value: {
+        kind: 'derived',
+        fieldId: id('field.custom_round_hours_done'),
+        expression: { kind: 'value', label: 'Hours of calls done' },
+      },
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Errand',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    { kind: 'addLink', entity: errandId, label: 'Call', target: callsId },
+    {
+      kind: 'declareLifecycle',
+      entity: errandId,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Closed', role: 'success' }],
+      transitions: [{ from: 'Open', to: 'Closed', label: 'Close' }],
+    },
+    {
+      kind: 'addLinkedStep',
+      entity: errandId,
+      action: 'Close',
+      link: id('relation.custom_errand_call'),
+      operation: id('operation.custom_round_lines_action_finish'),
+    },
   ] as CustomizationPatch[];
 
 type Row = Record<string, unknown>;
@@ -166,7 +242,7 @@ export function linkedMoveControlsRelease() {
   if (!fixture) {
     const authored = linkedMoveControlsAuthored();
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

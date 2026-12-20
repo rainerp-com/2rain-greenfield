@@ -24,9 +24,16 @@ function envelope(meter: RequestWorkMeter, client: object, body: () => void) {
   meter.observe(client, identity, ['tenant']);
   body();
   meter.observe(client, 'COMMIT', undefined);
-  meter.observe(client, 'RESET ROLE', undefined);
-  meter.observe(client, 'RESET ALL', undefined);
+  // PUBLISH-SPEED-1: the release cleanup is one simple query, two statements.
+  meter.observe(client, 'RESET ROLE; RESET ALL', undefined);
 }
+
+const roleFacts = `SELECT current_user AS current_role,
+            session_user AS session_role,
+            role.rolsuper AS superuser,
+            role.rolbypassrls AS bypass_rls
+       FROM pg_catalog.pg_roles AS role
+      WHERE role.rolname = current_user`;
 
 test('SPEED-1 meter: a transaction is a BEGIN, never the cleanup after its COMMIT', () => {
   const meter = new RequestWorkMeter();
@@ -49,6 +56,52 @@ test('SPEED-1 meter: a transaction is a BEGIN, never the cleanup after its COMMI
   // A statement outside BEGIN is its own (implicit) transaction.
   meter.observe(client, read, ['b']);
   assert.equal(meter.counts().transactions, 2);
+});
+
+test('PUBLISH-SPEED-1 meter: a merged envelope query counts as the statements the server runs, exactly as when they were sent apart', () => {
+  const apart = new RequestWorkMeter();
+  const merged = new RequestWorkMeter();
+  const one = {};
+  const two = {};
+  const body = (
+    meter: RequestWorkMeter,
+    client: object,
+    send: (meter: RequestWorkMeter, client: object, role: string) => void,
+  ) => {
+    meter.observe(client, 'BEGIN', undefined);
+    meter.observe(client, roleCheck, undefined);
+    meter.observe(client, identity, ['tenant']);
+    send(meter, client, 'SET LOCAL ROLE north_star_module_runtime');
+    meter.observe(client, read, ['a']);
+    send(meter, client, 'RESET ROLE');
+    meter.observe(client, 'COMMIT', undefined);
+  };
+  body(apart, one, (meter, client, role) => {
+    meter.observe(client, role, undefined);
+    meter.observe(client, roleFacts, undefined);
+  });
+  apart.observe(one, 'RESET ROLE', undefined);
+  apart.observe(one, 'RESET ALL', undefined);
+  body(merged, two, (meter, client, role) =>
+    meter.observe(client, `${role}; ${roleFacts}`, undefined),
+  );
+  merged.observe(two, 'RESET ROLE; RESET ALL', undefined);
+  assert.deepEqual(
+    merged.counts(),
+    apart.counts(),
+    'a merged envelope query was not counted as the statements the server runs',
+  );
+  assert.deepEqual(merged.counts(), {
+    authorization: 0,
+    repeats: 0,
+    statements: 11,
+    transactions: 1,
+  });
+  // Only a leading role statement is split: other text stays one statement.
+  const other = new RequestWorkMeter();
+  other.observe({}, `SELECT 1; SELECT 2`, undefined);
+  other.observe({}, `RESET ALL; RESET ROLE`, undefined);
+  assert.equal(other.counts().statements, 2);
 });
 
 test('SPEED-1 meter: an identical statement repeats only with identical parameters, and the envelope never counts', () => {

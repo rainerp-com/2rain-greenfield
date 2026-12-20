@@ -243,10 +243,28 @@ export class DocumentStockExecutor {
             : '')
         );
       }
+      // COST-OBJECT-SOURCES-1: the issue names its record on the cost line;
+      // a return mirrors the original, record included.
+      const issueBlock =
+        binding.block.effect === 'return'
+          ? this.storage.documentStock?.operations.find(
+              (d) =>
+                binding.block.effect === 'return' &&
+                d.operationId === binding.block.issueOperation,
+            )?.block
+          : binding.block;
+      const named =
+        !!issueBlock &&
+        'costObjectLink' in issueBlock &&
+        issueBlock.costObjectLink !== undefined;
       return (
         (image.original
-          ? '. Restore inventory and reverse the original cost of sales.'
-          : '. Debit cost of sales and credit inventory using the confirmed value.') +
+          ? named
+            ? '. Restore inventory and reverse the original cost of sales on the same record.'
+            : '. Restore inventory and reverse the original cost of sales.'
+          : named
+            ? '. Debit cost of sales on the record these lines are taken for and credit inventory using the confirmed value.'
+            : '. Debit cost of sales and credit inventory using the confirmed value.') +
         hold
       );
     };
