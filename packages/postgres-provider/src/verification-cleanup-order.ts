@@ -610,6 +610,13 @@ export interface CleanupReport {
   readonly fixtureClears: number;
   readonly maxInFlight: number;
   readonly deadlockRetries: number;
+  /**
+   * PUBLISH-RETRY-1: set on the cleanup that archives an earlier, unfinished
+   * verification's leftovers before the scenarios start (how many, and their
+   * names, oldest first, at most 20).
+   */
+  readonly leftovers?: number;
+  readonly leftoverNames?: readonly string[];
 }
 
 /** Collects cleanup reports (the PostgreSQL proof listens; production does not). */

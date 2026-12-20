@@ -1,0 +1,69 @@
+/**
+ * PUBLISH-RETRY-1 test helpers: probe records left live, and the kill child.
+ */
+import { spawn } from 'node:child_process';
+
+import type pg from 'pg';
+
+import type { KillAt } from './verification-kill-child.js';
+
+/** A change document that archives its record. */
+const ARCHIVED = `'[{"fieldId": "archiveStatus", "newState": {"state": "VALUE", "value": true}}]'::jsonb`;
+
+export async function now(pool: pg.Pool): Promise<string> {
+  return (
+    await pool.query<{ at: string }>('SELECT clock_timestamp()::text AS at')
+  ).rows[0]!.at;
+}
+
+/**
+ * Records first written (revision 1) since `from` whose last change document
+ * is not their archive: probe records left live, as `recordId of type`.
+ */
+export async function liveSince(
+  pool: pg.Pool,
+  from: string,
+): Promise<string[]> {
+  const { rows } = await pool.query<{ key: string }>(
+    `WITH created AS (
+       SELECT DISTINCT record_type, record_id
+         FROM platform.trust_business_change_documents
+        WHERE revision = 1 AND recorded_at >= $1::timestamptz),
+     last AS (
+       SELECT DISTINCT ON (d.record_type, d.record_id) d.record_type, d.record_id, d.changes
+         FROM platform.trust_business_change_documents d
+         JOIN created USING (record_type, record_id)
+        ORDER BY d.record_type, d.record_id, d.revision DESC, d.recorded_at DESC)
+     SELECT record_id || ' of ' || record_type AS key FROM last
+      WHERE NOT changes @> ${ARCHIVED} ORDER BY 1`,
+    [from],
+  );
+  return rows.map((row) => row.key);
+}
+
+/** Runs the kill child; resolves with its exit signal and output. */
+export function killChild(input: {
+  readonly run: 'approve' | 'start';
+  readonly databaseUrl: string;
+  readonly slug: string;
+  readonly patchId?: string;
+  readonly killAt: KillAt;
+}): Promise<{ signal: string | null; code: number | null; output: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        'test/helpers/verification-kill-child.ts',
+        JSON.stringify(input),
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    child.on('error', reject);
+    child.on('exit', (code, signal) => resolve({ signal, code, output }));
+  });
+}
