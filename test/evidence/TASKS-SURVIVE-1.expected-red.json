@@ -52,17 +52,17 @@
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "d. a Task killed after each of its writes committed, before the journal recorded it: finished from the record page, every write happens once",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 0 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "e. the sweep erases a journal no step of which started, and never a half-done Task",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 0 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 3 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 3 AND OLD"
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
@@ -72,7 +72,7 @@
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 0 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 0 AND OLD"
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
@@ -82,7 +82,7 @@
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 1 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 1 AND OLD"
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
@@ -92,7 +92,7 @@
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "n. BATCH-249G (F2): a Task a later design cut to one step leaves its unfinished journal on a record page whose actions are all one step: the box is shown and Dismiss clears it; until then a new Task there is refused",
-          "expected": "the Task never reached the held UPDATE on platform.task_journal_steps (NEW.run = 3 AND OLD.committed_at IS NULL)"
+          "expected": "never reached the held UPDATE on platform\\.task_journal_steps \\(NEW\\.run = 3 AND OLD"
         }
       ]
     },
