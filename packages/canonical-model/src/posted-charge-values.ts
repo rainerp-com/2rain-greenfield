@@ -6,6 +6,7 @@ import {
   type MatchTolerance,
 } from './match-variance.js';
 import type { previewPostedCharge } from './posted-charge.js';
+import { withoutTrailing } from './linear-text.js';
 
 type BoundCharge = NonNullable<ReturnType<typeof previewPostedCharge>>;
 
@@ -82,7 +83,7 @@ function minor(value: string | null, scale: number) {
   if (!value) return null;
   const parts = /^(\d{1,38})(?:\.(\d{1,38}))?$/u.exec(value);
   if (!parts) return null;
-  const digits = (parts[2] ?? '').replace(/0+$/u, '');
+  const digits = withoutTrailing(parts[2] ?? '', '0');
   if (digits.length > scale) return null;
   return BigInt(parts[1]! + digits.padEnd(scale, '0'));
 }

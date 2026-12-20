@@ -2,6 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import {
+  GIVE_UP_NOT_RECORDED,
+  UNEXPECTED_ACTIVATION_FAILURE,
+} from '../../apps/api/src/staff-decisions.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
@@ -373,6 +379,7 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
           [tenantId, environmentId, k.attempt],
         ),
         /staffActivation\.giveUpSwapped/u,
+        'a give-up was written for an attempt whose switch committed',
       );
       const undoK = await asUpgrade(k.attempt);
       const pastLimit = new Map([
@@ -476,6 +483,98 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
         g.approver,
       ]);
 
+      // HARDEN-1: an upgrade's own author need not be the candidate release's
+      // maker (an upgrade reuses a release already staged for its root,
+      // whoever staged it). G, presented as an upgrade the approver drafted
+      // over a release the author made, is refused as self-approved.
+      const upgradeId = randomUUID();
+      const reviewed = (
+        await pool.query<{ preparation: string; patch: string }>(
+          `SELECT preparation_id::text AS preparation, staff_review_patch_id::text AS patch
+             FROM platform.release_activation_preparations
+            WHERE preparation_id=(SELECT preparation_id FROM platform.release_approvals WHERE activation_attempt_id=$1)`,
+          [g.attempt],
+        )
+      ).rows[0]!;
+      assert.ok(reviewed.patch);
+      const raw = await pool.connect();
+      try {
+        await raw.query('BEGIN');
+        await raw.query('SET LOCAL session_replication_role = replica');
+        const drafted = await raw.query(
+          `INSERT INTO platform.customization_upgrades
+             (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,candidate_release_id,
+              candidate_revision_id,payload,payload_digest,authored_by,compiler_acknowledgement)
+           SELECT p.tenant_id,p.environment_id,$4,prep.expected_release_id,prep.expected_release_id,
+                  p.resulting_release_id,p.resulting_revision_id,v.payload,encode(sha256(v.payload),'hex'),
+                  $5,p.compiler_acknowledgement
+             FROM platform.release_approvals a
+             JOIN platform.release_activation_preparations prep USING (tenant_id,environment_id,preparation_id)
+             JOIN platform.customization_patches p
+               ON (p.tenant_id,p.environment_id,p.patch_id)=(a.tenant_id,a.environment_id,prep.staff_review_patch_id)
+            CROSS JOIN LATERAL (SELECT convert_to(jsonb_build_object(
+               'version','northstar.customization-upgrade/v1','sourceReleaseId',prep.expected_release_id,
+               'baseReleaseId',prep.expected_release_id,'candidateReleaseId',p.resulting_release_id,
+               'candidateRevisionId',p.resulting_revision_id,'patchIds',jsonb_build_array(p.patch_id))::text,'UTF8') AS payload) v
+            WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.activation_attempt_id=$3`,
+          [tenantId, environmentId, g.attempt, upgradeId, g.approver],
+        );
+        assert.equal(drafted.rowCount, 1);
+        const maker = await raw.query(
+          `SELECT r.created_by::text AS maker FROM platform.customization_upgrades u
+             JOIN platform.tenant_releases r
+               ON (r.tenant_id,r.environment_id,r.release_id)=(u.tenant_id,u.environment_id,u.candidate_release_id)
+            WHERE u.upgrade_id=$1`,
+          [upgradeId],
+        );
+        assert.notEqual(
+          maker.rows[0]?.maker,
+          g.approver,
+          'upgrade author is the maker',
+        );
+        await raw.query(
+          'UPDATE platform.release_activation_preparations SET staff_review_patch_id=NULL WHERE preparation_id=$1',
+          [reviewed.preparation],
+        );
+        await raw.query(
+          'UPDATE platform.release_approvals SET customization_upgrade_id=$2 WHERE activation_attempt_id=$1',
+          [g.attempt, upgradeId],
+        );
+        await raw.query('COMMIT');
+      } finally {
+        raw.release();
+      }
+      const [ownUpgrade, ...others] = await review.activations({
+        failures: new Map(),
+      });
+      assert.deepEqual(others, []);
+      assert.match(
+        JSON.stringify(ownUpgrade),
+        /"status":"REFUSED","reason":"CUSTOMIZE_NOT_APPROVED: this change was approved by its own author"/u,
+        'an upgrade approved by its own author went live',
+      );
+      assert.deepEqual(await counts(g.attempt), { swaps: 0, verified: 0 });
+      const restore = await pool.connect();
+      try {
+        await restore.query('BEGIN');
+        await restore.query('SET LOCAL session_replication_role = replica');
+        await restore.query(
+          'UPDATE platform.release_approvals SET customization_upgrade_id=NULL WHERE activation_attempt_id=$1',
+          [g.attempt],
+        );
+        await restore.query(
+          'UPDATE platform.release_activation_preparations SET staff_review_patch_id=$2 WHERE preparation_id=$1',
+          [reviewed.preparation, reviewed.patch],
+        );
+        await restore.query(
+          'DELETE FROM platform.customization_upgrades WHERE upgrade_id=$1',
+          [upgradeId],
+        );
+        await restore.query('COMMIT');
+      } finally {
+        restore.release();
+      }
+
       // A refusal that keeps happening: a worker whose limit is one failure
       // gives G up once, records why, and never picks it up again, even
       // after a restart and after the cause is fixed.
@@ -487,13 +586,61 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
         failures: bounded,
         retryLimit: 1,
       });
+      // HARDEN-1 (L1): a person sees a fixed sentence; the raw error is in
+      // the worker's log detail only.
+      // The log detail keeps the error's name and where it was raised
+      // (file:line, owner ruling 5), never a value.
+      const { detail: unswappedDetail, ...unswappedRest } =
+        unswapped as typeof unswapped & { detail?: string };
+      assert.deepEqual(unswappedRest, {
+        attempt: g.attempt,
+        status: 'FAILED',
+        reason: UNEXPECTED_ACTIVATION_FAILURE,
+        failures: 1,
+      });
       assert.match(
-        JSON.stringify(unswapped),
-        /"status":"FAILED","reason":"active_release_pointer_exact_swap is not enabled","failures":1/u,
+        unswappedDetail ?? '',
+        /^active_release_pointer_exact_swap is not enabled name=Error at=\S+\.ts:\d+:\d+(?:,[^\s,]+:\d+:\d+)?$/u,
       );
+      // HARDEN-1 (L3): a give-up that cannot be written is reported, does not
+      // throw out of the pass, and is written on the next pass.
+      await pool.query(
+        'REVOKE INSERT ON platform.staff_activation_give_ups FROM north_star_activation_verifier',
+      );
+      try {
+        const [unrecorded, ...more] = await review.activations({
+          failures: bounded,
+          retryLimit: 1,
+        });
+        assert.deepEqual(more, []);
+        // Past its limit the attempt is not tried again; only the give-up
+        // write is, and it failed.
+        assert.ok(
+          unrecorded?.status === 'FAILED' &&
+            unrecorded.reason !== UNEXPECTED_ACTIVATION_FAILURE,
+          'retried past its limit',
+        );
+        assert.equal(unrecorded.reason, GIVE_UP_NOT_RECORDED);
+        assert.match(
+          unrecorded.detail ?? '',
+          /permission denied for table staff_activation_give_ups/u,
+        );
+        assert.equal(unrecorded.failures, 1);
+      } finally {
+        await pool.query(
+          'GRANT INSERT ON platform.staff_activation_give_ups TO north_star_activation_verifier',
+        );
+      }
       assert.deepEqual(
         await review.activations({ failures: bounded, retryLimit: 1 }),
-        [{ ...unswapped, status: 'GAVE_UP' }],
+        [
+          {
+            attempt: g.attempt,
+            status: 'GAVE_UP',
+            reason: UNEXPECTED_ACTIVATION_FAILURE,
+            failures: 1,
+          },
+        ],
         'retried past its limit',
       );
       assert.deepEqual(
@@ -517,22 +664,166 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       // OWNER-ACTIVATION-3 (D7): the owner's reason is plain; the internal
       // message stays in the worker's own output (`unswapped` above).
       assert.deepEqual(given.rows, [
-        {
-          failures: 1,
-          reason:
-            'An internal check stopped the switch. The details are in the staff worker log; contact support.',
-        },
+        { failures: 1, reason: UNEXPECTED_ACTIVATION_FAILURE },
       ]);
 
-      // The owner sees it on the Customize screen, with the reason.
+      // The owner sees it on the Customize screen, with the fixed sentence
+      // and never the raw error.
       const page = await visit(builder);
       assert.equal(page.status, 200);
       assert.doesNotMatch(page.html, /exact_swap/u, 'internal text shown');
+      // HARDEN-1 review L1: the notice names the change and its attempt id.
       assert.match(
         page.html,
-        /An approved change did not go live<\/h2><p>It was refused 1 times and will not be retried: An internal check stopped the switch. The details are in the staff worker log; contact support.<\/p>/u,
-        'give-up not shown on Customize',
+        new RegExp(
+          '<h2>An approved change did not go live</h2><p><strong>“Carrier code”</strong> \\(attempt <code>' +
+            g.attempt +
+            '</code>\\)\\. It was refused 1 times and will not be retried: An internal check stopped the switch\\. The details are in the staff worker log; contact support\\.</p>',
+          'u',
+        ),
+        'give-up not shown on Customize, or without naming its change',
       );
+      assert.doesNotMatch(
+        page.html,
+        /active_release_pointer_exact_swap/u,
+        'raw exception text reached a person',
+      );
+
+      // HARDEN-1 (L2): migration 0190's rules, observed as behaviour.
+      const scoped = async (
+        login: pg.Pool,
+        tenant: string,
+        sql: string,
+        params: unknown[] = [],
+      ) => {
+        const client = await login.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `SELECT set_config('north_star.tenant_id',$1,true),
+                    set_config('north_star.environment_id',$2,true),
+                    set_config('north_star.principal_id',$3,true)`,
+            [tenant, environmentId, author],
+          );
+          return await client.query(sql, params);
+        } finally {
+          await client.query('ROLLBACK').catch(() => undefined);
+          client.release();
+        }
+      };
+      const refusal = async (work: Promise<unknown>) => {
+        try {
+          await work;
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+        return 'accepted';
+      };
+      const insertGiveUp = `INSERT INTO platform.staff_activation_give_ups
+          (tenant_id,environment_id,activation_attempt_id,failures,reason) VALUES ($1,$2,$3,1,'probe')`;
+      const readGiveUps =
+        'SELECT activation_attempt_id::text AS attempt FROM platform.staff_activation_give_ups';
+      // Each login reads its own tenant's row; another tenant's context in
+      // the same environment reads none, and cannot write one.
+      for (const login of [review.runtime, review.verifier])
+        assert.deepEqual((await scoped(login, tenantId, readGiveUps)).rows, [
+          { attempt: g.attempt },
+        ]);
+      const stranger = randomUUID();
+      for (const login of [review.runtime, review.verifier])
+        assert.deepEqual(
+          (await scoped(login, stranger, readGiveUps)).rows,
+          [],
+          'a give-up was readable across tenants',
+        );
+      assert.match(
+        await refusal(
+          scoped(review.verifier, stranger, insertGiveUp, [
+            tenantId,
+            environmentId,
+            e.attempt,
+          ]),
+        ),
+        /row-level security|staffActivation\.giveUpNotStaffAttempt/u,
+        'a give-up was writable across tenants',
+      );
+      // The signed-in runtime cannot write one, so nobody signed in can
+      // suppress someone else's go-live.
+      assert.match(
+        await refusal(
+          scoped(review.runtime, tenantId, insertGiveUp, [
+            tenantId,
+            environmentId,
+            e.attempt,
+          ]),
+        ),
+        /permission denied for table staff_activation_give_ups/u,
+        'the signed-in runtime wrote a give-up',
+      );
+      // The worker cannot change or remove one; even the owner's update,
+      // delete and truncate raise: a give-up is history.
+      for (const sql of [
+        "UPDATE platform.staff_activation_give_ups SET reason='changed'",
+        'DELETE FROM platform.staff_activation_give_ups',
+      ])
+        assert.match(
+          await refusal(scoped(review.verifier, tenantId, sql)),
+          /permission denied for table staff_activation_give_ups/u,
+        );
+      for (const sql of [
+        "UPDATE platform.staff_activation_give_ups SET reason='changed'",
+        'DELETE FROM platform.staff_activation_give_ups',
+        'TRUNCATE platform.staff_activation_give_ups',
+      ])
+        assert.match(
+          await refusal(pool.query(sql)),
+          /staffActivation\.giveUpImmutable/u,
+          sql + ' changed a give-up',
+        );
+      // Only a staff attempt that never verified can be given up: not one
+      // that verified (E), not one whose approval has no staff proof.
+      assert.match(
+        await refusal(
+          scoped(review.verifier, tenantId, insertGiveUp, [
+            tenantId,
+            environmentId,
+            e.attempt,
+          ]),
+        ),
+        // HARDEN-1 r2 B1: a verified attempt's swap receipt exists too, so
+        // either refusal (the verified clause or the swapped one) stands.
+        /staffActivation\.(?:giveUpNotStaffAttempt|giveUpSwapped)/u,
+        'a verified attempt was given up',
+      );
+      const unproved = await pool.query<{ attempt: string }>(
+        `SELECT att.activation_attempt_id::text AS attempt
+           FROM platform.release_activation_attempts att
+          WHERE att.tenant_id=$1 AND att.environment_id=$2
+            AND NOT EXISTS (SELECT FROM platform.release_approvals a
+              WHERE (a.tenant_id,a.environment_id,a.activation_attempt_id)=(att.tenant_id,att.environment_id,att.activation_attempt_id)
+                AND a.staff_proof_id IS NOT NULL)
+          LIMIT 1`,
+        [tenantId, environmentId],
+      );
+      assert.equal(
+        unproved.rowCount,
+        1,
+        'expected an attempt with no staff proof',
+      );
+      assert.match(
+        await refusal(
+          scoped(review.verifier, tenantId, insertGiveUp, [
+            tenantId,
+            environmentId,
+            unproved.rows[0]!.attempt,
+          ]),
+        ),
+        /staffActivation\.giveUpNotStaffAttempt/u,
+        'an attempt without a staff proof was given up',
+      );
+      assert.deepEqual((await pool.query(readGiveUps)).rows, [
+        { attempt: g.attempt },
+      ]);
     },
     { drafts: true },
   );

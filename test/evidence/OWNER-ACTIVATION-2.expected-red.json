@@ -132,7 +132,7 @@
       "name": "supervisor-passes-other-credentials",
       "claim": "Each process the deployment composition starts receives only its own database credentials: the identity and ERP processes never receive the worker's publishing, verifier or storage logins.",
       "file": "apps/api/src/staff-services.ts",
-      "original": "    if (/DATABASE_URL$/u.test(key) && !own.has(key)) continue;\n",
+      "original": "    if (isDatabaseSetting(key) && !own.has(key)) continue;\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/staff-services.test.ts"],
