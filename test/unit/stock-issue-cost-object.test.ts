@@ -203,6 +203,11 @@ test('the take compiles; the compiler refuses a link that is not the issue’s o
     (b: Row) => {
       b.costObjectLink = (b.roles as Row).item;
     },
+    // Another link to the same cost-object type (the journal's): only the
+    // own-record rule refuses it.
+    (b: Row) => {
+      b.costObjectLink = rel('journal_repair_order');
+    },
     (b: Row) => {
       b.costing = 'quantityOnly';
     },

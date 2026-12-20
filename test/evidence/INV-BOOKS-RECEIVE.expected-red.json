@@ -302,7 +302,7 @@
     {
       "name": "books-entitlement-amount",
       "claim": "Claim 8 / finding 4: each booked receipt movement opens an entitlement for its own booked amount; their live sum equals the GRNI balance.",
-      "file": "db/migrations/0165_document_stock_books.sql",
+      "file": "db/migrations/0200_stock_issue_cost_object.sql",
       "original": "k.minor_delta::bigint,m.quantity_delta,m.item_id",
       "replacement": "k.minor_delta::bigint+1,m.quantity_delta,m.item_id",
       "test": {

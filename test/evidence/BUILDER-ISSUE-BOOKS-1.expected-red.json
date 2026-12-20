@@ -113,7 +113,7 @@
     {
       "name": "document-books-release",
       "claim": "Do not release a held return until both stock accounts are active.",
-      "file": "db/migrations/0165_document_stock_books.sql",
+      "file": "db/migrations/0200_stock_issue_cost_object.sql",
       "original": "IF reason='stock.release' AND original IS NOT NULL AND EXISTS (",
       "replacement": "IF false AND reason='stock.release' AND original IS NOT NULL AND EXISTS (",
       "test": {

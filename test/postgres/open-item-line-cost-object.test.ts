@@ -293,6 +293,8 @@ test(
                   {
                     currency: 'CAD',
                     revenue: '7.00',
+                    parts: '0.00',
+                    otherCost: '0.00',
                     cost: '0.00',
                     margin: '7.00',
                   },
@@ -314,6 +316,8 @@ test(
                   {
                     currency: 'CAD',
                     revenue: '0.00',
+                    parts: '0.00',
+                    otherCost: '0.00',
                     cost: '0.00',
                     margin: '0.00',
                   },
