@@ -1,4 +1,4 @@
-// postgres-suite: postgres-6 (estimate 60 s)
+// postgres-suite: postgres-119 (estimate 75 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -216,7 +216,9 @@ test(
             return id;
           };
           const a = await company('FA-A', []);
-          const b = await company('FA-B', [['1595', 'accumulated_depreciation']]);
+          const b = await company('FA-B', [
+            ['1595', 'accumulated_depreciation'],
+          ]);
 
           // The purchase: two machines bought for cash on 2026-08-15, one
           // entry with two cost lines (1,000.00 and 1,200.00).
@@ -358,7 +360,7 @@ test(
                   disposalAccountCode: '6900',
                 }),
                 /fixedAsset\.accountUnknown: 1595/u,
-                'another company\'s account was chosen',
+                "another company's account was chosen",
               );
               // A cost account is not an accumulated-depreciation account.
               assert.match(
@@ -567,7 +569,11 @@ test(
                 const forms = [
                   ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
                 ].filter((m) => m[0].includes(marker));
-                assert.equal(forms.length, 1, 'expected one form with ' + marker);
+                assert.equal(
+                  forms.length,
+                  1,
+                  'expected one form with ' + marker,
+                );
                 return forms[0]![0];
               };
               const decoded = (v: string) =>
@@ -601,23 +607,36 @@ test(
                 ),
               );
               assert.equal(taskPage.status, 200, 'the run Task did not open');
-              const typed = fieldsOf(formWith(taskPage.html, 'name="taskToken"'));
-              typed.set(NS + 'input.bookkeeping_fixed_asset_run_month', '2026-11');
+              const typed = fieldsOf(
+                formWith(taskPage.html, 'name="taskToken"'),
+              );
+              typed.set(
+                NS + 'input.bookkeeping_fixed_asset_run_month',
+                '2026-11',
+              );
               typed.set('taskStage', 'prepare');
               const reviewed = await visit(typed);
               assert.equal(reviewed.status, 200, reviewed.html.slice(0, 400));
               const text = decoded(reviewed.html);
               assert.ok(
-                text.includes('Depreciation for 2026-11: #1 Machine: 75.00 CAD posts; #2 Lathe: 200.00 CAD posts'),
+                text.includes(
+                  'Depreciation for 2026-11: #1 Machine: 75.00 CAD posts; #2 Lathe: 200.00 CAD posts',
+                ),
                 'the review did not show every asset and amount',
               );
               assert.ok(text.includes('Register: #1 Machine'));
               const before = await entries(a);
-              const fields = fieldsOf(formWith(reviewed.html, 'name="preparedId"'));
+              const fields = fieldsOf(
+                formWith(reviewed.html, 'name="preparedId"'),
+              );
               fields.set('taskStage', 'confirm');
               const confirmed = await visit(fields);
               assert.equal(confirmed.status, 200, confirmed.html.slice(0, 400));
-              assert.equal(await entries(a), before + 2, 'the page run did not post both');
+              assert.equal(
+                await entries(a),
+                before + 2,
+                'the page run did not post both',
+              );
             },
           );
 

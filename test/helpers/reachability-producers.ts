@@ -239,6 +239,7 @@ export const reachabilityProducers = [
     'test/unit/universal-calculations-2.test.ts',
     'test/unit/bank-completion-review.test.ts',
     'test/unit/intercompany-review.test.ts',
+    'test/unit/fixed-asset-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

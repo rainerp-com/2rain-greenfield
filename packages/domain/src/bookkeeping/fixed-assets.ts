@@ -138,11 +138,7 @@ const INPUTS: Readonly<
     ['date', 'Disposed on (YYYY-MM-DD)'],
     ['proceeds', 'Sale proceeds (for example 700.00; empty if none)', true],
     ['proceedsAccountCode', 'Proceeds received into: account code', true],
-    [
-      'expectedGain',
-      'Gain or loss (leave empty; the review fills it)',
-      true,
-    ],
+    ['expectedGain', 'Gain or loss (leave empty; the review fills it)', true],
   ],
 });
 

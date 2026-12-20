@@ -1102,7 +1102,12 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     const change = trust.mutationResult.applied.changes[0];
     if (this.action.fixedAssetRun && change?.fact === 'fixedAssetRun') {
       if (!change.new || !UUID.test(change.new)) return refused();
-      await postFixedAssetRun(this.service, request.context, company, change.new);
+      await postFixedAssetRun(
+        this.service,
+        request.context,
+        company,
+        change.new,
+      );
     }
     let readBack: SemanticOperationResultEnvelope['readBack'] = null;
     try {

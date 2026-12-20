@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "FIXED-ASSETS-WIRING-1",
+  "entries": [
+    {
+      "name": "fa-wiring-second-run-refused",
+      "claim": "Depreciation is never posted twice for one month: a second run of a month already posted is refused by name and keeps no confirmed run or audit row (the engine's live index and replay stand behind it).",
+      "file": "db/migrations/0201_fixed_asset_gateway.sql",
+      "original": "IF (plan->>'due')::integer = 0 THEN RAISE EXCEPTION 'fixedAsset.nothingDue'; END IF;",
+      "replacement": "IF (plan->>'due')::integer = 0 THEN RAISE NOTICE 'fixedAsset.nothingDue'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a run posts exactly what the review showed, once",
+          "expected": "a second run of the same month was confirmed"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-review-bound",
+      "claim": "A confirmation posts only what its review showed: a run confirmed on an older review (here, before a second asset was put in service) is refused with fixedAsset.reviewChanged and posts nothing.",
+      "file": "db/migrations/0201_fixed_asset_gateway.sql",
+      "original": "IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN\n    RAISE EXCEPTION 'fixedAsset.reviewChanged'; END IF;",
+      "replacement": "IF plan->>'digest' IS DISTINCT FROM north_star_internal.fixed_asset_arg(args, 'digest') THEN\n    RAISE NOTICE 'fixedAsset.reviewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a confirmation made on an older review posts nothing",
+          "expected": "a run posted assets the person did not review"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-company-account",
+      "claim": "An account code resolves only in the company doing the step: another company's account is never chosen.",
+      "file": "db/migrations/0201_fixed_asset_gateway.sql",
+      "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, btrim(coalesce(code, '')));",
+      "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), btrim(coalesce(code, '')));",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "accounts are chosen in the company, never from another company",
+          "expected": "another company's account was chosen"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-company-asset",
+      "claim": "An asset number resolves only in the company doing the step: another company's asset is never disposed of.",
+      "file": "db/migrations/0201_fixed_asset_gateway.sql",
+      "original": "    WHERE (n.tenant_id, n.environment_id, n.company_id, n.asset_number)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, number::integer);",
+      "replacement": "    WHERE (n.tenant_id, n.environment_id, n.asset_number)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), number::integer);",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "a disposal posts the loss the review showed and the ledger ties to the cent",
+          "expected": "another company's asset was disposed of"
+        }
+      ]
+    },
+    {
+      "name": "fa-wiring-explicit-only",
+      "claim": "No role's \"all\" (the shipped Admin included) receives a fixed-asset permission: the engine grants are explicit-only.",
+      "file": "db/migrations/0201_fixed_asset_gateway.sql",
+      "original": "('northstar.ledger:capability.ledger_fixed_asset_run','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',true),",
+      "replacement": "('northstar.ledger:capability.ledger_fixed_asset_run','','northstar.ledger:permission.assets_depreciate','northstar.ledger:capability.fixed_assets',false),",
+      "test": {
+        "files": ["test/postgres/fixed-assets-product.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets-product.test.ts",
+          "name": "no role holds a fixed-asset permission without naming it",
+          "expected": "an all role received a fixed-asset permission: depreciate"
+        }
+      ]
+    }
+  ]
+}
