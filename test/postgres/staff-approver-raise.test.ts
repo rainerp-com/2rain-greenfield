@@ -528,11 +528,15 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         await verify(storedApproval);
         const removal = await typed('Name second approver', 'remove', raised);
         assert.match(removal.terms, /removal takes effect at once/u);
-        await review.activations({ release });
+        const afterRemoval = await review.activations({ release });
         assert.equal(
           (await session.active()).release,
           designed.release,
           'a removed approver stored approval went live',
+        );
+        assert.deepEqual(
+          afterRemoval.map((row) => row.status),
+          ['REFUSED'],
         );
         assert.deepEqual(await latest(raised), {
           eligible: false,
@@ -554,7 +558,8 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         await confirm(raisedPage, origin, upgradePrep);
         assert.deepEqual(
           (await review.activations({ release })).map((row) => row.status),
-          ['SWAPPED_VERIFIED'],
+          // The voided approval stays refused; the new one goes live.
+          ['REFUSED', 'SWAPPED_VERIFIED'],
           'the approved upgrade did not go live',
         );
         assert.equal((await session.active()).release, candidate);

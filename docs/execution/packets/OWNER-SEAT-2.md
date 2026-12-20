@@ -17,16 +17,17 @@ GitHub Actions unavailable (billing lock): sandbox PostgreSQL 16 is the only evi
 2. The consume writes a release approver eligibility event whose id is the proof (`changed_by` = owner); proof plus event are the audit rows of appoint and remove. It is not design-review-only, so it passes platform releases, upgrades, designs and workflow retry/cancel; `remove` ends it.
 3. The maker check is untouched: the owner is refused an upgrade replaying their patch ("decision requires a separate approver", terms reader and screen); an appointed approver who authored a patch of the chain is refused the same way; a design reviewer is refused upgrades ("decision authority refused").
 4. A real upgrade goes live without an operator: the new platform release boots and drafts the replay, `prepareUpgradeReview` stages it, the named approver approves it on the decisions screen (terms, passkey, verifier) and the staff worker of the new release swaps and verifies it.
+   **Correction (OWNER-SEAT-3, 2026-12-20): not reached in production.** Only the test called `prepareUpgradeReview` (a service call standing in for a missing caller), and the "raise a design reviewer" path below never took effect (the approver policy trigger refused the unchanged event; the owner saw "Confirmed"). OWNER-SEAT-3 makes the staff worker stage the upgrade and the raise take effect.
 5. One tenant's appointment reaches no other tenant: another tenant's owner cannot name this tenant's person; the approver holds no eligibility and no authority there.
 
 ## Decisions
 
 - New decision kind rather than a third `reviewer` outcome: same functions, its own label and terms on the screen; consume reads the terms key by kind (`reviewer` / `approver`).
 - "Company" = the tenant install: release approval and eligibility are per tenant (OWNER-SEAT-1 recorded the same); legal entities of one tenant share one release lineage.
-- A design reviewer may be raised to a full approver by `approver appoint`; `reviewer appoint` never lowers a full approver (unchanged refusal while eligible).
+- A design reviewer may be raised to a full approver by `approver appoint`; `reviewer appoint` never lowers a full approver (unchanged refusal while eligible). Corrected by OWNER-SEAT-3: the raise was refused at the verifier until migration 0201.
 - `prepareUpgradeReview` shares `approve`'s body (`#approveOrStage`); minimal edit in a file another topic (release activation) may touch: the approve path is unchanged but for moving the approver context read after the swap-trigger check.
 - Test ages the identity server's per-address request window (as `staff-browser-journey` and `staff-published-assignment` do): every browser in the test shares one address.
-- From-blank debts: none retired; neither journey runs an upgrade, and the closed operator step ("an operator creates a second approver at the next platform release") was never listed.
+- From-blank debts: none retired; neither journey runs an upgrade, and the closed operator step ("an operator creates a second approver at the next platform release") was never listed. Corrected by OWNER-SEAT-3: the test's own `prepareUpgradeReview` call was an unlisted service step ("a service stages the upgrade"); OWNER-SEAT-3 closes it (the staff worker stages it).
 - OWNER-SEAT-1 wording corrected: its record (Round 2 line, Test it yourself) and ADR-0081 said the owner approves upgrades; true only at the authority and insert layers. ADR-0081 amendment 2026-12-19 added.
 
 ## Controls
