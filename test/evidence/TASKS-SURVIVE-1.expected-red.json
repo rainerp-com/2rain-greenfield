@@ -63,6 +63,21 @@
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
           "expected": "never reached the held"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "h. BATCH-249B (P2): a Dismiss while the Task is running changes nothing, the database refuses it too, and the Task then completes once",
+          "expected": "never reached its shipment"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "never reached the held"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "j. BATCH-249B: the journal frame of a counter sale measured against the 256 KB limit: 50 lines fit and finish once; the most lines the form admits (100) are over the limit and refused in plain words before anything is posted, never run without a journal",
+          "expected": "This task moved on since this page was drawn"
         }
       ]
     },
@@ -124,6 +139,11 @@
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
           "expected": "the record status returned a typed value"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          "expected": "was started by another person"
         }
       ]
     },
