@@ -459,9 +459,17 @@ test('signed-in authors request reviews on the runtime login and only the staff 
           'SELECT count(*)::int AS n FROM platform.customization_patches',
         )
       ).rows[0]!.n;
+      // Its draft reaches the patch insert, which pilot refuses to runtime.
+      const aiField = {
+        kind: 'addField',
+        entity: ns + 'entity.location',
+        field: { type: 'text', label: 'AI employee note' },
+        screens: 'record',
+      };
       await assert.rejects(
-        review.drafting.draftByAi(role('drafts-by-ai-employee'), aiEmployee),
-        /permission denied|row-level security|customization/u,
+        review.drafting.draftByAi(aiField, aiEmployee),
+        /permission denied/u,
+        'an AI employee drafted a change in pilot',
       );
       assert.equal(
         (
