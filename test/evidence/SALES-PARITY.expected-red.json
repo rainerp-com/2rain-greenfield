@@ -308,7 +308,7 @@
         {
           "file": "test/postgres/document-numbering.test.ts",
           "name": "release verification reads numbers and archives records only through gets the gateway executes, and refuses a probe record it cannot read",
-          "expected": "Missing expected rejection"
+          "expected": "the refusal names every record it leaves live"
         }
       ]
     },
