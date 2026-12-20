@@ -310,8 +310,11 @@ test(
             return false;
           };
           const pidOf = async (session: PoolClient) =>
-            (await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
-              .rows[0]!.pid;
+            (
+              await session.query<{ pid: number }>(
+                'SELECT pg_backend_pid() AS pid',
+              )
+            ).rows[0]!.pid;
 
           await t.test(
             'a reversed step cannot be registered as an asset',
@@ -424,7 +427,10 @@ test(
                   /fixedAsset\.sourceCapitalized/u,
                   'the reversal committed over a registered asset',
                 );
-                assert.ok(waited, 'the reversal never waited on the registration');
+                assert.ok(
+                  waited,
+                  'the reversal never waited on the registration',
+                );
               } finally {
                 await client.query('ROLLBACK').catch(() => undefined);
                 client.release();
@@ -450,7 +456,12 @@ test(
                   );
                   const pid = await pidOf(client);
                   const registration = settled(
-                    registerOn(client, b, randomUUID(), terms(b, step.toEntryId)),
+                    registerOn(
+                      client,
+                      b,
+                      randomUUID(),
+                      terms(b, step.toEntryId),
+                    ),
                   );
                   const waited = await blocked(pid);
                   await second.query('COMMIT');

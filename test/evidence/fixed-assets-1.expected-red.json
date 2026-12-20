@@ -137,7 +137,7 @@
     {
       "name": "fa-voided-source",
       "claim": "A bill line whose bill was voided is not a standing cost and cannot be registered (S2a).",
-      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "file": "db/migrations/0207_intercompany_reversal_asset.sql",
       "original": "IF coalesce(x.reason_code, '') IN ('openItem.issue','openItem.carryIn') AND EXISTS",
       "replacement": "IF false AND EXISTS",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "fa-reversed-source",
       "claim": "A manual entry reversed by a scheduled reversal is not a standing cost and cannot be registered (S2a).",
-      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "file": "db/migrations/0207_intercompany_reversal_asset.sql",
       "original": "IF EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.ledger_entries m WHERE (m.tenant_id, m.environment_id, m.company_id, m.reverses_entry_id)",
       "test": {
@@ -171,8 +171,8 @@
     {
       "name": "fa-source-void-guard",
       "claim": "The source entry of an asset not yet disposed cannot be voided, so a registered cost keeps standing (S2c, ruling 3).",
-      "file": "db/migrations/0206_fixed_asset_gateway.sql",
-      "original": "RAISE EXCEPTION 'fixedAsset.sourceCapitalized'; END IF; END LOOP;",
+      "file": "db/migrations/0207_intercompany_reversal_asset.sql",
+      "original": "RAISE EXCEPTION 'fixedAsset.sourceCapitalized: %', 'A fixed asset in service was registered from this entry. '\n        'Withdraw or dispose of that asset first, then undo the entry.'; END IF; END LOOP;",
       "replacement": "NULL; END IF; END LOOP;",
       "test": {
         "files": ["test/postgres/fixed-assets.test.ts"]
