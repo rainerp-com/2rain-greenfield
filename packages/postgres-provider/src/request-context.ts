@@ -407,7 +407,8 @@ export interface ReadSnapshotHandle {
    * principal's grants: every policy row change bumps it), reused by this
    * request's later snapshots at the same epoch. Every snapshot of one
    * request is opened at the epoch its first one saw, or the request is
-   * refused, so the answer cannot change inside the request.
+   * refused, so the answer cannot change inside the request. Kept per epoch
+   * and per identity (tenant, environment, person).
    */
   memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T>;
 }
@@ -415,7 +416,9 @@ export interface ReadSnapshotHandle {
 function snapshotHandle(
   policyVersion: string,
   atEpoch: Map<string, Promise<unknown>>,
+  identity: TrustedRequestContext,
 ): ReadSnapshotHandle {
+  const scope = `${policyVersion}\u0000${identity.tenantId}\u0000${identity.environmentId}\u0000${identity.principalId}\u0000`;
   const memo = new Map<string, Promise<unknown>>();
   const remember = <T>(
     store: Map<string, Promise<unknown>>,
@@ -435,7 +438,7 @@ function snapshotHandle(
       return remember(memo, key, load);
     },
     memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T> {
-      return remember(atEpoch, `${policyVersion}\u0000${key}`, load);
+      return remember(atEpoch, `${scope}${key}`, load);
     },
   });
 }
@@ -772,7 +775,7 @@ class ReadSnapshot {
       ]);
       this.#watchAbort(result.rows[0]!.backend_pid);
       const version = result.rows[0]?.policy_version ?? '0';
-      this.#held = snapshotHandle(version, this.#atEpoch);
+      this.#held = snapshotHandle(version, this.#atEpoch, context);
       if (this.#policyVersion === null) this.#policyVersion = version;
       else if (this.#policyVersion !== version)
         throw new ReadSnapshotPolicyChangedError(
