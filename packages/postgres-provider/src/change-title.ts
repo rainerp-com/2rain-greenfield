@@ -67,7 +67,8 @@ export function customizeChangeTitle(change: unknown): string {
     const created = members.find((member) => member.kind === 'addRecordType');
     const first = created ?? members.find((member) => memberTitle(member));
     const title = first && memberTitle(first);
-    if (!title) return `${String(members.length)} changes together`;
+    if (!title)
+      return `${String(members.length)} ${members.length === 1 ? 'change' : 'changes'} together`;
     const others = members.length - 1;
     return created || others === 0
       ? title
@@ -82,7 +83,9 @@ export function customizeChangeTitleFromPayload(
 ): string {
   try {
     return customizeChangeTitle(
-      JSON.parse(typeof payload === 'string' ? payload : payload.toString('utf8')),
+      JSON.parse(
+        typeof payload === 'string' ? payload : payload.toString('utf8'),
+      ),
     );
   } catch {
     return 'A change to the application';

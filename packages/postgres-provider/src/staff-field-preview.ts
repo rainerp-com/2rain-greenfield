@@ -61,6 +61,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -159,7 +160,7 @@ type StaffBannerNotice =
       readonly failures: number;
       readonly request: {
         readonly label: string;
-        readonly status: StaffReviewRequestStatus['status'];
+        readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
         readonly patchId: string;
       };
     };
@@ -229,8 +230,8 @@ export async function ownApprovedChanges(
     ownApproval: { label: string };
   }[]
 > {
-  const { rows } = await client.query<{ label: string; approved: string }>(
-    `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
+  const { rows } = await client.query<{ payload: Buffer; approved: string }>(
+    `SELECT patch.payload,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
@@ -243,10 +244,11 @@ export async function ownApprovedChanges(
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
-  return rows.map(({ label, approved }) => ({
+  return rows.map(({ payload, approved }) => ({
     reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
     failures: 0,
-    ownApproval: { label },
+    // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
+    ownApproval: { label: customizeChangeTitleFromPayload(payload) },
   }));
 }
 

@@ -264,6 +264,7 @@ export const reachabilityProducers = [
     'test/unit/close-in-order.test.ts',
     'test/unit/from-blank-debts.test.ts',
     'test/unit/long-list-words.test.ts',
+    'test/unit/change-title.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -24,6 +24,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import type pg from 'pg';
+import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
 
 function field(value: unknown, limit: number): string {
   check(
@@ -32,6 +33,23 @@ function field(value: unknown, limit: number): string {
       value.length <= limit,
   );
   return value.trim();
+}
+/**
+ * OWNER-JOURNEYS-5 (ruling 4): the title of a reviewed Customize change from
+ * its terms (the patches the review shows), or undefined when the terms name
+ * no patch.
+ */
+export function customizeDecisionTitle(terms: unknown): string | undefined {
+  const target = (terms as { targets?: unknown } | null)?.targets;
+  const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
+  const patches = (first as { patches?: unknown } | undefined)?.patches;
+  if (!Array.isArray(patches) || patches.length === 0) return undefined;
+  const changes = patches.map(
+    (patch) => (patch as { change?: unknown } | null)?.change,
+  );
+  return customizeChangeTitle(
+    changes.length === 1 ? changes[0] : { kind: 'changeSet', patches: changes },
+  );
 }
 export async function scoped<T>(
   pool: pg.Pool,
@@ -502,7 +520,7 @@ export class StaffIdentity {
         "SELECT set_config('north_star.staff_people_search',$1,true), set_config('north_star.staff_people_after',$2,true)",
         [search.trim(), after],
       );
-      return (
+      const listed = (
         await c.query<{
           kind: string;
           target: string;
@@ -514,6 +532,34 @@ export class StaffIdentity {
           digest(identity),
         ])
       ).rows;
+      // OWNER-JOURNEYS-5 (ruling 4, F3): a pending Customize change is named
+      // by the record type and what changes, from the same terms this
+      // person's review shows (the database's own answer for this session,
+      // so nothing beyond what they may review), never by its cut diff text.
+      for (const row of listed) {
+        if (row.kind !== 'customize') continue;
+        await c.query('SAVEPOINT change_title');
+        try {
+          const { rows: reviewed } = await c.query<{ terms: unknown }>(
+            'SELECT terms FROM platform.staff_review_decision($1,$2,$3,$4,$5,$6,NULL)',
+            [
+              this.realm.tenantId,
+              this.realm.environmentId,
+              digest(identity),
+              row.company,
+              row.kind,
+              [row.target],
+            ],
+          );
+          const title = customizeDecisionTitle(reviewed[0]?.terms);
+          if (title) row.label = title;
+          await c.query('RELEASE SAVEPOINT change_title');
+        } catch {
+          // The row keeps the database's label; the review shows the terms.
+          await c.query('ROLLBACK TO SAVEPOINT change_title');
+        }
+      }
+      return listed;
     });
     const people = rows.filter((row) => row.kind === 'approver');
     if (people.length <= PEOPLE_PAGE) return rows;
