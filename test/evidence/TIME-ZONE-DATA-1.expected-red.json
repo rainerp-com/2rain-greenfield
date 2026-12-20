@@ -28,7 +28,7 @@
     {
       "name": "zone-guard-node-offsets",
       "claim": "Node zone data giving an old offset is refused by naming the zone and both offsets.",
-      "file": "packages/postgres-provider/src/zone-data-guard.ts",
+      "file": "packages/runtime/src/zone-data-node.ts",
       "original": "      if (seconds === probe.offsetMinutes * 60) continue;",
       "replacement": "      continue;",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "zone-newer-data-wording",
       "claim": "Data newer than the recorded rules is never called out of date.",
-      "file": "packages/postgres-provider/src/zone-data-guard.ts",
+      "file": "packages/runtime/src/zone-data-node.ts",
       "original": "  if (minutes !== null && minutes === probe.olderOffsetMinutes)\n",
       "replacement": "  if (minutes !== null)\n",
       "test": {

@@ -324,8 +324,6 @@ test('RELEASE-SIZE-1: the old single-file release setting stops the staff servic
           PATH: process.env.PATH,
           // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
           ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
-          // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
-          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
           ...realm,
           STAFF_SERVICES: 'worker',
           STAFF_COMPILED_APPLICATION_FILE: '/srv/erp/app.compiled.json',
