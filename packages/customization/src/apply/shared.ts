@@ -50,6 +50,9 @@ export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
   readonly message: string;
   readonly patchIndex: number;
+  /** PUBLISH-SET-1: inside a change set, the refused member and its title. */
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
   readonly status: 'refused';
 }
 
@@ -62,7 +65,8 @@ export function isTenantId(id: string): boolean {
 }
 
 export type Outcome =
-  Omit<CustomizationRefusal, 'patchIndex'> | UnsupportedCustomization;
+  | Omit<CustomizationRefusal, 'patchIndex' | 'memberIndex' | 'memberTitle'>
+  | UnsupportedCustomization;
 
 /**
  * Display limits (X10). These bound what a list or record page shows by
