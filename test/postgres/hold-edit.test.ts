@@ -647,19 +647,27 @@ test(
       });
 
       // Physical names from the released plan, for reads only.
-      const physical = async (entityId: string) =>
+      const physical = async (entityId: string, machine: string) =>
         (
           await f.pool.query<{ tab: string; state: string }>(
             `SELECT ent->>'physicalTableName' AS tab,
                (SELECT c->>'physicalName' FROM jsonb_array_elements(ent->'columns') c
-                 WHERE c->>'canonicalFieldId' LIKE '%:derived_state_field.%') AS state
+                 WHERE c->>'canonicalFieldId'=$4) AS state
              FROM platform.document_storage($1,$2) storage, jsonb_array_elements(storage->'entities') ent
              WHERE ent->>'entityId'=$3`,
-            [tenantId, environmentId, entityId],
+            [
+              tenantId,
+              environmentId,
+              entityId,
+              `${NS}:derived_state_field.machine.custom_${machine}`,
+            ],
           )
         ).rows[0]!;
-      const header = await physical(ORDER);
-      const slipTable = await physical(ent('repair_order_lines_stock_slip'));
+      const header = await physical(ORDER, 'repair_order');
+      const slipTable = await physical(
+        ent('repair_order_lines_stock_slip'),
+        'repair_order_lines_stock_slip',
+      );
       const stateOf = async () =>
         (
           await f.pool.query<{ state: string }>(
