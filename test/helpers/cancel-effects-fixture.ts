@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookingSlot,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { bookingRuleChain, visitId } from './booking-rule-fixture.js';
@@ -57,4 +62,73 @@ export function cancellingBookingRelease() {
     );
   }
   return fixture;
+}
+
+/**
+ * CANCEL-EFFECTS-1 review fixes: the same Visit with a line table "Items"
+ * whose lines own a booking role of their own ("Item unit", a line table can
+ * own a role: Customize offers it), and a second cancelling move, Void
+ * (Order -> Voided), that needs a staff approval, so the approved request's
+ * press is driven on the page. Drop stays without an approval.
+ */
+export const LINES = id('entity.custom_visit_lines');
+export const linesLifecycle = {
+  ...cancellingLifecycle,
+  states: ['Quote', 'Order', 'Contract', 'Dropped', 'Voided'].map((label) => ({
+    label,
+  })),
+  transitions: [
+    ...(cancellingLifecycle as unknown as { transitions: Row[] }).transitions,
+    { label: 'Void', from: 'Order', to: 'Voided', cancels: true },
+  ],
+} as unknown as CustomizationPatch;
+
+export function cancellingLinesAuthored(base: Row = appBase()) {
+  const chain = bookingRuleChain(base);
+  const lined = [
+    ...chain,
+    {
+      kind: 'addLineTable',
+      entity: visitId,
+      label: 'Items',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+  ] as CustomizationPatch[];
+  const a = applied(base, lined) as never;
+  const slot = draftBookingSlot(
+    bookableResourceTargets(a),
+    bookingOwnerTargets(a),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: LINES,
+        resourceEntityId: id('entity.custom_equipment'),
+        role: 'item_unit',
+        roleLabel: 'Item unit',
+      },
+    },
+    [chain.at(-2)],
+  );
+  return applied(base, [
+    ...lined,
+    slot,
+    linesLifecycle,
+    { kind: 'requireApproval', entity: visitId, action: 'Void' },
+  ] as unknown as CustomizationPatch[]);
+}
+
+let linesFixture: ReturnType<typeof nextPlatformRelease> | undefined;
+export function cancellingLinesRelease() {
+  if (!linesFixture) {
+    const base = appBase();
+    const authored = cancellingLinesAuthored(base);
+    authored.package = base.package;
+    linesFixture = nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      authored,
+      customPermissionBindings(authored),
+    );
+  }
+  return linesFixture;
 }

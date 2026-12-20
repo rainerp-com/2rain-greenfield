@@ -62,8 +62,7 @@ DECLARE
           FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND %I = $3',
         spec->>'physicalTableName', relation#>>'{relationColumn,physicalName}')
         INTO open USING t, e, owner_id, relation->>'sourceEntityId';
-      owners := owners || open; END LOOP;
-  END IF;
+      owners := owners || open; END LOOP; END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('slotId', f.slot_id, 'entityId', o.entity_id, 'state', f.state)
            ORDER BY o.entity_id, f.slot_id, f.state, f.booking_id), '[]'::jsonb)
     INTO open
