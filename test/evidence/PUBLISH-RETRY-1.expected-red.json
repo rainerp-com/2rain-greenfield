@@ -156,9 +156,9 @@
     {
       "name": "publish-retry-1-m1-proven-revision",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "claim": "Review M1: a leftover is archived only at the revision its proof saw; one whose revision moved since (an edit after the proof, or a write with no change document) is refused as touched, never archived over.",
-      "original": "    if (proven !== undefined && revision !== proven)\n",
-      "replacement": "    if (false)\n",
+      "claim": "Review M1, re-pointed by review round 2 (H3): just before a leftover's archive its change documents are read again; one written since its proof (a person's edit: a change document by someone else and the revision one higher) refuses it as touched, by name, and it is never archived over.",
+      "original": "      if (changeDocumentsProof(documents) !== proof)\n",
+      "replacement": "      if (false)\n",
       "test": {
         "files": ["test/postgres/verification-retry-3.test.ts"],
         "namePattern": "recovery killed while clearing"
@@ -203,6 +203,57 @@
           "file": "test/postgres/verification-retry.test.ts",
           "name": "a verification killed during its scenarios, before its cleanup or during its cleanup is approved on the next try, with its leftovers archived first",
           "expected": "the retry archived a record that existed before the killed attempt"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h3-header-total-refreshed",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H3: a leftover header whose row revision its own probe line moved (a stored-total refresh, filed in the line's change document) is recovered, not refused as touched: the row revision is never required to equal its last change document's.",
+      "original": "      if (changeDocumentsProof(documents) !== proof)\n",
+      "replacement": "      if (\n        changeDocumentsProof(documents) !== proof ||\n        revision !== (documents.at(-1)?.revision ?? 0)\n      )\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-5.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-5.test.ts",
+          "name": "a killed check on the combined business, whose probe header carries a total over its lines, is approved on the retry",
+          "expected": "a killed check whose probe header carries a total over its lines is not approved on the retry"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h3-proof-covers-every-document",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review H3: a leftover's proof changes when any change document is written to the record after it, so the re-read before its archive sees a person's edit.",
+      "original": "  return documents\n    .map(\n",
+      "replacement": "  return documents\n    .slice(0, 1)\n    .map(\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "review H3: the proof a leftover carries changes when any change document is written to it later, and not otherwise",
+          "expected": "a change document written after the proof left the proof unchanged"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-stored-computation-leftovers-left-out",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review round 2 (found by the H3 test): the approval-time stored-computation row check leaves out this release's own proven probe leftovers, so a killed check of a change that adds a stored computation is approved on the retry instead of being refused for good.",
+      "original": "  return byEntity;\n",
+      "replacement": "  return new Map<string, string[]>();\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-6.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-6.test.ts",
+          "name": "a killed check of a change that adds a stored computation is approved and activated on the retry",
+          "expected": "a killed check of a change adding a stored computation is not approved on the retry"
         }
       ]
     }

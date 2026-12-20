@@ -3,7 +3,11 @@
  */
 import { spawn } from 'node:child_process';
 
+import assert from 'node:assert/strict';
+
 import type pg from 'pg';
+
+import * as customization from '../../packages/customization/src/index.js';
 
 import type { KillAt } from './verification-kill-child.js';
 
@@ -48,6 +52,7 @@ export function killChild(input: {
   readonly slug: string;
   readonly patchId?: string;
   readonly killAt: KillAt;
+  readonly combined?: number;
 }): Promise<{ signal: string | null; code: number | null; output: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -227,4 +232,170 @@ export async function bumpRevisionWithoutChangeDocument(
     if (updated.rowCount) return table_name;
   }
   throw new Error(`no module row for ${recordId}`);
+}
+
+/**
+ * Of `keys` (`recordId of type`), those whose module row revision is ahead of
+ * their last change document's revision, with both revisions: a header whose
+ * stored total a line write refreshed (that write is filed in the line's
+ * change document, and the header gets none of its own).
+ */
+export async function revisionAheadOfChangeDocuments(
+  pool: pg.Pool,
+  keys: readonly string[],
+): Promise<{ key: string; row: number; document: number }[]> {
+  const ids = keys.map((key) => key.split(' of ')[0]!);
+  if (!ids.length) return [];
+  const { rows: tables } = await pool.query<{ table_name: string }>(
+    `SELECT c.table_name FROM information_schema.columns c
+      WHERE c.table_schema = 'north_star_module' AND c.column_name = 'record_id'
+        AND EXISTS (SELECT 1 FROM information_schema.columns r
+                     WHERE r.table_schema = c.table_schema
+                       AND r.table_name = c.table_name AND r.column_name = 'revision')`,
+  );
+  const ahead: { key: string; row: number; document: number }[] = [];
+  for (const { table_name } of tables) {
+    const { rows } = await pool.query<{
+      record_id: string;
+      row: number;
+      document: number;
+      record_type: string;
+    }>(
+      `SELECT m.record_id::text AS record_id, m.revision::int AS row,
+              d.revision::int AS document, d.record_type
+         FROM north_star_module."${table_name.replaceAll('"', '""')}" m
+         JOIN LATERAL (
+           SELECT max(revision) AS revision, max(record_type) AS record_type
+             FROM platform.trust_business_change_documents
+            WHERE record_id = m.record_id::text) d ON true
+        WHERE m.record_id = ANY($1::uuid[]) AND m.revision > d.revision`,
+      [ids],
+    );
+    for (const row of rows)
+      ahead.push({
+        key: `${row.record_id} of ${row.record_type}`,
+        row: row.row,
+        document: row.document,
+      });
+  }
+  return ahead.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
+ * A person's edit, the shape only: one more change document by another
+ * principal (`touchAsSomeoneElse`) and the row's revision one higher, as an
+ * audited write leaves them.
+ */
+export async function editAsSomeoneElse(
+  pool: pg.Pool,
+  recordType: string,
+  recordId: string,
+): Promise<void> {
+  await touchAsSomeoneElse(pool, recordType, recordId);
+  await bumpRevisionWithoutChangeDocument(pool, recordId);
+}
+
+/**
+ * Records first written since `createdSince` and archived since `since` whose
+ * archive is more than one revision past their previous change document: the
+ * archive found the row revision moved by a write that left the record no
+ * change document of its own (a stored-total refresh by a line write).
+ */
+export async function archivedAheadOfChangeDocuments(
+  pool: pg.Pool,
+  since: string,
+  createdSince: string,
+): Promise<{ key: string; archived: number; previous: number }[]> {
+  const { rows } = await pool.query<{
+    key: string;
+    archived: number;
+    previous: number;
+  }>(
+    `SELECT a.record_id || ' of ' || a.record_type AS key,
+            a.revision::int AS archived, p.revision::int AS previous
+       FROM platform.trust_business_change_documents a
+       JOIN platform.trust_business_change_documents c
+         ON c.tenant_id = a.tenant_id AND c.environment_id = a.environment_id
+        AND c.record_type = a.record_type AND c.record_id = a.record_id
+        AND c.revision = 1 AND c.recorded_at >= $2::timestamptz
+       JOIN LATERAL (
+         SELECT max(d.revision) AS revision
+           FROM platform.trust_business_change_documents d
+          WHERE d.tenant_id = a.tenant_id AND d.environment_id = a.environment_id
+            AND d.record_type = a.record_type AND d.record_id = a.record_id
+            AND d.revision < a.revision) p ON true
+      WHERE a.recorded_at >= $1::timestamptz AND a.changes @> ${ARCHIVED}
+        AND a.revision > p.revision + 1
+      ORDER BY 1`,
+    [since, createdSince],
+  );
+  return rows;
+}
+
+/**
+ * A Customize change adding a record type with a line table, a total over its
+ * lines (the sum of a required quantity) and a stored number of the header
+ * computed from that total:
+ * every line write refreshes the header's stored number in the line's own
+ * change document (the header gets none), and the change adds a stored
+ * computation (admitted only while the record type holds no live row).
+ */
+export function totalledOrderChange(): {
+  readonly order: string;
+  readonly change: unknown;
+} {
+  const NS = 'northstar.app';
+  const order = `${NS}:entity.custom_totalled_order`;
+  const tally = customization.parseFormula('[Quantity total]', [
+    { label: 'Quantity total', fieldId: 'total', total: true },
+  ] as never);
+  assert.equal(tally.status, 'parsed', JSON.stringify(tally));
+  return {
+    order,
+    change: {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Totalled order',
+          companyOwnership: 'entityOwned',
+          fields: [
+            { label: 'Name', type: 'text' },
+            { label: 'Line tally', type: 'decimal', scale: 2 },
+          ],
+        },
+        {
+          kind: 'addLineTable',
+          entity: order,
+          label: 'Totalled lines',
+          fields: [
+            { label: 'Part', type: 'text' },
+            { label: 'Qty', type: 'decimal', scale: 2, required: true },
+          ],
+        },
+        {
+          kind: 'addDerivedValue',
+          schemaVersion: 'v6',
+          entity: order,
+          value: {
+            kind: 'total',
+            label: 'Quantity total',
+            relationId: `${NS}:relation.custom_totalled_order_lines_parent`,
+            operator: 'sum',
+            aggregandFieldId: `${NS}:field.custom_totalled_order_lines_qty`,
+          },
+        },
+        {
+          kind: 'addDerivedValue',
+          schemaVersion: 'v6',
+          entity: order,
+          value: {
+            kind: 'derived',
+            fieldId: `${NS}:field.custom_totalled_order_line_tally`,
+            expression: (tally as { term: unknown }).term,
+          },
+        },
+      ],
+    },
+  };
 }

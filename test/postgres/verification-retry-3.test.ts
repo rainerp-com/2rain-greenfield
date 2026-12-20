@@ -4,8 +4,8 @@
  * person uses, on the distributor business: a recovery of another draft's
  * leftovers that is itself killed is approved on the next try; an abandoned
  * draft's leftover that cannot be archived is logged by name and refuses
- * nothing; a leftover of this release changed after its proof (a revision
- * moved with no change document) is refused as touched.
+ * nothing; a leftover of this release that someone else edits after its
+ * proof (a change document and a revision) is refused as touched.
  *
  * PUBLISH-RETRY-1, item 6: verification writes no first change document the
  * cleanup never archives, on the combined rental, repair and distribution
@@ -31,6 +31,7 @@ import {
 import {
   cleanupReports,
   serialVerificationCleanup,
+  verificationCleanupFault,
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
 import { leftoverCandidateReleases } from '../../packages/postgres-provider/src/verification-leftovers.js';
@@ -41,7 +42,7 @@ import {
 } from '../helpers/postgres.js';
 import {
   archivedOlder,
-  bumpRevisionWithoutChangeDocument,
+  editAsSomeoneElse,
   killChild,
   liveSince,
   now,
@@ -309,22 +310,38 @@ test(
             "this change's own probe records were left live",
           );
 
-          // M1: draft M is killed during its scenarios (its recovery runs
-          // first and archives, so a kill at the first archive would stop it
-          // before any scenario); one of its leftovers is then changed with
-          // no change document (its revision moves past the one its proof
-          // read). The next approval of M refuses it as touched.
+          // M1, re-pointed in review round 2 (H3): draft M is killed during
+          // its scenarios (its recovery runs first and archives, so a kill at
+          // the first archive would stop it before any scenario). The next
+          // approval of M proves its leftovers; then, before its first
+          // archive, someone else edits one of them (a change document by
+          // another principal and the row revision one higher). That
+          // approval refuses it as touched, by name, and does not archive it.
           const moved = await draft('Name moved');
           const movedFrom = await now(pool);
           await kill(moved, 'scenarios');
           const mine = await liveSince(pool, movedFrom);
           assert.ok(mine.length > 1);
           const victim = mine[mine.length - 1]!;
-          await bumpRevisionWithoutChangeDocument(
-            pool,
-            victim.split(' of ')[0]!,
+          const [victimId, victimType] = victim.split(' of ') as [
+            string,
+            string,
+          ];
+          let edited = false;
+          const m1 = await outcome(() =>
+            verificationCleanupFault.run(
+              async () => {
+                if (edited) return;
+                edited = true;
+                await editAsSomeoneElse(pool, victimType, victimId);
+              },
+              () =>
+                serialVerificationCleanup.run(true, () =>
+                  opened.service.approve(moved),
+                ),
+            ),
           );
-          const m1 = await outcome(() => opened.service.approve(moved));
+          assert.ok(edited, 'the edit after the proof was never made');
           console.log(`${label} M1 ${m1.slice(0, 600)}`);
           assert.doesNotMatch(
             m1,
@@ -339,6 +356,10 @@ test(
           assert.ok(
             m1.includes(victim),
             `the refusal does not name the changed record: ${m1.slice(0, 600)}`,
+          );
+          assert.ok(
+            (await liveSince(pool, movedFrom)).includes(victim),
+            'a leftover a person changed after its proof was archived',
           );
         } finally {
           await opened.close();

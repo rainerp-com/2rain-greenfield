@@ -623,9 +623,11 @@ export interface CleanupReport {
 export const cleanupReports = new AsyncLocalStorage<CleanupReport[]>();
 
 /**
- * Called before each archive; a throw fails that archive. It can only add a
- * failure (the H1 proof makes one cleanup fail), never skip or widen.
+ * Called before each archive, and awaited; a throw fails that archive. It can
+ * only add a failure (the H1 proof makes one cleanup fail) or a delay in
+ * which a test writes as someone else (PUBLISH-RETRY-1 H3), never skip or
+ * widen.
  */
 export const verificationCleanupFault = new AsyncLocalStorage<
-  (archivedSoFar: number) => void
+  (archivedSoFar: number) => void | Promise<void>
 >();

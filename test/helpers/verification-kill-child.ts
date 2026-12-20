@@ -13,7 +13,8 @@
  * written 200 change documents), `beforeCleanup` (the scenarios returned, no
  * record archived yet), `cleanup` (after 5 archives) or `recovery` (after 9
  * archives of a serial cleanup, whose order a later run repeats exactly), or
- * `none`.
+ * `none`. `combined` (approve only): the Customize service runs the combined
+ * business installed with that many of its changes (`installableRelease`).
  *
  * Exit code 0 means the run finished without being killed.
  */
@@ -27,6 +28,8 @@ import {
   verificationCleanupFault,
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import { installableRelease } from './combined-business.js';
+import { combinedBatches } from './combined-business-world.js';
 import { startRuntime } from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { measuredFixture } from './measured-entry-fixture.js';
@@ -63,6 +66,7 @@ async function main(): Promise<void> {
     readonly slug: string;
     readonly patchId?: string;
     readonly killAt: KillAt;
+    readonly combined?: number;
   };
   if (input.killAt === 'scenarios') {
     // Watch from a connection of its own; kill once the verification has
@@ -106,6 +110,13 @@ async function main(): Promise<void> {
     const opened = await openCustomizeService({
       databaseUrl: input.databaseUrl,
       tenantSlug: input.slug,
+      ...(input.combined === undefined
+        ? {}
+        : {
+            compiledApplication: installableRelease(
+              combinedBatches().slice(0, input.combined),
+            ),
+          }),
     });
     try {
       const approve = () =>

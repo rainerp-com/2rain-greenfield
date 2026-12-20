@@ -159,9 +159,11 @@ import {
 } from './verification-cleanup-order.js';
 import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import {
+  changeDocumentsProof,
   classifyLeftovers,
   leftoverCandidateReleases,
   leftoverChangeDocuments,
+  recordChangeDocuments,
   recordName,
   releaseScopeLockHeld,
   verificationRefusalSentence,
@@ -2203,9 +2205,11 @@ class SemanticVerificationExecutor {
    * company its create recorded, which must itself be a record a
    * verification created (`findings.proven`). A quantity entry with an
    * entered quantity is cleared first with its witness's clear, as the
-   * accepted fixture record is. Each is archived at the revision its proof
-   * saw (review M1): a record whose revision moved since is refused as
-   * touched. `records` are the leftovers to archive now (of one release).
+   * accepted fixture record is. Just before each archive its change
+   * documents are read again (review H3): any written since its proof is a
+   * change by someone else, refused as touched; otherwise it is archived at
+   * the row revision just read. `records` are the leftovers to archive now
+   * (of one release).
    * Returns those whose record type this candidate does not have (an
    * abandoned draft's own types): left for a later verification whose
    * release has them.
@@ -2226,7 +2230,7 @@ class SemanticVerificationExecutor {
     const skipped = leftovers.filter(
       (record) => !entities.has(record.entityId),
     );
-    const revisions = new Map<string, number>();
+    const proofs = new Map<string, string>();
     const records = leftovers
       .filter((record) => entities.has(record.entityId))
       .map((record): VerificationRecord =>
@@ -2248,8 +2252,8 @@ class SemanticVerificationExecutor {
       );
     }
     for (const record of leftovers)
-      revisions.set(recordKey(record), record.revision);
-    await this.#archiveRecords(records, { clears, revisions });
+      proofs.set(recordKey(record), record.documents);
+    await this.#archiveRecords(records, { clears, proofs });
     return skipped;
   }
 
@@ -2336,7 +2340,7 @@ class SemanticVerificationExecutor {
               inFlight++;
               maxInFlight = Math.max(maxInFlight, inFlight);
               try {
-                fault?.(archived);
+                await fault?.(archived);
                 const reason = await Promise.race([
                   this.#archiveProbeRecord(record, leftover),
                   watch.wait,
@@ -2486,21 +2490,33 @@ class SemanticVerificationExecutor {
       return `${record.recordId} of ${record.entityId} through ${get.queryId} (${queryAnswer(current)})`;
     }
     let revision = Number(row.revision);
-    // Review M1: a leftover is archived at the revision its proof saw; a
-    // record whose revision moved since (an edit after the proof, or a write
-    // that left no change document) is refused as touched, by name.
-    const proven = leftover?.revisions.get(recordKey(record));
+    // Review H3 (replacing the M1 revision rule): a leftover's change
+    // documents are read again now, after its row revision; one written since
+    // its proof (a person's edit always writes one) refuses it as touched,
+    // by name. Otherwise it is archived at the row revision just read, as the
+    // normal cleanup does: a line write that refreshed its header's stored
+    // totals moved the header's revision with no change document of its own.
+    // An edit after this read moves the revision, and the archive (or the
+    // clear) answers a conflict, caught below as touched.
+    const proof = leftover?.proofs.get(recordKey(record));
     const touched = (why: string) =>
       refusal(
         'VERIFICATION_PROBE_RECORDS_TOUCHED',
         `${recordName(record)} (${why})`,
       );
-    if (proven !== undefined && revision !== proven)
-      throw touched(
-        `its revision is ${String(revision)}, but its last change document is revision ${String(proven)}`,
+    if (proof !== undefined) {
+      const documents = await withTrustedRequestTransaction(
+        this.pool,
+        this.context,
+        (client) => recordChangeDocuments(client, this.context, record),
       );
+      if (changeDocumentsProof(documents) !== proof)
+        throw touched(
+          `a change document was written to it after its proof (${String(documents.length)} now, last revision ${String(documents.at(-1)?.revision ?? 0)})`,
+        );
+    }
     const moved = async (error: unknown): Promise<never> => {
-      if (proven !== undefined) {
+      if (proof !== undefined) {
         const now = await this.#invokeQuery(
           get,
           { recordId: record.recordId },
@@ -5586,8 +5602,8 @@ function refusal(
 /** PUBLISH-RETRY-1: how leftovers are archived (fixture clears, proven revisions). */
 interface LeftoverArchive {
   readonly clears: ReadonlyMap<string, Record<string, unknown>>;
-  /** `recordKey` -> the revision the proof saw (review M1). */
-  readonly revisions: ReadonlyMap<string, number>;
+  /** `recordKey` -> its change documents as the proof saw them (review H3). */
+  readonly proofs: ReadonlyMap<string, string>;
 }
 
 /** PUBLISH-RETRY-1: what the leftover recovery asks of the executor. */

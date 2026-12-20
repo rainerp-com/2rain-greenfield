@@ -1,5 +1,8 @@
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
-import { leadWithVerificationSentence } from './verification-leftovers.js';
+import {
+  leadWithVerificationSentence,
+  ownLeftoverRecordIds,
+} from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
@@ -3261,6 +3264,7 @@ export class PostgresCustomizationService {
         context,
         parent,
         candidate,
+        await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseStoredComputationOnRows);
       await assertExactSwapTriggerEnabled(admin);
       await withTrustedRequestTransaction(pool, actor, authorize);
@@ -3424,12 +3428,15 @@ export class PostgresCustomizationService {
           );
       await this.#assertUpgradeBase(context, upgrade);
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
-      // record type that already holds rows.
+      // record type that already holds rows. PUBLISH-RETRY-1: this release's
+      // own probe leftovers (a killed check of it) are not such rows; its
+      // check archives them before its scenarios.
       await assertStoredComputationsOnEmptyTables(
         this.connection.adminPool,
         context,
         parent,
         candidate,
+        await this.#ownLeftovers(context, record.resultingReleaseId),
       ).catch(refuseStoredComputationOnRows);
       const identity = await this.#identity(context, record.resultingReleaseId);
       // Review announce item: a release whose calculation fails its own
@@ -4364,6 +4371,22 @@ export class PostgresCustomizationService {
       );
     }
     return record;
+  }
+
+  /**
+   * PUBLISH-RETRY-1: the probe records a killed check of `releaseId` left
+   * live, proven by change documents (`ownLeftoverRecordIds`); the check runs
+   * as this context, as `ensureReleaseAdmitted` does.
+   */
+  #ownLeftovers(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => ownLeftoverRecordIds(client, context, releaseId),
+    );
   }
 
   async #identity(

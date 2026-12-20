@@ -66,11 +66,17 @@ export interface LeftoverRecord {
   /** The release whose verification created it. */
   readonly releaseId: string;
   readonly legalEntityId: string | null;
-  /**
-   * The revision of its last change document: the revision the proof saw.
-   * Review M1: it is archived at exactly this revision, or refused as touched.
-   */
+  /** The revision of its last change document, as the proof saw it. */
   readonly revision: number;
+  /**
+   * Its change documents as the proof saw them (`changeDocumentsProof`).
+   * Review H3: just before its archive they are read again; if any was
+   * written since (a person's edit always writes one), it is refused as
+   * touched. Its row revision is not compared: a line write refreshes its
+   * header's stored totals and moves the header's revision with no change
+   * document of the header's own.
+   */
+  readonly documents: string;
 }
 
 export interface TouchedRecord extends LeftoverRecord {
@@ -98,6 +104,22 @@ export function recordName(record: {
   readonly recordId: string;
 }): string {
   return `${record.recordId} of ${record.entityId}`;
+}
+
+/**
+ * One record's change documents, as a proof that changes when any change
+ * document is written to the record (or removed from it).
+ */
+export function changeDocumentsProof(
+  documents: readonly LeftoverChangeDocument[],
+): string {
+  return documents
+    .map(
+      (doc) =>
+        `${String(doc.revision)}@${doc.at}@${doc.releaseId}@${doc.executionPrincipalKind}:${doc.executionPrincipalId}${doc.archives ? '@archive' : ''}`,
+    )
+    .sort()
+    .join(';');
 }
 
 function byVerifier(doc: LeftoverChangeDocument, principalId: string): boolean {
@@ -167,6 +189,7 @@ export function classifyLeftovers(
       releaseId: created.releaseId,
       legalEntityId: created.legalEntityId,
       revision: last.revision,
+      documents: changeDocumentsProof(ordered),
     };
     // Archived by a verification (its own, or a later one clearing an
     // abandoned draft's leftovers): nothing to do.
@@ -206,6 +229,7 @@ export function classifyLeftovers(
       releaseId: entry.releaseId,
       legalEntityId: entry.legalEntityId,
       revision: entry.revision,
+      documents: entry.documents,
     })),
     touched,
     proven,
@@ -252,37 +276,8 @@ export async function leftoverCandidateReleases(
   return rows.map((row) => row.release_id);
 }
 
-/** Every change document of every candidate record (see `classifyLeftovers`). */
-export async function leftoverChangeDocuments(
-  client: PoolClient,
-  scope: { readonly tenantId: string; readonly environmentId: string },
-  principalId: string,
-  releaseIds: readonly string[],
-): Promise<LeftoverChangeDocument[]> {
-  if (!releaseIds.length) return [];
-  const { rows } = await client.query<{
-    record_type: string;
-    record_id: string;
-    revision: string;
-    release_id: string;
-    execution_principal_kind: string;
-    execution_principal_id: string;
-    subject_principal_id: string | null;
-    initiating_human_id: string | null;
-    approving_human_id: string | null;
-    delegation_id: string | null;
-    archives: boolean;
-    legal_entity_id: string | null;
-    at: string;
-  }>(
-    `WITH created AS (
-       SELECT DISTINCT record_type, record_id
-         FROM platform.trust_business_change_documents
-        WHERE tenant_id = $1 AND environment_id = $2
-          AND release_id = ANY($4::uuid[]) AND revision = 1
-          AND execution_principal_kind = 'HUMAN'
-          AND execution_principal_id = $3::uuid)
-     SELECT d.record_type, d.record_id, d.revision::text AS revision,
+/** The columns a `LeftoverChangeDocument` is read from (`d`: change documents). */
+const DOCUMENT_COLUMNS = `d.record_type, d.record_id, d.revision::text AS revision,
             d.release_id::text AS release_id, d.execution_principal_kind,
             d.execution_principal_id::text AS execution_principal_id,
             d.subject_principal_id::text AS subject_principal_id,
@@ -294,14 +289,26 @@ export async function leftoverChangeDocuments(
                FROM jsonb_array_elements(d.changes) AS c
               WHERE c->>'fieldId' = 'legalEntityId'
               LIMIT 1) AS legal_entity_id,
-            (extract(epoch FROM d.recorded_at) * 1000000)::bigint::text AS at
-       FROM platform.trust_business_change_documents d
-       JOIN created USING (record_type, record_id)
-      WHERE d.tenant_id = $1 AND d.environment_id = $2
-      ORDER BY d.record_type, d.record_id, d.revision, d.recorded_at`,
-    [scope.tenantId, scope.environmentId, principalId, releaseIds],
-  );
-  return rows.map((row) => ({
+            (extract(epoch FROM d.recorded_at) * 1000000)::bigint::text AS at`;
+
+interface DocumentRow {
+  record_type: string;
+  record_id: string;
+  revision: string;
+  release_id: string;
+  execution_principal_kind: string;
+  execution_principal_id: string;
+  subject_principal_id: string | null;
+  initiating_human_id: string | null;
+  approving_human_id: string | null;
+  delegation_id: string | null;
+  archives: boolean;
+  legal_entity_id: string | null;
+  at: string;
+}
+
+function documentFromRow(row: DocumentRow): LeftoverChangeDocument {
+  return {
     recordType: row.record_type,
     recordId: row.record_id,
     revision: Number(row.revision),
@@ -315,7 +322,93 @@ export async function leftoverChangeDocuments(
     archives: row.archives,
     legalEntityId: row.legal_entity_id,
     at: row.at,
-  }));
+  };
+}
+
+/**
+ * Review H3: one record's change documents now, read again just before its
+ * archive and compared with its proof (`LeftoverRecord.documents`).
+ */
+export async function recordChangeDocuments(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  record: { readonly entityId: string; readonly recordId: string },
+): Promise<LeftoverChangeDocument[]> {
+  const { rows } = await client.query<DocumentRow>(
+    `SELECT ${DOCUMENT_COLUMNS}
+       FROM platform.trust_business_change_documents d
+      WHERE d.tenant_id = $1 AND d.environment_id = $2
+        AND d.record_type = $3 AND d.record_id = $4
+      ORDER BY d.revision, d.recorded_at`,
+    [scope.tenantId, scope.environmentId, record.entityId, record.recordId],
+  );
+  return rows.map(documentFromRow);
+}
+
+/** Every change document of every candidate record (see `classifyLeftovers`). */
+export async function leftoverChangeDocuments(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  principalId: string,
+  releaseIds: readonly string[],
+): Promise<LeftoverChangeDocument[]> {
+  if (!releaseIds.length) return [];
+  const { rows } = await client.query<DocumentRow>(
+    `WITH created AS (
+       SELECT DISTINCT record_type, record_id
+         FROM platform.trust_business_change_documents
+        WHERE tenant_id = $1 AND environment_id = $2
+          AND release_id = ANY($4::uuid[]) AND revision = 1
+          AND execution_principal_kind = 'HUMAN'
+          AND execution_principal_id = $3::uuid)
+     SELECT ${DOCUMENT_COLUMNS}
+       FROM platform.trust_business_change_documents d
+       JOIN created USING (record_type, record_id)
+      WHERE d.tenant_id = $1 AND d.environment_id = $2
+      ORDER BY d.record_type, d.record_id, d.revision, d.recorded_at`,
+    [scope.tenantId, scope.environmentId, principalId, releaseIds],
+  );
+  return rows.map(documentFromRow);
+}
+
+/**
+ * The probe records an earlier, unfinished check of `releaseId` (run as
+ * `scope.principalId`) left live, by entity: its own leftovers by the proof
+ * rule (`classifyLeftovers`); empty once the release has admission or
+ * evidence. The approval-time stored-computation row check leaves them out
+ * (`assertNoLiveRows`): the release's check archives them first.
+ */
+export async function ownLeftoverRecordIds(
+  client: PoolClient,
+  scope: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly principalId: string;
+  },
+  releaseId: string,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const releases = await leftoverCandidateReleases(
+    client,
+    scope,
+    releaseId,
+    false,
+  );
+  const { leftovers } = classifyLeftovers(
+    await leftoverChangeDocuments(client, scope, scope.principalId, releases),
+    {
+      principalId: scope.principalId,
+      candidateReleaseIds: new Set(releases),
+      releaseId,
+    },
+  );
+  const byEntity = new Map<string, string[]>();
+  for (const record of leftovers) {
+    if (record.releaseId !== releaseId) continue;
+    const ids = byEntity.get(record.entityId);
+    if (ids) ids.push(record.recordId);
+    else byEntity.set(record.entityId, [record.recordId]);
+  }
+  return byEntity;
 }
 
 /** Whether any session holds this tenant environment's release-scope lock. */

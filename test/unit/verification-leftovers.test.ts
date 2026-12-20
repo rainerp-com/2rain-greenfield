@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  changeDocumentsProof,
   classifyLeftovers,
   explainVerificationRefusal,
   leadWithVerificationSentence,
@@ -238,12 +239,46 @@ test('the release-scope lock key is the one withReleaseScopeLock takes', () => {
   );
 });
 
-test('review M1: a leftover carries the revision of its last change document, the revision its archive must find', () => {
+test('review M1: a leftover carries the revision of its last change document, the revision its proof saw', () => {
   const found = classify([doc('x', 1), doc('x', 2), doc('x', 3)]);
   assert.equal(
     found.leftovers[0]!.revision,
     3,
     'a leftover does not carry the revision its proof saw',
+  );
+});
+
+test('review H3: the proof a leftover carries changes when any change document is written to it later, and not otherwise', () => {
+  const documents = [doc('x', 1), doc('x', 2)];
+  const found = classify(documents);
+  assert.equal(
+    found.leftovers[0]!.documents,
+    changeDocumentsProof(documents),
+    'a leftover does not carry the proof of its change documents',
+  );
+  assert.equal(
+    changeDocumentsProof([...documents].reverse()),
+    found.leftovers[0]!.documents,
+    'the same change documents read in another order changed the proof',
+  );
+  const edit = doc('x', 3, {
+    executionPrincipalId: PERSON,
+    initiatingHumanId: PERSON,
+    releaseId: LIVE,
+  });
+  assert.notEqual(
+    changeDocumentsProof([...documents, edit]),
+    found.leftovers[0]!.documents,
+    'a change document written after the proof left the proof unchanged',
+  );
+  // The same revision written again by someone else (a replayed number).
+  assert.notEqual(
+    changeDocumentsProof([
+      documents[0]!,
+      doc('x', 2, { executionPrincipalId: PERSON, at: documents[1]!.at }),
+    ]),
+    found.leftovers[0]!.documents,
+    'a change document by someone else at the same revision left the proof unchanged',
   );
 });
 
