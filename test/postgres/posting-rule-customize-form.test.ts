@@ -19,6 +19,7 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   JOB_TICKET,
@@ -218,7 +219,10 @@ test(
             async () => {
               const ticketField = (local: string) =>
                 `${ns}field.custom_job_ticket_${local}`;
-              const tried = (operation: string, body: object) =>
+              const tried = (
+                operation: string,
+                body: Record<string, ImmutableJsonValue>,
+              ) =>
                 world.invoke(operation, body).then(
                   (r) =>
                     r.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(r),
