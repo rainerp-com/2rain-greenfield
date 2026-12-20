@@ -607,6 +607,16 @@ test(
               decode(managerPage.html),
               /It does not stop anyone starting it again/u,
             );
+            // BATCH-249F: the refusal's sentence is the starter's alone.
+            assert.match(
+              decode(managerPage.html),
+              /Its reason is shown to the person who started it\./u,
+            );
+            assert.doesNotMatch(
+              managerPage.html,
+              /RECEIVABLES_AMOUNT_EXCEEDS_BALANCE/u,
+              "another person's refusal sentence was shown",
+            );
             const theirs = await overpay(invoice.path, manager);
             assert.ok(
               theirs.done,

@@ -349,7 +349,9 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, te
 -- What anyone who may open the record sees: who started each unfinished Task
 -- on it, when, and which steps are done. Labels only, never a typed value.
 -- BATCH-249E: a refused journal is neither uncertain nor running, and its
--- refusal's plain sentence is returned.
+-- refusal's plain sentence is returned. BATCH-249F: to its starter only (it
+-- may name a field or a count the reader may not see); others read that the
+-- reason is shown to the starter.
 CREATE FUNCTION platform.task_journal_on_record(record text)
 RETURNS TABLE (journal_id uuid, action_id text, task_label text, starter_name text, started_by_me boolean,
   started_at timestamptz, release_id text, fence bigint, run_labels jsonb, next_run integer, run_count integer,
@@ -363,7 +365,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
                   AND s.run = j.next_run AND s.committed_at IS NULL),
          EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest),
          j.refused_run IS DISTINCT FROM j.next_run AND j.touched_at > clock_timestamp() - interval '2 minutes',
-         CASE WHEN j.refused_run = j.next_run THEN j.refused_reason END
+         CASE WHEN j.refused_run IS DISTINCT FROM j.next_run THEN NULL
+              WHEN j.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid THEN j.refused_reason
+              ELSE 'Its reason is shown to the person who started it.' END
     FROM platform.task_journals j
    WHERE j.tenant_id = north_star_internal.trusted_tenant_id()
      AND j.environment_id = north_star_internal.trusted_environment_id()
