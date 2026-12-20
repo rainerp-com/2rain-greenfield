@@ -5,7 +5,7 @@
  * compiler admits the rule only on a limited unit or pool Hold; a release
  * declaring it asks for the release reader; the screen form and the drafter
  * draft the same member. The move refusal is in
- * test/postgres/resource-allocation.test.ts.
+ * test/postgres/resource-allocation-part-*.test.ts.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -266,7 +266,7 @@ test('the approver is told every writer is covered, archive is refused, and rows
 // RESOURCE-ALLOCATION-1 (review fix): a named resource's plan through
 // declareResourceBlock (widened): working calendar, days off, capacity and
 // overbooking. The booking writer's enforcement is in
-// test/postgres/resource-allocation.test.ts.
+// test/postgres/resource-allocation-part-*.test.ts.
 const EQUIPMENT = `${NS}:entity.custom_equipment`;
 const planChain: CustomizationPatch[] = [
   ...f.chain,
