@@ -232,6 +232,55 @@ test(
               )
             )[0]!.r;
 
+          // ACCOUNTING-WIRING-2 (slice 2 control): the intercompany binding
+          // names accounts by code in the designating company only; an
+          // account that exists only in the partner company is refused by
+          // name and nothing is bound.
+          await t.test(
+            "another company's account cannot be bound in a designation",
+            async () => {
+              for (const [code2, kind] of [
+                ['1920', 'other_current_asset'],
+                ['2520', 'other_current_liability'],
+              ] as const)
+                assert.equal(
+                  await task('bookkeeping_account_put', b, {
+                    code: code2,
+                    kind,
+                    label: `Partner only ${code2}`,
+                    active: 'yes',
+                    expectedLabel: '',
+                    expectedActive: '',
+                  }),
+                  'succeeded',
+                );
+              const crossed = await task(
+                'bookkeeping_intercompany_designate',
+                a,
+                {
+                  counterpartyCode: 'ICGB',
+                  dueFromCode: '1920',
+                  dueToCode: '2520',
+                },
+              );
+              assert.match(
+                crossed,
+                /ledger\.intercompanyAccountUnknown/u,
+                `another company's account was bound or resolved: ${crossed}`,
+              );
+              const bound = await pool.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant, environment, a],
+              );
+              assert.equal(
+                bound.rows[0]!.n,
+                0,
+                "another company's account was bound",
+              );
+            },
+          );
+
           await t.test(
             'designation through the confirmed Task, one audit row each',
             async () => {
