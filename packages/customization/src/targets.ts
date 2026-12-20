@@ -292,6 +292,12 @@ export interface CustomizationTargets {
    * dimension links) and whether a rule already exists (then replace).
    */
   readonly postingRuleTargets?: readonly PostingRuleTarget[];
+  /**
+   * POSTING-RULES-3: the same types and choices, with the labels the
+   * Customize form "When <record> posts to the books" shows (screen only;
+   * the drafter reads `postingRuleTargets`).
+   */
+  readonly postingRuleForms?: readonly PostingRuleFormTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
@@ -485,6 +491,9 @@ export function customizationTargets(definition: {
       }[]
     | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
+  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+  readonly ledgerDimensions?:
+    readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
         readonly entityId: string;
@@ -1500,8 +1509,10 @@ export function customizationTargets(definition: {
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
   const postingRuleTargets = postingRuleTargetsOf(definition, entityLabel);
+  const postingRuleForms = postingRuleFormsOf(definition, postingRuleTargets);
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
+    ...(postingRuleForms.length ? { postingRuleForms } : {}),
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
@@ -1833,6 +1844,136 @@ function lineFillTargets(definition: unknown): {
   } catch {
     return {};
   }
+}
+
+/** A choice the posting-rule form offers: the submitted value and its label. */
+export interface PostingRuleFormChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/**
+ * POSTING-RULES-3: one type the form "When <record> posts to the books" may
+ * post, every choice labelled. Amount values are `field <fieldId>`,
+ * `lineSum <relationId> <fieldId>`, `line <relationId> <fieldId>` or
+ * `balance`; dimension values are `<scope> <relationId>` (scope `header` or
+ * the line table's relation). Only what `postingRuleTargetsOf` offers is
+ * listed, plus the dimension links the model accepts.
+ */
+export interface PostingRuleFormTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly hasRule: boolean;
+  readonly steps: readonly PostingRuleFormChoice[];
+  readonly dates: readonly PostingRuleFormChoice[];
+  readonly currencies: readonly PostingRuleFormChoice[];
+  readonly amounts: readonly PostingRuleFormChoice[];
+  readonly dimensions: readonly PostingRuleFormChoice[];
+  readonly roles: readonly PostingRuleFormChoice[];
+  /** Each field and link ID the choices name, by its label (the sentence's words). */
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+function postingRuleFormsOf(
+  definition: Parameters<typeof customizationTargets>[0],
+  targets: readonly PostingRuleTarget[],
+): PostingRuleFormTarget[] {
+  const fieldLabel = (id: string) =>
+    String(definition.fields.find((f) => f.fieldId === id)?.label ?? id);
+  const relations = (definition.relations ?? []).filter(
+    (r) => r.lifecycle !== 'retired',
+  );
+  const relationLabel = (id: string) =>
+    String(relations.find((r) => r.relationId === id)?.label ?? id);
+  const dimensionTargets = new Set([
+    ...(definition.costObjects ?? []).map((c) => c.entityId),
+    ...(definition.ledgerDimensions ?? []).map((d) => d.entityId),
+  ]);
+  const dimensionLinks = (owner: string, scope: string, suffix: string) =>
+    relations
+      .filter(
+        (r) =>
+          (r.sourceEntity as Json | undefined)?.targetId === owner &&
+          r.cardinality === 'manyToOne' &&
+          r.ownership === 'reference' &&
+          dimensionTargets.has(
+            String((r.targetEntity as Json | undefined)?.targetId),
+          ),
+      )
+      .map((r) => ({
+        value: `${scope} ${String(r.relationId)}`,
+        label: `${String(r.label)}${suffix}`,
+      }));
+  const choice = (id: string) => ({ value: id, label: fieldLabel(id) });
+  const roleLabel = (id: string) => {
+    const name = id.split('.').at(-1)!.replaceAll('_', ' ');
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  };
+  return targets.map((target) => {
+    const tables = target.lineTables.map((table) => ({
+      ...table,
+      label: relationLabel(table.relationId),
+      lineEntityId: String(
+        (
+          relations.find((r) => r.relationId === table.relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId ?? '',
+      ),
+    }));
+    return {
+      entityId: target.entityId,
+      label: target.label,
+      hasRule: target.hasRule,
+      steps: target.steps.map((step) => ({
+        value: step.transitionId,
+        label: step.label,
+      })),
+      dates: target.dateFields.map(choice),
+      currencies: target.currencyFields.map(choice),
+      amounts: [
+        ...target.amountFields.map((id) => ({
+          value: `field ${id}`,
+          label: fieldLabel(id),
+        })),
+        ...tables.flatMap((table) =>
+          table.amountFields.flatMap((id) => [
+            {
+              value: `lineSum ${table.relationId} ${id}`,
+              label: `Total of ${fieldLabel(id)} on the ${table.label}`,
+            },
+            {
+              value: `line ${table.relationId} ${id}`,
+              label: `Each line's ${fieldLabel(id)} (${table.label}, one line each)`,
+            },
+          ]),
+        ),
+        { value: 'balance', label: 'What the other lines leave' },
+      ],
+      dimensions: [
+        ...dimensionLinks(target.entityId, 'header', ''),
+        ...tables.flatMap((table) =>
+          dimensionLinks(
+            table.lineEntityId,
+            table.relationId,
+            ` (on each of the ${table.label})`,
+          ),
+        ),
+      ],
+      roles: target.roleIds.map((id) => ({ value: id, label: roleLabel(id) })),
+      labels: Object.fromEntries([
+        ...[
+          ...target.dateFields,
+          ...target.currencyFields,
+          ...target.amountFields,
+          ...tables.flatMap((table) => table.amountFields),
+        ].map((id) => [id, fieldLabel(id)]),
+        ...relations.map((r) => [
+          String(r.relationId),
+          relationLabel(String(r.relationId)),
+        ]),
+      ]),
+    };
+  });
 }
 
 /** POSTING-RULES-1: one type a posting rule may post, with what it may name. */

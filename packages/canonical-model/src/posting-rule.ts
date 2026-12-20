@@ -1272,3 +1272,43 @@ export function postingRuleLegRows(
     cashNotice: postingRuleCashNotice(legs.map((leg) => leg.roleId)),
   };
 }
+
+/**
+ * POSTING-RULES-3: the rule in one plain sentence, the same words on the
+ * Customize form's preview and on the review card ("On Forfeit: debit Other
+ * current liability, credit Other income, both the Kept amount. Restore
+ * writes the exact opposite."). `label` turns a field or link ID into its
+ * label; the steps are given by label.
+ */
+export function postingRuleSentence(
+  rule: {
+    readonly postStep: string;
+    readonly reverseStep?: string | undefined;
+    readonly legs: readonly PostingRuleLeg[];
+  },
+  label: (id: string) => string = (id) => id,
+): string {
+  const amountOf = (leg: PostingRuleLeg) =>
+    leg.amount.kind === 'balance'
+      ? 'what the other lines leave'
+      : leg.amount.kind === 'lineSum'
+        ? `the total of ${label(leg.amount.fieldId)} on the lines`
+        : leg.scope === 'line'
+          ? `each line's ${label(leg.amount.fieldId)}`
+          : `the ${label(leg.amount.fieldId)} amount`;
+  const roleOf = (leg: PostingRuleLeg) =>
+    `${leg.side} ${roleName(leg.roleId)}` +
+    (leg.dimensionRelationId === undefined
+      ? ''
+      : ` (cost dimension: ${label(leg.dimensionRelationId)})`);
+  const amounts = new Set(rule.legs.map(amountOf));
+  const shared = amounts.size === 1 && rule.legs.length > 1;
+  const legs = shared
+    ? `${rule.legs.map(roleOf).join(', ')}, ${rule.legs.length === 2 ? 'both' : 'all'} ${[...amounts][0]!}`
+    : rule.legs.map((leg) => `${roleOf(leg)} ${amountOf(leg)}`).join(', ');
+  return `On ${rule.postStep}: ${legs}. ${
+    rule.reverseStep === undefined
+      ? 'No step reverses it.'
+      : `${rule.reverseStep} writes the exact opposite.`
+  }`;
+}

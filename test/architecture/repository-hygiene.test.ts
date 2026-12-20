@@ -106,6 +106,7 @@ const suiteDefinitions = [
       'test/unit/customization.test.ts',
       'test/unit/customize-forms.test.ts',
       'test/unit/customize-link-later.test.ts',
+      'test/unit/customize-posting-rule.test.ts',
       'test/unit/customize-screen.test.ts',
       'test/unit/date-maths-member.test.ts',
       'test/unit/date-maths.test.ts',

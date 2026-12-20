@@ -17,7 +17,10 @@ import type {
   DocumentGenerationDeclaration,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
-import { postingRuleLegRows } from '@north-star/canonical-model';
+import {
+  postingRuleLegRows,
+  postingRuleSentence,
+} from '@north-star/canonical-model';
 import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
@@ -755,6 +758,23 @@ export function renderReleaseDiff(input: {
       continue;
     }
     const legs = postingRuleLegRows(rule.legs, (id) => fieldLabel(to, id));
+    // POSTING-RULES-3: the same sentence the Customize form previews.
+    lines.push(
+      postingRuleSentence(
+        {
+          postStep: transitionLabel(rule.postStepId),
+          reverseStep:
+            rule.reverseStepId === undefined
+              ? undefined
+              : transitionLabel(rule.reverseStepId),
+          legs: rule.legs,
+        },
+        (id) =>
+          to.relations?.some((r) => r.relationId === id)
+            ? relationLabel(to, id)
+            : fieldLabel(to, id),
+      ),
+    );
     lines.push(
       `${prior ? 'Replaces the posting rule of' : 'Posts'} ${type} to the books on “${transitionLabel(rule.postStepId)}”, dated by “${fieldLabel(to, rule.dateFieldId)}”:`,
       ...legs.rows.map((row) => `  ${row.side} ${row.role}: ${row.amount}`),

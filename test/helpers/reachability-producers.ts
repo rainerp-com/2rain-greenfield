@@ -257,6 +257,7 @@ export const reachabilityProducers = [
     'test/unit/posted-freeze.test.ts',
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/posting-rule.test.ts',
+    'test/unit/customize-posting-rule.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
