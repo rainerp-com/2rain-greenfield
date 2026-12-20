@@ -38,7 +38,14 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.code !== 'string'
   )
     return null;
-  const message = error.message.trim();
+  // A stock posting refusal's message is "CODE: sentence".
+  const code = error.code;
+  const message = (
+    error.name === 'InventoryPostingError' &&
+    error.message.startsWith(code + ': ')
+      ? error.message.slice(code.length + 2)
+      : error.message
+  ).trim();
   if (
     message === '' ||
     message.length > MAXIMUM_SENTENCE ||
@@ -48,10 +55,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     return null;
   if (
     error.name === 'InventoryPostingError' &&
-    PLAIN_STOCK_REFUSAL_CODES.has(error.code)
+    PLAIN_STOCK_REFUSAL_CODES.has(code)
   )
     return message;
-  if (error.name === 'Error' && error.code === 'SEMANTIC_OPERATION_INPUT_INVALID')
+  if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;
   return null;
 }

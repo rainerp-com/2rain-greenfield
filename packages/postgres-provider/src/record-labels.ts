@@ -21,7 +21,7 @@ export const UNOPENABLE_RECORD = 'a record you cannot open';
 /** A readable record whose type declares, or whose row holds, no title. */
 export const UNTITLED_RECORD = 'a record with no title';
 
-interface LabelFields {
+export interface LabelFields {
   readonly title: string | undefined;
   readonly code: string | undefined;
 }
@@ -53,12 +53,9 @@ export function recordLabelFields(
       : [];
   const first = (authority: string) =>
     keys
-      .filter(
-        (k) => k.authority === authority && typeof k.fieldId === 'string',
-      )
+      .filter((k) => k.authority === authority && typeof k.fieldId === 'string')
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId as
-      | string
-      | undefined;
+      string | undefined;
   return { title: first('advisory'), code: first('identifier') };
 }
 
@@ -101,14 +98,54 @@ function labelQuery(
       Array.isArray(q.selections) &&
       q.selections.some(
         (s) =>
-          isRow(s) &&
-          (s.fieldId === fields.title || s.fieldId === fields.code),
+          isRow(s) && (s.fieldId === fields.title || s.fieldId === fields.code),
       ),
   );
   const only = candidates.length === 1 ? candidates[0] : undefined;
-  return only && typeof only.queryId === 'string'
-    ? registeredQueryFromPinnedView(view, only.queryId)
-    : undefined;
+  try {
+    return only && typeof only.queryId === 'string'
+      ? registeredQueryFromPinnedView(view, only.queryId)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One record's label through the type's get, read as the person. */
+export async function readRecordLabel(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  query: RegisteredQueryDefinition,
+  fields: LabelFields,
+  id: string,
+  company: string,
+  includeArchived = false,
+): Promise<string> {
+  const scope = query.legalEntityScope;
+  try {
+    const result = await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: id,
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(scope
+          ? {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }
+          : {}),
+      },
+    });
+    return recordLabel(
+      result.outcome === 'exact'
+        ? result.records.find((r) => r.recordId === id)
+        : undefined,
+      fields,
+    );
+  } catch {
+    return UNOPENABLE_RECORD;
+  }
 }
 
 /**
@@ -130,39 +167,20 @@ export async function readRecordLabels(
     fields.title || fields.code
       ? labelQuery(view, entityId, fields)
       : undefined;
-  for (const id of new Set(ids)) {
-    if (!query) {
-      labels.set(id, UNTITLED_RECORD);
-      continue;
-    }
-    const scope = query.legalEntityScope;
-    try {
-      const result = await gateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: id,
-          ...(includeArchived ? { includeArchived: true } : {}),
-          ...(scope
-            ? {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }
-            : {}),
-        },
-      });
-      labels.set(
-        id,
-        recordLabel(
-          result.outcome === 'exact'
-            ? result.records.find((r) => r.recordId === id)
-            : undefined,
-          fields,
-        ),
-      );
-    } catch {
-      labels.set(id, UNOPENABLE_RECORD);
-    }
-  }
+  for (const id of new Set(ids))
+    labels.set(
+      id,
+      query
+        ? await readRecordLabel(
+            gateway,
+            view,
+            query,
+            fields,
+            id,
+            company,
+            includeArchived,
+          )
+        : UNTITLED_RECORD,
+    );
   return labels;
 }

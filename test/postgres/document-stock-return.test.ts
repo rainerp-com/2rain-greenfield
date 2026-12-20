@@ -107,8 +107,14 @@ test(
             );
             // UI-GAPS-1: the review names each cost record by its title
             // (this type's memo), so give each a distinct one to tell them apart.
-            const memo = column(f.block.header.entity, ns + 'field.' + f.name + '_memo');
-            for (const id of new Set([source.id, ...source.rows.map((r) => r.cost)]))
+            const memo = column(
+              f.block.header.entity,
+              ns + 'field.' + f.name + '_memo',
+            );
+            for (const id of new Set([
+              source.id,
+              ...source.rows.map((r) => r.cost),
+            ]))
               await pool.query(
                 `UPDATE ${table(f.block.header.entity)} SET ${memo}=$1 WHERE record_id=$2`,
                 ['Slip ' + id, id],
@@ -121,7 +127,10 @@ test(
             );
             assert.match(
               reviewed.review.summary,
-              new RegExp(`^Return all stock from issue Slip ${source.id} effective `, 'u'),
+              new RegExp(
+                `^Return all stock from issue Slip ${source.id} effective `,
+                'u',
+              ),
               'the return names its issue by title, not by id',
             );
           },

@@ -1016,9 +1016,9 @@ export function pickerEnumerationQuery(
  * draft; a stock document (receive, take, put back) leaves its stated from
  * state. Every other binding states no single from-status and keeps no guard.
  */
-export function capabilityStateGuard(
-  value: RegisteredOperationDefinition,
-): { stateGuard?: { stateFieldId: string; fromStateId: string } } {
+export function capabilityStateGuard(value: RegisteredOperationDefinition): {
+  stateGuard?: { stateFieldId: string; fromStateId: string };
+} {
   if (value.effect.kind !== 'registeredCapabilityEffect') return {};
   const item = 'openItem' in value ? value.openItem : undefined;
   if (
@@ -1031,7 +1031,8 @@ export function capabilityStateGuard(
         fromStateId: item.item.states.draft,
       },
     };
-  const posting = 'documentPosting' in value ? value.documentPosting : undefined;
+  const posting =
+    'documentPosting' in value ? value.documentPosting : undefined;
   if (posting && 'state' in posting && posting.state)
     return {
       stateGuard: {
