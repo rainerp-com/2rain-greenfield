@@ -77,9 +77,9 @@
     {
       "name": "give-up-for-verified-attempt",
       "claim": "A give-up can be written only for a staff attempt that never verified: a verified go-live can never be marked given up.",
-      "file": "db/migrations/0190_staff_activation_give_ups.sql",
-      "original": "     OR EXISTS (\n      SELECT FROM platform.release_activation_verification_receipts r\n       WHERE r.activation_attempt_id = NEW.activation_attempt_id\n         AND r.status = 'SWAPPED_VERIFIED') THEN\n",
-      "replacement": "     THEN\n",
+      "file": "db/migrations/0194_staff_activation_settings.sql",
+      "original": "     OR EXISTS (\n      SELECT FROM platform.release_activation_verification_receipts r\n       WHERE r.activation_attempt_id = NEW.activation_attempt_id\n         AND r.status = 'SWAPPED_VERIFIED') THEN\n    RAISE EXCEPTION 'staffActivation.giveUpNotStaffAttempt'; END IF;\n",
+      "replacement": "     THEN\n    RAISE EXCEPTION 'staffActivation.giveUpNotStaffAttempt'; END IF;\n",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
         "namePattern": "deployed staff worker process"
