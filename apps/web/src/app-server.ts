@@ -66,6 +66,7 @@ import { CSRF_REQUEST_HEADER, mountDocumentHttp } from './document-http.js';
 import {
   renderCustomizeScreen,
   renderStaffActivationSettings,
+  renderStaffReviewWithdrawn,
   type CustomizeScreenService,
 } from './customize-screen.js';
 import {
@@ -436,6 +437,47 @@ async function handleRequest(
           posted,
         );
       })
+      .catch(() =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // STAFF-APPROVAL-MERGE-1 (review M2): the status line's Withdraw button.
+  // A POST carries exactly the one saved change; the session-bound database
+  // function withdraws only the signed-in author's own undecided request.
+  if (
+    gateways?.withdrawReview &&
+    url.pathname === '/' &&
+    url.searchParams.get('customize') === 'withdraw-review'
+  ) {
+    const patch = form?.withdrawReview;
+    if (
+      request.method !== 'POST' ||
+      !form ||
+      !sameOriginRequest(request) ||
+      Object.keys(form).length !== 1 ||
+      typeof patch !== 'string' ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(patch)
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const withdraw = gateways.withdrawReview;
+    const result = await entry
+      .run({ headers: request.headers }, async (view) =>
+        renderStaffReviewWithdrawn(
+          await withdraw(view, patch),
+          SURFACE_STYLESHEET.href,
+        ),
+      )
       .catch(() =>
         renderApplicationDiagnostic(403, {
           code: 'OPERATION_PERMISSION_DENIED',

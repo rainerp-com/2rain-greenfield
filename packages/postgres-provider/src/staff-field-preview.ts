@@ -10,8 +10,16 @@ import {
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { PostgresCustomizationService } from './customization-service.js';
-import { submitConfirmed } from './staff-refund-draft.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewSubmit,
+  StaffReviewWithheld,
+} from './customization-service.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  submitConfirmed,
+} from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -204,6 +212,29 @@ export async function activationWaits(
   }));
 }
 
+/**
+ * OWNER-SEAT-3 (review fix 3): a drafted platform upgrade of the live release
+ * the staff worker could not put up for a decision, with the plain sentence
+ * it recorded, until it is staged or the live release changes.
+ */
+export async function upgradeStagingRefusals(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  liveReleaseId: string,
+): Promise<readonly { reason: string; failures: number; staging: true }[]> {
+  const { rows } = await client.query<{ reason: string }>(
+    `SELECT refusal.diagnostic->>'message' AS reason
+       FROM platform.customization_upgrade_refusals AS refusal
+      WHERE refusal.tenant_id = $1 AND refusal.environment_id = $2
+        AND refusal.source_release_id = $3 AND NOT refusal.resolved
+        AND refusal.diagnostic->>'staging' = 'true'
+      ORDER BY refusal.recorded_at DESC
+      LIMIT 2`,
+    [context.tenantId, context.environmentId, liveReleaseId],
+  );
+  return rows.map(({ reason }) => ({ reason, failures: 0, staging: true }));
+}
+
 /** OWNER-ACTIVATION-3: the owner's go-live setting, as the screen shows it. */
 export type StaffActivationSettings = {
   readonly upgrades: 'automatic' | 'hold';
@@ -295,6 +326,21 @@ export function pairedBuilderEntity(
   return entity ?? null;
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M2): the drafting screens' Withdraw button.
+ * The session-bound SQL function withdraws only the signed-in author's own
+ * undecided request.
+ */
+export function staffReviewWithdraw(
+  withdraw: PostgresCustomizationService['withdrawStaffReview'],
+) {
+  return async (view: RequestRuntimeView, patchId: string) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return false;
+    return withdraw(patchId, context);
+  };
+}
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -304,7 +350,14 @@ export function staffFieldPreview(
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (ruling 4): the author's own review requests,
+     * shown on every drafting screen (field, refund and role share it).
+     */
+    readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
   },
 ) {
   return async (
@@ -374,6 +427,11 @@ export function staffFieldPreview(
           givenUp: [
             ...(await activationGiveUps(client, context, view.pointer.fence)),
             ...(await activationWaits(client, context, view.pointer.fence)),
+            ...(await upgradeStagingRefusals(
+              client,
+              context,
+              view.release.releaseId,
+            )),
           ],
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
@@ -390,6 +448,18 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
+    if (target && drafts?.requests && drafts.submit)
+      source.givenUp.push(
+        ...(await drafts.requests(context)).map((line) => ({
+          reason: line.sentence,
+          failures: 0,
+          request: {
+            label: line.label,
+            status: line.status,
+            patchId: line.patchId,
+          },
+        })),
+      );
     if (target) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
@@ -830,13 +900,16 @@ export function staffFieldPreview(
                 ? ('reused' as const)
                 : ('saved' as const);
               if (!submit) return status;
-              return {
+              return staffReviewOffer(
                 status,
-                reviewToken:
+                outcome.patchId,
+                context,
+                drafts.withheld,
+                () =>
                   outcome.patchId +
                   '.' +
                   signature(outcome.patchId).toString('hex'),
-              };
+              );
             }
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
@@ -880,6 +953,8 @@ export function staffFieldPreview(
                   error.code === 'CUSTOMIZE_DRAFT_STALE'
                 )
                   return 'stale' as const;
+                const notSent = staffReviewNotSent(error);
+                if (notSent) return notSent;
                 throw error;
               }
             },

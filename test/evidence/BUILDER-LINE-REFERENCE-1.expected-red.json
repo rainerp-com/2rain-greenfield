@@ -96,8 +96,8 @@
       "name": "line-reference-submit-epoch",
       "claim": "A read permission removed after the last form check prevents submit.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "await checkStaffAuthor(client, actor, epoch);",
-      "replacement": "await checkStaffAuthor(client, actor, undefined);",
+      "original": "        await checkStaffAuthor(client, actor, preview.policyEpoch);\n",
+      "replacement": "        await checkStaffAuthor(client, actor, undefined);\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"

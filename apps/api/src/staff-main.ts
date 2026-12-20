@@ -23,6 +23,9 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 
+/** STAFF-DRAFTS-1: the closest a review-request hint brings the next pass. */
+const STAFF_WORKER_HINT_SPACING_MILLISECONDS = 3000;
+
 function setting(name: string) {
   const value = process.env[name];
   check(value && value.trim());
@@ -33,7 +36,8 @@ async function main() {
   const mode = process.argv[2];
   // The old setting stops every mode that reads or supervises it, before any
   // service or database connection opens.
-  const compiledRelease = ['services', 'worker', 'activations'].includes(
+  // STAFF-APPROVAL-MERGE-1: `erp` reads it too since STAFF-DRAFTS-1 (drafting).
+  const compiledRelease = ['services', 'worker', 'activations', 'erp'].includes(
     mode ?? '',
   )
     ? compiledReleaseDirectoryFrom('STAFF_COMPILED_APPLICATION_FILE')
@@ -154,7 +158,8 @@ async function main() {
     // `worker` runs the pass on its loop; `activations` runs one pass.
     const verifier = new pg.Pool({
       connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
-      max: 2,
+      // One more connection holds the review-request LISTEN (STAFF-DRAFTS-1).
+      max: 3,
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
     try {
@@ -202,6 +207,11 @@ async function main() {
           { count: number; reason: string; owner?: string }
         >(),
         waits: new Map<string, number>(),
+        // OWNER-SEAT-3, as changed by STAFF-APPROVAL-MERGE-1 (review L6): an
+        // upgrade it could not stage is tried again by itself, after a
+        // growing wait of at most 30 minutes (30 minutes once it prepared
+        // storage), or at once when the live application changes.
+        staging: new Map(),
         // The deployment may force upgrades off; otherwise the owner's
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).
         upgrades: upgrades === 'activate',
@@ -222,6 +232,17 @@ async function main() {
                 JSON.stringify(outcome) +
                 '\n',
             );
+        // OWNER-SEAT-3: so does an upgrade that could not be staged (the
+        // owner also reads it on Customize).
+        for (const outcome of result.staged as { status?: string }[])
+          if (outcome.status !== 'prepared')
+            process.stderr.write(
+              'STAFF_UPGRADE_STAGING_' +
+                String(outcome.status).toUpperCase() +
+                ' ' +
+                JSON.stringify(outcome) +
+                '\n',
+            );
         return result.activations.some(
           (outcome) =>
             outcome.status === 'FAILED' || outcome.status === 'GAVE_UP',
@@ -231,6 +252,61 @@ async function main() {
             ? 75
             : 0;
       };
+      // STAFF-DRAFTS-1 (ruling 5, review R4): a review request wakes the loop
+      // early through NOTIFY on a fixed channel with an empty payload. Any
+      // database login can notify, so it is only a hint: at most one early
+      // pass every few seconds, and the poll stays.
+      const { STAFF_REVIEW_REQUEST_CHANNEL } =
+        await import('@north-star/postgres-provider/customization-service');
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N5): a hint that arrives
+      // during a pass is kept for the next wait, and a lost LISTEN connection
+      // is reported and opened again before the next wait (the poll covers
+      // the gap); an idle pool connection's error never ends the process.
+      let hintPending = false;
+      const keepHint = () => {
+        hintPending = true;
+      };
+      let hinted = keepHint;
+      verifier.on('error', (error) => {
+        process.stderr.write(
+          'STAFF_WORKER_CONNECTION_LOST ' +
+            JSON.stringify({ reason: error.message }) +
+            '\n',
+        );
+      });
+      let listener: pg.PoolClient | undefined;
+      const listen = async () => {
+        let client: pg.PoolClient | undefined;
+        try {
+          client = await verifier.connect();
+          const held = client;
+          held.on('error', (error) => {
+            process.stderr.write(
+              'STAFF_REVIEW_LISTEN_LOST ' +
+                JSON.stringify({ reason: error.message }) +
+                '\n',
+            );
+            if (listener === held) listener = undefined;
+            held.release(error);
+          });
+          held.on('notification', (message) => {
+            if (message.channel === STAFF_REVIEW_REQUEST_CHANNEL) hinted();
+          });
+          await held.query(`LISTEN ${STAFF_REVIEW_REQUEST_CHANNEL}`);
+          listener = held;
+        } catch (error) {
+          process.stderr.write(
+            'STAFF_REVIEW_LISTEN_LOST ' +
+              JSON.stringify({
+                reason: error instanceof Error ? error.message : String(error),
+              }) +
+              '\n',
+          );
+          if (client && listener !== client)
+            client.release(error instanceof Error ? error : true);
+        }
+      };
+      if (mode === 'worker') await listen();
       if (mode === 'activations') {
         // One pass: 1 on a failure or give-up, 75 (try again) when waiting.
         // A one-shot run keeps no failure count between runs; only the
@@ -252,8 +328,10 @@ async function main() {
       // reported and retried with back-off up to ten intervals; the loop does
       // not end on it. Per-attempt failures are bounded inside the pass.
       let delay = interval;
+      let lastPass = 0;
       while (!stopping) {
         try {
+          lastPass = Date.now();
           await pass();
           delay = interval;
         } catch (error) {
@@ -268,15 +346,31 @@ async function main() {
           delay = Math.min(delay * 2, interval * 10);
         }
         if (stopping) break;
+        if (!listener) await listen();
         const wait = delay;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
+          let timer = setTimeout(resolve, wait);
           wake = () => {
             clearTimeout(timer);
             resolve();
           };
+          const pending = hintPending;
+          hintPending = false;
+          hinted = () => {
+            // Rate limit: never sooner than a few seconds after the last pass.
+            const early = Math.max(
+              0,
+              lastPass + STAFF_WORKER_HINT_SPACING_MILLISECONDS - Date.now(),
+            );
+            clearTimeout(timer);
+            timer = setTimeout(resolve, early);
+            hinted = () => {};
+          };
+          if (pending) hinted();
         });
+        hinted = keepHint;
       }
+      listener?.release();
     } finally {
       await closePublisher?.();
       await verifier.end();
@@ -346,7 +440,38 @@ async function main() {
     const { createPilotApplication } =
       await import('./pilot-composition-root.js');
     check(rateKey);
+    // STAFF-DRAFTS-1: Customize drafting on this process's own runtime login
+    // (no installer login); submitting asks the staff worker for a review.
+    // STAFF_ERP_DRAFTING=off leaves the draft screens out. STAFF-APPROVAL-
+    // MERGE-1 (orchestrator ruling 4): the default, no-storage, sends roles
+    // and changes without storage for review but not changes that add
+    // storage, until packet STORAGE-RETIRE-1 lands (on: everything).
+    const draftingSetting = process.env.STAFF_ERP_DRAFTING ?? 'no-storage';
+    check(
+      draftingSetting === 'on' ||
+        draftingSetting === 'no-storage' ||
+        draftingSetting === 'off',
+    );
+    const { openStaffDraftingService } = await import('./staff-drafting.js');
+    const { readStaffRelease } = await import('./staff-publisher.js');
+    const drafts =
+      draftingSetting !== 'off'
+        ? await openStaffDraftingService(
+            setting('STAFF_RUNTIME_DATABASE_URL'),
+            realm,
+            await readStaffRelease(
+              process.env.STAFF_AUTHORED_APPLICATION_FILE ??
+                new URL('../../web/release/app.authored.json', import.meta.url)
+                  .pathname,
+              compiledRelease ??
+                new URL('../../web/release/app.compiled', import.meta.url)
+                  .pathname,
+            ),
+            { storageReviews: draftingSetting === 'on' },
+          )
+        : undefined;
     const app = await createPilotApplication({
+      ...(drafts && { drafting: drafts.drafting }),
       realm,
       // This server installs no additional per-query filters.
       queryPolicyNarrowing: 'none',
@@ -381,7 +506,7 @@ async function main() {
     server = createServer(tls, (req, res) => {
       app.server.emit('request', req, res);
     });
-    close = app.close;
+    close = () => Promise.all([app.close(), drafts?.close()]);
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));
