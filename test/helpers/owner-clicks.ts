@@ -62,6 +62,7 @@ export function ownerClicks(page: Page, origin: string) {
   // listeners stay for the life of the page so no event is missed.
   let navigations = 0;
   let loads = 0;
+  let scripted = 0;
   const inflight = new Set<Request>();
   page.on('request', (request) => {
     if (
@@ -70,8 +71,10 @@ export function ownerClicks(page: Page, origin: string) {
       !request.redirectedFrom()
     )
       navigations++;
-    if (['fetch', 'xhr'].includes(request.resourceType()))
+    if (['fetch', 'xhr'].includes(request.resourceType())) {
       inflight.add(request);
+      scripted++;
+    }
   });
   page.on('requestfinished', (request) => inflight.delete(request));
   page.on('requestfailed', (request) => inflight.delete(request));
@@ -443,9 +446,14 @@ export function ownerClicks(page: Page, origin: string) {
       await (await one(offered, 'offered ' + option)).click();
       const chosen = main.getByRole('combobox', { name: label, exact: true });
       // A choice that moves priced lines is answered by the whole page
-      // instead (the script repeats it as the ordinary submit): wait until
-      // the box shows the choice, is no longer busy, and that page (if any)
-      // has loaded.
+      // instead (the script repeats it as the ordinary submit). The box
+      // shows the chosen name only once the choice is applied (the typed
+      // words until then), so wait until it shows it, is not busy, and the
+      // page is settled, twice in a row with no page load or script request
+      // started between. The editor may keep its result list open while the
+      // box has focus; the next step moves the focus on, as a person does.
+      // (No key is pressed here: Escape would stop a page that is loading.)
+      let steady = -1;
       for (let wait = 0; ; wait++) {
         const box = await chosen
           .evaluate((element) => ({
@@ -460,12 +468,10 @@ export function ownerClicks(page: Page, origin: string) {
           !box.busy &&
           loads >= navigations &&
           inflight.size === 0;
-        if (landed && box.expanded === 'false') break;
-        // The editor keeps the result list open while the box has focus
-        // after a choice; a person closes it (Escape) before moving on.
-        if (landed && box.expanded === 'true') await chosen.press('Escape');
+        if (landed && steady === navigations + scripted) break;
+        steady = landed ? navigations + scripted : -1;
         assert.ok(
-          wait < 200,
+          wait < 50,
           'the editor did not keep ' +
             option +
             ' for ' +
@@ -478,7 +484,7 @@ export function ownerClicks(page: Page, origin: string) {
               inflight: [...inflight].map((request) => request.url()),
             }),
         );
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(200);
       }
       await settled();
     },
