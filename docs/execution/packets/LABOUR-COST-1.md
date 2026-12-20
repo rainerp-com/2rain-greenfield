@@ -36,7 +36,7 @@ Unit and architecture: 645/645 across 30 files (Customize, by-name, change-kind 
 PostgreSQL: `by-name-narrows-holders` 1/1 (new, shard 161, 357 s); `permission-by-name` 1/1; `approval-composes` 11/11; `engine-grants-explicit` 6/6; `stock-issue-cost-object` 10/10; `customization-validation-record-button` 2/2; `purchase-approvals` 1/1; `x30-approval-block` 28/30 — its one failing subtest ("staged changes bind the instant and zone reviewed before a calendar change", 15:00Z vs 16:00Z) fails identically at the merge commit `c1c68178` before any fix.
 
 ## Not verified
-Full CI. `check:schema` (local collation reorders two unrelated overloads; the snapshot regenerated locally otherwise matches, so the committed one is kept). The re-pointed staff controls' suites (staff browser, 600–840 s each) were not run; their mutation text is byte-identical in 0208. A browser run of the form and card. Activation below rung 139 on a real older runtime.
+Full CI. `check-records.sh` (stops on a commit the shallow clone lacks). `check:schema` (local collation reorders two unrelated overloads; the snapshot regenerated locally otherwise matches, so the committed one is kept). The re-pointed staff controls' suites (staff browser, 600–840 s each) were not run; their mutation text is byte-identical in 0208. A browser run of the form and card. Activation below rung 139 on a real older runtime.
 
 ## Test it yourself
 ```
