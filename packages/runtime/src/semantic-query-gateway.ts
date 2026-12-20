@@ -178,6 +178,10 @@ export interface SemanticRecordDto {
         readonly totals?: readonly {
           readonly currency: string;
           readonly revenue: string;
+          /** COST-OBJECT-SOURCES-1: cost lines of stock postings, and the
+           * rest; parts + otherCost = cost. Absent before 0202. */
+          readonly parts?: string;
+          readonly otherCost?: string;
           readonly cost: string;
           readonly margin: string;
         }[];
@@ -187,6 +191,8 @@ export interface SemanticRecordDto {
           readonly line: number;
           readonly day: string;
           readonly kind: string;
+          /** COST-OBJECT-SOURCES-1: absent before 0202. */
+          readonly source?: 'journal' | 'document' | 'stock';
           readonly accountCode: string;
           readonly currency: string;
           readonly side: 'debit' | 'credit';
@@ -197,7 +203,13 @@ export interface SemanticRecordDto {
          * JOB-PROFITABILITY-2: what the figures are made of; 'document' is an
          * invoice or bill posting, 'journal' anything else. Absent before 0186.
          */
-        readonly sources?: readonly ('journal' | 'document')[];
+        readonly sources?: readonly ('journal' | 'document' | 'stock')[];
+        /**
+         * COST-OBJECT-SOURCES-1: stock lines taken for this record whose cost
+         * is not in these figures (stock accounting off, the take does not
+         * record its record, or a held journal). Absent before 0202.
+         */
+        readonly partsNotIncluded?: number;
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;

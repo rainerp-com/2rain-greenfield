@@ -2830,6 +2830,11 @@ function lineStockSentences(
       `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. ${block.costing === 'movingAverage' ? 'Use moving average cost and keep the cost recorded for each issue.' : 'Quantity only, without cost.'}`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    // COST-OBJECT-SOURCES-1
+    if (block.costObjectLink !== undefined)
+      out.push(
+        `When stock accounting is on, each confirmed slip records its cost of sales on its "${host}", so the parts count in that ${host}'s profit; putting a slip back reverses the cost on the same ${host}. Without stock accounting nothing is posted and the ${host}'s profit says part costs are not included.`,
+      );
   }
   return out;
 }

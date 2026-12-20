@@ -102,6 +102,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     'Taking stock on a move or per line is coming soon; choose a button for now.',
   costReads:
     'Include the stock cost records in this release before choosing moving average cost.',
+  costObjectLink: (record: string) =>
+    `To record part costs on each ${record}, take stock with cost and mark ${record} as a cost object first.`,
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
@@ -249,6 +251,14 @@ export function declareLineStock(
     return invalid(LINE_STOCK_SENTENCES.movesLater);
   if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
     return invalid(LINE_STOCK_SENTENCES.costReads);
+  if (
+    patch.costObjectLink !== undefined &&
+    (patch.costing !== 'withCost' ||
+      !((authored.costObjects ?? []) as Json[]).some(
+        (c) => c.entityId === patch.recordType,
+      ))
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
   // ---- L8: one block per line table
   if (
     previous.some(
@@ -890,6 +900,7 @@ function mint(
         options: {},
         effect: 'issue',
         costing,
+        ...(patch.costObjectLink ? { costObjectLink: slipHost } : {}),
       },
     ),
     engineOperation(
