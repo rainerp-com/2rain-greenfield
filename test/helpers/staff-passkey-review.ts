@@ -129,7 +129,7 @@ export async function inviteReviewer(
       });
       provisioned = true;
     }
-    // BATCH-248B: as in reviewerApprovals below, fifteen minutes pass before
+    // BATCH-248B: as in inviteNamedReviewer below, fifteen minutes pass before
     // each reviewer confirmation (one shared loopback allowance of 30).
     await pool.query(
       "UPDATE platform.staff_attempts SET window_start=window_start-interval '15 minutes' WHERE tenant_id=$1 AND environment_id=$2",
