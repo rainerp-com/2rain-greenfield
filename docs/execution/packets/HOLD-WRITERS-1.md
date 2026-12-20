@@ -21,7 +21,12 @@ Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0
 - **Listed, not built:** L4 (APPROVAL-COMPOSES-1 follow-up i), L5 (OWNER-SEAT-3), L6, L7, L8 (transient `NOWAIT` on a take), L9, L11 (moot).
 
 ## Gates (lane)
-- See the final message of the lane for counts and SHAs (typecheck, eslint, prettier, unit files, PostgreSQL `test/postgres/hold-writers.test.ts`, `regen-shared --check`, schema snapshot).
+Node 22.23.5 (sandbox; repo pins 22.22.2), PostgreSQL 16, code head `c0cba52f0`.
+- Typecheck 0 errors; eslint and prettier clean on every touched file; `regen-shared --check` current; `db/schema.snapshot.json` regenerated (only the changed definition kept: the sandbox's collation swapped two unrelated overloads).
+- Unit: hold-writers 5/5, customer-decision-admission 2/2, fab-gaps-2 14/14, move-kind 16/16, linked-step-move 16/16, approval-composes 22/22, signature-slot-admission 9/9, signature-slot-form 18/18, signature-slot-customize 23/23, guard-move-customize 10/10, customization-two-stage-draft 9/9, ai-builder-parity 21/21, line-stock-hold 5/5. Architecture: expected-red-live-target 13/13, record-state-writers 10/10, repository-hygiene 12/13 (the matrix-lock timing test fails on the base too, sandbox).
+- PostgreSQL: hold-writers 5/5 (995 s; green again in each control's restored run), customer-link-decisions 30/30, linked-step-move 13/13, line-stock-hold 8/8.
+- Expected-red: HOLD-WRITERS-1 6/6 red as declared and restored; X14-CUSTOMER-LINKS-S3 six edge controls re-pointed from 0127 to 0203 (the live definition): validate OK, `x14-edge-approval-block` run red and restored, the other five not run.
+- Not run: `scripts/check-records.sh` (fails in the sandbox on a missing parent commit of the shallow clone); full CI (rides the batch).
 
 ## Controls (`test/evidence/HOLD-WRITERS-1.expected-red.json`, 6 entries)
 Compile stock refusal; compile calculation refusal; MOVE-KIND-1 L3 shown state; SQL edge clause (0203); M2 refusal; M3 refusal.
