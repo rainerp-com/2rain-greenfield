@@ -21,7 +21,9 @@ Branch `packet/POSTING-RULES-2` from `claude/batch-247` (cac1fd58e) + `packet/PO
 
 ## Evidence (sandbox PostgreSQL 16, Node 22.23.5)
 - `posting-rule-mirror-guards.test.ts` (new, shard 165): one company, a rule beside a linked step (Return, posts nothing), a bank deposit and a fixed asset; scenarios A, B, C; an ended rule's stored total held until its reverse step; every balance and the projection asserted.
-- Controls: `test/evidence/POSTING-RULES-2.expected-red.json` (12), each run red; M2's three re-pointed controls run red.
+- PostgreSQL run in lane: `posting-rule-mirror-guards` 1/1, `posting-rule-step` 3/3, `posted-freeze` 1/1; `check:schema` PASS (208 migrations); full-replay snapshot regenerated (module tables only, unchanged).
+- Controls: `test/evidence/POSTING-RULES-2.expected-red.json` 12/12 red (5 unit, 7 PostgreSQL); M2's three re-pointed controls red (`ledger-recognition`, `ledger-record-profitability` green before the mutation).
+- Unit sweep of `test/unit/*.test.ts`: 3047/3055; the 8 failures (ai-coverage, booking-slot-ui digests, combined-business-compose, compile-perf-combined, fab-gaps-3-s1, g16-linked-reads-s2) fail the same way on untouched batch 247. Two test-lock tests and one hygiene matrix test fail only because the sandbox runs as root without docker.
 
 ## Test it yourself
 1. In Customize, make a "Cash sale" with Post and Cancel; add a posting rule: on Post debit Undeposited funds, credit Revenue, both the Amount; Cancel reverses.
