@@ -487,6 +487,8 @@ export function customizationTargets(definition: {
   readonly postingRules?:
     | readonly {
         readonly sourceTypeId: string;
+        readonly postStepId?: string | undefined;
+        readonly reverseStepId?: string | undefined;
         readonly retired?: true | undefined;
       }[]
     | undefined;
@@ -1864,6 +1866,16 @@ export interface PostingRuleFormTarget {
   readonly entityId: string;
   readonly label: string;
   readonly hasRule: boolean;
+  /**
+   * BATCH-249C (review R3): the type's rule in force or ended. A new rule
+   * keeps its two steps (the apply function refuses any other); `ended`
+   * says the steps taken since posted nothing.
+   */
+  readonly rule?: {
+    readonly postStep: string;
+    readonly reverseStep?: string;
+    readonly ended: boolean;
+  };
   readonly steps: readonly PostingRuleFormChoice[];
   readonly dates: readonly PostingRuleFormChoice[];
   readonly currencies: readonly PostingRuleFormChoice[];
@@ -1920,10 +1932,24 @@ function postingRuleFormsOf(
         )?.targetId ?? '',
       ),
     }));
+    const rule = (definition.postingRules ?? []).find(
+      (r) => r.sourceTypeId === target.entityId,
+    );
     return {
       entityId: target.entityId,
       label: target.label,
       hasRule: target.hasRule,
+      ...(rule?.postStepId === undefined
+        ? {}
+        : {
+            rule: {
+              postStep: rule.postStepId,
+              ...(rule.reverseStepId === undefined
+                ? {}
+                : { reverseStep: rule.reverseStepId }),
+              ended: rule.retired === true,
+            },
+          }),
       steps: target.steps.map((step) => ({
         value: step.transitionId,
         label: step.label,

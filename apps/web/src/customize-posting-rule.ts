@@ -1,6 +1,7 @@
 import {
   POSTING_RULE_ROLES,
   postingRuleBalances,
+  postingRuleKeepsStepsSentence,
   postingRuleSentence,
   type PostingRuleLeg,
 } from '@north-star/canonical-model';
@@ -77,9 +78,19 @@ export function postingRuleForms(
           }</fieldset>`;
         },
       ).join('');
-      const add = `<form method="post"><fieldset class="panel" data-posting-rule-form="${escapeHtml(t.entityId)}"><legend>When ${escapeHtml(t.label)} posts to the books</legend><p>On the step you choose, the books get one journal entry from the lines below; the step that reverses it writes the exact opposite. Each line names an account role: the company's account for that role is used. Debits and credits must balance for every amount.${t.hasRule ? ` ${escapeHtml(t.label)} already has a posting rule: this one replaces it.` : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>The step that posts ${select('postStep', t.steps, { empty: 'Choose a step' })}</label><label>The step that reverses it ${select('reverseStep', t.steps, { empty: 'No step reverses it' })}</label><label>Accounting date ${select('dateField', t.dates)}</label><label>Currency ${select('currencyField', t.currencies)}</label>${lines}<button>Review posting rule</button></fieldset></form>`;
+      // BATCH-249C (review R3, L-1): over a rule in force or ended, the
+      // form says before anything is sent that the two steps stay, and an
+      // ended rule's steps taken meanwhile are never posted.
+      const keeps = t.rule
+        ? `<p data-posting-rule-keeps-steps>${escapeHtml(keepsStepsSentence(t))}</p>${
+            t.rule.ended
+              ? `<p data-posting-rule-ended>${escapeHtml(endedSentence(t))}</p>`
+              : ''
+          }`
+        : '';
+      const add = `<form method="post"><fieldset class="panel" data-posting-rule-form="${escapeHtml(t.entityId)}"><legend>When ${escapeHtml(t.label)} posts to the books</legend><p>On the step you choose, the books get one journal entry from the lines below; the step that reverses it writes the exact opposite. Each line names an account role: the company's account for that role is used. Debits and credits must balance for every amount.${t.hasRule ? ` ${escapeHtml(t.label)} already has a posting rule: this one replaces it.` : ''}</p>${keeps}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>The step that posts ${select('postStep', t.steps, { empty: 'Choose a step', ...(t.rule ? { selected: t.rule.postStep } : {}) })}</label><label>The step that reverses it ${select('reverseStep', t.steps, { empty: 'No step reverses it', ...(t.rule?.reverseStep === undefined ? {} : { selected: t.rule.reverseStep }) })}</label><label>Accounting date ${select('dateField', t.dates)}</label><label>Currency ${select('currencyField', t.currencies)}</label>${lines}<button>Review posting rule</button></fieldset></form>`;
       const end = t.hasRule
-        ? `<form method="post"><fieldset class="panel" data-posting-rule-end="${escapeHtml(t.entityId)}"><legend>End the posting rule of ${escapeHtml(t.label)}</legend><p>Its step stops posting. Its reverse step still writes the exact opposite of what it posted.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="endPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><button>Review ending the posting rule</button></fieldset></form>`
+        ? `<form method="post"><fieldset class="panel" data-posting-rule-end="${escapeHtml(t.entityId)}"><legend>End the posting rule of ${escapeHtml(t.label)}</legend><p>Its step stops posting. Its reverse step still writes the exact opposite of what it posted. Records that take its step from then on are not posted, also not later.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="endPostingRule"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><button>Review ending the posting rule</button></fieldset></form>`
         : '';
       return add + end;
     })
@@ -135,6 +146,12 @@ export function postingRuleSubmission(
       field: 'reverseStep',
       message: `The step that reverses it cannot be “${label(t.steps, postStep)}”, the step that posts.`,
     };
+  // BATCH-249C (review R3): the apply function refuses the same; the form
+  // names the field first.
+  if (t.rule && postStep !== t.rule.postStep)
+    return { field: 'postStep', message: keepsStepsSentence(t) };
+  if (t.rule && reverseStep !== (t.rule.reverseStep ?? ''))
+    return { field: 'reverseStep', message: keepsStepsSentence(t) };
   const dateField = text(form.dateField);
   if (!offered(t.dates, dateField))
     return { field: 'dateField', message: 'Choose the accounting date.' };
@@ -259,6 +276,25 @@ export function postingRulePreview(
     },
     (id) => t.labels[id] ?? id,
   );
+}
+
+function stepLabel(t: PostingRuleFormTarget, id: string): string {
+  return t.steps.find((choice) => choice.value === id)?.label ?? id;
+}
+
+/** Review R3: a new rule keeps the earlier rule's two steps, in words. */
+function keepsStepsSentence(t: PostingRuleFormTarget): string {
+  return postingRuleKeepsStepsSentence(
+    stepLabel(t, t.rule!.postStep),
+    t.rule!.reverseStep === undefined
+      ? undefined
+      : stepLabel(t, t.rule!.reverseStep),
+  );
+}
+
+/** Review L-1: what an ended rule's step did meanwhile, in words. */
+function endedSentence(t: PostingRuleFormTarget): string {
+  return `${t.label}'s posting rule was ended: records that took “${stepLabel(t, t.rule!.postStep)}” since then posted nothing and are not posted later.`;
 }
 
 /** The end of a type's rule, in words. */
