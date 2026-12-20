@@ -7,6 +7,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  type Stats,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
@@ -123,7 +124,7 @@ export function removeUnlistedReleaseFiles(
   if (mains.length > 0) {
     refuse(
       directory,
-      `origin/main records ${mains.join(', ')} and the index does not list it, so the merge took the wrong side; take main's side (${takeMainsSide(directory)}) and run build:app-release`,
+      `origin/main records ${mains.join(', ')} and the index does not list it, so the merge took the wrong side; take main's side (${takeMainsSide(directory)}) and run build:app-release. Only if this branch deliberately re-baselined (ADR-0066): run build:app-release -- --pre-tenant-rebaseline again and put "Re-baseline: <reason>" in that commit's message`,
     );
   }
   for (const file of unlisted) rmSync(join(directory, file));
@@ -139,9 +140,7 @@ export function compiledReleaseDirectoryFrom(
 ): string | undefined {
   const value = process.env[variable];
   if (value === undefined) return undefined;
-  const found = /^[^:@=]+$/u.test(value)
-    ? statSync(value, { throwIfNoEntry: false })
-    : undefined;
+  const found = statIfReadable(value);
   if (found?.isDirectory()) return value;
   // A database URL or a connection string pasted here by mistake is not shown.
   if (!/^[\p{L}\p{N}_.\-+,~/ ]+$/u.test(value)) {
@@ -201,6 +200,15 @@ export function writeCompiledRelease(
   // What was written must load: an existing part that was altered on disk is
   // refused here rather than by the next reader.
   readCompiledRelease(directory);
+}
+
+/** Undefined instead of an error: the error's text would show the value. */
+function statIfReadable(path: string): Stats | undefined {
+  try {
+    return statSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
 }
 
 function readPart(directory: string, reference: PartReference): unknown {

@@ -328,7 +328,8 @@ test('RELEASE-SIZE-1: the build removes leftover release files only, and only be
     () => removeUnlistedReleaseFiles(directory, (_directory, files) => files),
     (error: Error) =>
       error.message.includes(`origin/main records ${leftover}`) &&
-      error.message.includes(`git checkout origin/main -- ${directory}`),
+      error.message.includes(`git checkout origin/main -- ${directory}`) &&
+      error.message.includes('--pre-tenant-rebaseline again'),
   );
   assert.ok(existsSync(join(directory, leftover)));
 
@@ -541,6 +542,8 @@ test('RELEASE-SIZE-1: a setting that is not a plain path is refused without show
     'host=db user=publisher password=hunter2',
     'publisher:hunter2@db/app.compiled.json',
     '',
+    // Too long to look up: the system's own error would show it.
+    `postgresql://publisher:hunter2@${'d'.repeat(5000)}`,
   ]) {
     process.env[variable] = value;
     assert.throws(
@@ -551,10 +554,12 @@ test('RELEASE-SIZE-1: a setting that is not a plain path is refused without show
     );
   }
   // A real directory is taken whatever its name.
-  const directory = `${directoryFor(t)}.json`;
-  mkdirSync(directory);
-  process.env[variable] = directory;
-  assert.equal(compiledReleaseDirectoryFrom(variable), directory);
+  const directory = directoryFor(t);
+  for (const real of [`${directory}.json`, `${directory}@2:a=b`]) {
+    mkdirSync(real);
+    process.env[variable] = real;
+    assert.equal(compiledReleaseDirectoryFrom(variable), real);
+  }
 });
 
 test('RELEASE-SIZE-1: the recorded lineage must begin with the base lineage, in order', () => {
@@ -659,6 +664,62 @@ test('RELEASE-SIZE-1: the lineage check compares with the commit the branch came
   mkdirSync(join(root, 'docs/execution/rulings'), { recursive: true });
   writeFileSync(join(root, 'docs/execution/rulings/first-tenant.md'), '');
   assert.match(problems(), /release 1{64} .* is missing/u);
+});
+
+test('RELEASE-SIZE-1: a declared re-baseline main already has does not excuse releases lost later', (t) => {
+  const root = join(directoryFor(t), '..');
+  const directory = join(root, RELEASE);
+  const single = `${directory}.json`;
+  const { mustGit } = gitIn(root);
+  const commit = (...message: string[]) => {
+    mustGit('add', '-A', 'apps');
+    mustGit('commit', '-q', ...message.flatMap((text) => ['-m', text]));
+  };
+  const ninth = small(9).applications[8];
+  const rebaselined = {
+    application: ninth,
+    bootstrap: small(1).bootstrap,
+    schemaVersion: 'northstar.web:compiled-application-release/v1',
+  };
+  mustGit('init', '-q', '-b', 'main');
+  writeCompiledRelease(directory, small(3));
+  commit('three releases');
+  mustGit('update-ref', 'refs/remotes/origin/main', 'main');
+
+  // Two lanes carry their own copy of the re-baseline, one as the single file.
+  mustGit('checkout', '-q', '-b', 'copied');
+  writeCompiledRelease(directory, rebaselined);
+  commit('Copy', 'Re-baseline: adopt the new baseline');
+  // Until main has it, the copy is the re-baseline.
+  assert.deepEqual(checkReleaseLineage(root).problems, []);
+  mustGit('checkout', '-q', '-b', 'copied-single', 'main');
+  rmSync(directory, { recursive: true });
+  writeFileSync(single, JSON.stringify(rebaselined));
+  commit('Copy', 'Re-baseline: adopt the new baseline');
+  rmSync(single);
+  writeCompiledRelease(directory, rebaselined);
+  commit('the directory');
+
+  // Main lands the re-baseline, then grows by two.
+  mustGit('checkout', '-q', 'main');
+  writeCompiledRelease(directory, rebaselined);
+  commit('New storage', 'Re-baseline: storage was refused');
+  writeCompiledRelease(directory, {
+    ...small(2),
+    applications: [ninth, ...small(2).applications],
+  });
+  commit('two more');
+  mustGit('update-ref', 'refs/remotes/origin/main', 'main');
+
+  for (const lane of ['copied', 'copied-single']) {
+    mustGit('checkout', '-q', lane);
+    mustGit('merge', '-q', '-s', 'ours', '-m', 'wrong side', 'main');
+    assert.match(
+      checkReleaseLineage(root).problems.join('\n') || 'accepted',
+      /release 1{64} \(number 2\) is missing/u,
+      'a re-baseline main already has excused a lost release',
+    );
+  }
 });
 
 test('RELEASE-SIZE-1: the lineage command fails without a base, also through a symlinked checkout', (t) => {

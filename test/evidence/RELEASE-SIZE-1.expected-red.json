@@ -109,6 +109,24 @@
           "expected": "the build must refuse to remove a release main records"
         }
       ]
+    },
+    {
+      "name": "release-lineage-old-rebaseline",
+      "file": "apps/web/scripts/release-lineage-base.ts",
+      "claim": "A declared re-baseline the base already records excuses nothing.",
+      "original": "    if (release === undefined || recorded.has(rootIn(release))) continue;",
+      "replacement": "    if (release === undefined) continue;",
+      "test": {
+        "files": ["test/architecture/release-size.test.ts"],
+        "namePattern": "RELEASE-SIZE-1: a declared re-baseline main already has does not excuse releases lost later"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/release-size.test.ts",
+          "name": "RELEASE-SIZE-1: a declared re-baseline main already has does not excuse releases lost later",
+          "expected": "a re-baseline main already has excused a lost release"
+        }
+      ]
     }
   ]
 }

@@ -40,8 +40,8 @@ export function lineagePrefixProblem(
 ): string | undefined {
   const at = base.findIndex((name, index) => tree[index] !== name);
   if (at === -1) return undefined;
-  const root = base[at]!.split(' ')[0]!;
-  const elsewhere = tree.some((name) => name.split(' ')[0] === root);
+  const root = rootIn(base[at]!);
+  const elsewhere = tree.some((name) => rootIn(name) === root);
   return `recorded release ${root} (${at === 0 ? 'the bootstrap' : `number ${String(at)}`}) is ${elsewhere ? 'moved or changed' : 'missing'}`;
 }
 
@@ -76,7 +76,7 @@ export function checkReleaseLineage(
       notes.push(`keeps the ${against}, in order`);
       continue;
     }
-    const rebaseline = declaredRebaseline(root, commit, tree);
+    const rebaseline = declaredRebaseline(root, commit, base, tree);
     if (rebaseline !== undefined) {
       notes.push(`discards the ${against}: ${rebaseline}`);
       continue;
@@ -115,11 +115,14 @@ export function releaseFilesOnMain(
 /**
  * The git-workflow skill's declaration, observed rather than trusted: a commit
  * since the base with a "Re-baseline: <reason>" line that changed the lineage
- * and left one release, which the tree still starts from.
+ * and left one release, which the tree still starts from. One whose release the
+ * base records (a copy of a re-baseline main already has) discarded nothing of
+ * the base's, so it cannot excuse what the tree lost since.
  */
 function declaredRebaseline(
   root: string,
-  base: string,
+  baseCommit: string,
+  base: Lineage,
   tree: ReleaseIndex,
 ): string | undefined {
   if (existsSync(join(root, FIRST_TENANT_RULING))) return undefined;
@@ -128,16 +131,19 @@ function declaredRebaseline(
     'log',
     '--full-history',
     '--format=%H%x00%B%x00',
-    `${base}..HEAD`,
+    `${baseCommit}..HEAD`,
     '--',
     INDEX,
     SINGLE_FILE,
   ).split('\0');
+  const recorded = new Set(base.names.map(rootIn));
   for (let at = 0; at + 1 < log.length; at += 2) {
     const commit = log[at]!.trim();
     const reason = /^Re-baseline: (\S.*)$/mu.exec(log[at + 1]!)?.[1];
     if (reason === undefined) continue;
     const declared = lineageAt(root, commit);
+    const release = declared.names[1];
+    if (release === undefined || recorded.has(rootIn(release))) continue;
     if (
       declared.names.length === 2 &&
       lineagePrefixProblem(
@@ -186,6 +192,11 @@ function lineageAt(root: string, commit: string): Lineage {
     };
   }
   throw new Error(`${commit} records no compiled application release`);
+}
+
+/** The release root in a name, with or without its file digest. */
+function rootIn(name: string): string {
+  return name.split(' ')[0]!;
 }
 
 function namesOf(index: ReleaseIndex, byRootOnly: boolean): readonly string[] {
