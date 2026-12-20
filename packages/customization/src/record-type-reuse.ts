@@ -862,7 +862,9 @@ function planFields(ctx: Context, p: Plan): void {
     const add = (label: string, optional: boolean) => {
       const { required, ...rest } = resolved;
       const added = {
-        ...(f.index === 0 || optional ? rest : { ...rest, required }),
+        ...(f.index === 0 || optional || required === undefined
+          ? rest
+          : { ...rest, required }),
         label,
       } as CustomField;
       const member = {

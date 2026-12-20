@@ -23,8 +23,10 @@ import {
   type CustomizationPatch,
   type RecordTypeReuse,
   describeReuseReport,
+  preparePatchForRecording,
   type ReuseReport,
 } from '../../packages/customization/src/index.js';
+import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import { base } from '../helpers/rental-discovery-steps.js';
 import {
   renderCustomizeScreen,
@@ -220,6 +222,8 @@ test('use existing: only the missing field and link are added, references follow
     'applied',
     JSON.stringify(applied).slice(0, 800),
   );
+  // The recorded bytes: the resolved change (with its report) encodes.
+  assert.doesNotThrow(() => canonicalize(preparePatchForRecording(change)));
   // The unresolved choice itself is never applied.
   const raw = applyCustomizationPatches(base, [
     ...chain,
