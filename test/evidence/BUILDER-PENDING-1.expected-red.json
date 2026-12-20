@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
-          "expected": "competing review changed stored data"
+          "expected": "a competing field reached storage"
         }
       ]
     },
