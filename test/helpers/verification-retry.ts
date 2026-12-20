@@ -92,3 +92,45 @@ export async function archivedOlder(
   );
   return rows.map((row) => row.key);
 }
+
+/**
+ * For every release with verification evidence: how many records were first
+ * written under it before its evidence (by its verification: nothing else
+ * writes under a release that is not admitted), and those whose last change
+ * document is not their archive.
+ */
+export async function unarchivedVerificationWrites(pool: pg.Pool): Promise<{
+  verified: { releaseId: string; firstWrites: number }[];
+  unarchived: string[];
+}> {
+  const created = `
+    SELECT d.record_type, d.record_id, d.release_id
+      FROM platform.trust_business_change_documents d
+      JOIN platform.tenant_releases r
+        ON r.tenant_id = d.tenant_id AND r.environment_id = d.environment_id
+       AND r.release_id = d.release_id
+      JOIN platform.release_verification_evidence e
+        ON e.tenant_id = r.tenant_id AND e.environment_id = r.environment_id
+       AND e.verification_evidence_id = r.verification_evidence_id
+     WHERE d.revision = 1 AND d.recorded_at < e.created_at`;
+  const verified = await pool.query<{ release_id: string; n: number }>(
+    `SELECT release_id::text, count(*)::int AS n FROM (${created}) c GROUP BY 1 ORDER BY 1`,
+  );
+  const { rows } = await pool.query<{ key: string }>(
+    `WITH created AS (${created}),
+     last AS (
+       SELECT DISTINCT ON (d.record_type, d.record_id) d.record_type, d.record_id, d.changes
+         FROM platform.trust_business_change_documents d
+         JOIN created USING (record_type, record_id)
+        ORDER BY d.record_type, d.record_id, d.revision DESC, d.recorded_at DESC)
+     SELECT record_id || ' of ' || record_type AS key FROM last
+      WHERE NOT changes @> ${ARCHIVED} ORDER BY 1`,
+  );
+  return {
+    verified: verified.rows.map((row) => ({
+      releaseId: row.release_id,
+      firstWrites: row.n,
+    })),
+    unarchived: rows.map((row) => row.key),
+  };
+}
