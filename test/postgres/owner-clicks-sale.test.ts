@@ -1,4 +1,4 @@
-// postgres-suite: postgres-154 (estimate 580 s)
+// postgres-suite: postgres-154 (estimate 670 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -39,21 +39,26 @@ import {
 import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 
 // OWNER-JOURNEYS-4, the sale clicked in a browser. From a blank company the
-// owner enrols, signs in and reaches the designs-live state exactly as the
-// from-blank sale does (the order with its stock issue and invoice, the
-// customer receipt, the supply plan and priced receipt; each approved by an
-// invited second person and made live by the staff worker process). Then,
-// in the owner's own Chromium page (scripts and styles on, the cookie its
-// sign-in set, real navigation to the running staff ERP behind a sticky
-// balancer over two instances), the owner clicks every step by its visible
-// name: books start, chart and stock accounting for receiving and for the
-// sale on the company page; a product, a supplier and a customer; a request
-// and an arrival of 10 at CAD 2.50, received; an order for 6, opened; Take
-// entries from stock and its slip; Take from stock; Bill lines; the
-// invoice's date and Issue; a receipt, its Issue and its application. Each
-// amount, account and quantity is read from the page before it is
-// confirmed. No request is sent beside the browser, and any console error
-// or failed resource fails the journey.
+// owner enrols and signs in, then clicks the first warehouse on the Location
+// form in its own Chromium page (scripts and styles on, the cookie its
+// sign-in set, real navigation to the staff ERP on one server process: two
+// in-process instances behind a sticky test balancer, the owner pinned to
+// one). The designs are then reached exactly as the from-blank sale reaches
+// them (the order with its stock issue and invoice, the customer receipt,
+// the supply plan and priced receipt): four Builder forms the test
+// assembles and posts, each approved by an invited second person (whose id,
+// and each design's, the test reads from storage) and made live by the
+// staff worker process; these are the named, counted debts at the end.
+// After that, in the same page, the owner clicks every step by its visible
+// or accessible name: books start, chart and stock accounting for receiving
+// and for the sale on the company page; a product, a supplier and a
+// customer; a request and an arrival of 10 at CAD 2.50, received; an order
+// for 6, opened; Take entries from stock and its slip; Take from stock;
+// Bill lines; the invoice's date and Issue; a receipt, its Issue and its
+// application. Each amount and quantity is read from the page before it is
+// confirmed. The page's own request log matches the ERP listener's one for
+// one in both clicked stretches, and any console error, failed resource or
+// error answer fails the journey.
 test('an owner clicks through a sale in a browser', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';

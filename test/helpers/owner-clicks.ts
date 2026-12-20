@@ -180,25 +180,32 @@ export function ownerClicks(page: Page, origin: string) {
       if ((await named.count()) === 1) return named;
     }
     const labels = within.locator('label');
-    const matches = await labels.evaluateAll(
-      (all, wanted) =>
-        all.flatMap((element, index) => {
-          const own = element.cloneNode(true) as HTMLElement;
-          for (const inner of Array.from(
-            own.querySelectorAll(
-              'select, input, textarea, button, [aria-hidden="true"]',
-            ),
-          ))
-            inner.remove();
-          const words = (own.textContent ?? '')
-            .replace(/\s+/gu, ' ')
-            .replace(/\s*\*\s*$/u, '')
-            .trim();
-          return words === wanted ? [index] : [];
-        }),
-      label,
+    const shown = await labels.evaluateAll((all) =>
+      all.map((element) => {
+        const own = element.cloneNode(true) as HTMLElement;
+        for (const inner of Array.from(
+          own.querySelectorAll(
+            'select, input, textarea, button, [aria-hidden="true"]',
+          ),
+        ))
+          inner.remove();
+        return (own.textContent ?? '')
+          .replace(/\s+/gu, ' ')
+          .replace(/\s*\*\s*$/u, '')
+          .trim();
+      }),
     );
-    assert.equal(matches.length, 1, 'expected one label "' + label + '"');
+    const matches = shown.flatMap((words, index) =>
+      words === label ? [index] : [],
+    );
+    assert.equal(
+      matches.length,
+      1,
+      'expected one label "' +
+        label +
+        '"; the page shows ' +
+        JSON.stringify(shown),
+    );
     return labels
       .nth(matches[0]!)
       .locator('input:not([type=hidden]), select, textarea');

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-153 (estimate 560 s)
+// postgres-suite: postgres-153 (estimate 500 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -37,18 +37,23 @@ import {
 } from '../helpers/staff-record-pages.js';
 
 // OWNER-JOURNEYS-4, the purchase clicked in a browser. From a blank company
-// the owner enrols, signs in and reaches the designs-live state exactly as
-// the from-blank purchase does (four designs, each approved by an invited
-// second person and made live by the staff worker process). Then, in the
-// owner's own Chromium page (scripts and styles on, the cookie its sign-in
-// set, real navigation to the running staff ERP behind a sticky balancer
-// over two instances), the owner clicks every step by its visible name:
-// books start, chart, retiring the second cash account and stock accounting
-// on the company page; a product, a supplier; a request and an arrival with
-// one line each; Receive stock; a supplier bill and its Issue; a payment, its
-// Issue and its application to the bill. Each amount, account and quantity
-// is read from the page before it is confirmed. No request is sent beside
-// the browser, and any console error or failed resource fails the journey.
+// the owner enrols and signs in, then clicks the first warehouse on the
+// Location form in its own Chromium page (scripts and styles on, the cookie
+// its sign-in set, real navigation to the staff ERP on one server process:
+// two in-process instances behind a sticky test balancer, the owner pinned
+// to one). The designs are then reached exactly as the from-blank purchase
+// reaches them: four Builder forms the test assembles and posts, each
+// approved by an invited second person (whose id, and each design's, the
+// test reads from storage) and made live by the staff worker process; these
+// are the named, counted debts at the end. After that, in the same page,
+// the owner clicks every step by its visible or accessible name: books
+// start, chart, retiring the second cash account and stock accounting on
+// the company page; a product, a supplier; a request and an arrival with
+// one line each; Receive stock; a supplier bill and its Issue; a payment,
+// its Issue and its application to the bill. Each amount and quantity is
+// read from the page before it is confirmed. The page's own request log
+// matches the ERP listener's one for one in both clicked stretches, and any
+// console error, failed resource or error answer fails the journey.
 test('an owner clicks through a purchase in a browser', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';

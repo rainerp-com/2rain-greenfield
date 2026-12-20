@@ -41,8 +41,11 @@ import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 // (staff-record-pages.ts, scripts off), each preview read from its page; the
 // first location, payment entry, open balances and the company-page tasks
 // are signed-in form posts the test assembles from a served form
-// (owner-clicks-sale clicks them all). Every step that is not a signed-in
-// request is a named debt; the exact set is asserted at the end.
+// (owner-clicks-sale clicks them all, the first location since the
+// review round of OWNER-JOURNEYS-4). The designs posted by the test, the
+// ids it reads from storage for the reviewer and each design, and the
+// operator and fixture steps are named debts; the exact set and count of
+// each is asserted at the end.
 test('from a blank company, a signed-in owner sets up and runs a sale', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';
