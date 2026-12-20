@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "CANCEL-EFFECTS-1",
+  "entries": [
+    {
+      "name": "cancel-effects-booking-keeps-capacity",
+      "claim": "A move the owner marked as cancelling the record is refused while the record still has an open booking, so a cancelled record never keeps a resource's capacity. The mutant lets the writer's check pass whatever the read finds: Drop moves a visit to Dropped while its held booking keeps U-7, and a visit with a confirmed booking is dropped too.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "  if (!open.length) return;\n",
+      "replacement": "  if (!open.length || Date.now() > 0) return;\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead",
+          "expected": "MODULE_MOVE_CANCEL_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "a confirmed booking is named too; Reopen (unmarked) keeps it as it is",
+          "expected": "MODULE_MOVE_CANCEL_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-hold-ignored",
+      "claim": "Nothing is half applied: a visit whose booking is only held is not dropped while the hold keeps the unit. The mutant's read leaves held bookings out (only confirmed and in-use bookings count): Drop then succeeds while the held booking stays live, a cancelled record holding capacity.",
+      "file": "db/migrations/0184_booking_owner_open.sql",
+      "original": "          OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now()))\n",
+      "replacement": "          OR (f.state = 'hold' AND f.deadline > north_star_internal.booking_now() AND false))\n",
+      "test": {
+        "files": ["test/postgres/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead",
+          "expected": "MODULE_MOVE_CANCEL_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-unmarked-move-checked",
+      "claim": "An unmarked move never cancels or refuses anything for bookings: only a move the owner marked as cancelling is checked. The mutant treats every generic move as cancelling: Reopen of a visit with a confirmed booking is refused, and the writer reads bookings for an unmarked move.",
+      "file": "packages/postgres-provider/src/record-state-move.ts",
+      "original": "    return sameEdge(writer) ? writer : null;\n",
+      "replacement": "    return writer;\n",
+      "test": {
+        "files": [
+          "test/postgres/cancel-effects.test.ts",
+          "test/unit/cancel-effects.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "a confirmed booking is named too; Reopen (unmarked) keeps it as it is",
+          "expected": "'succeeded'"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "an unmarked move is never checked, whatever the record has booked",
+          "expected": "MODULE_MOVE_CANCEL_BOOKINGS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-compiled-fact-dropped",
+      "claim": "The owner's mark reaches the writer: the compiled move carries cancels: true. The mutant compiles no cancels, so the writer reads Drop as an ordinary move and lets it cancel a record with an open booking.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    ...(transition.meaning === 'cancels' ? { cancels: true } : {}),\n",
+      "replacement": "    ...(transition.meaning === 'cancels' && Date.now() < 0 ? { cancels: true } : {}),\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the compiled move carries cancels only when the owner marked it",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the writer refuses a cancelling move while a booking is open, by role and state",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the writer lets a cancelling move with no open booking through",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "cancel-effects-reader-rung-missing",
+      "claim": "A release with a cancelling move declares reader rung 131, so a runtime that would ignore the mark refuses the release instead of activating it. The mutant declares no rung for it.",
+      "file": "packages/canonical-model/src/cancel-effects.ts",
+      "original": "      rows(machine, 'transitions').some((t) => t.meaning === 'cancels'),\n",
+      "replacement": "      rows(machine, 'transitions').some((t) => t.meaning === 'cancels' && Date.now() < 0),\n",
+      "test": {
+        "files": ["test/unit/cancel-effects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "a release with a cancelling move declares the reader rung; one without does not",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}
