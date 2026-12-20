@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -213,7 +213,12 @@ function mustGit(cwd: string, ...args: string[]): string {
 }
 
 const script = fileURLToPath(import.meta.url);
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === script) {
+// Real paths: through a symlinked checkout a plain comparison would skip the
+// check and exit 0.
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === realpathSync(script)
+) {
   // CI names the commit the tree was merged onto; an event without one passes
   // an empty or all-zero value, and origin/main is compared all the same.
   const { notes, problems } = checkReleaseLineage(

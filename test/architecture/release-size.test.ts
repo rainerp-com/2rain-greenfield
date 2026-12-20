@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -658,6 +659,24 @@ test('RELEASE-SIZE-1: the lineage check compares with the commit the branch came
   mkdirSync(join(root, 'docs/execution/rulings'), { recursive: true });
   writeFileSync(join(root, 'docs/execution/rulings/first-tenant.md'), '');
   assert.match(problems(), /release 1{64} .* is missing/u);
+});
+
+test('RELEASE-SIZE-1: the lineage command fails without a base, also through a symlinked checkout', (t) => {
+  const link = join(directoryFor(t), '..', 'checkout');
+  symlinkSync(process.cwd(), link);
+  for (const root of [process.cwd(), link]) {
+    const run = spawnSync(
+      process.execPath,
+      [
+        ...['--import', 'tsx'],
+        join(root, 'apps/web/scripts/release-lineage-base.ts'),
+        '0123456789'.repeat(4),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /^RELEASE_LINEAGE_REFUSED .*cannot be found/mu);
+  }
 });
 
 test('RELEASE-SIZE-1: no file in the repository approaches the size GitHub refuses', () => {
