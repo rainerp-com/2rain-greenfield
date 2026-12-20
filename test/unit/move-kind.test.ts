@@ -333,8 +333,28 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   const hold = holdOf(after);
   assert.ok((hold.releaseMoves as string[]).includes(move('withdraw')));
   assert.deepEqual(hold.declineMoves, [move('start')]);
+  // HOLD-EDIT-1 review H2: the change also remembers where records may
+  // stand that a record of the new rule never reaches (one whose hold a
+  // declined Withdraw released before it cancelled, at Requested).
+  const { inFlight, ...derived } = hold;
+  assert.deepEqual(inFlight, {
+    held: [
+      state('done'),
+      state('open'),
+      PARTS_USED,
+      state('requested'),
+      state('withdrawn'),
+    ],
+    unheld: [
+      state('cancelled'),
+      state('invoiced'),
+      state('open'),
+      state('withdrawn'),
+    ],
+    declined: [state('requested')],
+  });
   assert.deepEqual(
-    hold,
+    derived,
     holdOf(applied([...lifecycle(true), stock()])),
     'the same hold as when Withdraw was ticked from the start',
   );
