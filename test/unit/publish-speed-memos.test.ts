@@ -119,7 +119,7 @@ test('PUBLISH-SPEED-1 memos: two frozen catalogs give two answers, the same froz
   const applied = applyChain([
     hostChange(),
     lineStockMember({ noun: 'parts' }),
-  ]) as { status: string; authored: { operations: unknown[] } };
+  ]) as unknown as { status: string; authored: { operations: unknown[] } };
   assert.equal(applied.status, 'applied');
   const withStock = deepFreeze({
     operations: structuredClone(applied.authored.operations),
