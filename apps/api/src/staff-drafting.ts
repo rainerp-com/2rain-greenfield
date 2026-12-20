@@ -19,6 +19,8 @@ export interface StaffDrafting {
     actor: Parameters<PostgresCustomizationService['draft']>[3],
   ) => Promise<DraftOutcome>;
   readonly requestStaffReview: PostgresCustomizationService['requestStaffReview'];
+  /** Review r2 R4: the sentence shown in place of "Send for review". */
+  readonly staffReviewWithheld: PostgresCustomizationService['staffReviewWithheld'];
   readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
   readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
@@ -110,6 +112,7 @@ export async function openStaffDraftingService(
           () => BUSY,
         ),
       requestStaffReview: (...args) => service.requestStaffReview(...args),
+      staffReviewWithheld: (...args) => service.staffReviewWithheld(...args),
       staffReviewRequestStatus: (...args) =>
         service.staffReviewRequestStatus(...args),
       staffReviewRequestLines: (...args) =>
