@@ -87,8 +87,8 @@
       "name": "intercompany-binding-own-company-account",
       "claim": "Crossed company boundary (slice 2): an intercompany binding resolves account codes in the designating company only; resolving in any company when the code is not its own binds (or offers to the next guard) the partner company's account.",
       "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
-      "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, code)\n$$;",
-      "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), code)\n    ORDER BY a.company_id <> company LIMIT 1\n$$;",
+      "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, code)\n",
+      "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), code)\n    ORDER BY a.company_id <> company LIMIT 1\n",
       "test": {
         "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
       },
