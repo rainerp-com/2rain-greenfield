@@ -16,6 +16,11 @@
 //   package-scripts     package.json test:* file lists = producer argv, in order
 //   classified          expected-red-live-target.test.ts `const CLASSIFIED`
 //   table-count         tenant-completeness.manifest.json `expectedTableCount`
+//   postgres-package    package.json test:postgres:<n> scripts and aggregates,
+//   postgres-run-matrix scripts/run-matrix.sh shard lines, and
+//   postgres-ci-matrix  the ci.yml PostgreSQL matrix (longest first) and the
+//                       shard that builds for the production smoke: all from
+//                       the file tags (scripts/postgres-shards.mjs, CI-SPEED-1)
 // A regenerate that would DROP a listed path or LOWER a count (a deleted test
 // file, a lowered CLASSIFIED) names each one and refuses, writing nothing,
 // unless --accept-removals is given. Additions and increases stay automatic.
@@ -29,6 +34,14 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
+import {
+  buildShardNumbers,
+  ciMatrixOrder,
+  inventoryAggregate,
+  postgresAggregate,
+  readGeneralShards,
+  shardScript,
+} from './postgres-shards.mjs';
 import { renumberMigrations } from './renumber-migrations.mjs';
 import { renumberRungs, RUNTIME_FILE } from './renumber-rungs.mjs';
 import {
@@ -43,6 +56,8 @@ export const PACKAGE = 'package.json';
 export const LIVE_TARGET = 'test/architecture/expected-red-live-target.test.ts';
 export const TENANT_MANIFEST =
   'test/architecture/tenant-completeness.manifest.json';
+export const RUN_MATRIX = 'scripts/run-matrix.sh';
+export const CI_WORKFLOW = '.github/workflows/ci.yml';
 
 const read = (root, path) => readFileSync(join(root, path), 'utf8');
 const isGlob = (value) => /[*?[\]{}]/u.test(value);
@@ -293,6 +308,106 @@ export function regenTableCount(root, text = read(root, TENANT_MANIFEST)) {
   );
 }
 
+const SHARD_SCRIPT = /^test:postgres:(\d+)$/u;
+
+/** package.json: one script per general shard, and the two aggregates. */
+export function regenPostgresPackage(
+  root,
+  text = read(root, PACKAGE),
+  shards = readGeneralShards(root),
+) {
+  const manifest = JSON.parse(text);
+  const scripts = {};
+  let placed = false;
+  for (const [key, value] of Object.entries(manifest.scripts)) {
+    if (!SHARD_SCRIPT.test(key)) {
+      scripts[key] = value;
+      continue;
+    }
+    if (placed) continue;
+    placed = true;
+    for (const { number } of shards)
+      scripts[`test:postgres:${String(number)}`] = shardScript(number);
+  }
+  if (!placed)
+    throw new Error(
+      `${PACKAGE}: no test:postgres:<n> script to place the shards at`,
+    );
+  scripts['test:postgres'] = postgresAggregate(shards);
+  scripts['test:postgres:inventory'] = inventoryAggregate(shards);
+  // The root aggregate runs the general shards as one contiguous run.
+  if (scripts.test !== undefined) {
+    const run = /(?:corepack pnpm test:postgres:\d+ && )+/u;
+    if (!run.test(`${scripts.test} && `))
+      throw new Error(`${PACKAGE} test: no run of test:postgres:<n> commands`);
+    scripts.test = `${scripts.test} && `
+      .replace(run, () =>
+        shards
+          .map(
+            ({ number }) => `corepack pnpm test:postgres:${String(number)} && `,
+          )
+          .join(''),
+      )
+      .slice(0, -' && '.length);
+  }
+  return `${JSON.stringify({ ...manifest, scripts }, null, 2)}\n`;
+}
+
+const RUN_MATRIX_SHARDS = /(?:^ {2}corepack pnpm test:postgres:\d+ &&\n)+/mu;
+
+/** scripts/run-matrix.sh: the serialized shard lines, in number order. */
+export function regenRunMatrix(
+  root,
+  text = read(root, RUN_MATRIX),
+  shards = readGeneralShards(root),
+) {
+  if (!RUN_MATRIX_SHARDS.test(text))
+    throw new Error(`${RUN_MATRIX}: no block of test:postgres:<n> lines`);
+  return text.replace(RUN_MATRIX_SHARDS, () =>
+    shards
+      .map(
+        ({ number }) => `  corepack pnpm test:postgres:${String(number)} &&\n`,
+      )
+      .join(''),
+  );
+}
+
+const CI_MATRIX = /^( {8}shard:\n {10}\[\n)((?: {12}\d+,\n)+)( {10}\])$/mu;
+// CI-SPEED-2 (review L3): the build runs on the shard(s) holding a file that
+// needs it (BUILD_GENERAL_FILES), so its production smoke subtest runs.
+const CI_BUILD_STEP =
+  /^( {6}- name: Build the compiled application for the PostgreSQL production smoke test\n {8}if: )(matrix\.shard == \d+(?: \|\| matrix\.shard == \d+)*)(\n {8}run: corepack pnpm build)$/mu;
+
+/** ci.yml: the PostgreSQL matrix, the longest estimated shard first. */
+export function regenCiMatrix(
+  root,
+  text = read(root, CI_WORKFLOW),
+  shards = readGeneralShards(root),
+) {
+  if (!CI_MATRIX.test(text))
+    throw new Error(`${CI_WORKFLOW}: no PostgreSQL shard matrix block`);
+  // A workflow without the build step (a fixture) keeps none.
+  const build = buildShardNumbers(shards);
+  if (CI_BUILD_STEP.test(text) && build.length === 0)
+    throw new Error('no general shard holds a file that needs the build');
+  return text
+    .replace(
+      CI_MATRIX,
+      (_, open, __, close) =>
+        `${open}${ciMatrixOrder(shards)
+          .map((number) => `            ${String(number)},\n`)
+          .join('')}${close}`,
+    )
+    .replace(
+      CI_BUILD_STEP,
+      (_, open, __, close) =>
+        `${open}${build.map((number) => `matrix.shard == ${String(number)}`).join(' || ')}${close}`,
+    );
+}
+
+const shardNumbers = (text, pattern) =>
+  [...text.matchAll(pattern)].map((match) => match[1]);
+
 const listed = (label, before, after) =>
   before
     .filter((item) => !after.includes(item))
@@ -350,6 +465,30 @@ const LOSSES = {
       countOf(before, TABLE_COUNT_LINE),
       countOf(after, TABLE_COUNT_LINE),
     ),
+  'postgres-package': (before, after) => {
+    const scripts = (text) =>
+      Object.keys(JSON.parse(text).scripts).filter((key) =>
+        SHARD_SCRIPT.test(key),
+      );
+    return listed(`${PACKAGE} scripts`, scripts(before), scripts(after));
+  },
+  'postgres-run-matrix': (before, after) => {
+    const pattern = /^ {2}corepack pnpm test:postgres:(\d+) &&$/gmu;
+    return listed(
+      `${RUN_MATRIX} shard`,
+      shardNumbers(before, pattern),
+      shardNumbers(after, pattern),
+    );
+  },
+  'postgres-ci-matrix': (before, after) => {
+    const block = (text) => CI_MATRIX.exec(text)?.[2] ?? '';
+    const pattern = /^ {12}(\d+),$/gmu;
+    return listed(
+      `${CI_WORKFLOW} matrix shard`,
+      shardNumbers(block(before), pattern),
+      shardNumbers(block(after), pattern),
+    );
+  },
 };
 
 /** Order matters: producers feed package.json. */
@@ -379,6 +518,22 @@ export const GENERATORS = Object.freeze([
     name: 'table-count',
     path: TENANT_MANIFEST,
     run: (root) => regenTableCount(root),
+  },
+  {
+    name: 'postgres-package',
+    path: PACKAGE,
+    run: (root, computed) =>
+      regenPostgresPackage(root, computed.get(PACKAGE) ?? read(root, PACKAGE)),
+  },
+  {
+    name: 'postgres-run-matrix',
+    path: RUN_MATRIX,
+    run: (root) => regenRunMatrix(root),
+  },
+  {
+    name: 'postgres-ci-matrix',
+    path: CI_WORKFLOW,
+    run: (root) => regenCiMatrix(root),
   },
 ]);
 

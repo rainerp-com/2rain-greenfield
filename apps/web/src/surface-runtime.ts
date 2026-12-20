@@ -137,6 +137,7 @@ import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
+import { plainRefusalSentence } from './plain-refusals.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -355,8 +356,15 @@ type FieldDraftOutcome =
   | 'reused'
   | 'stale'
   | 'refused'
-  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
-type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
+  // Review r2 R4: storage reviews are off for this change; say so instead.
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+// Review r2 R4: a refused "Send for review" shows its sentence on the page.
+type FieldReviewOutcome =
+  | 'submitted'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'notSent'; readonly message: string };
 type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
@@ -429,6 +437,14 @@ export interface SurfaceRuntimeGateways {
     line: SemanticRecordDto,
     visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
+  /**
+   * STAFF-APPROVAL-MERGE-1 (review M2): the author withdraws one of their
+   * own undecided review requests (the database decides whose it is).
+   */
+  readonly withdrawReview?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    patchId: string,
+  ) => Promise<boolean>;
   // BUILDER-REFUND-SCREEN-1: the customer credit refund draft provider.
   readonly refundDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -491,8 +507,28 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -522,8 +558,28 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
@@ -2532,7 +2588,18 @@ async function renderSurfaceRuntimeWithDataInContext(
     const outcome = typeof result === 'string' ? result : result.status;
     if (outcome === 'stale')
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
-    if (
+    if (typeof result === 'object' && result.status === 'notSent') {
+      // Review r2 R4: nothing was sent; the author reads why on this page.
+      if (reads.preview.review === undefined)
+        return renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        });
+      data = {
+        ...data,
+        fieldPreview: { ...data.fieldPreview, reviewRefusal: result.message },
+      };
+      statusCode = 409;
+    } else if (
       (outcome !== 'saved' &&
         outcome !== 'reused' &&
         outcome !== 'submitted') ||
@@ -2541,19 +2608,23 @@ async function renderSurfaceRuntimeWithDataInContext(
       return renderApplicationDiagnostic(403, {
         code: 'OPERATION_PERMISSION_DENIED',
       });
-    data = {
-      ...data,
-      fieldPreview: {
-        ...data.fieldPreview,
-        outcome,
-        ...(typeof result === 'object' && {
-          reviewOffer: {
-            token: result.reviewToken,
-            label: reads.preview.label,
-          },
-        }),
-      },
-    };
+    else
+      data = {
+        ...data,
+        fieldPreview: {
+          ...data.fieldPreview,
+          outcome,
+          ...(typeof result === 'object' &&
+            'reviewToken' in result && {
+              reviewOffer: {
+                token: result.reviewToken,
+                label: reads.preview.label,
+              },
+            }),
+          ...(typeof result === 'object' &&
+            'withheld' in result && { reviewWithheld: result.withheld }),
+        },
+      };
   }
   return renderSelectedSurface(
     view,
@@ -3957,6 +4028,13 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 422,
           html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
         };
+      // UI-GAPS-1: a review the provider refused in words says those words.
+      const plainSentence = plainRefusalSentence(error);
+      if (plainSentence)
+        return {
+          statusCode: 422,
+          html: `<main role="alert" data-plain-refusal><h1>${escapeHtml(operation.label)}: not done</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+        };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
@@ -4344,12 +4422,13 @@ async function submitSurfaceRuntimeIntentInContext(
       if (page && page.statusCode === 200) return { ...page, statusCode: 422 };
     }
     // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
-    // plain words, never by its name.
-    const ledgerSentence = ledgerRefusalSentence(error);
-    if (ledgerSentence)
+    // plain words, never by its name. UI-GAPS-1: so is every other refusal
+    // the provider already words (plain-refusals.ts), one mechanism.
+    const plainSentence = plainRefusalSentence(error);
+    if (plainSentence)
       return {
         statusCode: 422,
-        html: `<main role="alert"><h1>Not posted</h1><p>${escapeHtml(ledgerSentence)}</p></main>`,
+        html: `<main role="alert" data-plain-refusal><h1>${ledgerRefusalSentence(error) ? 'Not posted' : `${escapeHtml(operation.label)}: not done`}</h1><p>${escapeHtml(plainSentence)}</p></main>`,
       };
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {

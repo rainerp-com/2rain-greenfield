@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    "./worker-log-detail": "./src/worker-log-detail.ts",
     "./billing-generate": "./src/billing-generate.ts",
     "./docgen-capability-executor": "./src/docgen-capability-executor.ts",
     "./line-stock-draft": "./src/line-stock-draft.ts",

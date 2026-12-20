@@ -3,6 +3,8 @@ export declare const PRODUCERS: string;
 export declare const PACKAGE: string;
 export declare const LIVE_TARGET: string;
 export declare const TENANT_MANIFEST: string;
+export declare const RUN_MATRIX: string;
+export declare const CI_WORKFLOW: string;
 export interface SharedGenerator {
   readonly name: string;
   readonly path: string;
@@ -27,6 +29,21 @@ export declare function regenClassified(
   value?: number,
 ): string;
 export declare function regenTableCount(root: string, text?: string): string;
+export declare function regenPostgresPackage(
+  root: string,
+  text?: string,
+  shards?: readonly import('./postgres-shards.mjs').GeneralShard[],
+): string;
+export declare function regenRunMatrix(
+  root: string,
+  text?: string,
+  shards?: readonly import('./postgres-shards.mjs').GeneralShard[],
+): string;
+export declare function regenCiMatrix(
+  root: string,
+  text?: string,
+  shards?: readonly import('./postgres-shards.mjs').GeneralShard[],
+): string;
 export declare class RemovalRefusal extends Error {
   readonly removals: string[];
 }

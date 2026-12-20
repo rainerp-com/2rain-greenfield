@@ -23,16 +23,16 @@
     {
       "name": "role-self-approval-accepted",
       "claim": "The owner who composed a role cannot review or approve it, even holding approver eligibility; a different person must approve.",
-      "file": "db/migrations/0092_staff_decision_kinds.sql",
-      "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;\n",
-      "replacement": "",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
+      "replacement": "        NULL; END IF; END IF; END IF;",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "the owner reviewed their own role"
         }
@@ -45,12 +45,12 @@
       "original": "      AND (proof.outcome='revoke' OR role_id<>version);\n",
       "replacement": "      AND role_id<>version;\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "the revoked assignment is still held"
         }
@@ -63,12 +63,12 @@
       "original": "          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);\n",
       "replacement": "          .map(() => null);\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "the role is usable in another company"
         }
@@ -77,16 +77,16 @@
     {
       "name": "staff-review-without-storage-any-kind",
       "claim": "Review fix S1: the database shows a reviewer a staff-reviewed change on a preparation with no storage plan and no generation only when that change is a composed staff role; any other patch kind still needs a PREPARED storage generation.",
-      "file": "db/migrations/0195_staff_review_without_storage.sql",
+      "file": "db/migrations/0207_staff_review_requests.sql",
       "original": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (p.transition_plan_digest IS NULL\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "a storage-bearing change is reviewable without prepared storage"
         }
@@ -96,33 +96,33 @@
       "name": "storage-change-prepared-without-storage",
       "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role whose release has no module storage uses the no-storage preparation.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        throw unavailable();\n",
+      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        return 'KIND_NOT_ADMITTED';\n",
       "replacement": "      const withoutStorage = true;\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
-          "expected": "the storage-bearing field was not sent for review with its storage"
+          "expected": "the field was not prepared for review"
         }
       ]
     },
     {
       "name": "role-submitted-after-author-lost-permission",
       "claim": "Review fix C1(a): a saved role is not sent for review once its author no longer holds one of its permissions; nothing is prepared.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (owned.rowCount === 1) {\n        await delegable(owned.rows[0]!);\n        return;\n      }\n",
-      "replacement": "      if (owned.rowCount === 1) {\n        return;\n      }\n",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
+      "replacement": "    ELSIF false AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "a role was sent for review with a permission its author lost"
         }
@@ -135,12 +135,12 @@
       "original": "          if (change.kind === 'saveStaffRole') {\n            const missing = await undelegablePermission(\n              client,\n              context,\n              change.role.applicationPermissions,\n            );\n            if (missing !== null) throw roleNotDelegable(missing);\n          }\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "permissions held in two different companies were delegable together"
         }
@@ -153,12 +153,12 @@
       "original": "            AND (h.legal_entity_id IS NULL OR h.legal_entity_id = scope.company)))\n",
       "replacement": "            AND true))\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "permissions held in two different companies were delegable together"
         }
@@ -167,16 +167,16 @@
     {
       "name": "role-reviewable-after-author-lost-permission",
       "claim": "Review item L2: a role already sent for review stops being reviewable or approvable once its author no longer holds one of its permissions in every company.",
-      "file": "db/migrations/0195_staff_review_without_storage.sql",
+      "file": "db/migrations/0207_staff_review_requests.sql",
       "original": "      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'\n",
       "replacement": "      AND (true\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "a role whose author lost a permission stayed reviewable"
         }
@@ -189,12 +189,12 @@
       "original": "    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;\n",
       "replacement": "    CONTINUE;\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "publishing a narrower role left its holder on the wider version"
         }
@@ -207,12 +207,12 @@
       "original": "    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;\n",
       "replacement": "    IF jsonb_array_length(kept)=jsonb_array_length(coalesce(h.held,'[]'::jsonb)) THEN CONTINUE; END IF;\n    kept:=h.grants;\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "a narrowing gave its holder the new version with its additions"
         }
@@ -225,12 +225,12 @@
       "original": "        VALUES (NEW.tenant_id,NEW.environment_id,gen_random_uuid(),h.principal_id,version,h.legal_entity_id,true,1,at)\n",
       "replacement": "        VALUES (NEW.tenant_id,NEW.environment_id,gen_random_uuid(),(SELECT k.authored_by FROM platform.customization_patches k WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(NEW.tenant_id,NEW.environment_id,NEW.activated_release_id) LIMIT 1),version,h.legal_entity_id,true,1,at)\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "activating a narrower role changed what its author holds"
         }
@@ -273,16 +273,16 @@
     {
       "name": "role-without-storage-not-reviewable",
       "claim": "Review fix S2 / ruling 3: a composed role on a release with no storage change (a company with no owner-built storage) is sent for review and reviewable on the no-storage preparation.",
-      "file": "db/migrations/0195_staff_review_without_storage.sql",
+      "file": "db/migrations/0207_staff_review_requests.sql",
       "original": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (x.terms->0->'change'->>'kind'='saveStaffRole'\n          AND false\n",
       "test": {
-        "files": ["test/postgres/staff-published-assignment.test.ts"],
+        "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
         "namePattern": "composes a two-permission role"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-published-assignment.test.ts",
+          "file": "test/postgres/staff-published-assignment-part-3.test.ts",
           "name": "a signed-in owner composes a two-permission role, another person approves it, and the assigned employee can do exactly that until revocation",
           "expected": "a role on a release with no storage change is not reviewable"
         }

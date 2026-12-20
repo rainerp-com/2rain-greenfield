@@ -1,4 +1,4 @@
-// postgres-suite: postgres-119 (estimate 169 s)
+// postgres-suite: postgres-95 (estimate 169 s)
 /**
  * COST-OBJECT-SOURCES-1: a part taken from stock counts on the record it was
  * taken for. An owner-built record type, marked as a cost object, takes its
@@ -216,6 +216,11 @@ async function journey(
           location,
           true,
           books,
+          {
+            product: 'Sample (UNIT-1)',
+            location: 'Main (MAIN)',
+            record: 'Job 1',
+          },
         );
         const panel = async () =>
           (await world.read(source, recordId)).costObjectProfitAndLoss as Json;

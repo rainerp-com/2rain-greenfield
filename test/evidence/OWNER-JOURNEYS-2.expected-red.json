@@ -58,7 +58,7 @@
     },
     {
       "name": "purchase-author-reviews-own-design",
-      "file": "db/migrations/0092_staff_decision_kinds.sql",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
       "claim": "In the purchase journey the reviewer is never the author: the owner, an eligible approver since install, cannot open a review of their own design.",
       "original": "IF item->>'maker'=p::text OR EXISTS",
       "replacement": "IF false AND EXISTS",

@@ -1,17 +1,21 @@
-// postgres-suite: postgres-115 (estimate 150 s)
+// postgres-suite: postgres-86 (estimate 146 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { ensureScope } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+import {
+  WAIT_NOT_RECORDED,
+  runDecisionVerifier,
+} from '../../apps/api/src/staff-decisions.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { provisionDecisionMembership } from '../helpers/staff-decision-checks.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import {
   planningSession,
@@ -167,6 +171,14 @@ test('an independently approved owner design goes live through the activation wo
           'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
           [tenantId, author, randomUUID(), randomUUID()],
         );
+      // SOLE-OWNER-APPROVAL-1: alone, the seated owner may approve their own
+      // design; once another person could approve it, they may not.
+      const alone = (await f.identity.review(
+        { kind: 'customize', company: null, targets: [terms.preparation] },
+        identityHandle,
+      )) as { terms: { targets: { ownApproval?: { reason: string } }[] } };
+      assert.equal(alone.terms.targets[0]!.ownApproval?.reason, 'sole-owner');
+      await anotherApprover(pool, { tenantId, environmentId });
       await assert.rejects(
         f.identity.review(
           { kind: 'customize', company: null, targets: [terms.preparation] },
@@ -291,6 +303,54 @@ test('an independently approved owner design goes live through the activation wo
         /An approved change is waiting to go live<\/h2><p>The staff worker has tried 2 times and keeps trying: The staff worker&#39;s database login was refused/u,
         'waiting login not shown on Customize',
       );
+      // HARDEN-1 review (owner ruling 1): a waiting notice that cannot be
+      // written is reported like a give-up that cannot be written: the pass
+      // goes on, nothing is counted, and the next pass writes it.
+      await pool.query(
+        'REVOKE INSERT ON platform.staff_activation_waits FROM north_star_activation_verifier',
+      );
+      try {
+        const [unwritten, ...others] = await review.activations({
+          failures: waiting,
+          retryLimit: 1,
+          waits: notices,
+          noticeAfter: 2,
+        });
+        assert.deepEqual(others, []);
+        assert.equal(unwritten?.attempt, attempt);
+        assert.ok(
+          unwritten?.status === 'FAILED' &&
+            unwritten.reason === WAIT_NOT_RECORDED &&
+            /permission denied for table staff_activation_waits/u.test(
+              unwritten.detail ?? '',
+            ) &&
+            unwritten.failures === 0,
+          'a failed wait write was not reported: ' + JSON.stringify(unwritten),
+        );
+        assert.equal(waiting.size, 0, 'a failed wait write was counted');
+        await untouched('failed wait write: went live');
+      } finally {
+        await pool.query(
+          'GRANT INSERT ON platform.staff_activation_waits TO north_star_activation_verifier',
+        );
+      }
+      const [rewritten] = await review.activations({
+        failures: waiting,
+        retryLimit: 1,
+        waits: notices,
+        noticeAfter: 2,
+      });
+      assert.equal(rewritten?.status, 'WAITING');
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT passes FROM platform.staff_activation_waits WHERE activation_attempt_id=$1',
+            [attempt],
+          )
+        ).rows[0]?.passes,
+        4,
+        'the next pass did not write the waiting notice',
+      );
       await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
 
       // OWNER-ACTIVATION-3 (D3): a storage login that could not log in when
@@ -344,7 +404,9 @@ test('an independently approved owner design goes live through the activation wo
       const [unswapped] = await review.activations({ failures: new Map() });
       assert.match(
         JSON.stringify(unswapped),
-        /"status":"FAILED","reason":"active_release_pointer_exact_swap is not enabled","failures":1/u,
+        // HARDEN-1: the stored reason is the fixed sentence; the cause is in
+        // the worker log's redacted detail.
+        /"status":"FAILED","reason":"An internal check stopped the switch\. The details are in the staff worker log; contact support\.","detail":"active_release_pointer_exact_swap is not enabled name=Error at=[^"]+","failures":1/u,
         'disabled swap trigger went live',
       );
       await untouched();

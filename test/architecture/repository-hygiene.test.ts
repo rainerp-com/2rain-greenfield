@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { expandPostgresShardStep } from '../../scripts/postgres-shards.mjs';
 import {
+  postgresGeneralShardNumbers,
   readPostgresSuiteMembers,
   postgresSuiteFiles,
 } from '../helpers/postgres-suites.js';
@@ -161,6 +163,7 @@ const suiteDefinitions = [
       'test/unit/line-stock-customize.test.ts',
       'test/unit/line-stock-hold.test.ts',
       'test/unit/line-totals.test.ts',
+      'test/unit/linear-text.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',
       'test/unit/linked-step-move.test.ts',
@@ -186,7 +189,10 @@ const suiteDefinitions = [
       'test/unit/open-item-line-cost-object.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
+      'test/unit/pack-postgres-shards.test.ts',
       'test/unit/party-definition.test.ts',
+      'test/unit/posted-freeze.test.ts',
+      'test/unit/prepared-template.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',
@@ -237,6 +243,8 @@ const suiteDefinitions = [
       'test/unit/signature-slot-consent-plan.test.ts',
       'test/unit/signature-slot-customize.test.ts',
       'test/unit/signature-slot-form.test.ts',
+      'test/unit/sole-owner-sentences.test.ts',
+      'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-role-selection.test.ts',
       'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
@@ -248,13 +256,16 @@ const suiteDefinitions = [
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
       'test/unit/time-totals.test.ts',
+      'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
       'test/unit/universal-calculations-2.test.ts',
       'test/unit/universal-calculations.test.ts',
+      'test/unit/upgrade-staging-retry.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/verification-cleanup-order.test.ts',
       'test/unit/viewer-filters.test.ts',
+      'test/unit/visible-text.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/work-log-customize.test.ts',
@@ -572,13 +583,21 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
       `${file} (tag ${suite}) runs in ${String(ran.get(file)?.length ?? 0)} suite script(s)`,
     );
   }
-  // The general shards and the aggregates still cover every shard script.
-  for (const shard of [
-    ...Array.from({ length: 54 }, (_, index) => index + 1),
-    56,
-    57,
-    62,
-  ]) {
+  // The general shards and the aggregates still cover every shard script
+  // (CI-SPEED-1: every shard a tag names, not a hand-kept sample).
+  const shards = postgresGeneralShardNumbers();
+  assert.ok(
+    shards.length > 100,
+    `only ${String(shards.length)} general shards`,
+  );
+  assert.deepEqual(
+    Object.keys(scripts)
+      .filter((script) => /^test:postgres:\d+$/u.test(script))
+      .map((script) => Number(script.slice('test:postgres:'.length))),
+    shards,
+    'package.json runs a different set of general shards than the tags name',
+  );
+  for (const shard of shards) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -968,7 +987,8 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 });
 
 test('CI runs every scaffold gate from a frozen install', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',

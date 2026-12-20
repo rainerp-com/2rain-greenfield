@@ -1,4 +1,5 @@
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
+import { scriptElements } from '../../../test/helpers/visible-text.js';
 import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
 import { BusinessWriteFenceError } from '../../../packages/postgres-provider/src/write-fence.js';
 import assert from 'node:assert/strict';
@@ -131,13 +132,11 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
   try {
     const response = await fetch(baseUrl);
     const html = await response.text();
-    assert.doesNotMatch(html, /<script\b/u);
+    assert.doesNotMatch(html, /<script\b/iu);
     const assertPinned = (document: string, csp: string) => {
-      const scripts = [
-        ...document.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
-      ];
+      const scripts = scriptElements(document);
       assert.equal(scripts.length, 1);
-      const hash = `sha256-${createHash('sha256').update(scripts[0]![1]!).digest('base64')}`;
+      const hash = `sha256-${createHash('sha256').update(scripts[0]!.body).digest('base64')}`;
       assert.equal(csp.match(/script-src ([^;]+)/)?.[1], `'${hash}'`);
       assert.equal(hash, SURFACE_CLIENT_CSP_HASH);
     };
@@ -164,6 +163,13 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
     );
     assert.throws(() =>
       assertPinned(enhanced.replace('<script>', '<script>void 0;'), csp),
+    );
+    // A second script in another case, closed with a space, still counts.
+    assert.throws(() =>
+      assertPinned(
+        enhanced.replace('</body>', '<SCRIPT>void 0</script >\n</body>'),
+        csp,
+      ),
     );
     assert.throws(() =>
       assertPinned(
@@ -4327,6 +4333,109 @@ test('a saved or reused field offers a separate review form only when a token is
     const banner = render('draftBanner', 'submitted');
     assert.match(banner, /Sent for review/u);
     assert.ok(banner.includes('Nothing has been published.'));
+  });
+});
+
+// STAFF-APPROVAL-MERGE-1 (review r2 R4): a refused "Send for review" and a
+// change storage reviews leave out are both said on the normal page, escaped.
+test('the drafting banner says why a change was not sent and why it is not offered for review', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const shared = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      label: 'Dock note',
+      invalid: false,
+    };
+    const refused = component('draftBanner', {
+      ...shared,
+      reviewRefusal: 'This change adds storage <and> is not sent.',
+    });
+    assert.match(
+      refused,
+      /<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review<\/h2><p>This change adds storage &lt;and&gt; is not sent\.<\/p>/u,
+    );
+    assert.match(refused, /Nothing was sent; the saved draft is kept\./u);
+    assert.doesNotMatch(refused, /Sent for review|Draft saved/u);
+    const withheld = {
+      ...shared,
+      reviewWithheld: 'Storage <reviews> are off.',
+    };
+    for (const outcome of ['saved', 'reused'] as const) {
+      const banner = component('draftBanner', { ...withheld, outcome });
+      assert.match(
+        banner,
+        /<p class="panel" role="note" data-review-withheld>Storage &lt;reviews&gt; are off\.<\/p>/u,
+      );
+      assert.doesNotMatch(
+        component('properties', { ...withheld, outcome }),
+        /previewReview|Send for review/u,
+      );
+    }
+  });
+});
+
+// STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): every drafting
+// screen's banner tells the author where each of their review requests
+// stands, escaped, apart from the owner's activation notices.
+test('the drafting banner shows the author each review request with its status sentence', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const html = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Sent. The staff worker prepares the review in a moment.',
+          failures: 0,
+          request: {
+            label: 'New field Dock <note>',
+            status: 'REQUESTED',
+            patchId: '0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f',
+          },
+        },
+        {
+          reason:
+            'Refused: you no longer hold Customize author permission. Open the change again and choose Send for review to send it again on the same base, without redrafting it.',
+          failures: 0,
+          request: {
+            label: 'Staff role Picker',
+            status: 'REFUSED',
+            patchId: '1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a',
+          },
+        },
+        {
+          reason: 'Lapsed: nobody prepared or decided it in time.',
+          failures: 0,
+          request: { label: 'Staff role Counter', status: 'EXPIRED' },
+        },
+      ],
+    });
+    assert.match(html, /<h2>Your review requests<\/h2>/u);
+    assert.match(
+      html,
+      /<li data-review-request="REQUESTED"><strong>New field Dock &lt;note&gt;<\/strong>: Sent\. /u,
+    );
+    assert.match(
+      html,
+      /data-review-request="REFUSED"><strong>Staff role Picker<\/strong>: Refused: you no longer hold Customize author permission\. Open the change again/u,
+    );
+    assert.match(html, /data-review-request="EXPIRED"/u);
+    // STAFF-APPROVAL-MERGE-1 review M2: an undecided request has a Withdraw
+    // button (the "Withdraw one" sentence points at it); a refused one not.
+    assert.match(
+      html,
+      /<form method="post" action="\/\?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f"><button type="submit" class="secondary-action">Withdraw<\/button><\/form><\/li>/u,
+    );
+    assert.doesNotMatch(html, /1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a/u);
+    assert.doesNotMatch(
+      html,
+      /did not go live/u,
+      'a review request was shown as an activation that was given up',
+    );
   });
 });
 

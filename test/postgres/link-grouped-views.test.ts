@@ -1,4 +1,4 @@
-// postgres-suite: postgres-47 (estimate 175 s)
+// postgres-suite: postgres-124 (estimate 327 s)
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';

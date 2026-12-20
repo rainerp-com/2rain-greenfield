@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleText } from './visible-text.js';
 import { randomUUID } from 'node:crypto';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -348,7 +349,7 @@ export async function staffFreshInflow(
         ...row[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((m) => [m[1]!, visibleText(m[2]!).trim()]),
     );
     for (const [label, value] of Object.entries({
       'On order': onOrder,
@@ -601,11 +602,12 @@ export async function staffFreshInflow(
     decision.review.rows,
     [
       [
-        item,
-        f.locationId,
+        // UI-GAPS-1: the review names its records, never their ids.
+        'Seal kit (PART-AX19)',
+        'North depot (NORTH)',
         '5',
         'EA',
-        origin,
+        'Request 1',
         ...(priced ? ['CAD 4', 'complete', 'CAD 20.00', '0/1'] : []),
       ],
     ],
@@ -790,7 +792,7 @@ export async function staffFreshInflow(
   }
   await assert.rejects(
     edit(2, '6'),
-    { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+    { code: 'MODULE_POSTED_VALUE_FROZEN' },
     'a received line remained editable',
   );
   if (priced) {
@@ -800,7 +802,7 @@ export async function staffFreshInflow(
         expectedRevision: 2,
         patch: { [ns + 'field.' + line + '_unit_cost']: '7' },
       }),
-      { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+      { code: 'MODULE_POSTED_VALUE_FROZEN' },
       'a received line could be repriced',
     );
     await checkCost(true);

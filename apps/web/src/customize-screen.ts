@@ -189,6 +189,8 @@ interface ScreenPatch extends PatchSummary {
   readonly state: 'live' | 'approved' | 'drafted' | 'stale';
   /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
   readonly reuse?: readonly ReuseReport[];
+  /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
+  readonly ownApproval?: true;
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -1682,7 +1684,11 @@ async function overview(
                   .map((r) => `<li>${escapeHtml(r.heading)}</li>`)
                   .join('')}</ul>`
               : ''),
-          stateLabel(patch.state),
+          // SOLE-OWNER-APPROVAL-1 (ruling 5): said in the history to everyone.
+          stateLabel(patch.state) +
+            (patch.ownApproval
+              ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
+              : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action,
         ],
@@ -4295,6 +4301,24 @@ function options(
  * that was reviewed and approved the same way goes live automatically
  * (Recommended) or waits for an operator. Only a staff owner may change it.
  */
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M2): what the status line's Withdraw button
+ * did, in one sentence, with the way back.
+ */
+export function renderStaffReviewWithdrawn(
+  withdrawn: boolean,
+  stylesheetHref: string,
+) {
+  return renderPage(
+    stylesheetHref,
+    'Review request',
+    pageHeading('Review request') +
+      (withdrawn
+        ? '<p class="panel" role="status" data-review-withdrawn>Withdrawn. It no longer counts against your limit, and nobody can approve it. Open the change again and choose Send for review to send it again.</p>'
+        : '<p class="panel" role="status" data-review-not-withdrawn>Nothing was withdrawn: the request was already decided, refused or lapsed.</p>'),
+  );
+}
+
 export function renderStaffActivationSettings(
   settings: {
     readonly upgrades: 'automatic' | 'hold';

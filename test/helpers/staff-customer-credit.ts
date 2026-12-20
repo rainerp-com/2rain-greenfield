@@ -92,7 +92,16 @@ export async function activateReviewed(
       WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     [tenantId, environmentId, patch],
   );
-  assert.equal(pending.rowCount, 1, 'the patch was not prepared for review');
+  const requests = await pool.query(
+    `SELECT status, refusal_code, attempts FROM platform.staff_customize_review_requests
+      WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+    [tenantId, environmentId, patch],
+  );
+  assert.equal(
+    pending.rowCount,
+    1,
+    'the patch was not prepared for review: ' + JSON.stringify(requests.rows),
+  );
   const terms = pending.rows[0].terms;
   assert.equal(terms.patches[0].patch, patch);
   const before = await session.active();

@@ -1,0 +1,186 @@
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type RegisteredQueryDefinition,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
+import type { RequestRuntimeView as IssuedRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+
+/**
+ * UI-GAPS-1: what a review shows for a linked record, for any record type.
+ * The name is the type's declared title (its resolve query's advisory key)
+ * with its code (the identifier key) when it has one, read as the person
+ * through the type's own registered get under current policy. A record the
+ * person may not read, or whose title and code they may not see, is "a
+ * record you cannot open" -- never its id and never a name. Display only:
+ * nothing here is bound by a digest or a grant. A readable record with no
+ * title or code is "a record with no title".
+ */
+export const UNOPENABLE_RECORD = 'a record you cannot open';
+/** A readable record whose type declares, or whose row holds, no title. */
+export const UNTITLED_RECORD = 'a record with no title';
+
+export interface LabelFields {
+  readonly title: string | undefined;
+  readonly code: string | undefined;
+}
+
+const isRow = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function pinnedQueries(view: IssuedRequestRuntimeView) {
+  const payload = view.projections.query.payload;
+  return (
+    isRow(payload) && Array.isArray(payload.queries) ? payload.queries : []
+  ).filter(isRow);
+}
+
+/** The type's declared title and code, from its one active resolve query. */
+export function recordLabelFields(
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+): LabelFields {
+  const resolves = pinnedQueries(view).filter(
+    (q) =>
+      q.sourceEntityId === entityId &&
+      q.queryType === 'resolve' &&
+      q.lifecycle === 'active',
+  );
+  const keys =
+    resolves.length === 1 && Array.isArray(resolves[0]!.resolveMatchKeys)
+      ? resolves[0]!.resolveMatchKeys.filter(isRow)
+      : [];
+  const first = (authority: string) =>
+    keys
+      .filter((k) => k.authority === authority && typeof k.fieldId === 'string')
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId as
+      string | undefined;
+  return { title: first('advisory'), code: first('identifier') };
+}
+
+const shown = (row: SemanticRecordDto, field: string | undefined) => {
+  if (!field || row.withheldFieldIds?.includes(field)) return undefined;
+  const value = row.displayValues?.[field] ?? row.values[field];
+  return typeof value === 'string' && value.trim() !== ''
+    ? value.trim()
+    : undefined;
+};
+
+/** "Title (CODE)", "Title", "CODE", untitled, or a record you cannot open. */
+export function recordLabel(
+  row: SemanticRecordDto | undefined,
+  fields: LabelFields,
+): string {
+  if (!row) return UNOPENABLE_RECORD;
+  const title = shown(row, fields.title),
+    code = shown(row, fields.code);
+  if (title && code && title !== code) return `${title} (${code})`;
+  if (title ?? code) return (title ?? code)!;
+  const withheld = [fields.title, fields.code].some(
+    (f) => f !== undefined && row.withheldFieldIds?.includes(f),
+  );
+  return withheld ? UNOPENABLE_RECORD : UNTITLED_RECORD;
+}
+
+/** The type's one plain active get that states its title or code. */
+function labelQuery(
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+  fields: LabelFields,
+): RegisteredQueryDefinition | undefined {
+  const candidates = pinnedQueries(view).filter(
+    (q) =>
+      q.sourceEntityId === entityId &&
+      q.queryType === 'get' &&
+      q.lifecycle === 'active' &&
+      q.readModel === undefined &&
+      Array.isArray(q.selections) &&
+      q.selections.some(
+        (s) =>
+          isRow(s) && (s.fieldId === fields.title || s.fieldId === fields.code),
+      ),
+  );
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  try {
+    return only && typeof only.queryId === 'string'
+      ? registeredQueryFromPinnedView(view, only.queryId)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One record's label through the type's get, read as the person. */
+export async function readRecordLabel(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  query: RegisteredQueryDefinition,
+  fields: LabelFields,
+  id: string,
+  company: string,
+  includeArchived = false,
+): Promise<string> {
+  const scope = query.legalEntityScope;
+  try {
+    const result = await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: id,
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(scope
+          ? {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }
+          : {}),
+      },
+    });
+    return recordLabel(
+      result.outcome === 'exact'
+        ? result.records.find((r) => r.recordId === id)
+        : undefined,
+      fields,
+    );
+  } catch {
+    return UNOPENABLE_RECORD;
+  }
+}
+
+/**
+ * Each id's label, read as the person. Any refusal, absence or failure of
+ * the read is "a record you cannot open": a label never decides whether the
+ * review itself proceeds.
+ */
+export async function readRecordLabels(
+  gateway: SemanticQueryGateway,
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+  ids: readonly string[],
+  company: string,
+  includeArchived = false,
+): Promise<ReadonlyMap<string, string>> {
+  const fields = recordLabelFields(view, entityId);
+  const labels = new Map<string, string>();
+  const query =
+    fields.title || fields.code
+      ? labelQuery(view, entityId, fields)
+      : undefined;
+  for (const id of new Set(ids))
+    labels.set(
+      id,
+      query
+        ? await readRecordLabel(
+            gateway,
+            view,
+            query,
+            fields,
+            id,
+            company,
+            includeArchived,
+          )
+        : UNTITLED_RECORD,
+    );
+  return labels;
+}

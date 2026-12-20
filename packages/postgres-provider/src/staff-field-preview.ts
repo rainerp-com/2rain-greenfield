@@ -10,8 +10,17 @@ import {
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { PostgresCustomizationService } from './customization-service.js';
-import { submitConfirmed } from './staff-refund-draft.js';
+import type {
+  PostgresCustomizationService,
+  StaffReviewRequestStatus,
+  StaffReviewSubmit,
+  StaffReviewWithheld,
+} from './customization-service.js';
+import {
+  staffReviewNotSent,
+  staffReviewOffer,
+  submitConfirmed,
+} from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -135,26 +144,110 @@ export async function savedStaffChanges(
  * OWNER-ACTIVATION-2: approved changes the staff worker gave up making live,
  * with the reason, while nothing else has gone live since (the approval still
  * names the live fence). The Customize screen shows them to the owner.
+ * HARDEN-1 (review L1): each names its change (the change's label, or "an
+ * upgrade") and its attempt id, so two give-ups with the same fixed sentence
+ * can be told apart and the owner can quote the attempt to the operator.
  */
+/** One entry of the drafting banner's notices (BATCH-248A: the union). */
+type StaffBannerNotice =
+  | Awaited<ReturnType<typeof activationGiveUps>>[number]
+  | Awaited<ReturnType<typeof activationWaits>>[number]
+  | Awaited<ReturnType<typeof upgradeStagingRefusals>>[number]
+  | Awaited<ReturnType<typeof ownApprovedChanges>>[number]
+  | {
+      readonly reason: string;
+      readonly failures: number;
+      readonly request: {
+        readonly label: string;
+        readonly status: StaffReviewRequestStatus['status'];
+        readonly patchId: string;
+      };
+    };
+
 export async function activationGiveUps(
   client: Pick<PoolClient, 'query'>,
   context: ReturnType<typeof trustedContextForRequestRuntimeView>,
   fence: number,
-): Promise<readonly { reason: string; failures: number }[]> {
-  const { rows } = await client.query<{ reason: string; failures: number }>(
-    `SELECT given.reason, given.failures
+): Promise<
+  readonly {
+    reason: string;
+    failures: number;
+    attempt: string;
+    change: string | null;
+  }[]
+> {
+  const { rows } = await client.query<{
+    reason: string;
+    failures: number;
+    attempt: string;
+    change: string | null;
+  }>(
+    `SELECT given.reason, given.failures,
+            given.activation_attempt_id::text AS attempt,
+            coalesce(nullif(btrim(patch.display_label), ''),
+                     CASE WHEN approval.customization_upgrade_id IS NOT NULL
+                          THEN 'an upgrade' END) AS change
        FROM platform.staff_activation_give_ups AS given
        JOIN platform.release_approvals AS approval
          ON approval.tenant_id = given.tenant_id
         AND approval.environment_id = given.environment_id
         AND approval.activation_attempt_id = given.activation_attempt_id
+       LEFT JOIN platform.release_activation_preparations AS prep
+         ON prep.tenant_id = approval.tenant_id
+        AND prep.environment_id = approval.environment_id
+        AND prep.preparation_id = approval.preparation_id
+       LEFT JOIN platform.customization_patches AS patch
+         ON patch.tenant_id = prep.tenant_id
+        AND patch.environment_id = prep.environment_id
+        AND patch.patch_id = prep.staff_review_patch_id
       WHERE given.tenant_id = $1 AND given.environment_id = $2
         AND approval.expected_fence = $3
       ORDER BY given.recorded_at DESC, given.activation_attempt_id
       LIMIT 4`,
     [context.tenantId, context.environmentId, fence],
   );
-  return rows.map(({ reason, failures }) => ({ reason, failures }));
+  return rows.map(({ reason, failures, attempt, change }) => ({
+    reason,
+    failures,
+    attempt,
+    change,
+  }));
+}
+
+/**
+ * SOLE-OWNER-APPROVAL-1 (ruling 5, owner question 3): the most recent changes
+ * approved by their own author as the sole owner, shown on every drafting
+ * screen to everybody who may open it (the approval row's immutable record).
+ */
+export async function ownApprovedChanges(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+): Promise<
+  readonly {
+    reason: string;
+    failures: number;
+    ownApproval: { label: string };
+  }[]
+> {
+  const { rows } = await client.query<{ label: string; approved: string }>(
+    `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
+            to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
+       FROM platform.release_approvals AS approval
+       JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
+       JOIN platform.customization_patches AS patch
+         ON patch.tenant_id = prep.tenant_id AND patch.environment_id = prep.environment_id
+        AND patch.patch_id = prep.staff_review_patch_id
+      WHERE approval.tenant_id = $1 AND approval.environment_id = $2
+        AND approval.staff_own_approval IS NOT NULL
+      ORDER BY approval.decided_at DESC, approval.approval_id
+      LIMIT 5`,
+    [context.tenantId, context.environmentId],
+  );
+  return rows.map(({ label, approved }) => ({
+    reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
+    failures: 0,
+    ownApproval: { label },
+  }));
 }
 
 /**
@@ -202,6 +295,29 @@ export async function activationWaits(
     failures: passes,
     waiting: { swapped },
   }));
+}
+
+/**
+ * OWNER-SEAT-3 (review fix 3): a drafted platform upgrade of the live release
+ * the staff worker could not put up for a decision, with the plain sentence
+ * it recorded, until it is staged or the live release changes.
+ */
+export async function upgradeStagingRefusals(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  liveReleaseId: string,
+): Promise<readonly { reason: string; failures: number; staging: true }[]> {
+  const { rows } = await client.query<{ reason: string }>(
+    `SELECT refusal.diagnostic->>'message' AS reason
+       FROM platform.customization_upgrade_refusals AS refusal
+      WHERE refusal.tenant_id = $1 AND refusal.environment_id = $2
+        AND refusal.source_release_id = $3 AND NOT refusal.resolved
+        AND refusal.diagnostic->>'staging' = 'true'
+      ORDER BY refusal.recorded_at DESC
+      LIMIT 2`,
+    [context.tenantId, context.environmentId, liveReleaseId],
+  );
+  return rows.map(({ reason }) => ({ reason, failures: 0, staging: true }));
 }
 
 /** OWNER-ACTIVATION-3: the owner's go-live setting, as the screen shows it. */
@@ -295,6 +411,21 @@ export function pairedBuilderEntity(
   return entity ?? null;
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M2): the drafting screens' Withdraw button.
+ * The session-bound SQL function withdraws only the signed-in author's own
+ * undecided request.
+ */
+export function staffReviewWithdraw(
+  withdraw: PostgresCustomizationService['withdrawStaffReview'],
+) {
+  return async (view: RequestRuntimeView, patchId: string) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return false;
+    return withdraw(patchId, context);
+  };
+}
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -304,7 +435,14 @@ export function staffFieldPreview(
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
-    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+    readonly submit?: StaffReviewSubmit;
+    /** Review r2 R4: the sentence shown in place of "Send for review". */
+    readonly withheld?: StaffReviewWithheld;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (ruling 4): the author's own review requests,
+     * shown on every drafting screen (field, refund and role share it).
+     */
+    readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
   },
 ) {
   return async (
@@ -370,11 +508,21 @@ export function staffFieldPreview(
           ],
         );
         if (rows.length !== 1) return null;
+        // BATCH-248A: HARDEN-1's named give-ups, the waits and staging
+        // refusals, STAFF-APPROVAL-MERGE-1's request lines and (BATCH-248B)
+        // SOLE-OWNER-APPROVAL-1's own-approved changes share a list.
+        const givenUp: StaffBannerNotice[] = [
+          ...(await activationGiveUps(client, context, view.pointer.fence)),
+          ...(await activationWaits(client, context, view.pointer.fence)),
+          ...(await upgradeStagingRefusals(
+            client,
+            context,
+            view.release.releaseId,
+          )),
+          ...(await ownApprovedChanges(client, context)),
+        ];
         return {
-          givenUp: [
-            ...(await activationGiveUps(client, context, view.pointer.fence)),
-            ...(await activationWaits(client, context, view.pointer.fence)),
-          ],
+          givenUp,
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,
           saved:
@@ -390,6 +538,18 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
+    if (target && drafts?.requests && drafts.submit)
+      source.givenUp.push(
+        ...(await drafts.requests(context)).map((line) => ({
+          reason: line.sentence,
+          failures: 0,
+          request: {
+            label: line.label,
+            status: line.status,
+            patchId: line.patchId,
+          },
+        })),
+      );
     if (target) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
@@ -830,13 +990,16 @@ export function staffFieldPreview(
                 ? ('reused' as const)
                 : ('saved' as const);
               if (!submit) return status;
-              return {
+              return staffReviewOffer(
                 status,
-                reviewToken:
+                outcome.patchId,
+                context,
+                drafts.withheld,
+                () =>
                   outcome.patchId +
                   '.' +
                   signature(outcome.patchId).toString('hex'),
-              };
+              );
             }
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
@@ -880,6 +1043,8 @@ export function staffFieldPreview(
                   error.code === 'CUSTOMIZE_DRAFT_STALE'
                 )
                   return 'stale' as const;
+                const notSent = staffReviewNotSent(error);
+                if (notSent) return notSent;
                 throw error;
               }
             },

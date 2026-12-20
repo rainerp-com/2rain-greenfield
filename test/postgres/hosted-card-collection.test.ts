@@ -1,4 +1,4 @@
-// postgres-suite: postgres-26 (estimate 481 s)
+// postgres-suite: postgres-18 (estimate 620 s)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
