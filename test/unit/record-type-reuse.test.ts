@@ -968,12 +968,6 @@ test('M1: a member the comparison does not understand is refused by name, cannot
     ]),
     listView('Unpaid', [fld('invoice_name')]),
   ];
-  const refused = resolveOn(on, incoming, [useInvoice()]);
-  assert.equal(refused.status, 'refused');
-  assert.match(
-    messageOf(refused),
-    /rule saveListView "Unpaid" \(the sharing check does not compare saveListView/u,
-  );
   const forced = resolveOn(on, incoming, [
     useInvoice([
       { part: 'rule', name: 'saveListView "Unpaid"', choice: { kind: 'add' } },
@@ -983,6 +977,12 @@ test('M1: a member the comparison does not understand is refused by name, cannot
     forced.status,
     'refused',
     'a member that was not compared was applied onto the existing type',
+  );
+  const refused = resolveOn(on, incoming, [useInvoice()]);
+  assert.equal(refused.status, 'refused');
+  assert.match(
+    messageOf(refused),
+    /rule saveListView "Unpaid" \(the sharing check does not compare saveListView/u,
   );
   const left = resolveOn(on, incoming, [
     useInvoice([
@@ -1218,4 +1218,44 @@ test('M6: keep both maps every own identity exactly, even beside a longer-named 
     "a kept-both field reference was left on the existing Invoice batch's field",
   );
   assert.equal(view.surface, `${NS}:surface.custom_repair_invoice_list`);
+});
+
+test('a reference from another record type to a left-out part is refused, not bound to the existing part', () => {
+  const lb = businessB().map((m) =>
+    (m as { kind: string }).kind === 'addRecordType' &&
+    (m as { label: string }).label === 'Invoice'
+      ? invoice('Invoice', [
+          ...invoiceFields.slice(0, 3),
+          { label: 'Weight', type: 'quantity', scale: 2, unit: 'lb' },
+        ])
+      : m,
+  );
+  // The Job's own list view shows the incoming Invoice weight by identity.
+  const refused = resolveOf(
+    [
+      ...lb,
+      {
+        kind: 'saveListView',
+        surface: `${NS}:surface.custom_job_list`,
+        label: 'Heavy jobs',
+        columns: [fld('invoice_weight')],
+        sort: [],
+        filters: [],
+      },
+    ],
+    [
+      useInvoice([
+        { part: 'field', name: 'Weight', choice: { kind: 'leaveOut' } },
+      ]),
+    ],
+  );
+  assert.equal(
+    refused.status,
+    'refused',
+    "a reference to the left-out Weight was bound to the existing Invoice's Weight",
+  );
+  assert.match(
+    messageOf(refused),
+    /refers to .*custom_invoice_weight, which was left out/u,
+  );
 });

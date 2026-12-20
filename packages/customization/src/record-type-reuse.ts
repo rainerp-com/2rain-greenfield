@@ -1374,7 +1374,13 @@ function lineLocalOf(ctx: Context, s: string): string | undefined {
       (best === undefined || l.length > best.length)
     )
       best = l;
-  return best !== undefined && best !== ctx.owner(s) ? best : undefined;
+  // Only a local longer than the type that owns the identity (a line
+  // table's): a shorter mapped local never claims a longer type's identity.
+  const owner = ctx.owner(s);
+  return best !== undefined &&
+    (owner === undefined || best.length > owner.length)
+    ? best
+    : undefined;
 }
 
 function rewriteMember(ctx: Context, m: Member): Member {
