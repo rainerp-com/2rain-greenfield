@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "packet": "HOLD-EDIT-1",
+  "entries": [
+    {
+      "name": "hold-edit-drops-unnamed-hold",
+      "claim": "An edit is move by move: a move it does not name keeps what it does, so a hold is never dropped by default. With Take at every step no other rule refuses a dropped hold; the mutant keeps only the hold moves the edit names, and the hold vanishes without a word.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "    const holds = place.length > 0;\n",
+      "replacement": "    if (edit) place = place.filter((m) => said.has(m));\n    const holds = place.length > 0;\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "an edit derives the binding a fresh declaration with the same answers derives",
+          "expected": "A move can release held stock only when another move holds it\\. Choose "
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "a hold is never dropped by default: a move not named keeps what it does",
+          "expected": "A move can release held stock only when another move holds it\\. Choose "
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "with Take at every step no rule refuses a dropped hold, and an edit naming other moves still keeps it",
+          "expected": "Expected values to be strictly deep-equal:"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "a move and its answer travel in one change; without the answer the change is refused in plain words",
+          "expected": "A move can release held stock only when another move holds it\\. Choose "
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review M3 is followable: marking Pause as cancelling and saying Resume holds, in one change",
+          "expected": "On the way Parts used, the record reaches Parts used, where Take works"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "records in flight: a change that lets a record already past the old hold reach Take with nothing held is refused, naming the way",
+          "expected": "Expected values to be strictly equal:"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "every attribute the edit does not derive is kept, and dropping one is refused by name",
+          "expected": "A move can release held stock only when another move holds it\\. Choose "
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "with an approval, a new hold before it must be named, in the same change",
+          "expected": "On the way Parts used, the record reaches Parts used, where Take works"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-in-flight-unheld-take",
+      "claim": "A change to a hold is checked again from every step a record can stand at under the rule in force: a record that passed the old hold move holding nothing must not reach a take step with nothing held under the new rule. The mutant skips that check; moving the hold from Start to Submit is admitted, and a record already at Requested would take unheld.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "        if (flight)\n",
+      "replacement": "        if (flight && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "records in flight: a change that lets a record already past the old hold reach Take with nothing held is refused, naming the way",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-new-record-unheld-take",
+      "claim": "An edit or a grown lifecycle that lets a new record reach a take step with nothing held (a way back from a released step) is refused naming the way. The mutant skips rule B(i) in the edit path; Restart out of Cancelled into Parts used is admitted unheld.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "      if (unheld)\n",
+      "replacement": "      if (unheld && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "a move and its answer travel in one change; without the answer the change is refused in plain words",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-attribute-kept",
+      "claim": "The edit rewrites only what it derives: every other attribute of the hold (one another setting may add) is kept. The mutant rebuilds the hold from the derived facts alone; the attribute is lost, and the edit is refused by the loss check instead of applied.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "        ...without(oldHold, DERIVED_HOLD),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "every attribute the edit does not derive is kept, and dropping one is refused by name",
+          "expected": "This change would drop hold\\.futureFact from how the Repair order takes"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-attribute-dropped-silently",
+      "claim": "An edit that would remove an attribute it does not derive (dropping a hold that carries another setting's attribute) is refused naming it. The mutant skips the loss check; the hold and the attribute vanish silently.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "    if (lost) return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));\n",
+      "replacement": "    if (lost && Date.now() < 0)\n      return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "every attribute the edit does not derive is kept, and dropping one is refused by name",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

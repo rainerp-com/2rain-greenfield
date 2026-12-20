@@ -218,6 +218,23 @@ test('a hold is never dropped by default: a move not named keeps what it does', 
   );
 });
 
+test('with Take at every step no rule refuses a dropped hold, and an edit naming other moves still keeps it', () => {
+  // Take at every step (no take steps): no rule refuses a dropped hold, so
+  // only the move-by-move edit keeps it.
+  const everywhere = applied([
+    hostChange(),
+    lineStockMember(
+      { noun: 'parts' },
+      { hold: { on: [move('parts_used')], releaseOn: ENDS } },
+    ),
+  ]);
+  const kept = applied(
+    [edit([{ action: 'Reopen', does: 'leaves' }])],
+    everywhere,
+  );
+  assert.deepEqual(hostOf(kept).hold, hostOf(everywhere).hold);
+});
+
 test('a move and its answer travel in one change; without the answer the change is refused in plain words', () => {
   const declared = [hostChange(), stock()];
   const a = applied(declared);
