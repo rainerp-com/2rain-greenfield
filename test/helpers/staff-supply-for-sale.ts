@@ -8,7 +8,12 @@ import { publishInflowDesign } from './staff-fresh-inflow.js';
 import type { planningSession } from './staff-planning-session.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
 import { linesOf, yesterdayNoon } from './from-blank-journey.js';
-import type { StaffPages } from './staff-record-pages.js';
+import {
+  assertColumns,
+  assertShownRows,
+  RECEIVE_PREVIEW_COLUMNS,
+  type StaffPages,
+} from './staff-record-pages.js';
 
 const ns = 'northstar.app:';
 const order = 'custom_source_requests';
@@ -125,16 +130,19 @@ export async function publishSupplyForSale(
       );
       await books.enable(operationId);
       await pages.record('Arrivals', id);
-      const received = await pages.command(operationId);
-      assert.deepEqual(
-        received.preview?.rows,
+      const received = await pages.command('Receive stock', operationId);
+      assert.ok(received.preview, 'Receive stock showed no preview');
+      // OWNER-JOURNEYS-4: each value under its heading; records by name or id.
+      assertColumns(received.preview.columns, RECEIVE_PREVIEW_COLUMNS);
+      assertShownRows(
+        received.preview.rows,
         [
           [
-            item,
-            f.locationId,
+            { id: item, name: 'Seal kit' },
+            { id: f.locationId, name: 'North depot' },
             '10',
             'EA',
-            request,
+            { id: request, name: 'Purchase 1' },
             'CAD 2.5',
             'complete',
             'CAD 25.00',
@@ -311,7 +319,7 @@ async function enterSupplyOnPages(
   const [requestLine] = await linesOf(f, order, request);
   assert.ok(requestLine, 'the request line was not saved');
   await pages.record('Source requests', request);
-  await pages.step(ns + 'operation.' + order + '_action_open');
+  await pages.step('Open', ns + 'operation.' + order + '_action_open');
   await check(10, 0, 0);
   const id = await pages.enterDocument(
     'Arrivals',
@@ -343,6 +351,9 @@ async function enterSupplyOnPages(
   const [line] = await linesOf(f, receipt, id);
   assert.ok(line, 'the delivery line was not saved');
   await pages.record('Arrivals', id);
-  await pages.step(ns + 'operation.' + receipt + '_action_mark_ready');
+  await pages.step(
+    'Mark ready',
+    ns + 'operation.' + receipt + '_action_mark_ready',
+  );
   return { request, id, line };
 }

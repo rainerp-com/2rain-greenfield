@@ -18,7 +18,12 @@ import {
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
-import { staffPages } from '../helpers/staff-record-pages.js';
+import {
+  assertColumns,
+  assertShownRows,
+  staffPages,
+  TAKE_PREVIEW_COLUMNS,
+} from '../helpers/staff-record-pages.js';
 import {
   checkStockChoices,
   prepareStockAccounts,
@@ -203,10 +208,21 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         ],
       );
       await pages.record('Dispatch orders', order);
-      await pages.step(ns + 'operation.' + local + '_action_open');
+      await pages.step('Open', ns + 'operation.' + local + '_action_open');
       await check(0, 6, 10);
       // "Take entries from stock" prepares the slip; nothing moves yet.
-      await pages.task(ns + 'action.' + local + '_lines_stock_draft_take');
+      const take = await pages.task(
+        'Take entries from stock',
+        ns + 'action.' + local + '_lines_stock_draft_take',
+      );
+      // OWNER-JOURNEYS-4 (review M3): the review page is read before it is
+      // confirmed, and the last page says the Task is done.
+      assert.match(
+        take.shown[1] ?? '',
+        /Prepare a slip of the entries on these lines\. Nothing leaves stock until a person confirms the slip\./u,
+        'the Take entries review page did not say what it prepares',
+      );
+      assert.match(take.shown.at(-1) ?? '', /Take entries from stock: done/u);
       await pages.record('Dispatch orders', order);
       await pages.follow('Open entries slip', 'main');
       const slip = new URL(
@@ -227,22 +243,27 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         'assigned',
       );
       await pages.open(pages.here(), 'the slip');
-      const shipment = await pages.command(stock.issueOperationId);
+      const shipment = await pages.command(
+        'Take from stock',
+        stock.issueOperationId,
+      );
       assert.ok(shipment.preview, 'Take from stock showed no preview');
+      // OWNER-JOURNEYS-4: the headings a person reads above each value.
+      assertColumns(shipment.preview.columns, TAKE_PREVIEW_COLUMNS);
       assert.match(
         shipment.preview.summary,
         /Debit cost of sales and credit inventory/u,
       );
       // Six of the ten received at CAD 2.50: CAD 15.00 leaves inventory.
-      assert.deepEqual(
+      assertShownRows(
         shipment.preview.rows,
         [
           [
-            item,
-            f.locationId,
+            { id: item, name: 'Seal kit' },
+            { id: f.locationId, name: 'North depot' },
             '6',
             'EA',
-            order,
+            { id: order, name: 'Order 1' },
             'complete',
             'CAD -15.00',
             '0/1',
@@ -278,6 +299,8 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         customer,
         accounts,
         'page',
+        undefined,
+        pages,
       );
       assert.deepEqual(
         await netByRole(f),

@@ -95,6 +95,15 @@ export function assertDebts(
   ledger: DebtLedger,
   expected: readonly FromBlankDebt[],
 ) {
+  // OWNER-JOURNEYS-4 (review B1): a name that is not on the list (a retired
+  // or misspelt debt) is refused, not dropped; the scoreboard is exact.
+  assert.deepEqual(
+    expected.filter(
+      (debt) => !(FROM_BLANK_DEBTS as readonly string[]).includes(debt),
+    ),
+    [],
+    'expected a debt that is not on the list',
+  );
   assert.deepEqual(
     ledger.used(),
     FROM_BLANK_DEBTS.filter((debt) => expected.includes(debt)),

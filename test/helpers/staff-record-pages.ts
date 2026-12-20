@@ -112,6 +112,11 @@ export async function staffPages(
   ) => {
     const action = (await form.getAttribute('action')) ?? here;
     assert.ok(action.startsWith('/'), 'form posts off the ERP: ' + action);
+    // OWNER-JOURNEYS-4: a person cannot press a hidden or disabled button.
+    if (submitter) {
+      assert.ok(await submitter.isVisible(), what + ': the button is hidden');
+      assert.ok(await submitter.isEnabled(), what + ': the button is disabled');
+    }
     const fields = new URLSearchParams(
       await form.evaluate(
         (element, args) => {
@@ -157,6 +162,11 @@ export async function staffPages(
   };
   const text = (value: string | null | undefined) =>
     (value ?? '').replace(/\s+/gu, ' ').trim();
+  const escaped = (value: string) =>
+    value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  /** The visible text of the page's main region, as a person reads it. */
+  const mainText = async () =>
+    text(await (await tab()).locator('main').first().innerText());
 
   /** Follow a link on the page by its visible text (sidebar, New, Open). */
   const follow = async (label: string | RegExp, within = 'body') => {
@@ -350,50 +360,49 @@ export async function staffPages(
     return record;
   };
 
-  const commandForm = async (operationId: string) => {
+  /**
+   * OWNER-JOURNEYS-4: the one button in the page's main region whose visible
+   * text is `label`, and the form it submits. `id`, when given, is the
+   * operation or Task that form names, checked after the button is found by
+   * its label (a page that renamed or relabelled it fails here).
+   */
+  const control = async (label: string, id?: string) => {
     const p = await tab();
-    const form = p.locator('main form[method="post"]').filter({
-      has: p.locator(`input[name="operationId"][value="${operationId}"]`),
-    });
+    const buttons = p
+      .locator('main button')
+      .filter({ hasText: new RegExp('^\\s*' + escaped(label) + '\\s*$', 'u') });
     assert.equal(
-      await form.count(),
+      await buttons.count(),
       1,
-      'the record page offers no ' + operationId.split('.').pop(),
+      'the page offers no single "' + label + '" button on ' + here,
     );
-    return form;
+    const button = buttons.first();
+    const owner = await button.evaluate((b) => {
+      const form = (b as HTMLButtonElement).form;
+      return form ? Array.from(document.forms).indexOf(form) : -1;
+    });
+    assert.ok(owner >= 0, '"' + label + '" submits no form');
+    const form = p.locator('form').nth(owner);
+    if (id) {
+      const named = await form
+        .locator('input[name="operationId"], input[name="compositionAction"]')
+        .evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+      assert.ok(
+        named.includes(id),
+        '"' + label + '" does not run ' + id + ' (' + named.join(', ') + ')',
+      );
+    }
+    return { form, button };
   };
 
-  /**
-   * Press a step or command button on the current record page. A command
-   * that needs confirmation answers with its preview page: the preview is
-   * read from that page, and `confirm` sends the page's unchanged form.
-   */
-  const command = async (operationId: string) => {
-    const form = await commandForm(operationId);
-    const { response } = await press(
-      form,
-      form.locator('button[type="submit"]').first(),
-      operationId.split('.').pop()!,
-    );
-    const p = await tab();
-    const step = p.locator('main[data-confirmation-step="preview"]');
-    if (!(await step.count())) {
-      assertReceipt(response.html, operationId);
-      const none = () =>
-        Promise.reject(new Error(operationId + ' showed no preview'));
-      return {
-        preview: undefined,
-        confirm: none,
-        retry: none,
-        html: response.html,
-      };
-    }
+  /** The column headings and rows of the preview table a person reads. */
+  const readPreview = async (step: Locator): Promise<PagePreview> => {
     const paragraphs = (
       await step
         .locator('p:not([role="alert"]):not(.eyebrow)')
         .allTextContents()
     ).map(text);
-    const preview: PagePreview = {
+    return {
       title: text(await step.locator('h1').textContent()),
       summary:
         paragraphs.find((p) => p !== 'Check the details, then confirm.') ?? '',
@@ -408,6 +417,31 @@ export async function staffPages(
           ),
         ),
     };
+  };
+
+  /**
+   * Press a step or command button on the current record page, found by its
+   * visible label. A command that needs confirmation answers with its
+   * preview page: the preview (headings and rows) is read from that page,
+   * and `confirm` presses that page's own Confirm button.
+   */
+  const command = async (label: string, operationId?: string) => {
+    const { form, button } = await control(label, operationId);
+    const what = operationId?.split('.').pop() ?? label;
+    const { response } = await press(form, button, what);
+    const p = await tab();
+    const step = p.locator('main[data-confirmation-step="preview"]');
+    if (!(await step.count())) {
+      assertReceipt(response.html, what);
+      const none = () => Promise.reject(new Error(what + ' showed no preview'));
+      return {
+        preview: undefined,
+        confirm: none,
+        retry: none,
+        html: response.html,
+      };
+    }
+    const preview = await readPreview(step);
     const confirmForm = step.locator('form[method="post"]');
     assert.equal(await confirmForm.count(), 1, 'the preview has no confirm');
     const confirmHtml = response.html;
@@ -421,11 +455,11 @@ export async function staffPages(
       const answer = await press(
         again,
         again.locator('button[type="submit"]'),
-        'confirm ' + operationId.split('.').pop(),
+        'confirm ' + what,
       );
       assert.ok(answer.fields.get('confirmationGrant'), 'no confirmation');
       sent = answer.fields;
-      assertReceipt(answer.response.html, operationId);
+      assertReceipt(answer.response.html, what);
       return answer.response.html;
     };
     /** The same confirmed form sent again, as a browser retry does. */
@@ -438,48 +472,45 @@ export async function staffPages(
         200,
         failure('retry refused', response.status, response.html),
       );
-      assertReceipt(response.html, operationId);
+      assertReceipt(response.html, what);
       return response.html;
     };
     return { preview, confirm, retry, html: response.html } as const;
   };
 
   /** A workflow step: press it and, when the page asks, confirm it. */
-  const step = async (operationId: string) => {
-    const pressed = await command(operationId);
-    return pressed.preview ? pressed.confirm() : pressed.html;
+  const step = async (label: string, operationId?: string) => {
+    const pressed = await command(label, operationId);
+    if (!pressed.preview) return pressed.html;
+    // OWNER-JOURNEYS-4: the confirmation page names the step it confirms.
+    assert.equal(pressed.preview.title, 'Confirm ' + label);
+    return pressed.confirm();
   };
 
   /**
-   * Press a Task on the current record page (a composition action) and walk
-   * its own steps: enter, prepare, confirm. Returns the final page.
+   * Press a Task on the current record page by its visible label and walk
+   * its own pages: "Review <label>", then "Confirm <label>". OWNER-JOURNEYS-4
+   * (review M3): each page's text is returned in order so the caller reads
+   * what the review page says before it is confirmed; a page that offers
+   * neither button (a refusal) ends the walk.
    */
-  const task = async (actionId: string) => {
-    const p = await tab();
-    const start = p.locator('main form[method="post"]').filter({
-      has: p.locator(`input[name="compositionAction"][value="${actionId}"]`),
-    });
-    assert.equal(
-      await start.count(),
-      1,
-      'the record page offers no task ' + actionId.split('.').pop(),
-    );
-    await press(start, start.locator('button').first(), 'start ' + actionId);
+  const task = async (label: string, actionId?: string) => {
+    const { form, button } = await control(label, actionId);
+    await press(form, button, 'start ' + label);
     const steps: string[] = [html];
-    for (let step = 0; step < 4; step++) {
-      const next = p
-        .locator('main form[method="post"]')
-        .filter({ has: p.locator('input[name="taskToken"]') })
-        .locator(
-          'button[name="taskStage"][value="prepare"], button[name="taskStage"][value="apply"], button[name="taskStage"][value="confirm"]',
-        );
+    const shown: string[] = [await mainText()];
+    for (const stage of ['Review ' + label, 'Confirm ' + label]) {
+      const p = await tab();
+      const next = p.locator('main button').filter({
+        hasText: new RegExp('^\\s*' + escaped(stage) + '\\s*$', 'u'),
+      });
       if (!(await next.count())) break;
-      const button = next.last();
-      const form = button.locator('xpath=ancestor::form[1]');
-      await press(form, button, actionId.split('.').pop() + ' task step');
+      const found = await control(stage, actionId);
+      await press(found.form, found.button, stage);
       steps.push(html);
+      shown.push(await mainText());
     }
-    return steps;
+    return { steps, shown };
   };
 
   /**
@@ -532,10 +563,74 @@ export async function staffPages(
     step,
     task,
     edit,
+    mainText,
     html: () => html,
     here: () => here,
     async close() {
       await browser?.close();
     },
   };
+}
+
+/**
+ * OWNER-JOURNEYS-4. The headings a person reads above each stock preview
+ * value: asserted so that a quantity, a cost or a value cannot move under
+ * another heading unnoticed.
+ */
+export const RECEIVE_PREVIEW_COLUMNS = Object.freeze([
+  'Item',
+  'Location',
+  'Quantity',
+  'Base unit',
+  'Cost object',
+  'Unit cost',
+  'Coverage',
+  'Frozen value',
+  'Uncovered quantity',
+]);
+export const TAKE_PREVIEW_COLUMNS = Object.freeze(
+  RECEIVE_PREVIEW_COLUMNS.filter((column) => column !== 'Unit cost'),
+);
+
+export function assertColumns(
+  shown: readonly string[],
+  expected: readonly string[],
+) {
+  assert.deepEqual(
+    shown,
+    expected,
+    'the preview headings changed: a value could be read under the wrong heading',
+  );
+}
+
+/** A record as a preview cell may show it: its name, or (today) its id. */
+export interface ShownRecord {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * OWNER-JOURNEYS-4, the one place that reads a record cell. The stock
+ * preview shows record ids today (filed); lane UI-GAPS-1 shows names
+ * instead. A cell passes when it shows the record's name, or its id where
+ * the page shows no name; any other record fails.
+ */
+export function assertShownRows(
+  rows: readonly (readonly string[])[],
+  expected: readonly (readonly (string | ShownRecord)[])[],
+  message: string,
+) {
+  assert.deepEqual(
+    rows.map((row, r) =>
+      row.map((cell, c) => {
+        const want = expected[r]?.[c];
+        return typeof want === 'object' &&
+          (cell === want.name || cell === want.id)
+          ? want
+          : cell;
+      }),
+    ),
+    expected,
+    message,
+  );
 }

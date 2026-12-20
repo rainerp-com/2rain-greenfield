@@ -68,7 +68,14 @@ export async function ownerOnlySession(f: BrowserStaffFixture) {
     session.actor.principalId,
     worker,
   );
-  return { ...session, worker, review: { ...session.review, approve } };
+  // OWNER-JOURNEYS-4: the owner's own signed-in browser page (scripts and
+  // styles on, the cookie its sign-in set), for the click-through journeys.
+  return {
+    ...session,
+    worker,
+    owner: { browser, context, page },
+    review: { ...session.review, approve },
+  };
 }
 
 // Check the author observed by the workflow independently of the login helper.

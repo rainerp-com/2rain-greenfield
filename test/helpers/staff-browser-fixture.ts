@@ -210,6 +210,21 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /**
+     * OWNER-JOURNEYS-4: route each signed-in session to one ERP instance, as
+     * a deployment's load balancer must (a Task or a confirmation is held by
+     * the instance that issued it; docs/operations/staff-signin.md). Without
+     * it, the listener alternates instances on each `/` request. A function,
+     * so a test can switch it on after steps that rely on the alternation.
+     */
+    sticky?: () => boolean;
+    /** OWNER-JOURNEYS-4: sees every request the ERP listener receives. */
+    onErpRequest?: (request: {
+      method: string;
+      path: string;
+      userAgent: string;
+      instance: string;
+    }) => void;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -687,11 +702,29 @@ export async function withStaffBrowser<T>(
         }
         const [primary, replica, narrowed] = instances;
         let next = 0;
+        // OWNER-JOURNEYS-4: a sticky balancer pins each session cookie to the
+        // instance its first request reached (requests before sign-in, which
+        // carry no session, still alternate).
+        const pinned = new Map<string, number>();
         erp.on('request', (req, res) => {
-          if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
-            next = 1 - next;
+          const path = new URL(req.url ?? '/', r.erpOrigin).pathname;
+          const session = options.sticky?.()
+            ? /(?:^|;\s*)__Host-erp-session=([^;]+)/u.exec(
+                req.headers.cookie ?? '',
+              )?.[1]
+            : undefined;
+          if (session && pinned.has(session)) next = pinned.get(session)!;
+          else if (path === '/') next = 1 - next;
+          if (session && !pinned.has(session)) pinned.set(session, next);
           const useNarrowing = filtered?.active();
-          res.setHeader('x-test-instance', useNarrowing ? '2' : String(next));
+          const instance = useNarrowing ? '2' : String(next);
+          options.onErpRequest?.({
+            method: req.method ?? '',
+            path: req.url ?? '',
+            userAgent: req.headers['user-agent'] ?? '',
+            instance,
+          });
+          res.setHeader('x-test-instance', instance);
           const server = useNarrowing ? narrowed! : next ? primary! : replica!;
           server.emit('request', req, res);
         });
@@ -713,8 +746,14 @@ export async function withStaffBrowser<T>(
           server.closeAllConnections();
           await new Promise<void>((resolve) => server.close(() => resolve()));
         }
-        for (const close of cleanup) await close();
+        // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4): the worker process
+        // and the browsers (registered last, through onClose) close first,
+        // and one failing close does not leave the others open.
+        const failures: unknown[] = [];
+        for (const close of cleanup.reverse())
+          await close().catch((error: unknown) => failures.push(error));
         await rm(dir, { recursive: true });
+        if (failures.length) throw failures[0];
       }
     },
     LINEAGE_INSTALL_VOLUME,

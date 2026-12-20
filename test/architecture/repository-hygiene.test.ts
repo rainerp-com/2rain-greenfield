@@ -131,6 +131,7 @@ const suiteDefinitions = [
       'test/unit/fixed-asset-depreciation.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
+      'test/unit/from-blank-debts.test.ts',
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',

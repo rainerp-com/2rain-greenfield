@@ -334,7 +334,15 @@ export async function issueInvoiceOnPages(
   const initial = await ledger();
   const generate = ns + 'action.' + order + '_customer_bill_generate';
   await pages.record('Dispatch orders', recordId);
-  await pages.task(generate);
+  const billed = await pages.task('Bill lines', generate);
+  // OWNER-JOURNEYS-4 (review M3): the review page is read before it is
+  // confirmed, and the last page says the Task is done.
+  assert.match(
+    billed.shown[1] ?? '',
+    /Bill this Dispatch orders's lines onto an Customer bill\./u,
+    'the Bill lines review page did not say what it bills',
+  );
+  assert.match(billed.shown.at(-1) ?? '', /Bill lines: done/u);
   const before = await headers();
   assert.equal(before.length, 1, 'Bill lines did not draft one invoice');
   const invoice = before[0].id as string;
@@ -352,7 +360,7 @@ export async function issueInvoiceOnPages(
   // the refusal only as unavailable, not as "Nothing new to bill".)
   const nothingNew = async () => {
     await pages.record('Dispatch orders', recordId);
-    const steps = await pages.task(generate);
+    const { steps } = await pages.task('Bill lines', generate);
     assert.match(
       steps.at(-1)!,
       /data-diagnostic-code="OPERATION_UNAVAILABLE"|Nothing new to bill/u,
@@ -388,11 +396,18 @@ export async function issueInvoiceOnPages(
     invoice,
     (shown) => {
       assert.match(shown.summary, /^Total CAD 33\.06\./u);
-      assert.deepEqual(shown.rows.map((row) => row.slice(1)).sort(), [
-        ['receivable', '', '33.06', ''],
-        ['revenue', '', '', '33.06'],
-      ]);
+      // OWNER-JOURNEYS-4 (review M2): whole rows, the account a person
+      // reads included.
+      assert.deepEqual(
+        [...shown.rows].sort(),
+        [
+          ['1100 Accounts receivable', 'receivable', '', '33.06', ''],
+          ['4000 Revenue', 'revenue', '', '', '33.06'],
+        ],
+        'the invoice page did not move CAD 33.06 from revenue to the receivable',
+      );
     },
+    { retry: true },
   );
   assert.match(issued.number, /^CB-0*1$/u);
   const stored = await headers();

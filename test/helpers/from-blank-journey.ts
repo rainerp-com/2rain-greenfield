@@ -8,13 +8,13 @@ import {
   staffBooksForm,
 } from './staff-books-form.js';
 import { assertSeatedBookkeeper } from './staff-books-start.js';
-import { checkStaffPostingReview } from './staff-payment-form.js';
 import type { planningSession } from './staff-planning-session.js';
-import type { StaffPages } from './staff-record-pages.js';
+import { assertColumns, type StaffPages } from './staff-record-pages.js';
 
 // FROM-BLANK-JOURNEYS-1. Reads used only to observe what the signed-in
-// steps stored. Nothing here writes; every write goes through a signed-in
-// page (staff-record-pages.ts) or a debt in from-blank-debts.ts.
+// steps stored, plus two signed-in steps: Issue on its record page
+// (staff-record-pages.ts) and retiring an account, a form post the test
+// assembles from the company page (staff-books-form.ts).
 const ns = 'northstar.app:';
 
 /** The company's ledger net (debit minus credit, minor units) by role. */
@@ -78,52 +78,74 @@ export function today() {
   }).format(new Date());
 }
 
-/** What an issue preview page showed, as `checkStaffPostingReview` read it. */
+/** What an issue preview page showed, read from the page itself. */
 export type ShownPreview = {
   readonly summary: string;
   readonly rows: readonly (readonly string[])[];
 };
 
 /**
- * Issue a saved draft through its signed-in record page: the owner reaches
- * it from its list, presses Issue, reads the preview on that page and
- * confirms the unchanged form. OWNER-JOURNEYS-3: the preview is read from
- * the page only; `expected` checks it against the journey's own amounts.
+ * OWNER-JOURNEYS-4: the headings of an issue preview's posting table. Debit
+ * and credit are told apart by these, not by position alone.
+ */
+export const ISSUE_PREVIEW_COLUMNS = Object.freeze([
+  'Account',
+  'Role',
+  'Dimension',
+  'Debit',
+  'Credit',
+]);
+
+/**
+ * Issue a saved draft on its signed-in record page: the owner reaches it
+ * from its list, presses the page's Issue button (found by its label),
+ * reads the preview's headings and rows on the page Issue answered with and
+ * presses that page's Confirm. OWNER-JOURNEYS-4 (review B2): no other page
+ * load or test-built form; `expected` checks the shown preview against the
+ * journey's own amounts, and `retry` sends the confirmed form once more.
  */
 export async function issueThroughForm(
   f: BrowserStaffFixture,
-  session: Awaited<ReturnType<typeof planningSession>>,
+  _session: unknown,
   pages: StaffPages,
   listLabel: string,
   type: string,
   id: string,
   expected: (shown: ShownPreview) => void,
+  options: { retry?: boolean } = {},
 ) {
   const draft = await documentOf(f, type, id);
   assert.equal(draft.state, 'draft');
   await pages.record(listLabel, id);
-  let shown: ShownPreview | undefined;
-  const confirm = await checkStaffPostingReview(
-    f,
-    session.visit,
-    type,
-    id,
-    draft.revision,
-    (preview) => {
-      shown = preview;
-      expected(preview);
-    },
+  const issue = await pages.command(
+    'Issue',
+    ns + 'operation.' + type + '_action_issue',
   );
-  assert.ok(shown, 'the issue preview was not read');
+  assert.ok(issue.preview, 'Issue showed no preview');
+  assertColumns(issue.preview.columns, ISSUE_PREVIEW_COLUMNS);
+  const shown: ShownPreview = {
+    summary: issue.preview.summary,
+    rows: issue.preview.rows,
+  };
+  expected(shown);
   assert.equal(
     (await documentOf(f, type, id)).state,
     'draft',
     'the preview issued ' + type,
   );
-  await confirm();
+  await issue.confirm();
   const issued = await documentOf(f, type, id);
   assert.equal(issued.state, 'open', type + ' was not issued');
   assert.ok(issued.number, type + ' has no number');
+  // Review L2: a browser retry of the confirmed form issues nothing more.
+  if (options.retry) {
+    await issue.retry();
+    assert.deepEqual(
+      await documentOf(f, type, id),
+      issued,
+      'a retried Issue changed ' + type,
+    );
+  }
   return { ...issued, number: issued.number, preview: shown };
 }
 

@@ -14,6 +14,8 @@ import {
   retryStaffIssue,
 } from './staff-payment-form.js';
 import type { planningSession } from './staff-planning-session.js';
+import { ISSUE_PREVIEW_COLUMNS } from './from-blank-journey.js';
+import { assertColumns, type StaffPages } from './staff-record-pages.js';
 
 /** SALE-RETURN-REFUND-1: the paid sale after its stock came back and its
  * CAD 33.06 allocation was released: the posted invoice and receipt, both
@@ -39,6 +41,9 @@ export async function staffAppliedReceipt(
   // nothing through the gateway (the from-blank journeys).
   issueVia: 'service' | 'form' | 'page',
   refund?: (released: ReleasedPayment) => Promise<void>,
+  // OWNER-JOURNEYS-4 (review B2): with 'page', Issue is pressed on the
+  // receipt's own record page, reached from its list.
+  pages?: StaffPages,
 ) {
   const ns = 'northstar.app:';
   const receipt = 'custom_customer_receipt';
@@ -148,8 +153,28 @@ export async function staffAppliedReceipt(
   // Both owner-designed stock flows use the published issue and confirmation
   // controls. Keep the installed-stock journey as a service replay control.
   const revision = drafts[0].revision;
+  const onPage =
+    issueVia === 'page' && pages
+      ? await (async () => {
+          await pages.record('Customer receipt', payment);
+          const pressed = await pages.command('Issue', operationId);
+          assert.ok(pressed.preview, 'Issue showed no preview');
+          assertColumns(pressed.preview.columns, ISSUE_PREVIEW_COLUMNS);
+          // Review M2: whole rows, the account a person reads included.
+          assert.match(pressed.preview.summary, /^Total CAD 33\.06\./u);
+          assert.deepEqual(
+            [...pressed.preview.rows].sort(),
+            [
+              ['1050 Undeposited funds', 'undeposited funds', '', '33.06', ''],
+              ['1100 Accounts receivable', 'receivable', '', '', '33.06'],
+            ],
+            'the receipt page did not move CAD 33.06 from the receivable to undeposited funds',
+          );
+          return pressed;
+        })()
+      : undefined;
   const confirm =
-    issueVia === 'service'
+    issueVia === 'service' || onPage
       ? null
       : await checkStaffPostingReview(
           f,
@@ -168,7 +193,12 @@ export async function staffAppliedReceipt(
     'receipt draft or preview posted a journal',
   );
   let retryIssue: () => Promise<void>;
-  if (confirm) {
+  if (onPage) {
+    await onPage.confirm();
+    retryIssue = async () => {
+      await onPage.retry();
+    };
+  } else if (confirm) {
     const submitted = await confirm();
     retryIssue = () => retryStaffIssue(session, operationId, submitted);
   } else {

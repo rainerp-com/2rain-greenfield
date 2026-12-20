@@ -245,6 +245,7 @@ export const reachabilityProducers = [
     'test/unit/move-kind.test.ts',
     'test/unit/publish-speed-memos.test.ts',
     'test/unit/stock-issue-cost-object.test.ts',
+    'test/unit/from-blank-debts.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

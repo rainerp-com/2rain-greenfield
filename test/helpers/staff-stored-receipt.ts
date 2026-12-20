@@ -13,7 +13,12 @@ import {
 } from './staff-stock-choices.js';
 import { staffStockSetup } from './staff-stock-setup.js';
 import { linesOf, stateOf, yesterdayNoon } from './from-blank-journey.js';
-import type { StaffPages } from './staff-record-pages.js';
+import {
+  assertColumns,
+  assertShownRows,
+  RECEIVE_PREVIEW_COLUMNS,
+  type StaffPages,
+} from './staff-record-pages.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -250,7 +255,7 @@ async function receiveOnPages(
   const [orderLine, ...extra] = await linesOf(f, source, order);
   assert.ok(orderLine && !extra.length, 'expected one request line');
   await pages.record('Source requests', order);
-  await pages.step(ns + 'operation.' + source + '_action_open');
+  await pages.step('Open', ns + 'operation.' + source + '_action_open');
   assert.equal(await stateOf(f, source, order), 'open');
   const delivery = await pages.enterDocument(
     'Arrivals',
@@ -282,25 +287,30 @@ async function receiveOnPages(
   const [deliveryLine, ...more] = await linesOf(f, receipt, delivery);
   assert.ok(deliveryLine && !more.length, 'expected one delivery line');
   await pages.record('Arrivals', delivery);
-  await pages.step(ns + 'operation.' + receipt + '_action_mark_ready');
+  await pages.step(
+    'Mark ready',
+    ns + 'operation.' + receipt + '_action_mark_ready',
+  );
   await before.ready();
   await pages.record('Arrivals', delivery);
-  const receive = await pages.command(operationId);
+  const receive = await pages.command('Receive stock', operationId);
   assert.ok(receive.preview, 'Receive stock showed no preview');
   assert.match(
     receive.preview.summary,
     /Debit inventory and credit the accrued liability/u,
   );
+  // OWNER-JOURNEYS-4: each value under its heading; records by name or id.
+  assertColumns(receive.preview.columns, RECEIVE_PREVIEW_COLUMNS);
   // Five units at the delivery's CAD 4, not the request's CAD 7.
-  assert.deepEqual(
+  assertShownRows(
     receive.preview.rows,
     [
       [
-        item,
-        f.locationId,
+        { id: item, name: 'Seal kit' },
+        { id: f.locationId, name: 'North depot' },
         '5',
         'EA',
-        order,
+        { id: order, name: 'Request 1' },
         'CAD 4',
         'complete',
         'CAD 20.00',
