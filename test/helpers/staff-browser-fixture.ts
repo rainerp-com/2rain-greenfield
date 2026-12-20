@@ -452,10 +452,13 @@ export async function withStaffBrowser<T>(
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
-          // OWNER-JOURNEYS-2: production's ERP process hosts no draft writer.
+          // OWNER-JOURNEYS-2: production's ERP process hosts no draft writer;
+          // its save and submit below are recorded at this one point.
+          const hosted = <T>(run: () => Promise<T>) =>
+            fixtureHostsStaffDraftWriter(debts, run);
           draftStaffPreview = async (...args) => {
             await review?.beforeWriter?.('save');
-            const result = await fixtureHostsStaffDraftWriter(debts, () =>
+            const result = await hosted(() =>
               writer.service.draftStaffPreview(...args),
             );
             if (result.status === 'drafted') saved ??= result;
@@ -560,9 +563,7 @@ export async function withStaffBrowser<T>(
               writer.service.draft(input, 'conversationalAi', undefined, actor),
             prepare: async (...args) => {
               await review?.beforeWriter?.('submit');
-              return fixtureHostsStaffDraftWriter(debts, () =>
-                writer.service.prepareStaffReview(...args),
-              );
+              return hosted(() => writer.service.prepareStaffReview(...args));
             },
             approve: (target, author) =>
               fixtureFabricatesReviewer(debts, () =>

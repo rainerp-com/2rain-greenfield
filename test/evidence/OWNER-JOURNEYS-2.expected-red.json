@@ -24,8 +24,8 @@
       "name": "sale-hidden-draft-writer",
       "file": "test/helpers/staff-browser-fixture.ts",
       "claim": "The draft writer production does not run, which the sale journey still relies on to save and submit each design, cannot be used without appearing on its scoreboard of debts.",
-      "original": "            const result = await fixtureHostsStaffDraftWriter(debts, () =>",
-      "replacement": "            const result = await fixtureHostsStaffDraftWriter(undefined, () =>",
+      "original": "            fixtureHostsStaffDraftWriter(debts, run);",
+      "replacement": "            fixtureHostsStaffDraftWriter(undefined, run);",
       "test": {
         "files": ["test/postgres/from-blank-sale.test.ts"],
         "namePattern": "from a blank company"
