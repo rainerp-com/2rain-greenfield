@@ -179,11 +179,17 @@ export function addField(
       'The line editor or the related list has reached its field display limit.',
     );
   const entityLocal = localOf(entityId);
+  // FIELD-ID-CHOICE-1: an explicit key (chosen once, when drafted) replaces
+  // the label's own identity; without one this is the label's, as before.
+  const identity =
+    patch.kind === 'addField' && patch.key !== undefined
+      ? patch.key
+      : slug(field.label);
   const fieldLocal = dateTime
     ? localOf(dateTime.fieldId)
     : isTenantId(entityId)
-      ? `${entityLocal}_${slug(field.label)}`
-      : `${TENANT_LOCAL_PREFIX}${entityLocal}_${slug(field.label)}`;
+      ? `${entityLocal}_${identity}`
+      : `${TENANT_LOCAL_PREFIX}${entityLocal}_${identity}`;
   const namespace = namespaceOf(authored);
   const fieldId =
     dateTime?.fieldId ?? address?.fieldId ?? `${namespace}:field.${fieldLocal}`;

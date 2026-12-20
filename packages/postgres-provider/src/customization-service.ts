@@ -7,6 +7,7 @@ import {
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
 import { projectionBinding } from './serving-gateways.js';
+import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
 import { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
@@ -3133,44 +3134,79 @@ export class PostgresCustomizationService {
       parsed = again;
       reuse = resolved.report;
     }
-    const admitted = await this.#admitChange(context, active, parsed.patch);
-    if (admitted.status !== 'admitted') return admitted;
-    const { workflowReview, change } = admitted;
-    await this.#assertCurrentBase(context, active);
-    const reproduced = await this.#reproduce(context, active);
-    const provisional = preparePatchForRecording(
-      change,
-      parseNormalizedApplicationPackageJson(
-        reproduced.candidate.normalizedDefinitionBytes,
-      ),
-    );
-    // PUBLISH-SET-1: a set too large to record is refused before compiling.
-    const tooLarge = oversizedChange(provisional);
-    if (tooLarge) return tooLarge;
-    const compiled = await this.#compile(
-      [...(await this.#readPatches(context, active.chain)), provisional],
-      await this.#loadRelease(context, active.baseReleaseId),
-      reproduced.candidate,
-      active.chain.length,
-      false,
-      undefined,
-      await this.#origins(
-        context,
-        active.chain,
-        this.#tip.compiled.releaseRoot,
+    // FIELD-ID-CHOICE-1: admitted and compiled as sent; when an added
+    // field's or record type's label identity is taken by storage of another
+    // shape no live item holds, once more with the key chosen here (stored in
+    // the change, never chosen again).
+    const prepare = async (input: CustomizationPatch) => {
+      const admitted = await this.#admitChange(context, active, input);
+      if (admitted.status !== 'admitted') return admitted;
+      await this.#assertCurrentBase(context, active);
+      const reproduced = await this.#reproduce(context, active);
+      const provisional = preparePatchForRecording(
+        admitted.change,
+        parseNormalizedApplicationPackageJson(
+          reproduced.candidate.normalizedDefinitionBytes,
+        ),
+      );
+      // PUBLISH-SET-1: a set too large to record is refused before compiling.
+      const tooLarge = oversizedChange(provisional);
+      if (tooLarge) return tooLarge;
+      const compiled = await this.#compile(
+        [...(await this.#readPatches(context, active.chain)), provisional],
+        await this.#loadRelease(context, active.baseReleaseId),
+        reproduced.candidate,
+        active.chain.length,
         false,
-      ),
-      undefined,
-      undefined,
-      true,
+        undefined,
+        await this.#origins(
+          context,
+          active.chain,
+          this.#tip.compiled.releaseRoot,
+          false,
+        ),
+        undefined,
+        undefined,
+        true,
+      );
+      if (compiled.status !== 'compiled') return compiled;
+      const step = compiled.steps.at(-1)!;
+      const candidate = parseSerializedRelease(step.release);
+      return {
+        status: 'prepared' as const,
+        workflowReview: admitted.workflowReview,
+        change: admitted.change,
+        provisional,
+        step,
+        candidate,
+        normalized: parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        live: reproduced.candidate,
+      };
+    };
+    let prepared = await prepare(parsed.patch);
+    if (prepared.status !== 'prepared') return prepared;
+    const keys = await chooseLabelKeysFromCatalog(
+      this.connection.runtimePool,
+      parsed.patch,
+      prepared.normalized,
+      prepared.candidate,
+      prepared.live,
     );
-    if (compiled.status !== 'compiled') return compiled;
-    const { steps } = compiled;
-    const step = steps.at(-1)!;
-    const candidate = parseSerializedRelease(step.release);
-    const normalized = parseNormalizedApplicationPackageJson(
-      candidate.normalizedDefinitionBytes,
-    );
+    if (keys.status === 'exhausted')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DUPLICATE_LABEL',
+        message: `"${keys.label}" has been used too many times with other types; choose another name.`,
+      };
+    if (keys.status === 'keyed') {
+      parsed = { ...parsed, patch: keys.change };
+      prepared = await prepare(keys.change);
+      if (prepared.status !== 'prepared') return prepared;
+    }
+    const { workflowReview, change, provisional, step, candidate, normalized } =
+      prepared;
     // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
     // that cannot meet its fields, or targets a field the platform writes,
     // is refused while it is drafted, with the field's label.
