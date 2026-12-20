@@ -89,11 +89,18 @@ export interface PostgresCapabilityOperationExecutorFactory {
    * whose effect is this capability implicitly. A published role's "all"
    * skips it (`staff_selected_grants`, 0192, reading the `explicit_only`
    * column of `platform.capability_engine_grants`, mirrored in
-   * CAPABILITY_ENGINE_GRANTS and `staffRoleGrants`); neither local-demo role
-   * receives it. Only a role that names the permission, or the owner seat
-   * (which names every permission), holds it.
+   * CAPABILITY_ENGINE_GRANTS and `staffRoleGrants`); the local demo's full
+   * role does not receive it. Only a role that names the permission, or the
+   * owner seat (which names every permission), holds it; the local demo's
+   * manager, the owner's stand-in, holds it unless `localDemoOwnerWithheld`.
    */
   readonly explicitRoleOnly?: boolean;
+  /**
+   * STOCK-ACCOUNT-SETUP-1: the local demo's manager is not given this
+   * explicit-only permission either; a test that needs a holder names it on
+   * a fixture role. Meaningful only with `explicitRoleOnly`.
+   */
+  readonly localDemoOwnerWithheld?: boolean;
   create(
     context: PostgresCapabilityOperationExecutorContext,
   ): RegisteredCapabilityOperationExecutor;
