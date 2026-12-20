@@ -537,43 +537,24 @@ export class StaffIdentity {
           digest(identity),
         ])
       ).rows;
-      // OWNER-JOURNEYS-5 (ruling 4, F3): a pending Customize change is named
-      // by the record type and what changes, from the same terms this
-      // person's review shows (the database's own answer for this session,
-      // so nothing beyond what they may review), never by its cut diff text.
-      // BATCH-250B (review R9): each read runs in a savepoint that is always
-      // rolled back, so the share lock it takes on the release pointer ends
-      // with that read (never held across the listing), and at most
-      // DECISION_TITLE_READS rows are titled per listing; the rest keep the
-      // database's label (the review still shows the full terms).
-      let titled = 0;
-      for (const row of listed) {
-        if (row.kind !== 'customize') continue;
-        if (titled++ >= DECISION_TITLE_READS) break;
-        await c.query('SAVEPOINT change_title');
-        try {
-          const { rows: reviewed } = await c.query<{ terms: unknown }>(
-            'SELECT terms FROM platform.staff_review_decision($1,$2,$3,$4,$5,$6,NULL)',
-            [
-              this.realm.tenantId,
-              this.realm.environmentId,
-              digest(identity),
-              row.company,
-              row.kind,
-              [row.target],
-            ],
-          );
-          const title = customizeDecisionTitle(reviewed[0]?.terms);
-          if (title) row.label = title;
-        } catch {
-          // The row keeps the database's label; the review shows the terms.
-        } finally {
-          await c.query('ROLLBACK TO SAVEPOINT change_title');
-          await c.query('RELEASE SAVEPOINT change_title');
-        }
-      }
       return listed;
     });
+    // OWNER-JOURNEYS-5 (ruling 4, F3): a pending Customize change is named by
+    // the record type and what changes, from the same terms this person's
+    // review shows (the database's own answer for this session, so nothing
+    // beyond what they may review), never by its cut diff text.
+    // BATCH-250B (review R9): after the listing committed, each title is read
+    // in a short transaction of its own, so its share lock on the release
+    // pointer ends with that read and none is added to the listing's; at most
+    // DECISION_TITLE_READS rows are titled per listing, the rest keep the
+    // database's label (the review still shows the full terms).
+    for (const row of rows
+      .filter((one) => one.kind === 'customize')
+      .slice(0, DECISION_TITLE_READS))
+      await this.scoped((c) => this.titleRow(c, identity, row)).catch(
+        // The row keeps the database's label; the review shows the terms.
+        () => undefined,
+      );
     const people = rows.filter((row) => row.kind === 'approver');
     if (people.length <= PEOPLE_PAGE) return rows;
     const shown = people.slice(0, PEOPLE_PAGE);
@@ -587,6 +568,31 @@ export class StaffIdentity {
         label: `More than ${String(PEOPLE_PAGE)} people match. Type part of a name in Search people, or show the next people.`,
       },
     ];
+  }
+  /** The title of one pending Customize row, from this person's review. */
+  private async titleRow(
+    c: pg.PoolClient,
+    identity: string,
+    row: {
+      kind: string;
+      target: string;
+      company: string | null;
+      label: string;
+    },
+  ) {
+    const { rows: reviewed } = await c.query<{ terms: unknown }>(
+      'SELECT terms FROM platform.staff_review_decision($1,$2,$3,$4,$5,$6,NULL)',
+      [
+        this.realm.tenantId,
+        this.realm.environmentId,
+        digest(identity),
+        row.company,
+        row.kind,
+        [row.target],
+      ],
+    );
+    const title = customizeDecisionTitle(reviewed[0]?.terms);
+    if (title) row.label = title;
   }
   async decisionKinds() {
     return (

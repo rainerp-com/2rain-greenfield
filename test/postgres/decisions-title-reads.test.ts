@@ -12,11 +12,13 @@ import { field } from '../helpers/staff-preview-client.js';
 const ns = 'northstar.app:';
 
 // BATCH-250B (OWNER-JOURNEYS-5 review R9). Decisions names each pending
-// Customize design by reading the terms this person's review would show. The
-// read takes a share lock on the release pointer; it must end with that read,
-// so a release switch is never held off for the rest of the listing. (The
-// bound of DECISION_TITLE_READS reads per listing: test/unit.)
-test('Decisions holds no release lock after a title read', async () => {
+// Customize design by reading the terms this person's review would show. That
+// read takes a share lock on the release pointer; it runs only after the
+// listing's own transaction committed (the database listing keeps its share
+// lock until then), in a transaction of its own, so when it starts nobody
+// holds the pointer and a release switch is not held off by the title reads.
+// (The bound of DECISION_TITLE_READS reads per listing: test/unit.)
+test('Decisions reads a design title only once the listing released the release pointer', async () => {
   await withStaffBrowser(
     async (f) => {
       const session = await planningSession(f);
@@ -58,8 +60,8 @@ test('Decisions holds no release lock after a title read', async () => {
         ],
       );
 
-      // Between title reads, another session can lock the release pointer
-      // for an update at once (NOWAIT): the read's share lock has ended.
+      // Just before each title read, another session can lock the release
+      // pointer for an update at once (NOWAIT): nothing holds it.
       const between: string[] = [];
       const probe = async () => {
         const other = await pool.connect();
@@ -89,16 +91,14 @@ test('Decisions holds no release lock after a title read', async () => {
                     return async (
                       ...args: Parameters<pg.PoolClient['query']>
                     ) => {
-                      const result = await (
-                        inner.query as (...a: unknown[]) => Promise<unknown>
-                      )(...args);
                       if (
                         typeof args[0] === 'string' &&
-                        /SAVEPOINT change_title$/u.test(args[0]) &&
-                        args[0].startsWith('RELEASE')
+                        args[0].includes('staff_review_decision')
                       )
                         await probe();
-                      return result;
+                      return (
+                        inner.query as (...a: unknown[]) => Promise<unknown>
+                      )(...args);
                     };
                   const value: unknown = Reflect.get(inner, name);
                   return typeof value === 'function'
@@ -125,7 +125,7 @@ test('Decisions holds no release lock after a title read', async () => {
       assert.deepEqual(
         between,
         ['free'],
-        'a title read kept its lock on the release pointer',
+        'the release pointer was held when a title read started',
       );
     },
     { drafts: true },

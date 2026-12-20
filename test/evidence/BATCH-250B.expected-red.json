@@ -41,18 +41,18 @@
     {
       "name": "decisions-title-lock-ends",
       "file": "apps/api/src/staff-identity.ts",
-      "claim": "A Decisions listing keeps no share lock on the release pointer between its title reads (review R9): were each read's savepoint released instead of rolled back, another session cannot lock the pointer between reads and the test fails.",
-      "original": "          await c.query('ROLLBACK TO SAVEPOINT change_title');",
-      "replacement": "          await c.query('SELECT 1');",
+      "claim": "Decisions reads a design's title only after the listing's own transaction committed, so the title reads never extend the share lock the database listing holds on the release pointer (review R9): were the titles read inside the listing transaction, as before, the pointer is still held when the first title read starts and the test fails.",
+      "original": "      return listed;\n",
+      "replacement": "      for (const row of listed\n        .filter((one) => one.kind === 'customize')\n        .slice(0, DECISION_TITLE_READS))\n        await this.titleRow(c, identity, row);\n      return listed;\n",
       "test": {
         "files": ["test/postgres/decisions-title-reads.test.ts"],
-        "namePattern": "Decisions titles at most"
+        "namePattern": "Decisions reads a design title"
       },
       "kills": [
         {
           "file": "test/postgres/decisions-title-reads.test.ts",
-          "name": "Decisions titles at most a bounded number of pending designs and holds no release lock between title reads",
-          "expected": "a title read kept its lock on the release pointer"
+          "name": "Decisions reads a design title only once the listing released the release pointer",
+          "expected": "the release pointer was held when a title read started"
         }
       ]
     },

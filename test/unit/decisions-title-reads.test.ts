@@ -8,10 +8,11 @@ import {
 } from '../../apps/api/src/staff-identity.js';
 
 // BATCH-250B (OWNER-JOURNEYS-5 review R9): a Decisions listing titles at most
-// DECISION_TITLE_READS pending Customize designs from their terms (one review
-// read each, each in a savepoint that is rolled back), however many the
-// database lists (up to 64); the others keep the database's own label.
-test('a Decisions listing reads the terms of at most DECISION_TITLE_READS designs, each in a rolled-back savepoint', async () => {
+// DECISION_TITLE_READS pending Customize designs from their terms, however
+// many the database lists (up to 64); each read runs in a transaction of its
+// own after the listing's transaction committed; the others keep the
+// database's own label.
+test('a Decisions listing reads the terms of at most DECISION_TITLE_READS designs, each in its own transaction after the listing', async () => {
   const listed = Array.from({ length: 64 }, (_, i) => ({
     kind: 'customize',
     target: randomUUID(),
@@ -66,12 +67,21 @@ test('a Decisions listing reads the terms of at most DECISION_TITLE_READS design
   );
   const reads = sent.filter((sql) => sql.includes('staff_review_decision'));
   assert.equal(reads.length, DECISION_TITLE_READS);
-  // Each read: a savepoint, the read, rolled back, released.
-  const first = sent.indexOf('SAVEPOINT change_title');
-  assert.deepEqual(sent.slice(first, first + 4), [
-    'SAVEPOINT change_title',
+  // The listing commits first; then each read is BEGIN, scope, read, COMMIT.
+  const listing = sent.indexOf('SELECT * FROM platform.staff_review_choices');
+  assert.equal(sent[listing + 1], 'COMMIT');
+  assert.ok(
+    sent.indexOf('SELECT terms FROM platform.staff_review_decision') >
+      listing + 1,
+    'a title was read inside the listing transaction',
+  );
+  const first = sent.indexOf(
     'SELECT terms FROM platform.staff_review_decision',
-    'ROLLBACK TO SAVEPOINT change_title',
-    'RELEASE SAVEPOINT change_title',
+  );
+  assert.deepEqual(sent.slice(first - 2, first + 2), [
+    'BEGIN',
+    'SELECT set_config',
+    'SELECT terms FROM platform.staff_review_decision',
+    'COMMIT',
   ]);
 });
