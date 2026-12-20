@@ -12,7 +12,10 @@
  * (narrowing ruling, migration 0195).
  */
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
-import type { SingleCustomizationPatch } from '../patch.js';
+import type {
+  CustomizationPatch,
+  SingleCustomizationPatch,
+} from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
 type SaveStaffRole = Extract<
@@ -87,6 +90,35 @@ export function missingReadBack(
   return null;
 }
 
+/**
+ * BATCH-250A fix (review F1, ruling): the composer asks for the view only of
+ * a role written by the change being drafted now. A role recorded before this
+ * rule was legal and worked, so replaying the recorded chain, the worker's
+ * reproduction, an upgrade and an undo never meet it (they apply members
+ * through `saveStaffRole`, which no longer asks). The draft step calls this
+ * on the candidate package with the change it is recording; the first
+ * refusal, or null.
+ */
+export function draftedRoleMissingRead(
+  change: CustomizationPatch,
+  candidate: Readonly<Json>,
+): Outcome | null {
+  const members = change.kind === 'changeSet' ? change.patches : [change];
+  for (const member of members) {
+    if (member.kind !== 'saveStaffRole') continue;
+    const unread = missingReadBack(
+      candidate,
+      member.role.applicationPermissions,
+    );
+    if (unread !== null)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `A role that may “${String(unread.write.label)}” must also view the record it changes: add “${String(unread.read.label)}” (${String(unread.read.permissionId)}).`,
+      );
+  }
+  return null;
+}
+
 export function saveStaffRole(
   authored: Json,
   patch: SaveStaffRole,
@@ -106,12 +138,6 @@ export function saveStaffRole(
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
-    );
-  const unread = missingReadBack(authored, role.applicationPermissions);
-  if (unread !== null)
-    return refusal(
-      'CUSTOMIZE_TARGET_NOT_FOUND',
-      `A role that may “${String(unread.write.label)}” must also view the record it changes: add “${String(unread.read.label)}” (${String(unread.read.permissionId)}).`,
     );
   const existing = roles.find((entry) => entry.roleKey === role.roleKey);
   if (

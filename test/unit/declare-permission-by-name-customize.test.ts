@@ -21,6 +21,7 @@ import {
 } from '../../packages/canonical-model/src/reader-rungs.js';
 import { explicitOnlyPermissions } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { permissionByNameKind } from '../../packages/customization/src/change-kinds/index.js';
 import * as fixture from '../helpers/line-stock-fixture.js';
 import { byNameOffers } from '../../packages/customization/src/apply/declare-permission-by-name.js';
@@ -517,7 +518,11 @@ test('review M4: a composed role that may add an owner-built record but not view
       applicationPermissions,
     },
   });
-  const refused = apply([recordType, role([CREATE])]);
+  // BATCH-250A fix (review F1): asked by the draft step, on the candidate.
+  const refused = customization.draftedRoleMissingRead(
+    parse(role([CREATE])),
+    applied([recordType, role([CREATE, READ])]),
+  ) ?? { status: 'made' };
   assert.equal(
     refused.status,
     'refused',
@@ -531,5 +536,74 @@ test('review M4: a composed role that may add an owner-built record but not view
   const made = applied([recordType, role([CREATE, READ])]);
   assert.ok(
     (made.staffRoles as Json[]).some((r) => r.roleKey === 'example-clerk'),
+  );
+});
+
+// BATCH-250A fix (review F1, ruling): the view is asked for only of a role
+// written by the change being drafted now. A role recorded before the rule
+// (add, no view) was legal and worked; the recorded chain is replayed from the
+// base on every draft, by the worker and at go-live (all through
+// applyCustomizationPatches) and by the release upgrade
+// (replayCustomizationPatches), and none of them may refuse it.
+test('review F1: a role recorded with add but no view replays on every later draft, its fix and the upgrade; a new one is still asked', () => {
+  const CREATE = 'northstar.app:permission.custom_example_create';
+  const role = (applicationPermissions: string[], roleKey = 'time-clerk') => ({
+    kind: 'saveStaffRole',
+    role: { roleKey, label: 'Time clerk ' + roleKey, applicationPermissions },
+  });
+  const recorded = [recordType, role([CREATE])];
+  const unrelated = {
+    kind: 'addField',
+    entity: 'northstar.app:entity.custom_example',
+    field: { label: 'Shelf', type: 'text' },
+  };
+  // An unrelated change drafted on top of the old role applies.
+  const later = apply([...recorded, unrelated]);
+  assert.equal(
+    later.status,
+    'applied',
+    'an unrelated change was refused because of a role recorded before the view rule: ' +
+      JSON.stringify(later).slice(0, 300),
+  );
+  assert.equal(
+    customization.draftedRoleMissingRead(
+      parse(unrelated),
+      (later as { authored: Json }).authored,
+    ),
+    null,
+    'the draft step asked an unrelated change for a role it does not write',
+  );
+  // The change that adds the view to the old role applies and is not asked.
+  const fix = role([CREATE, READ]);
+  const fixed = applied([...recorded, unrelated, fix]);
+  assert.equal(customization.draftedRoleMissingRead(parse(fix), fixed), null);
+  assert.deepEqual(
+    (fixed.staffRoles as Json[]).find((r) => r.roleKey === 'time-clerk')
+      ?.applicationPermissions,
+    [CREATE, READ].sort(),
+  );
+  // The release upgrade replays the whole chain over it.
+  for (const chain of [
+    [...recorded, unrelated],
+    [...recorded, unrelated, fix],
+  ]) {
+    const upgraded = replayCustomizationPatches(
+      base as never,
+      chain.map(parse),
+    );
+    assert.notEqual(
+      upgraded.status,
+      'replayConflict',
+      'the upgrade replay refused a role recorded before the view rule: ' +
+        JSON.stringify(upgraded).slice(0, 400),
+    );
+  }
+  // A role with add but no view written by the change drafted now is asked.
+  const fresh = role([CREATE], 'new-clerk');
+  const candidate = applied([...recorded, unrelated, fresh]);
+  assert.match(
+    JSON.stringify(customization.draftedRoleMissingRead(parse(fresh), candidate)),
+    /must also view the record it changes/u,
+    'a role drafted now with add but no view was not asked for the view',
   );
 });

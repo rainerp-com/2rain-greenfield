@@ -98,6 +98,7 @@ import {
   type ConsentRevisionPlan,
   type GuideAudience,
   staffLineReferenceTargets,
+  draftedRoleMissingRead,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -3239,6 +3240,19 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    // BATCH-250A fix (review F1, ruling): a role written by this change, and
+    // only by this change, must also view what it may change. Roles recorded
+    // earlier replay as they were (apply/staff-role.ts).
+    const unreadRole = draftedRoleMissingRead(
+      provisional,
+      normalized as unknown as Record<string, unknown>,
+    );
+    if (unreadRole !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unreadRole.message,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
