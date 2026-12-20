@@ -21,6 +21,11 @@
           "file": "test/postgres/cancel-effects.test.ts",
           "name": "a confirmed booking is named too; Reopen (unmarked) keeps it as it is",
           "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
         }
       ]
     },
@@ -37,6 +42,11 @@
         {
           "file": "test/postgres/cancel-effects.test.ts",
           "name": "Drop with a held booking is refused by name and changes nothing; after Cancel it goes ahead",
+          "expected": "MODULE_MOVE_BOOKINGS_OPEN"
+        },
+        {
+          "file": "test/postgres/cancel-effects.test.ts",
+          "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
           "expected": "MODULE_MOVE_BOOKINGS_OPEN"
         }
       ]
@@ -80,6 +90,11 @@
           "file": "test/unit/cancel-effects.test.ts",
           "name": "an unmarked move is never checked, whatever the record has booked",
           "expected": "Reopen cannot go ahead"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 3: a released role and a cancelling move share the one read and the one refusal",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -273,12 +288,12 @@
         {
           "file": "test/postgres/cancel-effects-lines.test.ts",
           "name": "pressing Drop on the record page shows the sentence, with the code as reference",
-          "expected": "cannot yet present"
+          "expected": "Operation refused"
         },
         {
           "file": "test/postgres/cancel-effects-lines.test.ts",
           "name": "the press after an approved request shows the sentence too; the approval survives and moves the visit once the booking is cancelled",
-          "expected": "cannot yet present"
+          "expected": "Operation refused"
         }
       ]
     }
