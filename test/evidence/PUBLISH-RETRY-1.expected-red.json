@@ -99,6 +99,112 @@
           "expected": "a record unreadable only at cleanup did not refuse the release"
         }
       ]
+    },
+    {
+      "name": "publish-retry-1-h1-salt-after-any-leftover",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H1: a recovery of another draft's leftovers that was killed part way is approved on the next try: the retry's probe tokens are salted whenever a leftover is found, so it never replays the cut recovery's idempotency keys with other records.",
+      "original": "    if (findings.attempted || findings.leftovers.length)\n      hooks.beginRetryAttempt();\n",
+      "replacement": "    if (own(findings.proven).length) hooks.beginRetryAttempt();\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "a change whose recovery of another draft's leftovers was killed is not approved on the next try"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h1-attempted",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review H1: a release whose earlier attempt archived another draft's leftovers (and left none) is still known to have had an earlier attempt, so its retry is salted.",
+      "original": "  const attempted =\n    binding.releaseId !== undefined &&\n",
+      "replacement": "  const attempted =\n    false &&\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "review H1: a release had an earlier attempt when any change document of a candidate record was written under it, its own or another draft's leftovers it archived",
+          "expected": "its own earlier records were not taken for an earlier attempt"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h2-other-drafts-refuse-nothing",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H2: only this release's own leftovers can refuse it; another draft's leftover that cannot be archived is logged by name and the change is approved.",
+      "original": "      } catch (error) {\n        failed.push({\n",
+      "replacement": "      } catch (error) {\n        throw error;\n        failed.push({\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "another draft's leftover that cannot be archived refused this change"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m1-proven-revision",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review M1: a leftover is archived only at the revision its proof saw; one whose revision moved since (an edit after the proof, or a write with no change document) is refused as touched, never archived over.",
+      "original": "    if (proven !== undefined && revision !== proven)\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "a leftover changed after its proof was archived over and the change approved"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m2-intermediates-never-candidates",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review M2: a fresh install's intermediate release (once the live pointer, admitted in its own table only) is never a leftover candidate, so nothing written under it can be taken for a probe record.",
+      "original": "        AND NOT EXISTS (\n          SELECT 1 FROM platform.fresh_tenant_intermediate_release_admissions f\n           WHERE f.tenant_id = r.tenant_id AND f.environment_id = r.environment_id\n             AND f.release_id = r.release_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "combined business leaves no record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "verification of the combined business leaves no record it first wrote unarchived",
+          "expected": "is a leftover candidate"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m3-release-clause",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review M3: only releases that were never live (neither admission nor evidence) are leftover candidates, so a record the same local person wrote under the live release (the seeded business: the check runs as that person) is never archived as a leftover.",
+      "original": "        AND NOT EXISTS (\n          SELECT 1 FROM platform.tenant_release_admissions a\n           WHERE a.tenant_id = r.tenant_id AND a.environment_id = r.environment_id\n             AND a.release_id = r.release_id)\n        AND NOT EXISTS (\n          SELECT 1 FROM platform.release_verification_evidence e\n           WHERE e.tenant_id = r.tenant_id AND e.environment_id = r.environment_id\n             AND e.verification_evidence_id = r.verification_evidence_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-retry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry.test.ts",
+          "name": "a verification killed during its scenarios, before its cleanup or during its cleanup is approved on the next try, with its leftovers archived first",
+          "expected": "the retry archived a record that existed before the killed attempt"
+        }
+      ]
     }
   ]
 }

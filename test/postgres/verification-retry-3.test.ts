@@ -1,4 +1,4 @@
-// postgres-suite: postgres-156 (estimate 420 s)
+// postgres-suite: postgres-156 (estimate 600 s)
 /**
  * PUBLISH-RETRY-1 review round (H1, H2, M1), in the Customize service a
  * person uses, on the distributor business: a recovery of another draft's
@@ -201,6 +201,14 @@ test(
           const next = await draft('Name next');
           const recoveryAt = await now(pool);
           await kill(next, 'recovery');
+          // Nothing that existed before the abandoned attempt (the seeded
+          // business, written as the same local person the check runs as,
+          // under the live release) is taken for a leftover.
+          assert.deepEqual(
+            await archivedOlder(pool, recoveryAt, from),
+            [],
+            'the recovery archived a record that existed before the abandoned attempt',
+          );
           const cut = await liveSince(pool, from);
           const archivedByRecovery = leftovers.length - cut.length;
           assert.ok(
