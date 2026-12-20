@@ -16,7 +16,7 @@
         {
           "file": "test/integration/surface-data-binding.test.ts",
           "name": "Milestone B: the fragment transport is same-origin, header-bound and falls back to the page",
-          "expected": "500"
+          "expected": "200 !== 500"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/integration/review-request-list-browser.test.ts",
           "name": "the request list retries a failed answer, keeps focus, announces once, and stops with a sentence after five failures",
-          "expected": "3"
+          "expected": "2 !== 3"
         }
       ]
     },
