@@ -16,6 +16,11 @@
           "file": "test/postgres/verification-cleanup-order.test.ts",
           "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
           "expected": "record has active dependent records"
+        },
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "a release whose verification takes the fixture-clear path is cleaned up in the scheduled order with nothing left live",
+          "expected": "record has active dependent records"
         }
       ]
     },
@@ -32,6 +37,11 @@
         {
           "file": "test/postgres/verification-cleanup-order.test.ts",
           "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "records verification created"
+        },
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "a release whose verification takes the fixture-clear path is cleaned up in the scheduled order with nothing left live",
           "expected": "records verification created"
         }
       ]
