@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
-import {
-  inviteNamedReviewer,
-  inviteReviewer,
-} from './staff-passkey-review.js';
+import { inviteNamedReviewer, inviteReviewer } from './staff-passkey-review.js';
 import {
   createLocation,
   ownerSession,
