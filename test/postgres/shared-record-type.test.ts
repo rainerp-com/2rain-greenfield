@@ -324,7 +324,6 @@ test(
           const freight = await world.create('custom_freight_invoice', {
             name: 'FI-1',
             currency: 'CAD',
-            weight: '12.50',
             batch_no: 'B7',
           });
           const delivery = await world.create(
