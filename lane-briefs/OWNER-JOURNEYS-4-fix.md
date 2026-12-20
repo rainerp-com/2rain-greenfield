@@ -8,6 +8,8 @@ ORCHESTRATOR RULINGS (final). One short round on the newest tip of packet/OWNER-
  6. The uncaught rm in finally can no longer replace the journey's error. M3: find where a per-test limit for these files is enforced and state it with the hosted times; if there is none, say that. Never raise one.
  7. Line fields: write 'visible or accessible name'. The 4xx page exemption in the error check: remove it, or list the exact pages it is needed for.
  8. B4: every control measured red and restored, results in the record.
+ 8b. Hosted at 9de5c4470 (public run 50588021008): purchase-click-wrong-amount FAILED with 'the restored suite is not wholly green, so it cannot serve as the reference'; the other controls passed and all four journeys passed in run 50587998117. So the purchase journey was red once WITHOUT a mutant. Find the cause (read the job log if you can, run the journey repeatedly, reason about waits, time and load) and fix the race; do not retry the test, lengthen a limit or drop the control. If you cannot find it, say so plainly and make the journey print what is needed to find it.
+ 8c. The branch tip is 4d93f2533 or newer; the review read an older tip.
  9. The record's claim for each cycle is, word for word, the reviewer's honest sentence, updated only for what this round makes true (the location).
  Shards: the next free on your own tree; the batch integrator renumbers.
  NOT in this round (OWNER-JOURNEYS-5, after STAFF-APPROVAL-MERGE-1): clicked designs, reviewers picked by visible name, the production draft writer.
