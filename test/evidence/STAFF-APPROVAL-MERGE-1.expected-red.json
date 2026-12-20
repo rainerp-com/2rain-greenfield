@@ -22,7 +22,7 @@
     },
     {
       "name": "worker-verifies-forged-admission",
-      "claim": "An admission and verification evidence the runtime login writes while the worker stages storage are never trusted: the worker verifies the candidate itself, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
+      "claim": "An admission and verification evidence the runtime login writes are never trusted: the worker verifies every unflagged candidate itself and records its witness first; a worker that trusted an existing admission instead writes no witness, and the inserting function (review L1) refuses every preparation it builds, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
       "replacement": "          ensureReleaseAdmitted\n",
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/staff-review-recovery.test.ts",
           "name": "the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again",
-          "expected": "the worker trusted an admission the runtime login forged while it staged storage"
+          "expected": "the worker did not verify the candidate itself, so the inserting function found no witness for its evidence"
         }
       ]
     },

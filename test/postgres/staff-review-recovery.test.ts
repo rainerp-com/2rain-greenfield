@@ -169,7 +169,11 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
       // 1. A prepared review: its evidence is the template a forger copies.
       const template = await drafted(role('recovery-template'));
       await request(template.patchId);
-      assert.deepEqual(await pass(), ['PREPARED']);
+      assert.deepEqual(
+        await pass(),
+        ['PREPARED'],
+        'the worker did not verify the candidate itself, so the inserting function found no witness for its evidence',
+      );
       const [templatePrep] = await preparations(template.patchId);
       assert.ok(templatePrep);
 
