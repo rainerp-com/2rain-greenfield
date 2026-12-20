@@ -12,6 +12,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const discussion = 'staffDiscussion/v1';
 const email = 'email/v1';
@@ -110,8 +111,8 @@ test('shared communication writer', async (t) => {
         });
         // The serving head, whatever the envelope: a one-entry v1 lineage
         // (ADR-0066 re-baseline) or an appended v2 lineage.
-        const envelope = JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        const envelope = readCompiledRelease(
+          'apps/web/release/app.compiled',
         ) as { application?: unknown; applications?: unknown[] };
         const release = (envelope.applications?.at(-1) ??
           envelope.application) as {

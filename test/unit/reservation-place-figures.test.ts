@@ -10,7 +10,6 @@
  * `fulfillmentReadModel`, re-entering the double for its dependency reads.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
@@ -35,6 +34,7 @@ import {
   type SemanticQueryGateway,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 type View = ReservationPlaceFiguresInput['view'];
@@ -67,7 +67,7 @@ const LINE: ReservationLineRead = Object.freeze({
 
 const catalogs = (() => {
   const app = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application;
   const projection = (familyId: string, family: string) => {
     const payload = projectionPayload<Row>(app.compiled, family as never);
@@ -523,7 +523,7 @@ test('a filtered reservation source cannot establish how much stock is free', as
   assert.equal(list.tier, 'q0');
   list.tier = 'q1';
   const app = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application;
   const filter = {
     kind: 'booleanPredicate',

@@ -7,6 +7,10 @@ import {
   type ContactRealm,
 } from './contact-identity.js';
 import { contactBackchannel } from './contact-channel.js';
+import {
+  CompiledReleaseRefusal,
+  compiledReleaseDirectoryFrom,
+} from '../../web/scripts/compiled-release-files.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -27,6 +31,13 @@ function setting(name: string) {
 
 async function main() {
   const mode = process.argv[2];
+  // The old setting stops every mode that reads or supervises it, before any
+  // service or database connection opens.
+  const compiledRelease = ['services', 'worker', 'activations'].includes(
+    mode ?? '',
+  )
+    ? compiledReleaseDirectoryFrom('STAFF_COMPILED_APPLICATION_FILE')
+    : undefined;
   if (mode === 'services') {
     // OWNER-ACTIVATION-2: the deployment composition; each service is its own
     // process with only its own database credentials.
@@ -164,9 +175,8 @@ async function main() {
           process.env.STAFF_AUTHORED_APPLICATION_FILE ??
             new URL('../../web/release/app.authored.json', import.meta.url)
               .pathname,
-          process.env.STAFF_COMPILED_APPLICATION_FILE ??
-            new URL('../../web/release/app.compiled.json', import.meta.url)
-              .pathname,
+          compiledRelease ??
+            new URL('../../web/release/app.compiled', import.meta.url).pathname,
         ),
         {
           logins: {
@@ -490,9 +500,11 @@ async function main() {
       }),
     );
 }
-void main().catch(() => {
+void main().catch((error: unknown) => {
   process.stderr.write(
-    'Staff service setup refused. Check the configured realm, database role and protected files.\n',
+    error instanceof CompiledReleaseRefusal
+      ? `${error.message}\n`
+      : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
   );
   process.exitCode = 1;
 });

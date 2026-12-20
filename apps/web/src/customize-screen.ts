@@ -27,11 +27,20 @@ import {
   linkedStepSentence,
   type LinkedStepTarget,
 } from '../../../packages/customization/src/linked-step.js';
+import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import {
   draftLineStock,
+  lineStockHoldSentence,
+  lineStockTakeInSentence,
   lineStockSentence,
   type LineStockTarget,
 } from '../../../packages/customization/src/line-stock-draft.js';
+import {
+  draftMoveKinds,
+  moveKindSentences,
+  type MoveKindTarget,
+} from '../../../packages/customization/src/move-kind.js';
+import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
   draftRatePlanBinding,
   type RatePlanBindingTargets,
@@ -203,6 +212,7 @@ interface CustomizationTargets {
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
+  readonly moveKinds?: ServiceTargets['moveKinds'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly collect?: ServiceTargets['collect'];
@@ -873,6 +883,26 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        if (submission.kind === 'declareMoveKinds') {
+          const targets = (await loadTargets()).moveKinds ?? [];
+          const { entity, cancelling, shownTicked } =
+            moveKindSubmission(submission);
+          const member = draftMoveKinds(
+            targets,
+            entity,
+            cancelling,
+            shownTicked,
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
+              targets.find((t) => t.entity === entity)!,
+              member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
         if (submission.kind === 'declareLineStock') {
           const targets = (await loadTargets()).lineStock ?? [];
           const member = draftLineStock(
@@ -885,8 +915,32 @@ export async function renderCustomizeScreen(
               lineStockSentence(
                 targets.find((t) => t.lines === member.lines)!,
                 member.costing,
+                member.costObjectLink !== undefined,
               ),
-            )}</p></section>`,
+            )}</p>${
+              member.hold
+                ? `<p>${escapeHtml(
+                    lineStockHoldSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.hold,
+                      member.take.when === 'button'
+                        ? member.take.inStates
+                        : undefined,
+                    ),
+                  )}</p>`
+                : ''
+            }${
+              member.take.when === 'button' && member.take.inStates
+                ? `<p>${escapeHtml(
+                    lineStockTakeInSentence(
+                      targets.find((t) => t.lines === member.lines)!,
+                      member.take.inStates,
+                      member.hold?.on,
+                      member.beforeApproval?.hold,
+                    ),
+                  )}</p>`
+                : ''
+            }</section>`,
           );
         }
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
@@ -1582,6 +1636,7 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        moveKindForms(targets.moveKinds ?? []) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
         stageTotalPicker(targets) +
@@ -1783,6 +1838,50 @@ function extendRecordTypeForm(targets: CustomizationTargets): string {
   return `<form method="post" data-customize-form="extendRecordType"><fieldset class="panel"><legend>Lines and actions</legend><label>Record type <select name="entity" required>${options}</select></label>${recordTypeDetails()}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="extendRecordType"><button class="primary-action">Draft changes</button></fieldset></form>`;
 }
 
+/**
+ * MOVE-KIND-1: "What a move means", one form per record type you built that
+ * has a lifecycle: a box per move, ticked when the move cancels the record.
+ * A label that reads like a cancellation is suggested, never ticked for
+ * the owner. The change is reviewed like any other.
+ */
+export function moveKindForms(targets: readonly MoveKindTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post" data-customize-form="declareMoveKinds"><fieldset class="panel"><legend>What ${escapeHtml(t.label)} moves mean</legend><p>${escapeHtml(MOVE_KIND_SENTENCES.cancels)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareMoveKinds"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}">${t.moves
+          .map(
+            (m) =>
+              `${m.cancels ? `<input type="hidden" name="shown:${escapeHtml(m.label)}" value="1">` : ''}<label><input type="checkbox" name="cancels:${escapeHtml(m.label)}" value="1"${m.cancels ? ' checked' : ''}> ${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)}) cancels the record</label>${m.suggested ? `<p class="hint" data-move-suggest>${escapeHtml(MOVE_KIND_SENTENCES.suggest(m.label))}</p>` : ''}`,
+          )
+          .join(
+            '',
+          )}<button class="primary-action">Review what the moves mean</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+/** The ticked "cancels" boxes of a submitted "What a move means" form. */
+export function moveKindSubmission(form: CustomizeScreenSubmission): {
+  entity: string;
+  cancelling: string[];
+  shownTicked: string[];
+} {
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter(
+        (key) =>
+          key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
+      )
+      .map((key) => key.slice(prefix.length));
+  // Review L3: the boxes ticked when the form was shown (hidden fields), so
+  // a form opened before another change only sends what the owner changed.
+  return {
+    entity: String(form.entity ?? ''),
+    cancelling: ticked('cancels:'),
+    shownTicked: ticked('shown:'),
+  };
+}
+
 function recordTypeDetails(
   linkTargets?: CustomizationTargets['linkTargets'],
 ): string {
@@ -1802,9 +1901,9 @@ function recordTypeDetails(
   }).join('');
   const actions = Array.from({ length: 12 }, (_, index) => {
     const n = index + 1;
-    return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label></div>`;
+    return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label><label><input type="checkbox" name="transition_${n}_cancels" value="1"> This move cancels the record</label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}<p class="hint" data-move-cancels>${escapeHtml(MOVE_KIND_SENTENCES.cancels)} Tick it only when the move really means that; an action named Cancel, Void, Withdraw or Abandon is not marked for you, and the review suggests it.</p>${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -2770,10 +2869,13 @@ export function patchFromForm(
       }).filter((entry) => entry.label || entry.role);
       const transitions = Array.from({ length: 12 }, (_, index) => {
         const key = `transition_${index + 1}`;
+        // MOVE-KIND-1: only the owner's tick says a move cancels.
+        const cancels = ['1', 'on'].includes(value(`${key}_cancels`));
         return {
           label: value(`${key}_label`),
           from: value(`${key}_from`),
           to: value(`${key}_to`),
+          ...(cancels && { cancels: true as const }),
         };
       }).filter((entry) => entry.from || entry.to || entry.label);
       const tableLabel = value('lines_label');
@@ -4626,16 +4728,103 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label><p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<button>Review lines take stock</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label>${t.recordsCost ? `<label><input type="checkbox" name="costObjectLink" value="record"> Record part costs in each ${escapeHtml(t.label)}'s profit (with cost only)</label>` : ''}<p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
 
-function lineStockSubmission(form: CustomizeScreenSubmission) {
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: "Hold stock when", one box per move (a plain
+ * form posts one value per name, so each move has its own box). Nothing is
+ * held unless the owner ticks a move.
+ */
+function lineStockHoldChoices(t: LineStockTarget): string {
+  if (!t.moves.length) return '';
+  if (t.heldLines !== undefined)
+    return `<p>${escapeHtml(LINE_STOCK_SENTENCES.secondHold(t.label, t.heldLines, t.linesLabel))}</p>`;
+  const box = (name: string, id: string, label: string, checked = false) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"${checked ? ' checked' : ''}> ${escapeHtml(label)}</label>`;
+  // APPROVAL-COMPOSES-1 (review round 4, rule A): the release boxes of the
+  // moves that end the record and the moves back to the start are pre-ticked
+  // as a suggestion; only the boxes ticked when the owner submits are stored.
+  const suggested = (m: LineStockTarget['moves'][number]) =>
+    m.ends || m.toStart;
+  // MOVE-KIND-1: a move declared as cancelling the record always releases;
+  // its box is shown ticked and fixed (apply adds it whatever is posted).
+  const fixed = (m: LineStockTarget['moves'][number]) =>
+    `<label><input type="checkbox" checked disabled> Release at ${escapeHtml(m.label)} (it cancels the record, so it always releases)</label>`;
+  return `<fieldset><legend>Hold stock for open lines (optional)</legend><p>Held stock is kept for this record and nobody else can use it until a confirmed slip takes it. Only the moves you tick hold or release it, and a move that cancels the record always releases it. A move that ends the record must release it; those and the moves back to the start are ticked for you. Every way into a step where Take works must pass a move that holds after the last move that releases. A declined approval releases a hold placed before it only for a move on toward such a step (declining a move that releases, such as one that cancels the record, keeps it); the next approved move holds again for that record only. What is put back is held again only at a step the record reaches holding on every way in.</p>${t.moves
+    .filter((m) => !m.toStart && !m.ends && !m.cancels)
+    .map((m) => box('hold_on', m.id, `Hold at ${m.label}`))
+    .join('')}${t.moves
+    .map((m) =>
+      m.cancels
+        ? fixed(m)
+        : box('hold_release', m.id, `Release at ${m.label}`, suggested(m)),
+    )
+    .join('')}</fieldset>`;
+}
+
+/**
+ * APPROVAL-COMPOSES-1: the steps in which Take works, one box per state.
+ * None ticked: Take works at every step, as before. With an approval on the
+ * lifecycle the steps are required, a step is marked "(after approval)" only
+ * when every way into it crosses the approval, and the owner may allow, by
+ * name, a step or hold move to run before it (review fix).
+ */
+export function lineStockTakeInChoices(t: LineStockTarget): string {
+  if (!t.states.length) return '';
+  const box = (name: string, id: string, label: string) =>
+    `<label><input type="checkbox" name="${name}:${escapeHtml(id)}" value="1"> ${escapeHtml(label)}</label>`;
+  const steps = t.states
+    .map((st) =>
+      box(
+        'take_in',
+        st.id,
+        st.approved ? `${st.label} (after approval)` : st.label,
+      ),
+    )
+    .join('');
+  if (!t.approval)
+    return `<fieldset><legend>Take only while the record is (optional)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them.</p>${steps}</fieldset>`;
+  const early = [
+    ...t.states
+      .filter((st) => !st.approved)
+      .map((st) =>
+        box(
+          'take_early',
+          st.id,
+          `Allow Take before the approval at ${st.label}`,
+        ),
+      ),
+    ...t.moves
+      .filter((m) => !m.toStart && !m.ends && !m.approved)
+      .map((m) =>
+        box(
+          'hold_early',
+          m.id,
+          `Allow the hold before the approval on ${m.label}`,
+        ),
+      ),
+  ].join('');
+  return `<fieldset><legend>Take only while the record is (required: this lifecycle has an approval)</legend><p>Take and Put back work only at these steps. While a slip waits, the record cannot leave them. Stock is taken and held only after the approval, unless you allow a step or move below by name. The approval covers the record as it was when approved; its lines can still change after it.</p>${steps}${early}</fieldset>`;
+}
+
+export function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
   const unit = String(form.unit ?? '');
   const costing = String(form.costing ?? '');
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter((key) => key.startsWith(`${prefix}:`) && form[key] === '1')
+      .map((key) => key.slice(prefix.length + 1))
+      .sort();
+  const holdOn = ticked('hold_on');
+  const releaseOn = ticked('hold_release');
+  const takeIn = ticked('take_in');
+  const takeEarly = ticked('take_early');
+  const holdEarly = ticked('hold_early');
   return {
     kind: 'declareLineStock',
     ...((costing === 'withCost' || costing === 'quantityOnly') && {
@@ -4647,6 +4836,19 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
     quantity: String(form.quantity ?? ''),
     ...(unit && { unit }),
     location: { on, link },
+    ...(holdOn.length && {
+      hold: { on: holdOn, ...(releaseOn.length && { releaseOn }) },
+    }),
+    ...(takeIn.length && { takeIn }),
+    ...((takeEarly.length || holdEarly.length) && {
+      beforeApproval: {
+        ...(takeEarly.length && { take: takeEarly }),
+        ...(holdEarly.length && { hold: holdEarly }),
+      },
+    }),
+    ...(form.costObjectLink === 'record' && {
+      costObjectLink: 'record' as const,
+    }),
   };
 }
 

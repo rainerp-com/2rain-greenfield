@@ -248,6 +248,28 @@ export async function requireLineStockIsolation(
     throw new Error('line-stock guard requires a read committed transaction');
 }
 
+// PUBLISH-SPEED-1: a frozen catalog payload has one answer; every write used
+// to parse every operation's line-stock declaration again.
+const lineStockBindingsByCatalog = new WeakMap<
+  object,
+  ReturnType<typeof lineStockBindings>
+>();
+export function frozenLineStockBindings(
+  catalog: unknown,
+): ReturnType<typeof lineStockBindings> {
+  if (
+    typeof catalog !== 'object' ||
+    catalog === null ||
+    !Object.isFrozen(catalog)
+  )
+    return lineStockBindings(catalog);
+  const known = lineStockBindingsByCatalog.get(catalog);
+  if (known) return known;
+  const bindings = Object.freeze(lineStockBindings(catalog));
+  lineStockBindingsByCatalog.set(catalog, bindings);
+  return bindings;
+}
+
 /**
  * Refuse the write while a slip waits, with the design's sentence (§7.1).
  * `refuse` builds the interpreter's typed error.
@@ -259,15 +281,22 @@ export async function requireNothingWaiting(
   write: LineStockWrite,
   refuse: (code: string, message: string) => Error,
 ): Promise<void> {
-  const bindings = lineStockBindings(catalog);
+  const bindings = frozenLineStockBindings(catalog);
   if (bindings.length === 0) return;
   await requireLineStockIsolation(client);
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of bindings) {
-    const reopen =
+    // APPROVAL-COMPOSES-1: a move out of the take states is held like a
+    // reopen while a slip waits.
+    const leave =
       write.effectKind === 'transitionStateEffect' &&
       write.entityId === binding.host.entity &&
-      binding.host.reopenMoves.includes(write.operationId);
+      (binding.host.takeIn?.leaveMoves.includes(write.operationId) ?? false);
+    const reopen =
+      leave ||
+      (write.effectKind === 'transitionStateEffect' &&
+        write.entityId === binding.host.entity &&
+        binding.host.reopenMoves.includes(write.operationId));
     const lineWrite =
       write.entityId === binding.host.lineEntity &&
       [
@@ -322,9 +351,11 @@ export async function requireNothingWaiting(
     const noun = binding.noun.charAt(0).toUpperCase() + binding.noun.slice(1);
     throw refuse(
       LINE_STOCK_SLIP_WAITING,
-      reopen
-        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
-        : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
+      leave
+        ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before this move.`
+        : reopen
+          ? `${noun} slip ${waiting[0]!} is waiting. Take or discard it before reopening.`
+          : `${noun} slip ${waiting[0]!} is waiting. Take or discard it before changing the lines.`,
     );
   }
 }

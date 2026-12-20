@@ -240,6 +240,11 @@ export const reachabilityProducers = [
     'test/unit/calculations-joint.test.ts',
     'test/unit/logic-block-review-fixes.test.ts',
     'test/unit/logic-block-use.test.ts',
+    'test/unit/approval-composes.test.ts',
+    'test/unit/line-stock-hold.test.ts',
+    'test/unit/move-kind.test.ts',
+    'test/unit/publish-speed-memos.test.ts',
+    'test/unit/stock-issue-cost-object.test.ts',
     'test/unit/posted-freeze.test.ts',
   ]),
   nodeProducer(
@@ -440,6 +445,11 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-145', 'postgres', 'test:postgres:145'),
   postgresSuiteProducer('postgres-146', 'postgres', 'test:postgres:146'),
   postgresSuiteProducer('postgres-147', 'postgres', 'test:postgres:147'),
+  postgresSuiteProducer('postgres-148', 'postgres', 'test:postgres:148'),
+  postgresSuiteProducer('postgres-149', 'postgres', 'test:postgres:149'),
+  postgresSuiteProducer('postgres-150', 'postgres', 'test:postgres:150'),
+  postgresSuiteProducer('postgres-151', 'postgres', 'test:postgres:151'),
+  postgresSuiteProducer('postgres-152', 'postgres', 'test:postgres:152'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

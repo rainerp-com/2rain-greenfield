@@ -22,6 +22,7 @@ import {
   draftMapRevision,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 export const ent = (local: string) => `${NS}:entity.custom_${local}`;
@@ -34,9 +35,7 @@ export const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 export const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 export const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -290,12 +289,12 @@ export const STEPS: readonly Step[] = [
   { id: 'H24 customer status link (arrival, job status) for the Job', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_job_view`, purpose: { kind: 'view', ...linkPurpose } }) },
   // ======== 5. Parts: van stock, ordered, counter sale ========
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter; this variant is not drafted (its catalog lists only record types apply accepts).
-  { id: 'H25 parts taken from the van\'s stock on a person-confirmed slip (declareLineStock, Take from = the van\'s location)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'refused', text: "CUSTOMIZE_LINE_STOCK_INVALID: Job's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.", keep: false,
-    build: () => lineStock(ent('job'), rel('job_lines_parent'), rel('job_lines_item'), fld('job_lines_qty'), rel('job_take_from')) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter; this variant is not drafted (the drafter drafts quantity only, no cost).
-  { id: 'H25b the part cost lands on the job (costing withCost)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'refused', text: "CUSTOMIZE_LINE_STOCK_INVALID: Job's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.", keep: false,
-    build: () => lineStock(ent('job'), rel('job_lines_parent'), rel('job_lines_item'), fld('job_lines_qty'), rel('job_take_from'), { costing: 'withCost' }) },
+  // Re-recorded (APPROVAL-COMPOSES-1): approval gates a generic move, so a Job with "staff approve before sending the estimate" takes stock; Take works only once the estimate is approved, and the drafter lists the Job.
+  { id: 'H25 parts taken from the van\'s stock on a person-confirmed slip (declareLineStock, Take from = the van\'s location)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => lineStock(ent('job'), rel('job_lines_parent'), rel('job_lines_item'), fld('job_lines_qty'), rel('job_take_from'), { take: { when: 'button', inStates: [`${NS}:state.custom_job_approved`, `${NS}:state.custom_job_in_progress`] } }) },
+  // Re-recorded (APPROVAL-COMPOSES-1 review fix): accepted beside the approval only with take steps reached through it (Approved, In progress); without steps apply refuses. Not drafted (the drafter drafts quantity only, no cost; INVENTORY-FOR-CUSTOM-APPS-1 adds withCost).
+  { id: 'H25b the part cost lands on the job (costing withCost)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => lineStock(ent('job'), rel('job_lines_parent'), rel('job_lines_item'), fld('job_lines_qty'), rel('job_take_from'), { costing: 'withCost', take: { when: 'button', inStates: [`${NS}:state.custom_job_approved`, `${NS}:state.custom_job_in_progress`] } }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter, and it drafts this variant.
   { id: 'H26 a part is not in the van: "Order part" on the Job raises a Parts order record (declareDocumentGeneration create)', kind: 'declareDocumentGeneration (with addRecordType + addLink + declareLifecycle)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'changeSet', patches: [

@@ -118,6 +118,7 @@ import {
   insertModuleReleasePreparation,
   insertReleasePreparationWithoutStorageTransition,
   approveReleaseWithoutStorageTransition,
+  prepareReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
   ensureReleaseAdmitted,
@@ -368,7 +369,7 @@ export class CustomizationServiceRefusal extends Error {
 
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
-  /** The checked-in first-party lineage (`app.compiled.json`). */
+  /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
   readonly firstPartyAuthored: Readonly<Record<string, unknown>>;
@@ -3337,10 +3338,46 @@ export class PostgresCustomizationService {
     patchId: string,
     reviewedDigest?: string,
   ): Promise<ApprovalOutcome> {
+    return this.#approveOrStage(
+      patchId,
+      reviewedDigest,
+      false,
+    ) as Promise<ApprovalOutcome>;
+  }
+
+  /**
+   * OWNER-SEAT-2: stages a drafted platform upgrade for an independent staff
+   * decision. Every check `approve` runs for an upgrade runs (reproduction,
+   * base, stored computations, calculation examples, admission), and the
+   * same preparation is written, but no approval: a full approver other than
+   * any author of a replayed patch decides it (`customize` decision kind) and
+   * the activation worker makes it live. Nothing in production calls this yet.
+   */
+  async prepareUpgradeReview(
+    upgradeId: string,
+  ): Promise<{ status: 'prepared'; preparationId: MintedUuid }> {
+    return this.#approveOrStage(upgradeId, undefined, true) as Promise<{
+      status: 'prepared';
+      preparationId: MintedUuid;
+    }>;
+  }
+
+  async #approveOrStage(
+    patchId: string,
+    reviewedDigest: string | undefined,
+    stage: boolean,
+  ): Promise<
+    ApprovalOutcome | { status: 'prepared'; preparationId: MintedUuid }
+  > {
     return this.#locked(async (admin, context, active) => {
       const upgrade = (await this.#upgrades(context)).find(
         (entry) => entry.upgradeId === patchId,
       );
+      if (stage && !upgrade)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_CHANGE_NOT_FOUND',
+          'there is no drafted upgrade to stage',
+        );
       const record = upgrade
         ? {
             resultingReleaseId: upgrade.candidateReleaseId,
@@ -3468,10 +3505,46 @@ export class PostgresCustomizationService {
             'Review the workflow source and sample runs before approving this change.',
           );
       }
+      await assertExactSwapTriggerEnabled(admin);
+      if (stage) {
+        if (storageElements(candidate.compiled).length === 0) {
+          await admit();
+          const preparationId = await prepareReleaseWithoutStorageTransition(
+            this.connection.runtimePool,
+            context,
+            active.pointer,
+            parent.compiled.releaseRoot,
+            identity,
+            candidate.compiled,
+            binding,
+          );
+          return { status: 'prepared' as const, preparationId };
+        }
+        const { prepared, preparationId } = await this.#prepareStorage(
+          context,
+          identity,
+        );
+        await admit();
+        await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            insertModuleReleasePreparation(
+              client,
+              context,
+              active.pointer,
+              identity,
+              candidate.compiled,
+              prepared,
+              preparationId,
+              binding,
+            ),
+        );
+        return { status: 'prepared' as const, preparationId };
+      }
       const approver = await trustedContext(
         this.connection.identities.approver,
       );
-      await assertExactSwapTriggerEnabled(admin);
       let activationAttemptId: MintedUuid;
       if (storageElements(candidate.compiled).length === 0) {
         await admit();

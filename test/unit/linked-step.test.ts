@@ -8,7 +8,6 @@
  */
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -62,6 +61,7 @@ import {
   linkedStepId,
   linkedStepRelease,
 } from '../helpers/linked-step-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -185,8 +185,8 @@ test('the approver reads the preview sentence and the standing line', async () =
     chain: [...before, step],
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+        readCompiledRelease(
+          resolve('apps/web/release/app.compiled'),
         ) as unknown,
       ).application,
     ),

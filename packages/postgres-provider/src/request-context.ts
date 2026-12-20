@@ -1046,8 +1046,9 @@ async function releaseConnection(
 ): Promise<unknown> {
   let cleanupError: unknown;
   try {
-    await client.query('RESET ROLE');
-    await client.query('RESET ALL');
+    // PUBLISH-SPEED-1: one simple query, run in order; a failure in either
+    // statement fails the call and destroys the connection, as before.
+    await client.query('RESET ROLE; RESET ALL');
   } catch (error) {
     cleanupError = error;
   } finally {

@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { previewPaths } from './staff-builder-preview.js';
 import { launchStaffBrowser, ownerPageFor } from './staff-browser-sign-in.js';
-import { inviteReviewer } from './staff-passkey-review.js';
-import { ownerSession, transport } from './staff-preview-client.js';
+import { inviteNamedReviewer, inviteReviewer } from './staff-passkey-review.js';
+import {
+  createLocation,
+  ownerSession,
+  transport,
+} from './staff-preview-client.js';
+import { startStaffWorkerProcess } from './staff-worker-process.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -33,6 +38,37 @@ export async function passkeyPlanningSession(
   await context.close();
   const session = await beginPlanning(f, cookie.value);
   return { ...session, review: { ...session.review, approve } };
+}
+
+/**
+ * OWNER-JOURNEYS-2: the from-blank owner, with no operator or service step.
+ * The owner enrols and signs in through Chromium on a blank company (no
+ * seeded location), creates the first location on its signed-in form, and
+ * invites and names the design reviewer (`inviteNamedReviewer`). The
+ * deployment's staff worker process runs for the rest of the journey and
+ * makes each approved design live.
+ */
+export async function ownerOnlySession(f: BrowserStaffFixture) {
+  assert.ok(f.review);
+  assert.equal(f.locationId, '', 'the fixture seeded a location');
+  const worker = startStaffWorkerProcess(f);
+  const browser = await launchStaffBrowser(f);
+  f.review.onClose(() => browser.close());
+  const { context, page } = await ownerPageFor(browser, f);
+  const cookie = (await context.cookies(f.realm.erpOrigin)).find(
+    (entry) => entry.name === '__Host-erp-session',
+  );
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
+  f.locationId = await createLocation(f, cookie.value);
+  const session = await beginPlanning(f, cookie.value);
+  const approve = await inviteNamedReviewer(
+    f,
+    browser,
+    page,
+    session.actor.principalId,
+    worker,
+  );
+  return { ...session, worker, review: { ...session.review, approve } };
 }
 
 // Check the author observed by the workflow independently of the login helper.
@@ -142,23 +178,23 @@ export function planGrant(
   const grant = async (id: string) => {
     const permission = bindings.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing plan grant ' + id);
-    // The seat re-sync normally already holds it. A seat row a test revoked
-    // (`unseatOwner`, disclosed fixture state) is only restored; only a row
-    // the seat never wrote is an operator grant, recorded as that debt.
-    if (!(await ownerSeated(pool, { tenantId, environmentId }, permission)))
-      f.debts?.record('operatorGrantsPublishedPermission');
+    // OWNER-JOURNEYS-2: a from-blank journey writes nothing here. The
+    // re-synced seat must already hold the permission; anything else would
+    // be the retired operator grant, which fails the journey.
+    if (f.debts) {
+      if (!(await ownerHoldsNow(pool, { tenantId, environmentId }, permission)))
+        f.debts.record('operatorGrantsPublishedPermission');
+      return;
+    }
+    // The seat re-sync normally already holds it; a seat row a test revoked
+    // (`unseatOwner`, disclosed fixture state) is restored.
     await ownerHolds(pool, { tenantId, environmentId }, permission);
   };
   return grant;
 }
 
-/**
- * OWNER-SEAT-1: the verified design's permissions are already on the owner
- * seat (re-synced at each verified activation). This makes `binding` held by
- * the owner: a no-op when seated, it restores a row a test revoked, and it
- * adds a row only for a permission the seat does not cover.
- */
-async function ownerSeated(
+/** The owner seat holds `binding` now (not revoked). Reads only. */
+async function ownerHoldsNow(
   pool: BrowserStaffFixture['pool'],
   realm: { tenantId: string; environmentId: string },
   binding: { permissionId: string; resourceId: string },
@@ -167,7 +203,7 @@ async function ownerSeated(
     `SELECT FROM platform.current_policy_permission_grants g
        JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner' AND r.revoked_at IS NULL
-        AND (g.permission_id,g.resource_id)=($3,$4)`,
+        AND (g.permission_id,g.resource_id)=($3,$4) AND g.revoked_at IS NULL`,
     [
       realm.tenantId,
       realm.environmentId,
@@ -178,6 +214,10 @@ async function ownerSeated(
   return held.rowCount === 1;
 }
 
+/**
+ * OWNER-SEAT-1: makes `binding` held by the owner: a no-op when seated, it
+ * restores a row a test revoked, and adds a row the seat does not cover.
+ */
 export async function ownerHolds(
   pool: BrowserStaffFixture['pool'],
   realm: { tenantId: string; environmentId: string },

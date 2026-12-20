@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 export const ent = (local: string) => `${NS}:entity.custom_${local}`;
@@ -25,9 +26,7 @@ export const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 export const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 export const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -265,11 +264,11 @@ export const STEPS: readonly Step[] = [
       lifecycle(ent('customer_return'), ['Requested', 'Approved', 'Received', 'Credited', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected'], ['Receive', 'Approved', 'Received'], ['Credit', 'Received', 'Credited']]),
       { kind: 'requireApproval', entity: ent('customer_return'), action: 'Approve' },
     ] }) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter; this variant is not drafted (its catalog lists only record types apply accepts).
-  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Customer return\'s lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.', keep: false,
+  // Re-recorded (APPROVAL-COMPOSES-1 review fix): a return with staff approval takes the line-stock change only with take steps reached through the approval (Approved, Received), so nothing moves before the approval; without steps apply refuses. This row is NOT met: Take takes goods OUT; putting returned goods back IN by receipt is the receive side, still open (a listed follow-up).
+  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('customer_return'), lines: rel('customer_return_lines_parent'), noun: 'goods',
       item: rel('customer_return_lines_item'), quantity: fld('customer_return_lines_quantity'), location: { on: 'header', link: rel('customer_return_return_to') },
-      take: { when: 'button' }, costing: 'quantityOnly' }) },
+      take: { when: 'button', inStates: [`${NS}:state.custom_customer_return_approved`, `${NS}:state.custom_customer_return_received`] }, costing: 'quantityOnly' }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
   { id: 'S09 the return raises a customer credit (a credit note from the return)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise credit', source: ent('customer_return'),

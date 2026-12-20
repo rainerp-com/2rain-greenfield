@@ -39,6 +39,7 @@ import {
   publishCustomerCredit,
 } from '../helpers/staff-customer-credit.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-AI-REVIEW-1: can a saved guided AI refund cross into the signed-in
 // staff review route? A signed-in author drafts a listed customer refund in
@@ -108,8 +109,8 @@ test('a saved guided AI refund is refused by the signed-in staff review route, a
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',
@@ -295,8 +296,8 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',

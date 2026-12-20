@@ -64,6 +64,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
   /**
@@ -443,11 +444,8 @@ function keyFileAssistantModel() {
 
 /** The release this checkout compiled, as `pnpm dev` would install it. */
 export async function readCompiledApplication(): Promise<unknown> {
-  return JSON.parse(
-    await readFile(
-      new URL('../../web/release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  return readCompiledRelease(
+    new URL('../../web/release/app.compiled', import.meta.url).pathname,
   ) as unknown;
 }
 
@@ -615,11 +613,8 @@ export async function openCustomizeService(
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??
-      (JSON.parse(
-        await readFile(
-          new URL('../../web/release/app.compiled.json', import.meta.url),
-          'utf8',
-        ),
+      (readCompiledRelease(
+        new URL('../../web/release/app.compiled', import.meta.url).pathname,
       ) as unknown),
     databaseUrl: options.databaseUrl,
     draftingModel: () => configuredDraftingModel(options.draftingProvider),

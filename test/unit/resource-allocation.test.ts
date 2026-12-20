@@ -56,6 +56,7 @@ import {
   openAgain,
   statesFixture,
 } from '../helpers/booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -197,8 +198,8 @@ test('the sentences say the record cannot leave while the booking is live', () =
 });
 
 test('a releasing limit compiles through the sandbox', async () => {
-  const compiled = JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  const compiled = readCompiledRelease(
+    resolve('apps/web/release/app.compiled'),
   ) as unknown;
   const result = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(
@@ -443,8 +444,8 @@ test('the AI drafter is shown the same plan choices', () => {
 });
 
 test('a planned release compiles through the sandbox', async () => {
-  const compiled = JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  const compiled = readCompiledRelease(
+    resolve('apps/web/release/app.compiled'),
   ) as unknown;
   const result = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(
@@ -810,8 +811,8 @@ test('the plan refusals have plain sentences', () => {
 });
 
 test('a plan added then taken off compiles through the sandbox; the approver reads the sentences, never IDs', async () => {
-  const compiled = JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+  const compiled = readCompiledRelease(
+    resolve('apps/web/release/app.compiled'),
   ) as unknown;
   const result = await compileInSandbox({
     acknowledgement: readUnboundPermissionAcknowledgementFor(

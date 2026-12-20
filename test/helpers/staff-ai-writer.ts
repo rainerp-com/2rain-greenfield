@@ -5,6 +5,7 @@ import type { DraftingModel } from '../../packages/customization/src/index.js';
 import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-SUPPLIER-CONFIRM-1: a second customization service on the staff
 // browser fixture's database, used to seed AI-channel saves (optionally with
@@ -21,9 +22,7 @@ export async function openWriter(f: { pool: unknown }, model?: DraftingModel) {
       authored.package.packageId,
     ),
     firstPartyAuthored: authored,
-    compiledApplication: JSON.parse(
-      await readFile('apps/web/release/app.compiled.json', 'utf8'),
-    ),
+    compiledApplication: readCompiledRelease('apps/web/release/app.compiled'),
     databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
     tenantSlug: 'staff-browser',
     migrationsDirectory: 'db/migrations',

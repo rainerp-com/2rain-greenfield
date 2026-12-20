@@ -569,7 +569,9 @@ test('a blank company is run by its seated owner: books, a named reviewer, an ap
             // the same design preparation, now with an upgrade row for its
             // expected -> target pair (patches and an upgrade: the upgrade
             // wins). Refused at the decision and at the insert; the owner
-            // (not the maker: the runtime prepares upgrades) approves it.
+            // passes both layers (the runtime is the upgrade's maker), but
+            // the decision's terms still refuse the owner as the author of
+            // a replayed patch (OWNER-SEAT-2: staff-second-approver).
             const payload = Buffer.from(
               JSON.stringify({
                 version: 'northstar.customization-upgrade/v1',

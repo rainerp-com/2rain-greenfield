@@ -12,3 +12,6 @@ pnpm-lock.yaml
 # Compact JSON: the authored package limit counts its bytes
 # (apps/web/scripts/generate-app-authored.ts).
 apps/web/release/app.authored.json
+# Content-addressed: the names are digests of these bytes
+# (apps/web/scripts/compiled-release-files.ts).
+apps/web/release/app.compiled/

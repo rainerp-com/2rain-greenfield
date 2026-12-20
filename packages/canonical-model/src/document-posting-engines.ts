@@ -28,7 +28,11 @@ import {
 } from './open-item.js';
 import {
   hasLineStock,
+  hasLineStockHold,
+  hasLineStockTakeIn,
   hasLineStockLimit,
+  LINE_STOCK_HOLD_OPERATION_READER,
+  LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -108,7 +112,9 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
+  declaresStockCostObject,
   documentPostingCatalogTerms,
+  STOCK_COST_OBJECT_OPERATION_READER,
   type DocumentPostingEngine,
 } from './document-posting.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
@@ -196,6 +202,10 @@ export function postingOperationReaderFloors(
     declared.push(QUANTITY_PRICE_OPERATION_READER);
   if (hasLineStockLimit(revision))
     declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
+  if (hasLineStockHold(revision))
+    declared.push(LINE_STOCK_HOLD_OPERATION_READER);
+  if (hasLineStockTakeIn(revision))
+    declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -264,6 +274,10 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
+  // issue's cost without the record it names.
+  if (declaresStockCostObject(revision))
+    declared.push(STOCK_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

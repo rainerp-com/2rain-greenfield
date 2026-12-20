@@ -25,13 +25,12 @@ import {
   type StaffRole,
   type StaffRoleProposal,
 } from '../../packages/customization/src/staff-role-selection.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Model = VersionedNormalizedApplicationPackage;
 const ns = 'northstar.app:';
 const release = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).applications.at(-1)!;
 const releasedBytes = release.normalizedDefinitionBytes;
 /** A private copy: the parser caches and shares its result. */

@@ -2,7 +2,6 @@ import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/l
 import assert from 'node:assert/strict';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -24,6 +23,7 @@ import type { CustomPermissionBinding } from '../../packages/customization/src/a
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const STOCK_COUNT_PRECEDING_READER =
   '7900ebd0448cc81699dbb61e5060ee16d841d7e8';
@@ -229,7 +229,7 @@ export function withoutBooks<T extends Record<string, unknown>>(
 /** Install a test's chosen first-party source directly after the retained bootstrap. */
 export function singleTransitionApplication(authored: Record<string, unknown>) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return {
     authored,

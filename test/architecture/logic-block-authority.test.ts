@@ -228,19 +228,23 @@ test('approval refuses a calculation use the candidate cannot meet before it adm
     ts.ScriptTarget.ES2022,
     true,
   );
-  let approve: ts.MethodDeclaration | undefined;
-  const findApprove = (node: ts.Node) => {
-    if (
-      ts.isMethodDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === 'approve' &&
-      node.body
-    )
-      approve = node;
-    ts.forEachChild(node, findApprove);
+  // OWNER-SEAT-2 moved the one approval body to `#approveOrStage`, which the
+  // direct approval and a staged upgrade share; neither may go around it.
+  const methods = new Map<string, ts.MethodDeclaration>();
+  const findMethods = (node: ts.Node) => {
+    if (ts.isMethodDeclaration(node) && node.body)
+      methods.set(node.name.getText(source), node);
+    ts.forEachChild(node, findMethods);
   };
-  findApprove(source);
-  assert.ok(approve?.body, 'no approve method');
+  findMethods(source);
+  for (const entrance of ['approve', 'prepareUpgradeReview'])
+    assert.match(
+      methods.get(entrance)?.body?.getText(source) ?? '',
+      /^\{\s*return this\.#approveOrStage\(/u,
+      `${entrance} does not go straight to the shared approval body`,
+    );
+  const approve = methods.get('#approveOrStage');
+  assert.ok(approve?.body, 'no shared approval body');
   let check: number | undefined;
   let refusal: number | undefined;
   let firstAdmission: number | undefined;

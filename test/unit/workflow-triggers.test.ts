@@ -83,13 +83,14 @@ import {
   WORKFLOW_TRIGGER_CASES,
   type BuildCase,
 } from '../agent/build-eval-cases.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Json = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const base: Json = JSON.parse(readFileSync(file, 'utf8'));
 delete base.staffRoles;
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   file,

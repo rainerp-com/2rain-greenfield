@@ -28,12 +28,13 @@ import {
   draftReport,
   reportTargets,
 } from '../../packages/customization/src/report-revision.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Json = Record<string, unknown>;
 
 function firstPartyDefinition(): Json {
   const app = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return JSON.parse(
     new TextDecoder().decode(app.application.normalizedDefinitionBytes),

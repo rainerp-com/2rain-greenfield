@@ -57,6 +57,10 @@ import {
   reopenServingRuntime,
   writeAcknowledgementBeside,
 } from '../helpers/composed-application-suite.js';
+import {
+  readCompiledRelease,
+  writeCompiledRelease,
+} from '../../apps/web/scripts/compiled-release-files.js';
 
 test('composed product does not invent a verification evidence identity', async () => {
   const source = await readFile(
@@ -67,9 +71,9 @@ test('composed product does not invent a verification evidence identity', async 
 });
 
 test('historical reproduction cannot admit a non-conformant freshly compiled head', async () => {
-  const compiledApplication = JSON.parse(
-    await readFile(compiledArtifactPath, 'utf8'),
-  ) as { applications: unknown[] };
+  const compiledApplication = readCompiledRelease(compiledArtifactPath) as {
+    applications: unknown[];
+  };
   assert.ok(
     parseCompiledApplication(compiledApplication).applications.length > 0,
   );
@@ -87,11 +91,11 @@ test('historical reproduction cannot admit a non-conformant freshly compiled hea
     resolve(tmpdir(), 'northstar-historical-head-scope-'),
   );
   const authoredPath = resolve(directory, 'app.authored.json');
-  const compiledPath = resolve(directory, 'app.compiled.json');
+  const compiledPath = resolve(directory, 'app.compiled');
   try {
+    writeCompiledRelease(compiledPath, compiledApplication);
     await Promise.all([
       writeFile(authoredPath, JSON.stringify(nonConformantHead)),
-      writeFile(compiledPath, JSON.stringify(compiledApplication)),
       writeAcknowledgementBeside(authoredPath, nonConformantHead),
     ]);
     await assert.rejects(
@@ -212,9 +216,7 @@ test('capability verification fails closed when a factory declares no refusal', 
 
 test('fresh-tenant install refuses a failing intermediate transition', async () => {
   const compiledApplication = appendSameProfileSuccessor(
-    appendSameProfileSuccessor(
-      JSON.parse(await readFile(compiledArtifactPath, 'utf8')),
-    ),
+    appendSameProfileSuccessor(readCompiledRelease(compiledArtifactPath)),
   ) as { applications: unknown[] };
   assert.ok(
     compiledApplication.applications.length >= 3,
@@ -273,7 +275,7 @@ test(
       'proj-disc-same-profile-edge',
       async ({ connection, pool }) => {
         const lineage = appendSameProfileSuccessor(
-          JSON.parse(await readFile(compiledArtifactPath, 'utf8')) as unknown,
+          readCompiledRelease(compiledArtifactPath) as unknown,
         );
         const parsed = parseCompiledApplication(lineage);
         const head = parsed.application;
@@ -368,8 +370,8 @@ test(
     await withEphemeralPostgres(
       'g2-p5e-composed-application',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const authoredApplication = JSON.parse(
           await readFile(authoredArtifactPath, 'utf8'),
@@ -596,8 +598,8 @@ test(
     await withEphemeralPostgres(
       'composed-release-approval',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const tenant = await createRuntime(
           compiledApplication,
