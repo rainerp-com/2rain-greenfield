@@ -33,10 +33,13 @@ import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 // in on a blank company, designs the supply plan, the priced receipt, the
 // supplier bill and the supplier payment, each approved by an invited second
 // person, then receives 5 units at CAD 4, bills, pays and applies the payment.
-// OWNER-JOURNEYS-3: every business step is done on a page of the deployed
-// ERP (staff-record-pages.ts), each preview read from its page. Every step
-// that is not a signed-in request is a named debt; the exact set is asserted
-// at the end.
+// OWNER-JOURNEYS-3/4: the documents, their steps and each Issue are pressed
+// on pages of the deployed ERP (staff-record-pages.ts, scripts off), each
+// preview read from its page; the first location, payment entry, open
+// balances and the company-page tasks are signed-in form posts the test
+// assembles from a served form (owner-clicks-purchase clicks them all).
+// Every step that is not a signed-in request is a named debt; the exact set
+// is asserted at the end.
 test('from a blank company, a signed-in owner sets up and runs a purchase', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';

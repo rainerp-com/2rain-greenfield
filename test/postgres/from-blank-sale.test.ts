@@ -36,10 +36,13 @@ import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 // the customer receipt, then the supply plan and priced receipt that bring
 // the stock in, each approved by an invited second person. The owner receives
 // 10 units at CAD 2.50, ships 6, invoices CAD 33.06, receives the payment and
-// applies it. OWNER-JOURNEYS-3: every business step is done on a page of the
-// deployed ERP (staff-record-pages.ts), each preview read from its page.
-// Every step that is not a signed-in request is a named debt; the exact set
-// is asserted at the end.
+// applies it. OWNER-JOURNEYS-3/4: the documents, their steps, both Tasks,
+// the product and each Issue are pressed on pages of the deployed ERP
+// (staff-record-pages.ts, scripts off), each preview read from its page; the
+// first location, payment entry, open balances and the company-page tasks
+// are signed-in form posts the test assembles from a served form
+// (owner-clicks-sale clicks them all). Every step that is not a signed-in
+// request is a named debt; the exact set is asserted at the end.
 test('from a blank company, a signed-in owner sets up and runs a sale', async (t) => {
   const clock = phaseClock();
   const ns = 'northstar.app:';

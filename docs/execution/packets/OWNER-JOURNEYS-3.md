@@ -16,12 +16,12 @@ Base `a68148b52` (origin/packet/OWNER-JOURNEYS-2). Branch `packet/OWNER-JOURNEYS
 | Stock issue and its preview | Slip page "Take from stock" > preview page > Confirm | `command` |
 | Invoice generation (`staffIssuedInvoice`) | Order page Task "Bill lines" | `task` |
 | Invoice date (`..._update`) | Invoice page "Edit" > editor > Save draft | `edit` |
-| Bill, payment, invoice, receipt issue previews (`issueThroughForm`, `staffAppliedReceipt`) | Record page Issue > preview page | `checkStaffPostingReview` reading the page |
+| Bill, payment, invoice, receipt issue previews (`issueThroughForm`, `staffAppliedReceipt`) | Record page Issue > preview page | `checkStaffPostingReview` on a page it opened itself; OWNER-JOURNEYS-4: `command('Issue')` on the record page reached from its list |
 | Over-balance probe (33.07 sent through the gateway) | Open balances page refuses 33.07 | `checkOpenBalances` `matching` |
 
 ## Claims
 
-1. Both journeys start blank and every business step is a signed-in page request: Chromium (scripts off) parses the page the ERP sent and serializes the pressed form with its submitter; the session transport sends it. No test builds an operation request or holds a gateway in either journey.
+1. Both journeys start blank and every business step is a signed-in request answered by the deployed ERP; no test builds an operation request or holds a gateway in either journey. Through the page driver (Chromium, scripts off, parses the served page and serializes the pressed form with its submitter; the session transport sends it): parties, the four documents with lines, Open, Mark ready, Receive stock, both Tasks, Take from stock, the invoice date, and (OWNER-JOURNEYS-4) every Issue and the product. Signed-in form posts the test assembles from a served form: the first location, payment entry, Show open balances and the company-page tasks. *(Corrected by OWNER-JOURNEYS-4, review B2.)*
 2. Each preview a person confirms is read from its page and checked against the journey's own exact amounts: receipts (5 EA at CAD 4 = CAD 20.00; 10 EA at CAD 2.5 = CAD 25.00), shipment (6 EA, CAD -15.00), supplier bill and payment (CAD 20.00 between accrued liability, payable and cash, named accounts), invoice (CAD 33.06 receivable/revenue), customer receipt (CAD 33.06).
 3. Same stock, ledger and document facts as before: one receipt movement each, confirmed twice and posted once; one shipment of 6; one invoice CB-1 and its supplied line; ledger nets unchanged from OWNER-JOURNEYS-2.
 4. `serviceSendsOwnerCommand` is retired (`RETIRED_FROM_BLANK_DEBTS`); a journey that reaches it fails. Scoreboard, exact in both: `operatorInstallsTenantWithCompany`, `operatorInvitesFirstOwner` (the hosting company's, by design), `fixtureHostsStaffDraftWriter` (STAFF-DRAFTS-1).
@@ -45,7 +45,7 @@ Base `a68148b52` (origin/packet/OWNER-JOURNEYS-2). Branch `packet/OWNER-JOURNEYS
 1. Install PostgreSQL as the lane brief says, then `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/from-blank-sale.test.ts`. About 9 minutes; `ok 1` and the seconds per phase.
 2. Same for `test/postgres/from-blank-purchase.test.ts`.
 3. To watch the pages a person sees, add `STAFF_PAGES_DUMP=<empty folder>` in front: every page the owner opened is saved there in order.
-4. Put `'serviceSendsOwnerCommand'` back into either `assertDebts([...])` list: the run fails, because nothing in the journey is sent behind a page any more.
+4. Put `'serviceSendsOwnerCommand'` back into either `assertDebts([...])` list: the run fails with "expected a debt that is not on the list" (true since OWNER-JOURNEYS-4 made `assertDebts` strict; before, the name was dropped silently).
 
 ## Decisions
 
