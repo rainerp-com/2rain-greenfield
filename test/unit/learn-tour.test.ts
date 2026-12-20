@@ -198,6 +198,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" type="submit">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
+    // STAFF-APPROVAL-MERGE-1 (batch 248): Withdraw a requested review.
+    '<button type="submit" class="secondary-action">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
   },
@@ -212,6 +214,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="taskStage" value="edit">': 3,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
+    // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
+    // and its confirmation (BATCH-249B pins them; neither is anchored).
+    '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
+    '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
