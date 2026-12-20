@@ -868,9 +868,8 @@ function planFields(ctx: Context, p: Plan): void {
         label,
       } as CustomField;
       const member = {
-        ...(f.member && f.member.kind === 'addField'
-          ? (({ kind: _k, entity: _e, field: _f, ...keep }) => keep)(f.member)
-          : {}),
+        // screens and pickFrom of an incoming addField are kept.
+        ...(f.member?.kind === 'addField' ? f.member : {}),
         kind: 'addField',
         entity: target.entity,
         field: added,
@@ -1533,7 +1532,9 @@ export function proposeRecordTypeReuse(input: {
 }): readonly ReuseProposal[] {
   const change =
     input.change.kind === 'changeSet'
-      ? (({ reuse: _r, ...rest }) => rest)(input.change)
+      ? (Object.fromEntries(
+          Object.entries(input.change).filter(([k]) => k !== 'reuse'),
+        ) as CustomizationPatch)
       : input.change;
   const { plans, context } = plan({ ...input, change, propose: true });
   return Object.freeze(
