@@ -179,6 +179,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a voided deposit's entries are not matched (the match shares the deposit's lock)",
           "expected": "a voided deposit's entry was matched: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit and its return on the same statement are matched together and the month completes",
+          "expected": "a voided deposit was matched without its return"
         }
       ]
     },
@@ -264,6 +269,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
           "expected": "a matched deposit was voided: admitted"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "a deposit matched on an open reconciliation was voided"
         }
       ]
     },

@@ -63,6 +63,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit on the statement and voided the next month is matched; both months complete",
           "expected": "a deposit on the statement and voided the next month could not be matched"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "the void of a deposit matched in a completed month is not the next month's open line"
         }
       ]
     },
@@ -80,6 +85,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit on the statement and voided the next month is matched; both months complete",
           "expected": "the void of a deposit matched last month is not an open line"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "the void of a deposit matched in a completed month is not the next month's open line"
         }
       ]
     },
@@ -165,6 +175,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
           "expected": "a void was dated into a completed month"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "a matched deposit was voided: admitted"
         }
       ]
     },
