@@ -20,6 +20,8 @@ import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract
 import { canonicalize } from '../../packages/canonical-model/src/index.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import { sha256 } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { WorkflowRunPin } from '../../packages/postgres-provider/src/workflow-execution.js';
 import {
   detachedFromReadSnapshot,
@@ -871,13 +873,14 @@ test('review 5: the record page shows a clocked total with the open-clock note, 
 // BATCH-250A (LABOUR-COST-1 review M4): a workflow's own identity (its
 // automation principal) holds what its current-policy memberships grant,
 // intersected with the approver's pinned grants and limited to the calls its
-// definition declares (workflow-gateway.ts dispatch). An update of an
-// owner-built record returns the record, so the operation gateway also asks
-// for the record's read: a workflow identity that holds only the update is
-// refused at the live policy, and with the read the same call passes it.
-test('review M4: a workflow that only updates an owner-built record needs the record read', async () => {
+// definition declares (workflow-gateway.ts dispatch). Without a person it may
+// only create (an update needs a human-approved step, whose dispatch runs the
+// same policy). A write to an owner-built record returns the record, so the
+// operation gateway also asks for the record's read: a workflow identity that
+// holds only the create is refused at the live policy, and with the read the
+// same unattended call runs.
+test('review M4: a workflow that only writes an owner-built record needs the record read', async () => {
   const { w } = await world();
-  const j = await job(w, 'JOB-M4', '1');
   const gateway = new PostgresWorkflowGateway(w.runtimePool, [], null);
   const view = await gateway.loadView({
     tenantId: w.tenant,
@@ -899,7 +902,11 @@ test('review M4: a workflow that only updates an owner-built record needs the re
       [w.tenant, w.environment, w.ben.principal],
     )
   ).rows;
-  const UPDATE = `${NS}:operation.${JOB}_update`;
+  const CREATE = `${NS}:operation.${JOB}_create`;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === CREATE)!;
+  assert.equal(operation.confirmation, 'none');
   const automation = randomUUID();
   const role = randomUUID();
   await w.admin.query(
@@ -918,7 +925,7 @@ test('review M4: a workflow that only updates an owner-built record needs the re
         `${NS}:entity.${JOB}`,
       ],
     );
-  await grant('update');
+  await grant('create');
   await w.admin.query(
     `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
      VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
@@ -929,7 +936,7 @@ test('review M4: a workflow that only updates an owner-built record needs the re
     environment_id: w.environment,
     trigger_principal_id: w.ben.principal,
     legal_entity_id: COMPANY,
-    trigger_record_id: j,
+    trigger_record_id: randomUUID(),
     record_type: null,
     event_id: randomUUID(),
     kind: null,
@@ -946,8 +953,16 @@ test('review M4: a workflow that only updates an owner-built record needs the re
     execution_fence: String(view.pointer.fence),
     automation_principal_id: automation,
     approver_id: w.ben.principal,
-    grants: { queries: [], operations: [UPDATE] },
-    unattended_operations: {},
+    grants: { queries: [], operations: [CREATE] },
+    unattended_operations: {
+      [CREATE]: {
+        releaseRoot: view.release.contentHash,
+        operationDigest: sha256(canonicalize(operation)),
+        inputContractDigest: sha256(canonicalize(operation.inputContract!)),
+        reachableWriteEntities: [`${NS}:entity.${JOB}`],
+        tierBIntersections: [],
+      },
+    } as unknown as WorkflowRunPin['unattended_operations'],
     approver_grants: approverGrants.map((g) => [
       g.permission_id,
       g.resource_id,
@@ -955,29 +970,35 @@ test('review M4: a workflow that only updates an owner-built record needs the re
       g.role_id,
     ]),
   };
-  const call = {
-    kind: 'operation' as const,
-    id: UPDATE,
-    input: {
-      recordId: j,
-      expectedRevision: 1,
-      patch: { [JOB_PLAN]: '2' },
-    },
-  };
   const outcome = () =>
-    gateway.dispatch(pin, call, randomUUID()).then(
-      () => 'succeeded',
-      (error: unknown) => String((error as Error).message),
-    );
+    gateway
+      .dispatch(
+        pin,
+        {
+          kind: 'operation',
+          id: CREATE,
+          input: {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: { [`${NS}:field.${JOB}_name`]: 'JOB-M4' },
+            relations: {},
+          },
+        },
+        randomUUID(),
+      )
+      .then(
+        () => 'succeeded',
+        (error: unknown) => String((error as Error).message),
+      );
   assert.equal(
     await outcome(),
     'current-policy-refused',
-    'a workflow identity that may update but not read the record ran the update',
+    'a workflow identity that may create but not read the record ran the create',
   );
   await grant('read');
-  assert.notEqual(
+  assert.equal(
     await outcome(),
-    'current-policy-refused',
-    'a workflow identity holding the update and the read was refused',
+    'succeeded',
+    'a workflow identity holding the create and the read was refused',
   );
 });

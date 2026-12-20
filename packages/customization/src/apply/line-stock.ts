@@ -601,7 +601,10 @@ export function recordedLineStock(
         lines,
   );
   if (!take) return undefined;
-  const issueId = ((take.lineStock as Json).slip as Json).issueOperation;
+  // A stored binding that does not parse (no slip) has no recorded issue.
+  const issueId = ((take.lineStock as Json).slip as Json | undefined)
+    ?.issueOperation;
+  if (issueId === undefined) return undefined;
   const issue = operations.find((o) => o.operationId === issueId);
   return issue?.documentPosting ? { take, issue } : undefined;
 }
