@@ -3093,8 +3093,15 @@ test(
               const earlyShown2 = decoded(earlyPage2.html);
               assert.match(
                 earlyShown2,
-                /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\..*\(page 2 of 2, items 51 to \d+\)/su,
+                /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\./u,
                 'page 2 of a month that cannot complete yet could not be opened',
+              );
+              // The page offset itself is ACCOUNTING-WIRING-2's control
+              // bank-review-every-page; same words as its declared red.
+              assert.match(
+                earlyShown2,
+                /\(page 2 of 2, items 51 to \d+\)/u,
+                'an outstanding item past the first 50 cannot be reviewed',
               );
               assert.doesNotMatch(
                 earlyPage2.html,
