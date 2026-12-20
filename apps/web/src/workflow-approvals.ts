@@ -56,7 +56,12 @@ export async function workflowStepReadState(
   if (operation.effect.kind === 'registeredCapabilityEffect') return null;
   const recordType = operation.effect.entity.targetId;
   if (!ownerBuilt(recordType)) return null;
-  const recordId = (plan.input as { recordId?: unknown } | null)?.recordId;
+  // A create's input may carry the new record's ID before it exists; the
+  // type's read is asked for it, not the record.
+  const recordId =
+    operation.effect.kind === 'createRecordEffect'
+      ? null
+      : (plan.input as { recordId?: unknown } | null)?.recordId;
   return recordReadState(queries, view, {
     recordType,
     recordId: typeof recordId === 'string' ? recordId : null,
