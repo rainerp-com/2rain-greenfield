@@ -345,6 +345,8 @@ export type SurfaceDataRenderState =
           readonly request?: {
             readonly label: string;
             readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
           };
         }[];
         /**
@@ -2588,7 +2590,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           requested
             .map(
               (entry) =>
-                `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${escapeHtml(entry.reason)}</li>`,
+                `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${escapeHtml(entry.reason)}${
+                  // Review M2: an undecided request can be withdrawn here.
+                  entry.request!.patchId &&
+                  ['REQUESTED', 'PREPARING', 'PREPARED'].includes(
+                    entry.request!.status,
+                  )
+                    ? `<form method="post" action="/?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="${escapeHtml(entry.request!.patchId)}"><button type="submit" class="secondary-action">Withdraw</button></form>`
+                    : ''
+                }</li>`,
             )
             .join('') +
           '</ul></section>'

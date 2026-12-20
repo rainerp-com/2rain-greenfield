@@ -26,6 +26,7 @@ process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
 Use a stable key shared by replicas of the same service.
 Use separate service accounts and restrict access to each process’s files and database login.
+`STAFF_ERP_DRAFTING` sets what the ERP's drafting screens send to the staff worker for review: `no-storage` (the default) sends staff roles and other changes without storage, and refuses a change that adds storage with a sentence that says so; `on` sends every change; `off` leaves the drafting screens out. Keep `no-storage` until packet STORAGE-RETIRE-1 is installed: storage a review prepared and that was then refused stays in its table and blocks every later storage change (hand recovery: send that same change again on the same base and decide it, or have a DBA drop the column).
 
 Run `corepack pnpm --filter @north-star/api staff identity` and
 `corepack pnpm --filter @north-star/api staff erp` in separate processes. Each binds to

@@ -429,6 +429,14 @@ export interface SurfaceRuntimeGateways {
     line: SemanticRecordDto,
     visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
+  /**
+   * STAFF-APPROVAL-MERGE-1 (review M2): the author withdraws one of their
+   * own undecided review requests (the database decides whose it is).
+   */
+  readonly withdrawReview?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    patchId: string,
+  ) => Promise<boolean>;
   // BUILDER-REFUND-SCREEN-1: the customer credit refund draft provider.
   readonly refundDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -502,6 +510,8 @@ export interface SurfaceRuntimeGateways {
           readonly request?: {
             readonly label: string;
             readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
           };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
@@ -543,6 +553,8 @@ export interface SurfaceRuntimeGateways {
           readonly request?: {
             readonly label: string;
             readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
           };
         }[];
         fieldType?: StaffLineValueType;

@@ -321,6 +321,21 @@ export function pairedBuilderEntity(
   return entity ?? null;
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M2): the drafting screens' Withdraw button.
+ * The session-bound SQL function withdraws only the signed-in author's own
+ * undecided request.
+ */
+export function staffReviewWithdraw(
+  withdraw: PostgresCustomizationService['withdrawStaffReview'],
+) {
+  return async (view: RequestRuntimeView, patchId: string) => {
+    const context = trustedContextForRequestRuntimeView(view);
+    if (!isStaffRequest(context)) return false;
+    return withdraw(patchId, context);
+  };
+}
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -431,7 +446,11 @@ export function staffFieldPreview(
         ...(await drafts.requests(context)).map((line) => ({
           reason: line.sentence,
           failures: 0,
-          request: { label: line.label, status: line.status },
+          request: {
+            label: line.label,
+            status: line.status,
+            patchId: line.patchId,
+          },
         })),
       );
     if (target) {

@@ -59,6 +59,7 @@ export async function openStaffPublisher(
       | 'activationKernel'
       | 'afterSwapBeforeScope'
       | 'afterStagedStorage'
+      | 'afterUpgradePreparationInserted'
       | 'afterReviewStorageStaged'
       | 'afterReviewCandidateAdmitted'
       | 'releaseLockTimeoutMilliseconds'
