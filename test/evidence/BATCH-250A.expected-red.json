@@ -128,6 +128,11 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "review F1: a role recorded with add but no view replays on every later draft, its fix and the upgrade; a new one is still asked",
           "expected": "an unrelated change was refused because of a role recorded before the view rule"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review F1 ruling: the roles page names an existing role that may add a record but not view it",
+          "expected": "CUSTOMIZE_TARGET_NOT_FOUND"
         }
       ]
     },
