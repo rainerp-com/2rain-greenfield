@@ -392,6 +392,15 @@ test(
               lost.status === 0 || lost.status === 502,
               'the killed process answered',
             );
+            // BATCH-249D: a journal boundary is one statement outside a
+            // transaction of its own, which the database would still commit
+            // after its process died; its backend is ended too, so the cut
+            // lands before the journal recorded it, as the explicit
+            // transaction's rollback on the dead connection did.
+            await holder.query(
+              `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+            );
           } finally {
             await holder.query('SELECT pg_advisory_unlock(774412)');
             holder.release();
@@ -637,27 +646,19 @@ test(
               archived: false,
               revision: '2',
             });
-            // BATCH-249B (P2): just touched, the Task may still be running:
-            // the box says so and offers no Dismiss.
+            // BATCH-249E (ruling over BATCH-249B P2 here): the archive's own
+            // door refused the step (revision conflict, receipted, no
+            // receipt), so the Task is refused, not running: the box says
+            // "was refused" and offers Dismiss at once, with no two-minute
+            // wait. (Running Tasks keep the wait: tasks-survive-today h.)
             f.erp!.use(1);
-            const runningPage = await call(
+            const refusedPage = await call(
               f,
               session(memberHandle),
               itemPath(duplicate),
             );
-            assert.match(runningPage.html, /is still running/u);
-            assert.doesNotMatch(
-              runningPage.html,
-              new RegExp(`>Dismiss ${label}<`, 'u'),
-              'Dismiss was offered while the Task may still be running',
-            );
-            // Disclosed fixture state: the two-minute window passes on the
-            // database clock the guard reads.
-            await pool.query(
-              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes'
-                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-              [tenantId, environmentId, duplicate],
-            );
+            assert.match(refusedPage.html, /and was refused at /u);
+            assert.doesNotMatch(refusedPage.html, /is still running/u);
             // The clerk, who may edit items, dismisses it from the record page.
             const page = await call(
               f,

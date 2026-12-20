@@ -24,6 +24,16 @@
 -- the key, as the person who started it, and for a staff session only with
 -- that person's live session handle verified here. The record's status
 -- function returns labels, the starter's name and times, never a value.
+--
+-- BATCH-249E (ruling over TASKS-SURVIVE-3 B1/M2): an unfinished journal is
+-- running (a step may be executing now), unknown (a step may have been done),
+-- or refused (the step's own door answered no, it writes its receipt with its
+-- business write, and no receipt under the step's key exists). Only running
+-- and unknown protect against doing something twice: a refused journal never
+-- counts as running, is dismissed at once, and never blocks a new Task on its
+-- record. `step_attempt` names the process that wrote the last step input, so
+-- a refusal is recorded only by the attempt the door refused, never over a
+-- later attempt (Finish elsewhere) whose write may still be in flight.
 
 CREATE TABLE platform.task_journals (
   token_digest bytea PRIMARY KEY CHECK (octet_length(token_digest) = 32),
@@ -47,7 +57,11 @@ CREATE TABLE platform.task_journals (
   next_run integer NOT NULL DEFAULT 0,
   started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   touched_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  step_attempt uuid,
+  refused_run integer,
+  refused_reason text CHECK (octet_length(refused_reason) <= 2400),
   CHECK (next_run BETWEEN 0 AND run_count),
+  CHECK ((refused_run IS NULL) = (refused_reason IS NULL)),
   -- Backstops only: the functions refuse an oversized write first, with a
   -- fixed message that carries no row content.
   CHECK (octet_length(frame::text) + octet_length(run_labels::text) <= 262144),
@@ -138,9 +152,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RAISE EXCEPTION 'taskJournal.limit' USING ERRCODE = '54000'; END IF;
   -- TASKS-SURVIVE-3: never a second journal while one with a started step
   -- exists for this record and action (anyone's): that one is finished or
-  -- dismissed first.
+  -- dismissed first. BATCH-249E: a refused one does not block.
   IF EXISTS (SELECT FROM platform.task_journals j
               WHERE j.tenant_id = t AND j.environment_id = e AND j.record_id = record AND j.action_id = action
+                AND j.refused_run IS DISTINCT FROM j.next_run
                 AND EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest)) THEN
     RAISE EXCEPTION 'taskJournal.started' USING ERRCODE = '55000'; END IF;
   INSERT INTO platform.task_journals (token_digest, tenant_id, environment_id, principal_id, staff_session, starter_name,
@@ -149,6 +164,54 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       action, record, label, labels, task_frame, jsonb_array_length(labels)); END $$;
 REVOKE ALL ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_open(text, bytea, text, text, bigint, text, text, text, text, jsonb, jsonb) TO north_star_runtime;
+
+-- BATCH-249D: one statement per Task boundary, sent by the ERP login outside
+-- any transaction of its own (so without the envelope's login check and
+-- identity statements). The same authority checks run here instead: the
+-- login is the unprivileged north_star_runtime (as the envelope checks it);
+-- tenant, environment and person are the trusted request's, and a staff
+-- session's handle must resolve to that person exactly as the envelope's
+-- write identity resolves it; they are set for this one transaction only.
+-- Then what the journal learns at the boundary is written together: the
+-- opening (at Confirm; the starter's name read here), the run that just
+-- committed and what it produced, then either the next run's exact input
+-- (returned as stored: a run written earlier keeps its first input) or the
+-- end (the journal is erased; the record's other unfinished Tasks are
+-- returned as task_journal_on_record returns them, labels only, so the page
+-- drawn next does not ask again). Each part keeps its own function's checks.
+-- BATCH-249F (J1): the next run's write carries its attempt (249E, R1).
+CREATE FUNCTION platform.task_journal_write(t uuid, e uuid, p uuid, handle bytea, foreground boolean, token text,
+  opening jsonb, done_run integer, done_produced jsonb, next_run integer, next_input jsonb, finish boolean,
+  attempt uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE login record; finished_record text; BEGIN
+  SELECT r.rolsuper, r.rolbypassrls, r.rolcanlogin, r.rolcreatedb, r.rolcreaterole, r.rolinherit, r.rolreplication
+    INTO login FROM pg_catalog.pg_roles r WHERE r.rolname = session_user;
+  IF session_user::text <> 'north_star_runtime' OR login.rolcanlogin IS NOT TRUE OR login.rolsuper OR login.rolbypassrls
+      OR login.rolcreatedb OR login.rolcreaterole OR login.rolinherit OR login.rolreplication THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '42501'; END IF;
+  IF t IS NULL OR e IS NULL OR p IS NULL OR (opening IS NOT NULL AND jsonb_typeof(opening) <> 'object') THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '22023'; END IF;
+  IF handle IS NOT NULL AND platform.staff_session_principal(t, e, handle, true, foreground IS TRUE) IS DISTINCT FROM p THEN
+    RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '42501'; END IF;
+  PERFORM set_config('north_star.tenant_id', t::text, true), set_config('north_star.environment_id', e::text, true),
+    set_config('north_star.principal_id', p::text, true);
+  IF opening IS NOT NULL THEN
+    PERFORM platform.task_journal_open(token, handle, platform.viewer_display_name(), opening ->> 'releaseId',
+      (opening ->> 'fence')::bigint, opening ->> 'surfaceId', opening ->> 'actionId', opening ->> 'recordId',
+      opening ->> 'label', opening -> 'runLabels', opening -> 'frame'); END IF;
+  IF done_run IS NOT NULL THEN PERFORM platform.task_journal_done(token, handle, done_run, done_produced); END IF;
+  IF finish IS TRUE THEN
+    SELECT j.record_id INTO finished_record FROM platform.task_journals j
+     WHERE j.token_digest = north_star_internal.task_journal_owned(token, handle);
+    PERFORM platform.task_journal_close(token, handle);
+    IF finished_record IS NULL THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('recordId', finished_record, 'journals',
+      coalesce((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.started_at) FROM platform.task_journal_on_record(finished_record) o), '[]')); END IF;
+  IF next_run IS NOT NULL THEN RETURN platform.task_journal_step(token, handle, next_run, next_input, attempt); END IF;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION platform.task_journal_write(uuid, uuid, uuid, bytea, boolean, text, jsonb, integer, jsonb, integer, jsonb, boolean, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_write(uuid, uuid, uuid, bytea, boolean, text, jsonb, integer, jsonb, integer, jsonb, boolean, uuid) TO north_star_runtime;
 
 -- The whole journal, to the person presenting its token: what Finish needs.
 CREATE FUNCTION platform.task_journal_claim(token text, handle bytea)
@@ -165,9 +228,16 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_claim(text, bytea) TO north_star
 
 -- Before a step runs: its exact input. A run already written keeps the input
 -- written first (it may have committed); that stored input is returned.
-CREATE FUNCTION platform.task_journal_step(token text, handle bytea, step_run integer, step_input jsonb)
+-- BATCH-249E: the writing attempt is recorded and any refusal cleared: from
+-- here the step may be executing again. BATCH-249F (R1): only an attempt
+-- that is the first to write this step, or that follows a refusal recorded
+-- at this step, is recorded; when the step's row already existed otherwise,
+-- an earlier attempt's outcome is unknown (it may still commit), so no
+-- attempt is stored and no refusal can be recorded: the journal stays unknown.
+CREATE FUNCTION platform.task_journal_step(token text, handle bytea, step_run integer, step_input jsonb, attempt uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j platform.task_journals%ROWTYPE; stored jsonb; BEGIN
+DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j platform.task_journals%ROWTYPE; stored jsonb;
+  fresh integer; BEGIN
   IF d IS NULL THEN RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '42501'; END IF;
   IF step_input IS NULL OR octet_length(step_input::text) > 262144 THEN
     RAISE EXCEPTION 'taskJournal.tooLarge' USING ERRCODE = '54000'; END IF;
@@ -176,11 +246,14 @@ DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j plat
     RAISE EXCEPTION 'taskJournal.refused' USING ERRCODE = '22023'; END IF;
   INSERT INTO platform.task_journal_steps (token_digest, tenant_id, environment_id, run, input)
     VALUES (d, j.tenant_id, j.environment_id, step_run, step_input) ON CONFLICT (token_digest, run) DO NOTHING;
-  UPDATE platform.task_journals SET touched_at = clock_timestamp() WHERE token_digest = d;
+  GET DIAGNOSTICS fresh = ROW_COUNT;
+  UPDATE platform.task_journals SET touched_at = clock_timestamp(),
+      step_attempt = CASE WHEN fresh = 1 OR j.refused_run IS NOT DISTINCT FROM step_run THEN attempt END,
+      refused_run = NULL, refused_reason = NULL WHERE token_digest = d;
   SELECT input INTO stored FROM platform.task_journal_steps WHERE token_digest = d AND run = step_run;
   RETURN stored; END $$;
-REVOKE ALL ON FUNCTION platform.task_journal_step(text, bytea, integer, jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.task_journal_step(text, bytea, integer, jsonb) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.task_journal_step(text, bytea, integer, jsonb, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_step(text, bytea, integer, jsonb, uuid) TO north_star_runtime;
 
 -- After a step committed: what it produced (its read-back), and the next run.
 CREATE FUNCTION platform.task_journal_done(token text, handle bytea, step_run integer, step_produced jsonb)
@@ -223,6 +296,33 @@ DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j plat
 REVOKE ALL ON FUNCTION platform.task_journal_committed(text, bytea, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_committed(text, bytea, uuid) TO north_star_runtime;
 
+-- BATCH-249E: the door of the step this attempt wrote refused it. Recorded
+-- only when the refusal is certain as the Task code defines it: this attempt
+-- wrote the step's input last, the step is the next one and never committed,
+-- its door writes its receipt with its business write, and no receipt under
+-- its key exists. Otherwise nothing changes and the journal stays unknown.
+-- The reason is the refusal's plain sentence, never a typed value. True when
+-- recorded.
+CREATE FUNCTION platform.task_journal_refused(token text, handle bytea, step_run integer, attempt uuid, reason text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j platform.task_journals%ROWTYPE; BEGIN
+  IF d IS NULL OR step_run IS NULL OR attempt IS NULL OR reason IS NULL OR reason = '' THEN RETURN false; END IF;
+  SELECT * INTO j FROM platform.task_journals WHERE token_digest = d FOR UPDATE;
+  IF j.next_run <> step_run OR j.step_attempt IS DISTINCT FROM attempt
+      OR j.frame -> 'receipted' -> step_run IS DISTINCT FROM 'true'::jsonb
+      OR NOT EXISTS (SELECT FROM platform.task_journal_steps s
+                      WHERE s.token_digest = d AND s.run = step_run AND s.committed_at IS NULL)
+      OR EXISTS (SELECT FROM platform.semantic_operation_receipts receipt
+                  WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id
+                    AND receipt.principal_id = j.principal_id
+                    AND receipt.idempotency_key::text = j.frame -> 'keys' ->> step_run) THEN
+    RETURN false; END IF;
+  UPDATE platform.task_journals SET refused_run = step_run, refused_reason = left(reason, 600)
+   WHERE token_digest = d;
+  RETURN true; END $$;
+REVOKE ALL ON FUNCTION platform.task_journal_refused(text, bytea, integer, uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_refused(text, bytea, integer, uuid, text) TO north_star_runtime;
+
 -- The Task finished, or its first step was refused before anything committed
 -- (a refusal that returns to entry): the journal is erased at once.
 CREATE FUNCTION platform.task_journal_close(token text, handle bytea)
@@ -246,8 +346,12 @@ GRANT EXECUTE ON FUNCTION platform.task_journal_close(text, bytea) TO north_star
 -- ('taskJournal.running') while the journal was touched in the last two
 -- minutes: its process may be alive with a step's write in flight, which
 -- would commit after a "never" was written. The function is the guard, not
--- the page.
-CREATE FUNCTION platform.task_journal_dismiss(journal uuid, handle bytea, may_edit boolean, dismisser text)
+-- the page. BATCH-249E: a refused journal is dismissed at once.
+-- BATCH-249F: with refused_only (the starter's restart), NULL unless the
+-- journal is recorded refused at its next step when this call locks it: the
+-- database, not the page's earlier read, decides.
+CREATE FUNCTION platform.task_journal_dismiss(journal uuid, handle bytea, may_edit boolean, dismisser text,
+  refused_only boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; j platform.task_journals%ROWTYPE;
@@ -258,7 +362,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO j FROM platform.task_journals WHERE journal_id = journal AND tenant_id = t AND environment_id = e FOR UPDATE;
   IF NOT FOUND OR j.next_run >= j.run_count THEN RETURN NULL; END IF;
   IF j.principal_id <> p AND may_edit IS NOT TRUE THEN RETURN NULL; END IF;
-  IF j.touched_at > clock_timestamp() - interval '2 minutes' THEN
+  IF refused_only IS TRUE AND j.refused_run IS DISTINCT FROM j.next_run THEN RETURN NULL; END IF;
+  -- BATCH-249E: a refused journal is not running: its door answered no.
+  IF j.touched_at > clock_timestamp() - interval '2 minutes' AND j.refused_run IS DISTINCT FROM j.next_run THEN
     RAISE EXCEPTION 'taskJournal.running' USING ERRCODE = '55006'; END IF;
   done_to := j.next_run;
   SELECT * INTO pending FROM platform.task_journal_steps s
@@ -285,23 +391,31 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       j.started_at, p, dismisser, labels -> 'done', labels -> 'never', labels -> 'unknown');
   DELETE FROM platform.task_journals WHERE token_digest = j.token_digest;
   RETURN labels; END $$;
-REVOKE ALL ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_dismiss(uuid, bytea, boolean, text, boolean) TO north_star_runtime;
 
 -- What anyone who may open the record sees: who started each unfinished Task
 -- on it, when, and which steps are done. Labels only, never a typed value.
+-- BATCH-249E: a refused journal is neither uncertain nor running, and its
+-- refusal's plain sentence is returned. BATCH-249F: to its starter only (it
+-- may name a field or a count the reader may not see); others read that the
+-- reason is shown to the starter.
 CREATE FUNCTION platform.task_journal_on_record(record text)
 RETURNS TABLE (journal_id uuid, action_id text, task_label text, starter_name text, started_by_me boolean,
   started_at timestamptz, release_id text, fence bigint, run_labels jsonb, next_run integer, run_count integer,
-  uncertain boolean, started boolean, running boolean)
+  uncertain boolean, started boolean, running boolean, refused_reason text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,
          j.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid,
          j.started_at, j.release_id, j.fence, j.run_labels, j.next_run, j.run_count,
-         EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest
+         j.refused_run IS DISTINCT FROM j.next_run
+           AND EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest
                   AND s.run = j.next_run AND s.committed_at IS NULL),
          EXISTS (SELECT FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest),
-         j.touched_at > clock_timestamp() - interval '2 minutes'
+         j.refused_run IS DISTINCT FROM j.next_run AND j.touched_at > clock_timestamp() - interval '2 minutes',
+         CASE WHEN j.refused_run IS DISTINCT FROM j.next_run THEN NULL
+              WHEN j.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid THEN j.refused_reason
+              ELSE 'Its reason is shown to the person who started it.' END
     FROM platform.task_journals j
    WHERE j.tenant_id = north_star_internal.trusted_tenant_id()
      AND j.environment_id = north_star_internal.trusted_environment_id()

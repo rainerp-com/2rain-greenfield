@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "packet": "BATCH-249F",
+  "entries": [
+    {
+      "name": "b249f-second-attempt-stores-none",
+      "claim": "R1 (SQL half): a second attempt at a Task step whose earlier attempt's outcome is unknown stores no attempt, so it can never be recorded refused while the earlier one may still commit (no stock posted twice).",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "      step_attempt = CASE WHEN fresh = 1 OR j.refused_run IS NOT DISTINCT FROM step_run THEN attempt END,",
+      "replacement": "      step_attempt = attempt,",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 (BATCH-249F): attempt A holds its stock posting open; Finish on a second server times out on the stock lock; A commits and dies before recording it: never refused, a new Task stays blocked, stock moves once",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only",
+          "expected": "a second attempt over an unknown one was recorded"
+        }
+      ]
+    },
+    {
+      "name": "b249f-busy-is-never-a-refusal",
+      "claim": "R1 (app half): a lock timeout, cancel, serialization failure, lost connection or a code wrapping one is never counted as a door's refusal, so a step that may still commit is never recorded refused.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "  if (uncertainFailure(failure)) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/task-refusal-certainty.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/task-refusal-certainty.test.ts",
+          "name": "a stock posting lock timeout is never a refusal",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/task-refusal-certainty.test.ts",
+          "name": "wrapped raw storage, provider, retry and busy codes are never a refusal",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/unit/task-refusal-certainty.test.ts",
+          "name": "a timeout, cancel, serialization, deadlock or connection state is never a refusal, at any depth",
+          "expected": "direct 55P03"
+        }
+      ]
+    },
+    {
+      "name": "b249f-restart-dismisses-refused-only",
+      "claim": "Question 2: the starter's restart dismisses only a journal the database holds refused at that moment; an unknown or running one is never erased by it.",
+      "file": "db/migrations/0214_task_journal.sql",
+      "original": "  IF refused_only IS TRUE AND j.refused_run IS DISTINCT FROM j.next_run THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tasks-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-refused.test.ts",
+          "name": "R1 and question 2 (BATCH-249F, database): a second attempt at a step whose earlier attempt is unknown stores no attempt and can never be recorded refused; the restart dismisses refused journals only",
+          "expected": "a restart dismissed an unknown journal"
+        }
+      ]
+    }
+  ]
+}

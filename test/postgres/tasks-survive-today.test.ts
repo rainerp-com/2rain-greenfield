@@ -626,6 +626,7 @@ test(
           table: string,
           event: 'INSERT' | 'UPDATE',
           when: string,
+          endHeldStatement = true,
         ) => {
           await fixture.pool.query(`
             CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
@@ -670,6 +671,17 @@ test(
             await B.kill();
             const lost = await confirming;
             assert.equal(lost.status, 0, 'the killed process answered');
+            // BATCH-249D: a journal boundary is one statement sent outside a
+            // transaction of its own; a statement the database already holds
+            // would still commit after its process died. The held statement's
+            // backend is ended too, so the cut lands exactly where it says:
+            // before the journal recorded it (an explicit transaction rolled
+            // back on the dead connection the same way before).
+            if (endHeldStatement)
+              await holder.query(
+                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                  WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND pid <> pg_backend_pid()`,
+              );
             return { token: opened.token, cookie };
           } finally {
             await holder.query('SELECT pg_advisory_unlock(774411)');
@@ -884,13 +896,65 @@ test(
         await t.test(
           'e. the sweep erases a journal no step of which started, and never a half-done Task',
           async () => {
-            const unstarted = await draft('1');
+            // BATCH-249D: the opening and the first step's input are one
+            // statement; cut before it committed, nothing is left.
+            const cut = await draft('1');
             await killDuring(
-              unstarted,
+              cut,
               'platform.task_journal_steps',
               'INSERT',
               'NEW.run = 0',
             );
+            assert.equal(
+              await journalOf(cut),
+              undefined,
+              'a cut opening left a journal',
+            );
+            // A journal no step of which started (written before BATCH-249D,
+            // or by any later caller of the open function), made directly.
+            const unstarted = await draft('1');
+            {
+              const client = await fixture.pool.connect();
+              try {
+                // The person and release of this fixture's last confirmed write.
+                const seen = (
+                  await client.query<{
+                    tenant_id: string;
+                    environment_id: string;
+                    principal_id: string;
+                    release_id: string;
+                  }>(
+                    `SELECT tenant_id, environment_id, principal_id, release_id::text
+                       FROM platform.semantic_operation_receipts ORDER BY recorded_at DESC LIMIT 1`,
+                  )
+                ).rows[0];
+                assert.ok(seen, 'no receipt to take the identity from');
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE north_star_runtime');
+                await client.query(
+                  `SELECT set_config('north_star.tenant_id', $1, true),
+                          set_config('north_star.environment_id', $2, true),
+                          set_config('north_star.principal_id', $3, true)`,
+                  [seen.tenant_id, seen.environment_id, seen.principal_id],
+                );
+                await client.query(
+                  `SELECT platform.task_journal_open($1, NULL, NULL, $2, 0, 'unstarted', $3, $4, 'Counter sale',
+                     '["one","two"]'::jsonb, '{"keys":[]}'::jsonb)`,
+                  [
+                    `${randomUUID()}${randomUUID()}`,
+                    seen.release_id,
+                    action,
+                    unstarted,
+                  ],
+                );
+                await client.query('COMMIT');
+              } catch (error) {
+                await client.query('ROLLBACK').catch(() => undefined);
+                throw error;
+              } finally {
+                client.release();
+              }
+            }
             const half = await draft('1');
             const stock = await onHand();
             // Its first write committed; the journal never recorded it.
@@ -1406,8 +1470,11 @@ test(
               LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
               BEGIN PERFORM pg_advisory_xact_lock_shared(774414); RETURN NEW; END $$;
               GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
-              CREATE TRIGGER tasks_survive_hold BEFORE INSERT ON platform.task_journal_steps
+              CREATE TRIGGER tasks_survive_hold BEFORE UPDATE ON platform.task_journal_steps
                 FOR EACH ROW WHEN (NEW.run = 0) EXECUTE FUNCTION public.tasks_survive_hold();`);
+            // BATCH-249D: the opening and the first step's input commit in one
+            // statement; the measurement waits at the next boundary, where
+            // the first run is recorded done.
             const holder = await fixture.pool.connect();
             let confirming: Promise<{ status: number; html: string }>;
             let measured: { frame: number; runs: number } | undefined;
@@ -1553,9 +1620,15 @@ test(
                   !`${error.detail ?? ''}`.includes(marker),
               );
               await assert.rejects(
+                // BATCH-249E: the step write names its attempt (a fifth
+                // argument), so a refusal is recorded only by that attempt.
                 inContext(
-                  'SELECT platform.task_journal_step($1,NULL,0,$2::jsonb)',
-                  ['u'.repeat(43), JSON.stringify({ typed: marker })],
+                  'SELECT platform.task_journal_step($1,NULL,0,$2::jsonb,$3::uuid)',
+                  [
+                    'u'.repeat(43),
+                    JSON.stringify({ typed: marker }),
+                    '00000000-0000-4000-8000-000000000249',
+                  ],
                 ),
                 (error: Error) => error.message === 'taskJournal.refused',
               );
@@ -1593,6 +1666,242 @@ test(
                 'a typed value reached a server process output',
               );
             }
+          },
+        );
+
+        await t.test(
+          'l. BATCH-249D: a confirmed Task writes its journal in one statement per boundary (its runs plus one), and calls no other journal write',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            const opened = await open(B.baseUrl, order);
+            assert.ok(opened.token);
+            const review = await prepare(B.baseUrl, order, opened.token);
+            await fixture.pool.query(`ALTER SYSTEM SET log_statement = 'all'`);
+            await fixture.pool.query('SELECT pg_reload_conf()');
+            // Every backend takes the reloaded setting before its next command.
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            const marker = `BATCH-249D-${String(Date.now())}`;
+            await fixture.pool.query(`SELECT '${marker}-from'`);
+            let done: { status: number; html: string };
+            try {
+              done = await post(B.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+            } finally {
+              await fixture.pool.query(`SELECT '${marker}-to'`);
+              await fixture.pool.query('ALTER SYSTEM RESET log_statement');
+              await fixture.pool.query('SELECT pg_reload_conf()');
+            }
+            assert.match(done.html, /: done/u, said(done.html));
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            const logs = await execFileAsync(
+              'docker',
+              ['logs', fixture.containerName],
+              { maxBuffer: 1 << 28 },
+            );
+            const log = `${logs.stdout}${logs.stderr}`;
+            const window = log.slice(
+              log.indexOf(`${marker}-from`),
+              log.indexOf(`${marker}-to`),
+            );
+            assert.ok(window.length > 0, 'the window was not logged');
+            const count = (pattern: RegExp) =>
+              (window.match(pattern) ?? []).length;
+            // One door write per run, each under its own request key.
+            const runs = count(
+              /INSERT INTO platform\.semantic_operation_receipts/gu,
+            );
+            const boundaries = count(/SELECT platform\.task_journal_write\(/gu);
+            t.diagnostic(
+              `a counter sale of ${String(runs)} runs wrote its journal in ${String(boundaries)} statements`,
+            );
+            assert.ok(runs > 1, 'the Task ran fewer than two receipted runs');
+            assert.equal(
+              boundaries,
+              runs + 1,
+              'journal statements are not one per boundary',
+            );
+            assert.equal(
+              count(
+                /SELECT platform\.task_journal_(?:open|step|done|close)\(/gu,
+              ),
+              0,
+              'a separate journal write was sent',
+            );
+          },
+        );
+
+        await t.test(
+          'k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            // Held inside the statement that records run 1 done with run 2's
+            // input; the process is killed and the statement let go.
+            const { cookie } = await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 1 AND OLD.committed_at IS NULL',
+              false,
+            );
+            const journal = await journalOf(order);
+            assert.ok(journal, 'no journal after the kill');
+            const committed = journal.next_run === 2 && journal.steps === 3;
+            const rolledBack = journal.next_run === 1 && journal.steps === 2;
+            assert.ok(
+              committed || rolledBack,
+              `the journal is neither before nor after the boundary: next ${String(journal.next_run)}, steps ${String(journal.steps)}`,
+            );
+            await finishFromRecord(order, cookie);
+            assert.deepEqual(
+              await books(order),
+              sold('1'),
+              'the books do not hold exactly one sale',
+            );
+            assert.equal(await onHand(), stock - units('1'));
+            assert.equal(await journalOf(order), undefined);
+            t.diagnostic(
+              `the held boundary ${committed ? 'committed after its process died' : 'rolled back with its process'}: finished, one sale`,
+            );
+          },
+        );
+
+        await t.test(
+          'm. BATCH-249G (F4): the statement that finishes a Task fails after every step committed: the page says it is done, with its receipt, never "moved on"; Finish on the record page closes it, nothing twice',
+          async () => {
+            const order = await draft('1');
+            const stock = await onHand();
+            const opened = await open(B.baseUrl, order);
+            assert.ok(opened.token, said(opened.started.html));
+            const review = await prepare(B.baseUrl, order, opened.token);
+            const cookie = taskCookie(review);
+            // The finishing statement erases the journal: refuse that erase.
+            await fixture.pool.query(`
+              CREATE FUNCTION public.tasks_survive_refuse_finish() RETURNS trigger
+              LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+              BEGIN RAISE EXCEPTION 'tasks_survive: finish refused'; END $$;
+              CREATE TRIGGER tasks_survive_refuse_finish BEFORE DELETE ON platform.task_journals
+                FOR EACH ROW EXECUTE FUNCTION public.tasks_survive_refuse_finish();`);
+            let done: { status: number; html: string };
+            try {
+              done = await post(B.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+            } finally {
+              await fixture.pool.query(`
+                DROP TRIGGER tasks_survive_refuse_finish ON platform.task_journals;
+                DROP FUNCTION public.tasks_survive_refuse_finish();`);
+            }
+            t.diagnostic(`the page: "${said(done.html)}"`);
+            assert.match(
+              done.html,
+              /Counter sale: take payment: done/u,
+              `a Task whose last journal write failed was not shown done: ${said(done.html)}`,
+            );
+            assert.doesNotMatch(done.html, /moved on/u);
+            assert.match(done.html, /data-task-journal-left/u);
+            // Checked by its receipts: every step committed once.
+            assert.match(done.html, /<pre>[^<]*idempotencyKey|<pre>\{/u);
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            // What is left is cleared from the record page, nothing redone.
+            const left = await journalOf(order);
+            assert.ok(left, 'no journal was left to clear');
+            assert.equal(left.next_run, left.run_count - 1);
+            await fixture.pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+              [order],
+            );
+            await finishFromRecord(order, cookie);
+            assert.deepEqual(await books(order), sold('1'));
+            assert.equal(await onHand(), stock - units('1'));
+            assert.equal(await journalOf(order), undefined);
+          },
+        );
+
+        await t.test(
+          'n. BATCH-249G (F2): a Task a later design cut to one step leaves its unfinished journal on a record page whose actions are all one step: the box is shown and Dismiss clears it; until then a new Task there is refused',
+          async () => {
+            const order = await draft('1');
+            const { cookie } = await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 3 AND OLD.committed_at IS NULL',
+            );
+            assert.ok(await journalOf(order), 'no unfinished journal');
+            // The design changed (a later release): the Task is now a
+            // one-step action of a page with no multi-step action.
+            const cut = `${ns}:action.party_set_defaults`;
+            const partyId = await party('F2 Cut Task');
+            await fixture.pool.query(
+              `UPDATE platform.task_journals
+                  SET surface_id = $2, action_id = $3, record_id = $4,
+                      touched_at = touched_at - interval '3 minutes'
+                WHERE record_id = $1`,
+              [order, `${ns}:surface.party_detail`, cut, partyId],
+            );
+            const page = await get(B.baseUrl, partyPath(partyId), cookie);
+            assert.equal(page.status, 200);
+            assert.match(
+              page.html,
+              /Unfinished task/u,
+              'the record page hid the unfinished journal',
+            );
+            assert.match(page.html, dismissButton);
+            const blocked = await post(
+              B.baseUrl,
+              partyPath(partyId),
+              { compositionAction: cut },
+              cookie,
+            );
+            assert.match(said(blocked.html), /did not finish/u);
+            const review = await post(
+              B.baseUrl,
+              form(page.html, `Dismiss ${label}`).action,
+              {
+                ...form(page.html, `Dismiss ${label}`).fields,
+                taskStage: 'dismiss',
+              },
+              cookie,
+            );
+            const confirmed = await post(
+              B.baseUrl,
+              form(review.html, 'Dismiss task').action,
+              {
+                ...form(review.html, 'Dismiss task').fields,
+                taskStage: 'dismissConfirm',
+              },
+              cookie,
+            );
+            assert.match(said(confirmed.html), /was dismissed/u);
+            assert.equal(
+              (
+                await fixture.pool.query(
+                  'SELECT 1 FROM platform.task_journals WHERE record_id = $1',
+                  [partyId],
+                )
+              ).rows.length,
+              0,
+            );
+            const after = await get(B.baseUrl, partyPath(partyId), cookie);
+            assert.doesNotMatch(after.html, /Unfinished task/u);
+            const started = await post(
+              B.baseUrl,
+              partyPath(partyId),
+              { compositionAction: cut },
+              cookie,
+            );
+            assert.doesNotMatch(said(started.html), /did not finish/u);
           },
         );
       } finally {

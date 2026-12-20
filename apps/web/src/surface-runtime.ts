@@ -75,6 +75,7 @@ import {
 import {
   compositionRelationTargets,
   loadSurfaceComposition,
+  readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
@@ -830,6 +831,16 @@ async function renderSurfaceRuntimeWithDataInContext(
     return render();
   };
   const selection = selectSurface(view, requestUrl);
+  // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
+  if (!('statusCode' in selection))
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   if ('statusCode' in selection) {
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -3221,6 +3232,16 @@ export async function submitSurfaceRuntimeIntent(
     ),
   );
 }
+/** Task stages whose request writes (BATCH-249D). */
+const TASK_WRITING_STAGES: ReadonlySet<string> = new Set([
+  'apply',
+  'confirm',
+  'dismissConfirm',
+  'finish',
+  'requestApproval',
+  'retry',
+]);
+
 async function submitSurfaceRuntimeIntentInContext(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
@@ -3234,6 +3255,21 @@ async function submitSurfaceRuntimeIntentInContext(
   if ('statusCode' in selection) return selection;
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+  // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
+  // record's unfinished Tasks first in its snapshot. A step that writes
+  // reads them after its writes, in the page it draws then.
+  if (
+    submission.compositionAction &&
+    !TASK_WRITING_STAGES.has(submission.taskStage ?? '')
+  )
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   const popup = selection.selected.popupActions?.find(
     (p) => p.task && p.revision.actionId === submission.compositionAction,
   );
