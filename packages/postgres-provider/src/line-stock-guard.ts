@@ -475,3 +475,149 @@ export async function requireNothingWaiting(
     );
   }
 }
+
+/** One decided move that a waiting slip could hold back (no database read). */
+export interface CustomerDecisionCandidate {
+  readonly label: string;
+  readonly choice: 'approve' | 'decline';
+  readonly take: string;
+  readonly binding: LineStockBinding;
+  /** The step the move leaves, and the record's state field. */
+  readonly fromStateId: string;
+  readonly stateFieldId: string;
+}
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review M2): which decided moves of this record
+ * type's customer links the release lists as leaving the take steps, read
+ * from the release alone. Nearly every record page has none, and then no
+ * role switch and no read happen.
+ */
+export function customerDecisionCandidates(
+  catalog: unknown,
+  links: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly purpose: {
+      readonly kind: string;
+      readonly approveOperationId?: string;
+      readonly declineOperationId?: string;
+    };
+  }[],
+  entityId: string,
+): readonly CustomerDecisionCandidate[] {
+  const decide = links.filter(
+    (l) => l.entityId === entityId && l.purpose.kind === 'decide',
+  );
+  if (!decide.length) return [];
+  const bindings = frozenLineStockBindings(catalog).filter(
+    ({ binding }) => binding.host.entity === entityId,
+  );
+  if (!bindings.length) return [];
+  const operations =
+    record(catalog) && Array.isArray(catalog.operations)
+      ? catalog.operations.filter(record)
+      : [];
+  const candidates: CustomerDecisionCandidate[] = [];
+  for (const link of decide)
+    for (const [choice, operationId] of [
+      ['approve', link.purpose.approveOperationId],
+      ['decline', link.purpose.declineOperationId],
+    ] as const) {
+      if (operationId === undefined) continue;
+      const effect = operations.find((o) => o.operationId === operationId)
+        ?.effect as Row | undefined;
+      // A move whose step cannot be read is never noticed: the door's own
+      // refusal stays strict either way.
+      if (
+        effect?.kind !== 'transitionStateEffect' ||
+        typeof effect.fromStateId !== 'string' ||
+        typeof effect.stateFieldId !== 'string'
+      )
+        continue;
+      for (const { operationId: take, binding } of bindings)
+        if (binding.host.takeIn?.leaveMoves.includes(operationId) ?? false)
+          candidates.push({
+            label: link.label,
+            choice,
+            take,
+            binding,
+            fromStateId: effect.fromStateId,
+            stateFieldId: effect.stateFieldId,
+          });
+    }
+  return candidates;
+}
+
+/**
+ * HOLD-EDIT-1 (orchestrator ruling 3b): what staff read on the record when a
+ * customer's decision on a link is refused because a slip waits. The door
+ * (platform.contact_decide, migration 0203) refuses a move out of the take
+ * steps while a slip or return of the record is Ready, as a staff press is
+ * refused, and records only "Access refused"; this is the plain reason, for
+ * each decided move the release lists as leaving the take steps while one
+ * waits. BATCH-249A (review M1): only while the record stands at the step
+ * the move leaves, so a record the customer already decided on (or one at
+ * a step the move does not start from) reads no notice. Read without a
+ * write; `candidates` come from `customerDecisionCandidates`.
+ */
+export async function customerDecisionsHeldBySlip(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  candidates: readonly CustomerDecisionCandidate[],
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<readonly string[]> {
+  const notices: string[] = [];
+  if (!candidates.length) return notices;
+  const storage = new LineStockStorage(target);
+  const host = storage.entity(entityId);
+  const stateColumn = (fieldId: string) => {
+    const derived = host.derivedStateFields.find((d) => d.fieldId === fieldId);
+    return derived
+      ? quote(derived.physicalName)
+      : storage.column(host, fieldId);
+  };
+  const fields = [...new Set(candidates.map((c) => c.stateFieldId))];
+  const stored = await client.query<Record<string, string | null>>(
+    `SELECT ${fields.map((f, i) => `${stateColumn(f)}::text AS s${String(i)}`).join(', ')}
+       FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = $1
+        AND ${storage.company(host)} = $2::uuid`,
+    [recordId, company],
+  );
+  const row = stored.rows[0];
+  if (!row) return notices;
+  const stateOf = (fieldId: string) =>
+    row[`s${String(fields.indexOf(fieldId))}`];
+  for (const c of candidates) {
+    if (stateOf(c.stateFieldId) !== c.fromStateId) continue;
+    const waiting = await waitingSlipNames(
+      client,
+      storage,
+      lineStockMachines(catalog, c.take, c.binding),
+      c.binding,
+      recordId,
+      company,
+    );
+    if (waiting.length)
+      notices.push(
+        customerDecisionHeldBySlip(
+          c.label,
+          c.choice,
+          c.binding.noun,
+          waiting[0]!,
+        ),
+      );
+  }
+  return notices;
+}
+export const customerDecisionHeldBySlip = (
+  link: string,
+  choice: 'approve' | 'decline',
+  noun: string,
+  slip: string,
+) =>
+  `${link}: the customer cannot ${choice} while ${noun} slip ${slip} is waiting, and a customer who tries is refused. Take or discard the slip, then the customer can decide.`;

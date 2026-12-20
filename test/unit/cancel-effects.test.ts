@@ -699,6 +699,90 @@ test("ruling 6: marking a move is refused in the form draft and in apply while a
   assert.ok(JSON.stringify(result).includes(sentence));
 });
 
+/** Visit with Drop unmarked and Equipment limited to Contract and `extra`. */
+function limitedVisit(extra: string, voided = false): Row {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const unmarked = structuredClone(cancellingLifecycle) as unknown as Row;
+  for (const t of unmarked.transitions as Row[]) delete t.cancels;
+  let authored = applied(base, [
+    ...bookingRuleChain(base),
+    unmarked as unknown as CustomizationPatch,
+  ]);
+  if (voided)
+    authored = (
+      applyOne(authored, {
+        kind: 'extendLifecycle',
+        entity: VISIT,
+        states: [{ label: 'Voided' }],
+        transitions: [],
+      }) as { authored: Row }
+    ).authored;
+  return (
+    applyCustomizationPatches(
+      authored,
+      draftBookingStates(bookingStatesTargets(authored), {
+        kind: 'limitBookingStates',
+        bookingStates: {
+          action: 'limit',
+          slotId: SLOT,
+          states: ['Contract', extra],
+        },
+      }),
+    ) as { authored: Row }
+  ).authored;
+}
+
+test('BATCH-249A I3: marking a move as cancelling with a stock answer in the same change still meets the booking limit', () => {
+  const authored = limitedVisit('Dropped');
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Dropped',
+  );
+  const result = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [],
+    meanings: [{ action: 'Drop', cancels: true }],
+    stock: {
+      lines: `${NS}:relation.custom_visit_lines`,
+      moves: [{ action: 'Drop', does: 'releases' }],
+    },
+  });
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
+});
+
+test('BATCH-249A I4: a new cancelling action into a state a booking limit names is refused at apply', () => {
+  const authored = limitedVisit('Voided', true);
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Voided',
+  );
+  const result = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [
+      { label: 'Void', from: 'Contract', to: 'Voided', cancels: true },
+    ],
+  });
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
+  // The same action unmarked is applied: the refusal is the booking check.
+  const plain = applyOne(authored, {
+    kind: 'extendLifecycle',
+    entity: VISIT,
+    states: [],
+    transitions: [{ label: 'Void', from: 'Contract', to: 'Voided' }],
+  });
+  assert.notEqual(plain.status, 'refused', JSON.stringify(plain));
+});
+
 // ---- Review B2 / ruling 5: the sentence reaches the page ----
 
 test('review B2: the page shows the open-booking sentence, escaped, with the code as reference', async () => {

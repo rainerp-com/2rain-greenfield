@@ -214,6 +214,10 @@ const declareLifecycle = z.strictObject({
     .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
 });
 
+/** HOLD-EDIT-1: what one move does to the stock a record holds. */
+export const LINE_STOCK_MOVE_ROLES = ['holds', 'releases', 'leaves'] as const;
+export type LineStockMoveRole = (typeof LINE_STOCK_MOVE_ROLES)[number];
+
 /**
  * LINE-ROWS-1 (G6; owner ruling 2026-11-28): a declared lifecycle grows
  * add-only after publish. New states append after the existing ones and new
@@ -255,16 +259,55 @@ const extendLifecycle = z
       .min(1)
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
       .optional(),
+    /**
+     * HOLD-EDIT-1: change how the record's existing "Lines take stock"
+     * setting (`lines`, the lines table's parent relation) takes and holds
+     * stock, move by move: each named action (an existing one or one this
+     * change adds, by label) now holds, releases or leaves the stock as it
+     * is. `takeIn` replaces the steps where Take works (state labels);
+     * `beforeApproval` replaces the take steps and hold moves allowed before
+     * the approval (labels). Whatever is not named keeps what it does now.
+     */
+    stock: z
+      .strictObject({
+        lines: canonicalId,
+        moves: z
+          .array(
+            z.strictObject({
+              action: label,
+              does: z.enum(LINE_STOCK_MOVE_ROLES),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+          .optional(),
+        takeIn: z.array(label).min(1).max(MAXIMUM_LIFECYCLE_STATES).optional(),
+        beforeApproval: z
+          .strictObject({
+            take: z.array(label).max(MAXIMUM_LIFECYCLE_STATES).optional(),
+            hold: z.array(label).max(MAXIMUM_LIFECYCLE_TRANSITIONS).optional(),
+          })
+          .optional(),
+      })
+      .refine(
+        (value) =>
+          value.moves !== undefined ||
+          value.takeIn !== undefined ||
+          value.beforeApproval !== undefined,
+        { message: 'a stock change names moves, take steps or both' },
+      )
+      .optional(),
   })
   .refine(
     (value) =>
       value.states.length +
         value.transitions.length +
-        (value.meanings?.length ?? 0) >
+        (value.meanings?.length ?? 0) +
+        (value.stock ? 1 : 0) >
       0,
     {
       message:
-        'an extension adds at least one state or action, or says what an action means',
+        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
     },
   );
 

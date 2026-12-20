@@ -64,8 +64,8 @@ export const MOVE_KIND_SENTENCES = Object.freeze({
     `${lines} is a lines table. A line's own move does not change what its record holds, so it cannot be marked as cancelling the record yet; mark the record's own move instead.`,
   /**
    * Review M3: marking `move` releases there, and the way back then reaches
-   * a take step unheld. Naming a later move as a hold move would fix it, but
-   * the moves an existing hold names cannot be changed yet.
+   * a take step unheld. HOLD-EDIT-1: naming a later move as a hold move in
+   * the same change fixes it (`extendLifecycle.stock`).
    */
   cannotMarkYet: (
     move: string,
@@ -73,7 +73,7 @@ export const MOVE_KIND_SENTENCES = Object.freeze({
     way: readonly string[],
     after: readonly string[],
   ) =>
-    `Marking ${move} as cancelling makes it release the held stock, and then the way ${way.join(' → ')} reaches ${step}, where Take works, with nothing held. ${after.length ? `${after.join(' or ')} would have to hold stock for that` : 'A move after it would have to hold stock for that'}, and the moves an existing hold names cannot be changed yet, so ${move} cannot be marked as cancelling for now; leave it unmarked.`,
+    `Marking ${move} as cancelling makes it release the held stock, and then the way ${way.join(' → ')} reaches ${step}, where Take works, with nothing held. ${after.length ? `${after.join(' or ')} would have to hold stock for that` : 'A move after it would have to hold stock for that'}: say so in the same change (what each move does to held stock), or leave ${move} unmarked.`,
   /**
    * CANCEL-EFFECTS-1 (ruling 6): a role's state limit already names a state
    * only cancelling moves would reach; a booking there would belong to a
@@ -150,6 +150,15 @@ export function derivedHold(
     ...(declineMoves.length && { declineMoves }),
   };
 }
+
+const DERIVED_HOLD_KEYS = new Set([
+  'placeMoves',
+  'releaseMoves',
+  'holdingStates',
+  'waitingStates',
+  'approvedMoves',
+  'declineMoves',
+]);
 
 /**
  * After the meanings of `entityId`'s moves changed: every stock hold of the
@@ -236,13 +245,14 @@ export function rederiveHoldsForMeanings(
         ),
         unheld.moves.map(label),
       );
-    host.hold = derivedHold(
-      machine,
-      operations,
-      placeMoves,
-      releaseMoves,
-      takeStates,
-    );
+    // HOLD-EDIT-1: every attribute of the hold that is not derived here is
+    // kept (another setting may have added it).
+    host.hold = {
+      ...Object.fromEntries(
+        Object.entries(hold).filter(([key]) => !DERIVED_HOLD_KEYS.has(key)),
+      ),
+      ...derivedHold(machine, operations, placeMoves, releaseMoves, takeStates),
+    };
   }
   return null;
 }

@@ -1931,7 +1931,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             recordId: record.recordId,
             companyId: company,
           };
-          const access = await gateways.documents
+          const access: ContactRecordAccess = await gateways.documents
             .contactAccess(view, target)
             .catch((error: unknown) => {
               if (
@@ -1962,6 +1962,9 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             contactCommands: actions.join(' '),
             contactEvents: access.events,
+            ...(access.notices?.length && {
+              contactNotices: access.notices,
+            }),
           };
         }
         let signaturesSection = '';

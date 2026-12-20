@@ -333,8 +333,12 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   const hold = holdOf(after);
   assert.ok((hold.releaseMoves as string[]).includes(move('withdraw')));
   assert.deepEqual(hold.declineMoves, [move('start')]);
+  // HOLD-EDIT-1 review H2: the change also remembers where records may
+  // stand that a record of the new rule never reaches (one whose hold a
+  // declined Withdraw released before it cancelled, at Requested).
+  const { inFlight, ...derived } = hold;
   assert.deepEqual(
-    hold,
+    derived,
     holdOf(applied([...lifecycle(true), stock()])),
     'the same hold as when Withdraw was ticked from the start',
   );
@@ -362,6 +366,23 @@ test('an existing move gains the kind through an ordinary change, and the hold i
   assert.equal(Object.hasOwn(transitionOf(back, 'Withdraw'), 'meaning'), false);
   assert.ok((holdOf(back).releaseMoves as string[]).includes(move('withdraw')));
   clean(back);
+  // The remembered steps (asserted last, so the checks above keep their order).
+  assert.deepEqual(inFlight, {
+    held: [
+      state('done'),
+      state('open'),
+      PARTS_USED,
+      state('requested'),
+      state('withdrawn'),
+    ],
+    unheld: [
+      state('cancelled'),
+      state('invoiced'),
+      state('open'),
+      state('withdrawn'),
+    ],
+    declined: [state('requested')],
+  });
 });
 
 test('the kind change refuses what the hold rules refuse, in plain words', () => {
@@ -391,7 +412,7 @@ test('the kind change refuses what the hold rules refuse, in plain words', () =>
   // Marking Pause as cancelling releases there; Resume then reaches Parts
   // used holding nothing, and nothing has been changed.
   // Review M3: a sentence of its own, naming the move that would have to
-  // hold and saying that an existing hold cannot be changed yet.
+  // hold (HOLD-EDIT-1: and that the same change can say so).
   assert.equal(
     refusal([meaning('Pause', true)], a),
     MOVE_KIND_SENTENCES.cannotMarkYet(
@@ -408,7 +429,9 @@ test('the kind change refuses what the hold rules refuse, in plain words', () =>
       ['Parts used', 'Pause', 'Resume'],
       ['Resume'],
     ),
-    /Resume would have to hold stock for that, and the moves an existing hold names cannot be changed yet, so Pause cannot be marked as cancelling for now; leave it unmarked\./u,
+    // HOLD-EDIT-1: the advice is now one the owner can follow in the same
+    // change (what each move does to held stock).
+    /Resume would have to hold stock for that: say so in the same change \(what each move does to held stock\), or leave Pause unmarked\./u,
   );
   assert.doesNotMatch(
     String(refusal([meaning('Pause', true)], a)),
