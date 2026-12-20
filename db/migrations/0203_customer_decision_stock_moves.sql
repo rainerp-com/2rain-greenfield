@@ -93,9 +93,7 @@ DECLARE binding jsonb; doc jsonb; host text; spec jsonb; relation_column text; s
       EXECUTE format('SELECT EXISTS(SELECT FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND %I::text=$4::text AND %I::text=$5)',
         spec->>'physicalTableName',spec #>> '{legalEntity,column}',relation_column,state_column)
         INTO waits USING t,e,company,record,doc #>> '{state,from}';
-      IF waits THEN RETURN true; END IF;
-    END LOOP;
-  END LOOP;
+      IF waits THEN RETURN true; END IF; END LOOP; END LOOP;
   RETURN false; END $$;
 REVOKE ALL ON FUNCTION platform.contact_decision_slip_waits(uuid,uuid,jsonb,jsonb,text,text,uuid,uuid) FROM PUBLIC;
 

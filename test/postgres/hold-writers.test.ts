@@ -210,6 +210,24 @@ const before = [
   },
 ];
 
+/**
+ * The changes above in two change sets (at most 16 changes each), applied in
+ * the same order: one publish each instead of one per change. The world
+ * took 1000 s to build with fourteen publishes; its cases take seconds.
+ */
+const shippedTogether = (changes: readonly unknown[]) => {
+  const flat = changes.flatMap((c) =>
+    (c as { kind: string }).kind === 'changeSet'
+      ? (c as { patches: unknown[] }).patches
+      : [c],
+  );
+  const half = Math.ceil(flat.length / 2);
+  return [
+    { kind: 'changeSet', patches: flat.slice(0, half) },
+    { kind: 'changeSet', patches: flat.slice(half) },
+  ];
+};
+
 test(
   'HOLD-WRITERS-1: the decision door, a hold move with values, a line move and a linked move each meet the stock hold',
   { timeout: 1_800_000 },
@@ -222,7 +240,7 @@ test(
           pool,
           'hold-writers',
           {
-            before,
+            before: shippedTogether(before),
             hold: {
               on: [move('parts_used'), move('quick_parts')],
               releaseOn: [move('cancel'), move('invoice'), move('reopen')],
@@ -402,6 +420,32 @@ test(
                 await waits(waiting.recordId, move('invoice')),
                 false,
               );
+            },
+          );
+
+          await step(
+            'H1 (review, lower): the door’s re-read refuses a decision on a record type with a calculation reading its step',
+            async () => {
+              const edge = async (fieldId: string) =>
+                Number(
+                  (
+                    await pool.query<{ n: string }>(
+                      `SELECT count(*) AS n FROM platform.active_release_pointers p,
+                              platform.contact_decision_edge(
+                                jsonb_set(platform.document_app(p.tenant_id, p.environment_id), '{logicBlocks}',
+                                  jsonb_build_array(jsonb_build_object('uses', jsonb_build_array(jsonb_build_object(
+                                    'entityId', $1::text, 'inputs', jsonb_build_array(jsonb_build_object('port', 'step', 'fieldId', $3::text))))))),
+                                $1, $2)`,
+                      [ent('repair_order'), move('done'), fieldId],
+                    )
+                  ).rows[0]?.n,
+                );
+              assert.equal(
+                await edge(STATE),
+                0,
+                'a customer decision would skip a calculation that reads the step',
+              );
+              assert.equal(await edge(UNITS), 1);
             },
           );
 
