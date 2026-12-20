@@ -32,11 +32,13 @@ Branch `packet/STORAGE-RETIRE-2` (from STORAGE-RETIRE-1 `dbb09d3b3`; merged BATC
 
 ## Cost (claim 6; sandbox PostgreSQL 16, real first-party application)
 
-COST_LINES
+Lock-held `prepare` (warm / cold) and live check, ms, with 0, 10 and 100 abandoned changes: 358 / 358, 235; 533 / 1416, 402; 1198 / 7371, 1759. Cold is the first prepare on an empty retired-plan cache, as after every restart. A concurrent prepare or go-live waits about 0.25 s for the storage lock, so it is refused `MIGRATION_LOCK_TIMEOUT` ("send the change again") while a warm 1.2 s or a cold 7.4 s prepare holds it at 100. The first round measured 8.7 s per prepare at 100 with no cache. Cache: 102 plans held at 100 (bound 512). PostgreSQL stops at 1600 columns per table, dropped ones included; nobody is told yet (follow-up 3).
 
 ## Gates (sandbox PostgreSQL 16, Node 22.23.5; 22.22.2 not installed; no digest test touched)
 
-GATE_LINES
+- typecheck (tsc, 5120 MB) exit 0; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK (4545 entries, 400 manifests).
+- PostgreSQL, each file run whole on this tree: `module-storage-revise-after-refusal` 8/8, `staff-revise-after-lapse` and the race (one file then, 2/2; split afterwards for shard budgets, 210 s and 198 s measured), `module-storage-retired-generation` 4/4, `module-storage-transition` 25/25 (the schema snapshot test passes with the regenerated snapshot), `staff-storage-refusal` 2/2, `staff-review-requests` 1/1, `staff-field-preview` 5/5, `docgen-bill` 20/20, `module-storage-retired-cost-first-party` 1/1. Unit: `retired-plan-cache` 2/2, staff sentence suites 21/21.
+- Controls reproduced red and restored: `STORAGE-RETIRE-2` 13/13 (5 from the first round, three of them re-pointed or made exact; 8 new), `STORAGE-RETIRE-1` 4/4, `BUILDER-PENDING-1#builder-pending-interrupted` 1/1. X5_LINE
 
 ## Not verified
 
@@ -53,6 +55,8 @@ Full CI. The release replay snapshot (`fresh-tenant-full-replay`) was not regene
 
 `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-revise-after-lapse.test.ts` (about 8 min): a choice field's review lapses, the author sends other options and it goes live; the same after a withdrawal; an approval and a lapse never both win. `test/postgres/module-storage-revise-after-refusal.test.ts` (about 30 s) covers the materializer cases, including two companies.
 
+Record-claim base: the merge of BATCH-248B and BATCH-247 into this branch (`ffbd880d`); the first round's paths are in its own claim at `1ab38252`.
+
 ```record-claim
-RECORD_CLAIM
+{"schemaVersion":"northstar.record-claim/v1","packet":"STORAGE-RETIRE-2","base":"ffbd880d5c1fd68ffb10661f221a1a5579cbe312","head":"ebc11cf7ede62c03e37b33bb2069523569e82b8f","changedPaths":["db/migrations/0204_storage_ever_active_releases.sql","db/migrations/0210_storage_ever_active_releases.sql","db/schema.snapshot.json","docs/decisions/ADR-0011-compiled-module-storage-transitions.md","docs/execution/packets/STORAGE-RETIRE-2.md","package.json","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/module-storage-materializer.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BUILDER-PENDING-1.expected-red.json","test/evidence/STORAGE-RETIRE-2.expected-red.json","test/helpers/module-storage-gateway-write.ts","test/helpers/module-storage-retire-harness.ts","test/helpers/reachability-producers.ts","test/postgres/docgen-bill.test.ts","test/postgres/module-storage-retired-cost-first-party.test.ts","test/postgres/module-storage-revise-after-refusal.test.ts","test/postgres/staff-review-lapse-race.test.ts","test/postgres/staff-revise-after-lapse.test.ts","test/unit/retired-plan-cache.test.ts"],"symbols":[]}
 ```
