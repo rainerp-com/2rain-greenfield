@@ -23,10 +23,10 @@ Critical: stock and money Tasks; `0214_task_journal.sql` edited in place (batch-
 
 ## Proofs (sandbox PostgreSQL 16, Node 22.23.5; Chromium 1243 under the pinned 1228 path)
 - `tasks-refused` 9/9 (8 subtests + parent). New: R1 two servers ("Finish on B after 15241 ms", unknown, blocked, stock -1 once); R3 cancel (server alive, unknown, blocked, stock unchanged); the database half. Ruling 3 now also checks that another reader does not see the sentence.
-- `tasks-survive-today` 15/15, `tasks-survive-staff` 8/8 (its refused Finish still reads refused after R1), `counter-sale` 1/1, `confirmation-grant-survive` 7/7, `-stock` 6/6, `-rows` 6/6, `staff-receipt-payable` 1/1, `posting-rule-step` 3/3, `booking-slot-ui-tasks` 4/4, `order-pages` 1/1, `speed-fixes` 1/1.
+- `tasks-survive-today` 15/15, `tasks-survive-staff` 8/8 (its refused Finish still reads refused after R1), `counter-sale` 1/1, `confirmation-grant-survive` 7/7, `-stock` 6/6, `-rows` 6/6, `staff-receipt-payable` 1/1, `posting-rule-step` 3/3, `booking-slot-ui-tasks` 4/4, `order-pages` 1/1, `speed-fixes` 1/1, `billing-binding-button` 5/5, `customization-validation-record-button` 2/2, `booking-slot-ui` 3/3, `-states` 6/6, `locations` 1/1, `bank-reconciliation` 30/30, `fixed-assets-product` 19/19, `ledger-intercompany-gateway` 10/10 (every PostgreSQL file that drives a Task). Runtime code as at `f155d1059`; later commits changed tests, records and the snapshot only.
 - **`page-budget` RED, also red on the base.** Head: `task: confirm: transactions 25 exceeds 21` only (statements 302/302). 249D's head `3fce0562c` alone: the same 25/21. Base `d6ab00f76`: six breaches (sales order detail statements 58/56; open 49/46 and repeats 2/0; review 47/46; confirm transactions 29/21 and statements 362/302). `page-budgets.ts` untouched. The refusal path adds statements only on a refusal.
-- Browser (`--workers=1`): operations 12/12, with `payables.spec.ts` and `receivables.spec.ts` unchanged and green; rules 7/7; inventory 12/12; customization 3/3; BROWSER_REST. Each exits 1 only because the suite's unfiltered-run reporter rejects the added `--workers` argument.
-- Unit: `task-refusal-certainty` 5/5, `task-journal-refused-missing` 2/2, `task-dismiss-edit` and `customer-credit-refund` (28 in all). Architecture: `surface-runtime-seam` 8/8. `repository-hygiene` 12/13: test 9 is a lock-wait deadline in the sandbox, as in 249E's record. `dependency-boundaries` needs Docker for its harness tests and was not run here.
+- Browser (`--workers=1`): operations 12/12, with `payables.spec.ts` and `receivables.spec.ts` unchanged and green; rules 7/7; inventory 12/12; customization 3/3; customization-fields 2/2; customization-orders 3/3; composed 28/28. Each exits 1 only because the suite's unfiltered-run reporter rejects the added `--workers` argument.
+- Unit: `task-refusal-certainty` 5/5, `task-journal-refused-missing` 2/2, `task-dismiss-edit` and `customer-credit-refund` (28 in all). Architecture: `surface-runtime-seam` 8/8. `repository-hygiene` 12/13: test 9, a lock-wait deadline, fails the same on the unchanged base `d6ab00f76` (12/13). `dependency-boundaries` needs Docker for its harness tests and was not run here.
 - Typecheck green; `eslint .` and `prettier --check .` clean. `regen-shared --check` current; `pack-postgres-shards --check` ran; `expected-red validate` OK (4682 entries, 419 manifests); `git diff --check origin/main HEAD` clean.
 
 ## Controls (each reproduced red and restored with `expected-red.mjs run`)
@@ -53,7 +53,7 @@ Critical: stock and money Tasks; `0214_task_journal.sql` edited in place (batch-
 ## Not verified
 - No CI run: no workflow was dispatched. Node 22.23.5 ran, not the 22.22.2 pin; no digest test was touched.
 - Two servers at once is proven only for the stock lock timeout. Booking refusals stay unknown, as before. The generic refusal page still prints "could not be verified" under a refusal (249E follow-up).
-- `dependency-boundaries` (its harness tests need Docker) and TASKS-SURVIVE-1's four unchanged-anchor controls were not run here. PG_REST
+- `dependency-boundaries` (its harness tests need Docker) and TASKS-SURVIVE-1's four unchanged-anchor controls were not run here.
 - Filed, one line: a terminated PostgreSQL backend crashes the ERP process (an unhandled `error` event on a checked-out pg client). It existed before this batch and announces itself.
 
 ```record-claim
