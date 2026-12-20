@@ -230,10 +230,10 @@ export function applyCustomizationPatches(
         members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
+      previous.push(effectivePatch);
       // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
       // type given by name only is born given by name only.
       keepByNameFamilies(authored);
-      previous.push(effectivePatch);
     }
   }
   applier?.[keep](

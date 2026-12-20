@@ -2208,8 +2208,9 @@ export class SemanticOperationGateway {
           readBackDefinition.permissionId === definition.permissionId
         )
           return;
+        const { permissionId: readPermission } = readBackDefinition;
         await authorizeRequired(
-          readBackDefinition.permissionId,
+          readPermission,
           Object.freeze({
             arguments: {
               ...(isRecord(request.input) &&
