@@ -164,6 +164,159 @@
           "expected": "no published role has all permissions"
         }
       ]
+    },
+    {
+      "name": "lcr1-full-role-holders-narrowed",
+      "claim": "Review H1, owner ruling 1 (wider grant): when a release that marks a record type given by name only goes live, a person who already holds a role with all permissions (a sealed version) loses what it takes out of all, in the same transaction, with an audit row; without 0208's narrowing of all roles they keep reading.",
+      "file": "db/migrations/0208_by_name_narrows_full_roles.sql",
+      "original": "          OR role.value->'applicationPermissions'='\"all\"'::jsonb),",
+      "replacement": "          OR false),",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "no audit row for the Admin holder"
+        }
+      ]
+    },
+    {
+      "name": "lcr3-unmark-author-holds",
+      "claim": "Review M3, owner ruling 3 (wider grant): a person who does not hold the permissions an unmark opens cannot author it; the draft is refused with a sentence saying so.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          if (opened.length) {",
+      "replacement": "          if (false) {",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "a person without the permission authored the unmark"
+        }
+      ]
+    },
+    {
+      "name": "lcr3-unmark-terms-author-holds",
+      "claim": "Owner ruling 3 in the signed terms (wider grant): the review of an unmark is not offered once its author no longer holds every permission it opens.",
+      "file": "db/migrations/0208_by_name_narrows_full_roles.sql",
+      "original": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all')",
+      "replacement": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all' AND false)",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "the signed terms offered an unmark whose author does not hold the permission"
+        }
+      ]
+    },
+    {
+      "name": "lcr4-mark-covers-type",
+      "claim": "Review H2/M1/M2, owner ruling 4 (wider grant): the mark covers every permission of the record type and of its lines (create, update, archive, restore, moves, lines, bookings view), so a full role keeps none of them.",
+      "file": "packages/customization/src/apply/declare-permission-by-name.ts",
+      "original": "      entities.has(target(permission.resource)),",
+      "replacement": "      permission === anchor,",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
+          "expected": "the mark left a permission of the record type held by \"all\""
+        }
+      ]
+    },
+    {
+      "name": "lcr4-unmark-covers-type",
+      "claim": "Owner ruling 4: the unmark removes the mark from the whole record type, so no permission of it is left given by name only (and nothing else changes).",
+      "file": "packages/customization/src/apply/declare-permission-by-name.ts",
+      "original": "    else delete member.byNameOnly;",
+      "replacement": "    else if (member === permission) delete member.byNameOnly;",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
+          "expected": "the unmark left a permission of the record type given by name only"
+        }
+      ]
+    },
+    {
+      "name": "lcr4-born-marked",
+      "claim": "Owner ruling 4 (wider grant): a permission minted later for a marked record type (a lines table, a move) is born given by name only.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      keepByNameFamilies(authored);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "a permission minted after the mark was born held by \"all\""
+        }
+      ]
+    },
+    {
+      "name": "lcr4-write-needs-read",
+      "claim": "Owner ruling 4 (no operation returns a marked record to someone who may not read it): an operation on an owner-built record type also requires its read-back's read permission; a role naming the update but not the view is refused.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          !isOwnerBuiltId(recordEffectEntityId) ||",
+      "replacement": "          true ||",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "an update without the view returned the record"
+        }
+      ]
+    },
+    {
+      "name": "lcr5-approvals-hide-unread-values",
+      "claim": "Review H3, owner ruling 5: the approvals list and page never carry the staged values of a record to an approver who may not read that record.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "        : { ...unchecked, valuesHidden: true as const };",
+      "replacement": "        : unchecked;",
+      "test": {
+        "files": ["test/postgres/by-name-narrows-holders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/by-name-narrows-holders.test.ts",
+          "name": "marking a record type given by name only takes it from people who already hold Admin, at go-live, on every way in",
+          "expected": "an approver who may not read the record received its staged values"
+        }
+      ]
+    },
+    {
+      "name": "lcr6-rung-unique",
+      "claim": "Review M4, owner ruling 6 (release passed that should be refused): a reader rung family refuses two entries with the same rung.",
+      "file": "packages/canonical-model/src/reader-rungs.ts",
+      "original": "    if (other !== undefined)\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/unit/declare-permission-by-name-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 6: a reader rung family refuses two entries with the same rung",
+          "expected": "Missing expected exception"
+        }
+      ]
     }
   ]
 }

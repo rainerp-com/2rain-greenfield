@@ -5,7 +5,7 @@
     {
       "name": "second-approver-replayed-patch-authored",
       "claim": "A patch an upgrade replays keeps counting as authored: its author (the owner) is never offered the upgrade (release approved that should be refused).",
-      "file": "db/migrations/0204_staff_review_requests.sql",
+      "file": "db/migrations/0208_by_name_narrows_full_roles.sql",
       "original": "      OR ((k.tenant_id,k.environment_id)=(u.tenant_id,u.environment_id) AND\n        convert_from(u.payload,'UTF8')::jsonb->'patchIds' ? k.patch_id::text)) x",
       "replacement": "      OR false) x",
       "test": {

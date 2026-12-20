@@ -55,8 +55,6 @@ function applied(chain: unknown[], from: Json = base): Json {
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 300));
   return (result as { authored: Json }).authored;
 }
-const permissionOf = (authored: Json, id: string) =>
-  (authored.permissions as Json[]).find((p) => p.permissionId === id)!;
 /** A role that names the marked permission, beside the shipped "all" Admin. */
 function withNamingRole(authored: Json): Json {
   const copy = structuredClone(authored);
@@ -133,6 +131,7 @@ test('owner ruling 4: the mark covers every permission of the record type and it
   assert.deepEqual(
     applied([recordType, lines, lifecycle, mark, unmark]),
     before,
+    'the unmark left a permission of the record type given by name only',
   );
 });
 

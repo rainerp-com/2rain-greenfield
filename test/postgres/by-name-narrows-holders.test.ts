@@ -1,14 +1,15 @@
-// postgres-suite: postgres-161 (estimate 300 s)
+// postgres-suite: postgres-161 (estimate 360 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import pg from 'pg';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { renderRecordApprovals } from '../../apps/web/src/surface-runtime.js';
+import { ReportChoicesSchema } from '../../packages/canonical-model/src/schemas.js';
+import { draftReport } from '../../packages/customization/src/report-revision.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -39,10 +40,19 @@ import {
 // holds them.
 
 const NS = 'northstar.app';
+/** A short, tag-free excerpt of a page for a failure message. */
+const plain = (html: string) =>
+  (html.startsWith('Context') ? html.slice(-600) : html)
+    .slice(Math.max(0, html.indexOf('<main')))
+    .replace(/<(style|script)[^]*?<\/\1>/gu, ' ')
+    .replace(/<[^>]*>/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .slice(0, 600);
 const payNote = `${NS}:entity.custom_pay_note`;
 const READ = `${NS}:permission.custom_pay_note_read`;
 const SECRET = 'Secret pay 4242';
 const listSurface = `${NS}:surface.custom_pay_note_list`;
+const detailSurface = `${NS}:surface.custom_pay_note_detail`;
 const listScope = `${NS}:parameter.custom_pay_note_list_legal_entity_scope`;
 const getScope = `${NS}:parameter.custom_pay_note_get_legal_entity_scope`;
 const pay = `${NS}:operation.custom_pay_note_action_pay`;
@@ -74,7 +84,11 @@ test(
           ) => app.runtime.entry.run({ headers: cookie(actor) }, run);
           const [tenantId, environmentId, managerId] = await as(
             'manager',
-            async (view) => [view.tenantId, view.environmentId, view.principalId],
+            async (view) => [
+              view.tenantId,
+              view.environmentId,
+              view.principalId,
+            ],
           );
           // The office manager: the buyer's principal, given Admin below.
           const officeId = await as('buyer', async (view) => view.principalId);
@@ -95,7 +109,10 @@ test(
               actor,
             );
             if (drafted.status !== 'drafted') return drafted;
-            assert.equal((await service.approve(drafted.patchId)).status, 'approved');
+            assert.equal(
+              (await service.approve(drafted.patchId)).status,
+              'approved',
+            );
             return drafted;
           };
           const activate = async (change: unknown) => {
@@ -136,6 +153,37 @@ test(
             ],
           });
 
+          // Export: an owner-built record type is exported through a report's
+          // audited CSV.
+          const target = (await service.targets()).reports!.find(
+            (candidate) => candidate.source.entityId === payNote,
+          )!;
+          const fieldOf = (suffix: string) =>
+            target.fields.find((f) => f.operand.fieldId.endsWith('_' + suffix))!
+              .operand.fieldId;
+          const report = draftReport(
+            target,
+            'Pay by name',
+            ReportChoicesSchema.parse({
+              dimensions: [{ kind: 'direct', fieldId: fieldOf('name') }],
+              filters: [],
+              measures: [
+                {
+                  kind: 'inline',
+                  operator: { kind: 'count' },
+                  measureId: `${NS}:measure.custom_pay_count`,
+                  label: 'Notes',
+                },
+              ],
+              outputs: [{ kind: 'table' }, { kind: 'csv' }],
+            }),
+          );
+          await activate(report);
+          const reportSurface = report.reportId.replace(
+            ':report.custom_',
+            ':surface.custom_report_',
+          );
+
           // Demo roles stand in for people in this server; the journey reads
           // only through the staff role versions and the owner seat, so the
           // demo memberships are withdrawn for every read (activation puts
@@ -158,11 +206,14 @@ test(
               [tenantId, environmentId],
             )
           ).rows[0]!;
-          assert.ok(admin.grants.some(([p]) => p === READ), 'Admin lacks the read');
+          assert.ok(
+            admin.grants.some(([p]) => p === READ),
+            'Admin lacks the read',
+          );
           await pool.query(
             `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key,staff_role_version)
-               VALUES ($1,$2,$3,'staff-business:admin:'||$3::text,true)`,
-            [tenantId, environmentId, admin.version],
+               VALUES ($1,$2,$3::uuid,'staff-business:admin:'||$4,true)`,
+            [tenantId, environmentId, admin.version, admin.version],
           );
           for (const [permission, resource] of admin.grants)
             await pool.query(
@@ -175,6 +226,41 @@ test(
                (tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id,staff_company_assignment,staff_assignment_revision,granted_at)
              VALUES ($1,$2,gen_random_uuid(),$3,$4,$5,true,1,clock_timestamp())`,
             [tenantId, environmentId, officeId, admin.version, COMPANY],
+          );
+          // A report's CSV also needs the export grant, which no published
+          // role carries; the office manager is given it by name, so export
+          // is reachable before the mark and only the Admin narrowing closes it.
+          const exportRole = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
+            [
+              tenantId,
+              environmentId,
+              exportRole,
+              `lc-named-${exportRole.slice(0, 8)}`,
+            ],
+          );
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+               VALUES ($1,$2,$3,'northstar.runtime:permission.report_export','northstar.runtime:resource.report_export')`,
+            [tenantId, environmentId, exportRole],
+          );
+          // The report's own grants (its query and field permissions) are
+          // bindings no published role names either; copy them by name.
+          await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+             SELECT g.tenant_id,g.environment_id,$3,g.permission_id,g.resource_id
+               FROM platform.current_policy_permission_grants g
+               JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+              WHERE (g.tenant_id,g.environment_id)=($1,$2) AND r.role_key='local-demo-full-release'
+                AND g.revoked_at IS NULL AND g.permission_id LIKE '%report%'
+                AND g.permission_id <> 'northstar.runtime:permission.report_export'`,
+            [tenantId, environmentId, exportRole],
+          );
+          await pool.query(
+            `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+               VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
+            [tenantId, environmentId, officeId, exportRole, COMPANY],
           );
           // The owner seat (0192), held by the manager.
           const seat = randomUUID();
@@ -241,7 +327,7 @@ test(
                   schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
                   queryId: `${NS}:query.custom_pay_note_search`,
                   arguments: {
-                    search: 'Secret',
+                    text: 'Secret',
                     [`${NS}:parameter.custom_pay_note_search_legal_entity_scope`]:
                       COMPANY,
                   },
@@ -260,6 +346,26 @@ test(
             });
             return `${response.status} ${await response.text()}`;
           };
+          const exported = async (actor: 'buyer' | 'manager') => {
+            const url = new URL(app.baseUrl);
+            url.searchParams.set('surface', reportSurface);
+            url.searchParams.set(listScope, COMPANY);
+            const response = await fetch(url, {
+              headers: cookie(actor),
+              redirect: 'manual',
+            });
+            const html = await response.text();
+            const link = html.match(/href="([^"]+)">Export CSV<\/a>/u)?.[1];
+            if (!link) return `${response.status} ${html}`;
+            const file = await fetch(
+              new URL(link.replaceAll('&amp;', '&'), url),
+              {
+                headers: cookie(actor),
+                redirect: 'manual',
+              },
+            );
+            return `${file.status} ${await file.text()}`;
+          };
           const assistant = (actor: 'buyer' | 'manager') =>
             new OperationsAgentSession({
               runtime: app.runtime,
@@ -268,27 +374,32 @@ test(
               personHeaders: cookie(actor),
               approve: () => Promise.resolve(false),
             })
+              // The person's screen is the Pay note itself: the assistant reads
+              // it fresh, as the person, through the record's get query.
               .turnContext({
-                surfaceId: listSurface,
-                search: `?surface=${encodeURIComponent(listSurface)}&${encodeURIComponent(listScope)}=${COMPANY}`,
+                surfaceId: detailSurface,
+                recordId: noteId,
+                search: `?surface=${encodeURIComponent(detailSurface)}&record=${noteId}&${encodeURIComponent(getScope)}=${COMPANY}`,
               })
               .catch((error: unknown) => String(error));
           const approvals = (actor: 'buyer' | 'manager') =>
             as(actor, (view) => app.runtime.recordApprovals!.worklist(view));
           const approvalsPage = (actor: 'buyer' | 'manager') =>
-            as(actor, async (view) =>
-              renderRecordApprovals(
-                view,
-                await app.runtime.recordApprovals!.worklist(view),
-                null,
-              ).html,
+            as(
+              actor,
+              async (view) =>
+                renderRecordApprovals(
+                  view,
+                  await app.runtime.recordApprovals!.worklist(view),
+                  null,
+                ).html,
             );
           const ways = async (actor: 'buyer' | 'manager') => ({
             api: await get(actor),
             search: await search(actor),
             page: await page(actor),
             pageSearch: await page(actor, '&q=Secret'),
-            export: await page(actor, '&export=csv'),
+            export: await exported(actor),
             assistant: await assistant(actor),
             approvals: JSON.stringify(await approvals(actor)),
           });
@@ -299,8 +410,12 @@ test(
           assert.equal(before.api, SECRET, 'Admin could not read before');
           for (const [way, seen] of Object.entries(before))
             assert.ok(
-              seen.includes(way === 'approvals' ? 'Staged 777' : SECRET),
-              `before the mark, Admin did not see it on ${way}: ${seen.slice(0, 300)}`,
+              seen
+                .toLowerCase()
+                .includes(
+                  way === 'approvals' ? 'staged 777' : SECRET.toLowerCase(),
+                ),
+              `before the mark, Admin did not see it on ${way}: ${plain(seen)}`,
             );
 
           // The owner marks the record type; it is approved and goes live.
@@ -326,7 +441,11 @@ test(
               WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND from_role_version=$4`,
             [tenantId, environmentId, officeId, admin.version],
           );
-          assert.equal(narrowed.rowCount, 1, 'no audit row for the Admin holder');
+          assert.equal(
+            narrowed.rowCount,
+            1,
+            'no audit row for the Admin holder',
+          );
           const removed = narrowed.rows[0]!.removed.map(([p]) => p);
           for (const action of ['read', 'create', 'update', 'archive'])
             assert.ok(
@@ -356,10 +475,15 @@ test(
           );
           for (const [way, seen] of Object.entries(after))
             assert.ok(
-              !seen.includes(SECRET) && !seen.includes('Staged 777'),
-              `after go-live, the Admin holder still sees it on ${way}: ${seen.slice(0, 300)}`,
+              !seen.toLowerCase().includes(SECRET.toLowerCase()) &&
+                !seen.includes('Staged 777'),
+              `after go-live, the Admin holder still sees it on ${way}: ${plain(seen)}`,
             );
-          assert.equal(after.approvals, '[]', 'the approval still waits on them');
+          assert.equal(
+            after.approvals,
+            '[]',
+            'the approval still waits on them',
+          );
           // The owner seat keeps it.
           assert.equal(await get('manager'), SECRET, 'the owner lost it');
           assert.ok((await approvals('manager')).length === 1);
@@ -387,17 +511,25 @@ test(
             [tenantId, environmentId, officeId, named, COMPANY],
           );
           const deciding = await approvals('buyer');
-          assert.equal(deciding.length, 1, 'the named approver sees no request');
+          assert.equal(
+            deciding.length,
+            1,
+            'the named approver sees no request',
+          );
           assert.equal(
             deciding[0]!.input,
             null,
             'an approver who may not read the record received its staged values',
           );
           const decidingPage = await approvalsPage('buyer');
-          assert.match(decidingPage, /Not shown: you may not read this record\./u);
+          assert.match(
+            decidingPage,
+            /Not shown: you may not read this record\./u,
+          );
           assert.doesNotMatch(decidingPage, /Staged 777/u);
           assert.match(await approvalsPage('manager'), /Staged 777/u);
-          const revision = (await world.read('custom_pay_note', noteId)).revision;
+          const revision = (await world.read('custom_pay_note', noteId))
+            .revision;
           const write = await as('buyer', async (view) => {
             const operation = parsePinnedOperationCatalog(
               view.projections.operation.payload,
@@ -448,7 +580,12 @@ test(
           const authorRole = randomUUID();
           await pool.query(
             `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)`,
-            [tenantId, environmentId, authorRole, `lc-author-${authorRole.slice(0, 8)}`],
+            [
+              tenantId,
+              environmentId,
+              authorRole,
+              `lc-author-${authorRole.slice(0, 8)}`,
+            ],
           );
           await pool.query(
             `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -473,10 +610,13 @@ test(
           );
           assert.match(
             (refused as { message: string }).message,
-            /Only a person who holds a permission may let every full role have it again\. You do not hold “Pay note/u,
+            /Only a person who holds a permission may let every full role have it again\. You do not hold “[^”]+” \(northstar\.app:permission\.custom_pay_note_[a-z_]+\)/u,
           );
           // Only the owner holds it: the owner authors, another approves.
-          const owners = await draftAndApprove(unmark, await contextFor(managerId));
+          const owners = await draftAndApprove(
+            unmark,
+            await contextFor(managerId),
+          );
           assert.ok(owners.status === 'drafted', JSON.stringify(owners));
           // The signed terms carry the same rule: once the author no longer
           // holds the read, the review is not offered; holding it again, it is.
@@ -490,7 +630,11 @@ test(
                 [tenantId, environmentId, owners.releaseId],
               )
             ).rows[0]?.terms ?? null;
-          assert.notEqual(await terms(), null, 'the owner’s unmark has no terms');
+          assert.notEqual(
+            await terms(),
+            null,
+            'the owner’s unmark has no terms',
+          );
           await pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
               WHERE (tenant_id,environment_id,role_id,permission_id)=($1,$2,$3,$4)`,
