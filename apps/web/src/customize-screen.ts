@@ -324,15 +324,34 @@ type DraftOutcome =
       readonly patchId: string;
       readonly renderedDiff: string;
       readonly workflowReviewDigest?: string;
+      readonly changeSet?: ChangeSetReview;
       readonly status: 'drafted';
     }
   | {
       readonly code?: string;
       readonly issues?: readonly string[];
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly message: string;
       readonly missingCapability?: string;
       readonly status: 'invalid' | 'refused' | 'rejected' | 'unsupported';
     };
+/** PUBLISH-SET-1: the draft's member sections (`ChangeSetPreview`). */
+interface ChangeSetReview {
+  readonly memberCount: number;
+  readonly effects: readonly {
+    readonly memberIndex: number;
+    readonly title: string;
+    readonly effect: string;
+    readonly detail: string;
+  }[];
+  readonly members: readonly {
+    readonly memberIndex: number;
+    readonly title: string;
+    readonly effects: readonly string[];
+    readonly lines: readonly string[];
+  }[];
+}
 interface ApprovalOutcome {
   readonly deferredStartsToDiscard?: number;
   readonly renderedDiff: string;
@@ -2932,7 +2951,11 @@ function renderDraft(
           ? 'This change is not supported yet'
           : 'This change cannot be drafted',
         outcome.status === 'unsupported' ? 'Not supported yet' : 'Not drafted',
-      )}<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
+      )}${
+        outcome.memberIndex === undefined
+          ? ''
+          : `<p data-customize-refused-member="${String(outcome.memberIndex)}">Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${escapeHtml(outcome.memberTitle)})` : ''} was refused, so none of the set was drafted. Edit or remove that change and draft the set again.</p>`
+      }<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
         outcome.issues && outcome.issues.length > 0
           ? `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
           : ''
@@ -2943,7 +2966,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${diffBlock(outcome.renderedDiff)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -3063,6 +3086,36 @@ function stateLabel(state: string): string {
       stale: 'Out of date — draft it again',
     }[state] ?? state
   );
+}
+
+/**
+ * PUBLISH-SET-1: every member's permission, posting, stock and stage effects,
+ * above the whole-set diff, so none hides in a long diff.
+ */
+function changeSetEffects(set: ChangeSetReview | undefined): string {
+  if (!set) return '';
+  const words: Readonly<Record<string, string>> = {
+    permission: 'Permissions',
+    posting: 'Postings',
+    stock: 'Stock',
+    lifecycle: 'Stages',
+  };
+  return `<section class="panel" data-customize-set-effects><h2>Check these first</h2><p>This set publishes ${String(set.memberCount)} changes together. If one is refused, none is published.</p>${
+    set.effects.length === 0
+      ? '<p>No change in this set touches permissions, postings, stock or stages.</p>'
+      : `<ul>${set.effects.map((line) => `<li data-member="${String(line.memberIndex)}" data-effect="${escapeHtml(line.effect)}">${escapeHtml(words[line.effect] ?? line.effect)} · change ${String(line.memberIndex + 1)} (${escapeHtml(line.title)}): ${escapeHtml(line.detail)}</li>`).join('')}</ul>`
+  }</section>`;
+}
+
+/** PUBLISH-SET-1: one collapsible section per member, in order, never cut. */
+function changeSetMembers(set: ChangeSetReview | undefined): string {
+  if (!set) return '';
+  return `<section class="panel" data-customize-set-members><h2>Change by change</h2>${set.members
+    .map(
+      (member) =>
+        `<details data-member="${String(member.memberIndex)}"><summary>Change ${String(member.memberIndex + 1)} of ${String(set.memberCount)}: ${escapeHtml(member.title)}${member.effects.length ? ` · ${escapeHtml(member.effects.join(', '))}` : ''}</summary><pre>${escapeHtml(member.lines.join('\n'))}</pre></details>`,
+    )
+    .join('')}</section>`;
 }
 
 function diffBlock(text: string): string {

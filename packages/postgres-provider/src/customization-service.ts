@@ -69,6 +69,7 @@ import {
   type DraftCheckResult,
   type DraftingModel,
   type CustomizationTargets,
+  type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
   type SandboxStep,
@@ -532,11 +533,19 @@ export type DraftOutcome =
       readonly renderedDiff: string;
       readonly revisionId: MintedUuid;
       readonly reused: boolean;
+      /**
+       * PUBLISH-SET-1: a change set's member sections and the effects listed
+       * first. The approval still binds `renderedDiff` (the whole set).
+       */
+      readonly changeSet?: ChangeSetPreview;
       readonly status: 'drafted';
     }
   | {
       readonly code?: string;
       readonly issues?: readonly string[];
+      /** PUBLISH-SET-1: the refused member of a change set and its title. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly replayDiagnostics?: ReplayDiagnostics;
       readonly report?: UpgradeReport;
       readonly message: string;
@@ -2394,6 +2403,7 @@ export class PostgresCustomizationService {
     if (parsed.status === 'invalid') {
       return Object.freeze({
         issues: parsed.issues,
+        ...memberNamed(parsed),
         message: 'the change is not well formed',
         status: 'invalid' as const,
       });
@@ -2402,6 +2412,7 @@ export class PostgresCustomizationService {
       return Object.freeze({
         message: parsed.message,
         missingCapability: parsed.missingCapability,
+        ...memberNamed(parsed),
         status: 'unsupported' as const,
       });
     }
@@ -2548,6 +2559,9 @@ export class PostgresCustomizationService {
         this.#tip.compiled.releaseRoot,
         false,
       ),
+      undefined,
+      undefined,
+      true,
     );
     if (compiled.status !== 'compiled') return compiled;
     const { steps } = compiled;
@@ -2588,6 +2602,14 @@ export class PostgresCustomizationService {
       }
     }
     const payload = new TextEncoder().encode(canonicalize(patch));
+    // PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
+    // 64 KiB (migration 0121). Refused here in words, never by the row check.
+    if (payload.length > MAX_RECORDED_PATCH_BYTES)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
+        message: `This change is ${String(Math.ceil(payload.length / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
+      };
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
@@ -2784,6 +2806,7 @@ export class PostgresCustomizationService {
       }),
       revisionId: recorded.revisionId,
       reused: recorded.reused,
+      ...(step.changeSet && { changeSet: step.changeSet }),
       status: 'drafted' as const,
     });
   }
@@ -4350,6 +4373,8 @@ export class PostgresCustomizationService {
     origins?: readonly ReplayOrigin[],
     activeRoleKeys?: readonly string[],
     stepProfiles?: readonly CompilerSemanticProfileVersion[],
+    /** PUBLISH-SET-1: a draft's change-set member sections. */
+    changeSetPreview = false,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -4381,6 +4406,7 @@ export class PostgresCustomizationService {
         tip: serializeRelease(parent),
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
+        ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
       },
       this.#steps,
       this.options.sandbox,
@@ -4394,6 +4420,7 @@ export class PostgresCustomizationService {
       ...(response.missingCapability
         ? { missingCapability: response.missingCapability }
         : {}),
+      ...memberNamed(response),
       ...(response.diagnostics
         ? {
             issues: response.diagnostics.map((diagnostic) =>
@@ -4788,6 +4815,24 @@ const PATCH_SELECT = `SELECT patch.compiler_acknowledgement, patch.base_release_
     ON release.tenant_id = patch.tenant_id
    AND release.environment_id = patch.environment_id
    AND release.release_id = patch.resulting_release_id`;
+
+/** The 64 KiB row limit on a recorded patch (migration 0121). */
+const MAX_RECORDED_PATCH_BYTES = 65_536;
+
+/** PUBLISH-SET-1: the member of a set a refusal names, when it names one. */
+function memberNamed(outcome: {
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
+}): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  return outcome.memberIndex === undefined
+    ? {}
+    : {
+        memberIndex: outcome.memberIndex,
+        ...(outcome.memberTitle !== undefined && {
+          memberTitle: outcome.memberTitle,
+        }),
+      };
+}
 
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
