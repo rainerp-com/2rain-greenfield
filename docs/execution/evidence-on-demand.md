@@ -233,3 +233,6 @@ bounds. `test/architecture/test-reachability.test.ts` (the `reachability` step o
 refuses an untagged, doubly tagged or malformed file. When a packet adds or grows a
 `test/postgres` file, take its seconds from the `reachability-postgres-N` artifact of
 a full run (`files[].durationMs`); if its shard is full, change the shard in the tag.
+CI-SPEED-2: `node scripts/pack-postgres-shards.mjs` (then `node scripts/regen-shared.mjs`) fixes the layout
+from the tags: it closes number gaps, moves the fewest files out of an over-limit shard, and takes measured
+seconds with `--seconds <file.json>`; `--check` reds when a tag would move and says whether `--repack` helps.

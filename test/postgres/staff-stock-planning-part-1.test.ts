@@ -1,4 +1,8 @@
-// postgres-suite: postgres-88 (estimate 470 s)
+// postgres-suite: postgres-7 (estimate 768 s)
+/**
+ * CI-SPEED-1: part 1 of 2 of staff-stock-planning.test.ts, split by top-level
+ * test with no test changed; the shared world is ../helpers/staff-stock-planning-suite.ts.
+ */
 import {
   PARAMETERIZED_PREDICATE_LOWERING_PLAN_VERSION,
   PREDICATE_POSITION_PROFILE_VERSION,
@@ -7,14 +11,7 @@ import {
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
-import { firstPartyAuthored } from '../helpers/customization-fixture.js';
-import { rentalApplication } from '../helpers/line-totals-fixture.js';
-import { withReceiptBooks } from '../helpers/builder-stock-books.js';
-import {
-  stockList,
-  grantStock,
-  staffFulfilledSale,
-} from '../helpers/staff-fulfilled-sale.js';
+import { stockList, grantStock } from '../helpers/staff-fulfilled-sale.js';
 import {
   checkProgressChain,
   publishProgressChain,
@@ -32,29 +29,14 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   planningSession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { field } from '../helpers/staff-preview-client.js';
-import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
-import { ObservabilityMetrics } from '../../packages/observability/src/index.js';
-import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
-import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import { AuthenticatedRequestRuntimeEntryAdapter } from '../../packages/runtime/src/request-runtime-view.js';
-import {
-  composeServingGateways,
-  loadServingRelease,
-  readVerifiedServing,
-} from '../../packages/postgres-provider/src/serving-gateways.js';
-import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
-import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
-import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
-import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { readPublishedStockAccess } from '../../packages/postgres-provider/src/published-stock-access-read.js';
-import type { BrowserStaffFixture } from '../helpers/staff-browser-fixture.js';
+import { stockAccessReader } from '../helpers/staff-stock-planning-suite.js';
 
 test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
   await withStaffBrowser(
@@ -1265,71 +1247,3 @@ test('an owner publishes independent supply and demand plans through signed-in d
     { drafts: true },
   );
 });
-
-// The test supplies the receipt binding, setup access and stock designations.
-// The owner starts the books and creates the accounts. No outgoing document,
-// grant for its actions, or outgoing stock route exists in the initial release.
-test('a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost', async (t) => {
-  const authored = withReceiptBooks(firstPartyAuthored);
-  const initial = { authored, compiled: rentalApplication(authored, []) };
-  await withStaffBrowser(
-    async (f) => {
-      await staffFulfilledSale(f, 'installed', 'Charge', t);
-    },
-    { drafts: true, initial },
-  );
-});
-
-// The staff document gateways composed as `staffDocumentGateway` composes
-// them, keeping the serving release's current-policy evaluator. The stock
-// access read takes each view from the same signed-in entry.
-async function stockAccessReader(f: BrowserStaffFixture, handle: string) {
-  assert.ok(f.review);
-  const pool = f.review.runtime;
-  const { tenantId, environmentId } = f.realm;
-  const service = await new AuthenticatedRequestEntryAdapter(async () => ({
-    tenantId,
-    environmentId,
-    principalId: SYSTEM_EXECUTION_PRINCIPAL.principalId,
-  })).enter({});
-  const pointer = await readVerifiedServing(pool, service);
-  assert.ok(pointer);
-  const serving = await loadServingRelease(pool, service, pointer.releaseId);
-  const { policy, operationGateway } = composeServingGateways(
-    pool,
-    pool,
-    service,
-    serving,
-    new ObservabilityMetrics(),
-    {
-      approvalPool: f.review.approvals,
-      capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-      providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-      writeInvariants: INVENTORY_WRITE_INVARIANTS,
-    },
-  );
-  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
-    staffRequestEntry(pool, () => ({
-      tenantId,
-      environmentId,
-      digest: digest(handle),
-      foreground: false,
-    })),
-    new PostgresRequestRuntimeViewService(pool),
-    policy,
-  );
-  return {
-    servingReleaseId: serving.releaseId,
-    // A fresh signed-in view per read: a view issued before a policy change
-    // is stale by design.
-    read: (operationId: string, legalEntityId: string) =>
-      entry.run({}, (view) =>
-        readPublishedStockAccess(
-          { pool, currentPolicy: policy, operations: operationGateway },
-          view,
-          operationId,
-          legalEntityId,
-        ),
-      ),
-  };
-}

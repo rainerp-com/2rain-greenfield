@@ -1,4 +1,4 @@
-// postgres-suite: postgres-120 (estimate 300 s)
+// postgres-suite: postgres-125 (estimate 191 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: rental. The combined rental, repair
  * and distribution application (all fifteen publishable changes installed;

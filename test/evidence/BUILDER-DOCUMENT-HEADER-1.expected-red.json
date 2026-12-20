@@ -63,12 +63,12 @@
       "original": "if (eligible)\n          referenceChoices.push",
       "replacement": "if (eligible || choice.target.endsWith(\".party\"))\n          referenceChoices.push",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "unreadable header target was allowed"
         }
@@ -81,12 +81,12 @@
       "original": "...((headerReference ||\n          reference ||\n          target.receipt ||\n          target.charge ||\n          target.chain ||\n          target.payable) && {",
       "replacement": "...((reference || target.receipt || target.charge || target.chain || target.payable) && {",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-1.test.ts"],
         "namePattern": "an owner publishes independent supply and demand plans through signed-in decisions"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-1.test.ts",
           "name": "an owner publishes independent supply and demand plans through signed-in decisions",
           "expected": "saved a header link after its read grant changed"
         }
