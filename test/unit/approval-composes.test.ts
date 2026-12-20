@@ -11,7 +11,6 @@
  * A repair order and a customer return are test cases only (rule 17).
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
