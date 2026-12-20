@@ -620,7 +620,8 @@ export async function withStaffBrowser<T>(
                   preparationId: row.preparation_id,
                 };
               throw new CustomizationServiceRefusal(
-                row?.refusal_code === 'STALE'
+                row?.refusal_code === 'STALE' ||
+                  row?.refusal_code === 'ANOTHER_REVIEW_PENDING'
                   ? 'CUSTOMIZE_DRAFT_STALE'
                   : row?.refusal_code === 'ROLE_NOT_DELEGABLE'
                     ? 'CUSTOMIZE_ROLE_NOT_DELEGABLE'

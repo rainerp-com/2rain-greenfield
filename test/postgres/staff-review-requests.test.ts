@@ -408,8 +408,9 @@ test('signed-in authors request reviews on the runtime login and only the staff 
       const idle = await drafted(role('drafts-idle'));
       await request(idle.patchId);
       await pool.query(
-        `UPDATE platform.staff_sessions SET last_activity=now() - interval '40 minutes',
-                authenticated_at=now() - interval '41 minutes'
+        `UPDATE platform.staff_sessions SET authenticated_at=now() - interval '41 minutes',
+                last_activity=now() - interval '40 minutes',
+                absolute_deadline=now() - interval '41 minutes' + interval '12 hours'
           WHERE application_digest=$1`,
         [digest(ownerHandle)],
       );

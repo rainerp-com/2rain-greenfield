@@ -3531,19 +3531,8 @@ export class PostgresCustomizationService {
         const admitted = await this.#admitChange(author, active, stored);
         if (admitted.status !== 'admitted') return 'KIND_NOT_ADMITTED';
       }
-      if (stored.kind === 'saveStaffRole') {
-        const missing = await withTrustedRequestTransaction(
-          pool,
-          author,
-          (client) =>
-            undelegablePermission(
-              client,
-              author,
-              stored.role.applicationPermissions,
-            ),
-        );
-        if (missing !== null) return 'ROLE_NOT_DELEGABLE';
-      }
+      // A composed role's delegation is checked by the inserting SQL
+      // function, for the author, in the transaction that makes it visible.
       // The report-index check moved here from the ERP (design step 1).
       const reports = publishedReports(candidate, stored);
       if (reports.length) {

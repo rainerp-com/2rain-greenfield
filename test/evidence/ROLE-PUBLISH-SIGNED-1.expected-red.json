@@ -96,7 +96,7 @@
       "name": "storage-change-prepared-without-storage",
       "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role whose release has no module storage uses the no-storage preparation.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        throw unavailable();\n",
+      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        return 'KIND_NOT_ADMITTED';\n",
       "replacement": "      const withoutStorage = true;\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
@@ -113,9 +113,9 @@
     {
       "name": "role-submitted-after-author-lost-permission",
       "claim": "Review fix C1(a): a saved role is not sent for review once its author no longer holds one of its permissions; nothing is prepared.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (owned.rowCount === 1) {\n        await delegable(owned.rows[0]!);\n        return;\n      }\n",
-      "replacement": "      if (owned.rowCount === 1) {\n        return;\n      }\n",
+      "file": "db/migrations/0200_staff_review_requests.sql",
+      "original": "    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
+      "replacement": "    ELSIF false AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"
