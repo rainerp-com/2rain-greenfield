@@ -63,6 +63,14 @@ export function ownerClicks(page: Page, origin: string) {
   let navigations = 0;
   let loads = 0;
   let scripted = 0;
+  // Page loads the page itself asked for (a link, a form, a script's
+  // submit), counted when it asks (CDP Page.frameRequestedNavigation),
+  // before any request is on the network, plus those the driver starts by
+  // address. A load the page has asked for and not finished is pending.
+  let requested = 0;
+  let addressed = 0;
+  let step = 'before the first step';
+  const pending = () => Math.max(requested + addressed, navigations);
   const inflight = new Set<Request>();
   page.on('request', (request) => {
     if (
@@ -80,6 +88,7 @@ export function ownerClicks(page: Page, origin: string) {
   page.on('requestfailed', (request) => inflight.delete(request));
   page.on('load', () => loads++);
   const note = (what: string) => {
+    if (!what.startsWith(' ')) step = what;
     steps.push(
       ((Date.now() - started) / 1000).toFixed(1) +
         's ' +
@@ -87,7 +96,7 @@ export function ownerClicks(page: Page, origin: string) {
         ' (loads ' +
         String(loads) +
         '/' +
-        String(navigations) +
+        String(pending()) +
         ', ' +
         page.url() +
         ')',
@@ -106,7 +115,7 @@ export function ownerClicks(page: Page, origin: string) {
   /** Every page load started has loaded; no script request is in flight. */
   const settled = () =>
     until(
-      () => loads >= navigations && inflight.size === 0,
+      () => loads >= pending() && inflight.size === 0,
       'the page did not settle',
     );
 
@@ -119,9 +128,16 @@ export function ownerClicks(page: Page, origin: string) {
   const onFailed = (request: Request) =>
     problems.push(
       'blocked or failed: ' +
+        request.method() +
+        ' ' +
+        request.resourceType() +
+        ' ' +
         request.url() +
         ' ' +
-        String(request.failure()?.errorText),
+        String(request.failure()?.errorText) +
+        ' (during: ' +
+        step +
+        ')',
     );
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
@@ -150,9 +166,9 @@ export function ownerClicks(page: Page, origin: string) {
    */
   const navigation = async (run: () => Promise<unknown>) => {
     await settled();
-    const before = navigations;
+    const before = pending();
     await run();
-    await until(() => navigations > before, 'the click started no page load');
+    await until(() => pending() > before, 'the click started no page load');
     await settled();
     note('  shows ' + (await heading()));
   };
@@ -226,6 +242,12 @@ export function ownerClicks(page: Page, origin: string) {
       if (!devtools) {
         devtools = await page.context().newCDPSession(page);
         await devtools.send('Network.enable');
+        await devtools.send('Page.enable');
+        const main = (await devtools.send('Page.getFrameTree')).frameTree.frame
+          .id;
+        devtools.on('Page.frameRequestedNavigation', (event) => {
+          if (event.frameId === main) requested++;
+        });
         // Every request the page makes reaches the ERP, so the two logs
         // (the page's and the listener's) can be compared one for one.
         await devtools.send('Network.setCacheDisabled', {
@@ -243,6 +265,11 @@ export function ownerClicks(page: Page, origin: string) {
             );
         });
       }
+      // Loads the page started by address while not watched (the identity
+      // pages of the invitation) were never asked for by the page: count
+      // them as addressed, so a load the page asks for now shows at once.
+      await settled();
+      addressed = navigations - requested;
       page.on('console', onConsole);
       page.on('pageerror', onPageError);
       page.on('requestfailed', onFailed);
@@ -289,7 +316,10 @@ export function ownerClicks(page: Page, origin: string) {
     /** The signed-in home page, as typed into the address bar. */
     async home() {
       note('home');
-      await navigation(() => page.goto(origin + '/'));
+      await navigation(() => {
+        addressed++;
+        return page.goto(origin + '/');
+      });
     },
 
     /**
@@ -466,10 +496,10 @@ export function ownerClicks(page: Page, origin: string) {
         const landed =
           box?.value === option &&
           !box.busy &&
-          loads >= navigations &&
+          loads >= pending() &&
           inflight.size === 0;
-        if (landed && steady === navigations + scripted) break;
-        steady = landed ? navigations + scripted : -1;
+        if (landed && steady === pending() + scripted) break;
+        steady = landed ? pending() + scripted : -1;
         assert.ok(
           wait < 50,
           'the editor did not keep ' +
@@ -480,7 +510,7 @@ export function ownerClicks(page: Page, origin: string) {
             JSON.stringify({
               box,
               loads,
-              navigations,
+              pending: pending(),
               inflight: [...inflight].map((request) => request.url()),
             }),
         );
