@@ -290,6 +290,13 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
       'bankAccountId',
       'currency',
       'outstanding',
+      // ACCOUNTING-WIRING-1 (F2): the count and total the person confirmed.
+      'expectedOutstandingCount',
+      'expectedOutstandingTotal',
+      // ACCOUNTING-WIRING-2: the review reference (bound by the ledger) and the
+      // review's page (read by the review only; dropped before the ledger).
+      'expectedReview',
+      'reviewPage',
     ],
     LEDGER_BANK_RECONCILE_GRANT,
   ),
