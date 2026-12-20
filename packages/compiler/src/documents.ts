@@ -1,6 +1,11 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
+  CUSTOMER_DECISION_CALCULATION_REFUSAL,
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
+} from '../../canonical-model/src/line-stock.js';
+import {
   DOCUMENTS_PAYLOAD_VERSION,
   documentAttachOperation,
   documentAttachPermission,
@@ -308,7 +313,12 @@ export function compileDocuments(
 export function customerDecisionRefusal(
   definition: Pick<
     Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
-    'stateMachines' | 'operations' | 'formulaRules' | 'workflows' | 'relations'
+    | 'stateMachines'
+    | 'operations'
+    | 'formulaRules'
+    | 'workflows'
+    | 'relations'
+    | 'logicBlocks'
   >,
   entityId: string,
   operationIds: readonly [string, string],
@@ -334,6 +344,19 @@ export function customerDecisionRefusal(
     (m) => m.lifecycle === 'active' && m.entity.targetId === entityId,
   );
   if (!machine) return refuse;
+  // HOLD-WRITERS-1 (review H1): the decision door holds no stock, checks no
+  // waiting slip and runs no calculation. The package compiles whole, so a
+  // hold or a calculation added later to a decided type is refused too.
+  for (const operationId of operationIds) {
+    const staffOnly = customerDecisionStaffOnly(
+      definition,
+      entityId,
+      operationId,
+    );
+    if (staffOnly === 'stock') return CUSTOMER_DECISION_STOCK_REFUSAL;
+    if (staffOnly === 'calculation')
+      return CUSTOMER_DECISION_CALCULATION_REFUSAL;
+  }
   const moves = [];
   for (const operationId of operationIds) {
     const operation = definition.operations.find(

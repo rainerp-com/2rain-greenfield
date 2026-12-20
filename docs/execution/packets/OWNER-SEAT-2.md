@@ -23,7 +23,7 @@ GitHub Actions unavailable (billing lock): sandbox PostgreSQL 16 is the only evi
 
 - New decision kind rather than a third `reviewer` outcome: same functions, its own label and terms on the screen; consume reads the terms key by kind (`reviewer` / `approver`).
 - "Company" = the tenant install: release approval and eligibility are per tenant (OWNER-SEAT-1 recorded the same); legal entities of one tenant share one release lineage.
-- A design reviewer may be raised to a full approver by `approver appoint`; `reviewer appoint` never lowers a full approver (unchanged refusal while eligible).
+- `reviewer appoint` never lowers a full approver (unchanged refusal while eligible). Raising a design reviewer to a full approver by `approver appoint` is offered but fails at consume (batch 246 review M4: eligibility is already true); it is fixed in OWNER-SEAT-3. Until then: remove the reviewer, then appoint the approver.
 - `prepareUpgradeReview` shares `approve`'s body (`#approveOrStage`); minimal edit in a file another topic (release activation) may touch: the approve path is unchanged but for moving the approver context read after the swap-trigger check.
 - Test ages the identity server's per-address request window (as `staff-browser-journey` and `staff-published-assignment` do): every browser in the test shares one address.
 - From-blank debts: none retired; neither journey runs an upgrade, and the closed operator step ("an operator creates a second approver at the next platform release") was never listed.
