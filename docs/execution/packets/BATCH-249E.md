@@ -2,6 +2,7 @@
 
 Status: STOP (in progress: gates not yet complete)
 CI tier: pending full
+Review of `4e17ca6fd`: REVISE (R1: a second attempt could be recorded refused, for example after a stock lock timeout; R2: stale snapshot; R3: missing proof). All three were fixed and proven in BATCH-249F, which also carries this branch into batch 249; see `BATCH-249F.md`.
 Critical: money-posting Tasks; migration `0214_task_journal.sql` edited in place (batch-only, not on main; provisional number). Branch `packet/BATCH-249E` from `origin/packet/BATCH-249L` `4ceead96e` + `origin/claude/batch-249` `a6c685779` (8e5ab071f, the message-catalog fix).
 
 ## Today, missing, slice (≤20 lines)
