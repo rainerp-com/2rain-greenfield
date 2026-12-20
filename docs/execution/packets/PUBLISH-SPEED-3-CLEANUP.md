@@ -1,75 +1,53 @@
 # PUBLISH-SPEED-3-CLEANUP — Release verification cleans up in dependency order on three workers
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base: `96c50b349` (`packet/PUBLISH-SPEED-2-DESIGN`). No migration. No permission or grant. Critical: `release-verification-service.ts` (scheduler call and A2 indexes); CI: shard 140 added to `ci.yml`.
+Base: `816ec676e` (`claude/batch-246b`, merged in; first round on `96c50b349`). No migration. No permission or grant. Critical: `release-verification-service.ts`; `request-context.ts` (one observing line). CI: shard 153 (next free after batch 246's 140-152).
 
 ## Start: exists, missing, slice
 
-- Exists: `archiveProbeRecords` (`release-verification-service.ts:1898` at base) archived ~3,100 probe records one at a time, newest first: 52.6-61.7 s per verification here.
-- Missing: any order other than serial. Linear catalog scans on every operation (`#operations.find`, `#findQueryForEntity`, fixture search).
-- Slice (design option A1 + A2): new `verification-cleanup-order.ts` builds the entity graph from compiled storage relations (edge source to target), collapses strongly connected and guard-coupled sets into one group (Tarjan), and runs ready groups on at most 3 workers, newest first inside a group. The per-record step (`#archiveProbeRecord`) is the old loop body unchanged: readability get, fixture clear, audited archive. A2: maps by operation id, by (entity, effect kind), by query id, by (entity, query type) for plain queries, and by record for fixtures, each keeping the first match in catalog order.
-- Left: option B (concurrent scenarios), C (larger reviewed sets): separate packets per the design.
+- Exists: `archiveProbeRecords` archived every probe record one at a time, newest first (52.6-61.7 s per verification at change 14 of the combined business).
+- Slice (design A1 + A2): `verification-cleanup-order.ts` builds the entity graph from compiled storage relations plus declared couplings, collapses strongly connected sets (Tarjan), runs ready groups on at most 3 workers, newest first inside a group. The per-record step is the old loop body. A2: catalog and fixture lookups indexed, first match kept.
+- Left: design options B and C (separate packets).
 
-## Archive-time guards: each follows a declared relation or reads nothing an archive changes
+## Review of 6661a99e4 -> what changed
 
-| Guard | Where | Order-safe because |
-|---|---|---|
-| live dependents | `module-runtime-interpreter.ts:8331` (call 8294) | reads sources of `restrict` relations: declared edge, child first |
-| parent guard / live parent | `:7633`, `:7758` (call 7151) | `parentScopedChild` relation: declared edge, child first |
-| progress source parent live (floor) | `:7022` | source line to header relation: declared edge, line first |
-| progress floor | `0149:255-302` | reads immutable allocations; no archive writes them |
-| nothing waiting (line stock) | `line-stock-guard.ts:277` | line to host declared; slip state read ignores `archived_at` |
-| bookings, class members | `0088:1365` (call `:5742`); lock `:2849` | booking rows; only booking commands write them |
-| selection overlap, uniques | `:4150`; materializer unique predicates | live rows only: an archive can only lift them |
-| funded receipt trigger | `0117:747` | the record's own funding row |
-| **open-invoice lock** | `docgen-invoiced-guard.ts:127` (live check `:113-117`) | **no declared relation** (invoice line names the billed line only in `open_item_supplied_lines`): billed-line entity, invoice entity and every entity with a relation to the invoice are coupled into ONE serial group (`archiveGuardCouplings`); unreadable generations couple every entity |
+- H1 (evidence replay on retry): `#executeForPersist` returns the persist step; it runs only after `runThenCleanup` returned, so a failed cleanup writes no evidence. Before any scenario, `#refuseLiveProbeRecords` finds records first written under this release id whose last change document is not their archive and refuses by name (`VERIFICATION_PROBE_RECORDS_LEFT_LIVE`). PostgreSQL: a cleanup failing after 5 archives leaves the release unapproved and no evidence; the second approval is refused by name. Controls: `evidence-after-cleanup`, `left-live-refused`.
+- H2 (fixture clear reads the unit across no relation): `verificationCleanupOrder` couples every quantity entry's subject, unit, conversion and owner (from the definition and from each coupled-record witness), all entries as one group; a fixture on an entity no entry names, a hold with no resolvable reservation entity, or unreadable totalled relations make the release serial. Statement table (every statement the cleanup runs, not only archive guards): header of `verification-cleanup-order.ts`. PostgreSQL: the measured-entry release (2 fixture clears, 41 groups, 3 workers) leaves no live probe row. Controls: `quantity-entry-coupled`, `unproven-goes-serial`.
+- Batch 246 stock holds: host, line and reservation entity of every holding binding are one group. Control `stock-hold-coupled`. Totals refresh: line before header by relation (header archived later).
+- M1 (silent deadlock retry): claim corrected (header comment and here): a 40P01 victim's whole transaction is retried once by `withIdempotentTransaction`, same idempotency key; a second deadlock fails the cleanup. `deadlockRetryNotice` tells the cleanup, which logs `VERIFICATION_CLEANUP_DEADLOCK_RETRY` and counts it in its report. Control `deadlock-retry-logged`.
+- M2 (pool): `cleanupWorkers` sizes workers from the pool's free connections: one left free, one more kept for the fixture clear's second connection (one group at a time runs it), 1-3. `watchConnectionWaits` ends a wait with `VERIFICATION_CLEANUP_CONNECTION_WAIT` after 10 s of waiters with no connection handed out (there was no bound; none raised). Controls `workers-from-pool`, `connection-wait-named`.
+- M3 (totalled headers): line entities sharing a header with a line that locks two headers are one group (`totalledCouplings`, from operations' `totalledRelations`). Control `totalled-lines-coupled`.
+- M4: the PostgreSQL proof asserts the serial arm ran serially (report: serial reason, 1 group, 1 worker, at most 1 in flight). Production checks archived = created twice (scheduler: `cleanup archived N of the M records verification created`; service: `VERIFICATION_CLEANUP_INCOMPLETE`). The fixture-clear release is in the proof (ruling 5). Control `serial-arm-is-serial`; `drop-one-record` now killed by the count check.
+- M5 (probe company): every company-owned entity has an edge to the legal-entity master, so the company is archived after its records. Control `company-last`.
+- L0: shard 153 added by hand as 6b81ebfd did (shard lists are not regenerated). L1: archive idempotency keys depend on scheduling (`#token` ordinal); still unique, bound into no digest. L2: the `\u017f` rewrite in SALES-PARITY reverted. L3: final runs on Node 22.22.2 (below).
 
-## Measured (sandbox, 4 cores, PostgreSQL 16, Node 22.23.5; `combined-business-publish-13`, change 14, two verifications per run)
+## Proof and measurement
 
-| | Run 1 install / approval | Run 2 install / approval | Publish change 14 |
-|---|---|---|---|
-| Before (base) cleanup | 52.6 / 61.2 s | 61.7 / 59.4 s | 149.6 / 156.1 s |
-| After cleanup | 22.2 / 21.0 s | 20.4 / 21.4 s | 113.3 / 112.9 s |
+- PostgreSQL `verification-cleanup-order` (shard 153): test 1 (distributor, two candidates, serial vs scheduled, then H1) and test 2 (measured-entry fixture release): 2/2, 240 s here; estimate kept at 420 s. Scheduled report on distributor: 40 groups, 3 workers, 1565 created = 1565 archived, max 3 in flight, 0 deadlock retries.
+- Measured in the first round (before these fixes; not re-measured at change 14): cleanup 52.6-61.7 s -> 20.4-22.2 s per verification; publish of change 14 149.6-156.1 s -> 112.9-113.3 s.
 
-About 2.8x on the cleanup (~38 s saved per verification), -26% per publish at change 14. Scenario time unchanged (70-76 s both). Timers were a throwaway patch, not committed. Base run 1's approval number may overlap the start of the next run by a few seconds.
+## Gates (in lane, merged tree)
 
-## Proof on PostgreSQL (`test/postgres/verification-cleanup-order.test.ts`, shard 140, 210 s here)
-
-One database, one layout-only change drafted twice (two candidates, one plan). One approval runs the serial cleanup (one group, newest first), the other the scheduled one. Both: no record written by an audited operation keeps a non-archive last change document; per table the same archived rows (1,725), per archive operation the same change documents and receipts; live rows no audited write touched (15 per-company rows, record id = company id, left alike by both) match; the scheduled candidate activates. The order test (chain, diamond, self-reference, cycle; deterministic at one worker; 25 randomised three-worker runs; serial plan = newest first) is in `test/unit/verification-cleanup-order.test.ts`.
-
-## Gates (in lane)
-
-- `tsc --noEmit` (5120 MB): 0 errors. Prettier and ESLint on the 11 touched files: clean. `regen-shared --check`: current. `expected-red validate`: 4167 entries OK.
-- PostgreSQL: `verification-cleanup-order` 1/1 (final form; 10 runs while building it). `combined-business-publish-13` 1/1 four times (base ×2, this branch ×2), the measurement runs above.
-- Unit: `verification-cleanup-order` 7/7. Architecture: `repository-hygiene` 12/13 and `test-lock-observability` 18/20; the same tests fail identically on the base (sandbox runs as root without docker).
-
-## Controls (`test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json`)
-
-All five red and restored (`expected-red.mjs run`): `publish-speed-3-parent-before-child` (edges reversed: the archive guard refuses, "record has active dependent records", and verification refuses the release); `publish-speed-3-drop-one-record` (the oldest record is never handed out: "a live probe row remained after verification"; dropping the newest instead fails closed on its parent's archive); `publish-speed-3-settle-before-throw` (reject while archives are in flight: "the error surfaced before the archives in flight settled"). Re-pointed and re-run: SALES-PARITY `verification-reads-records-through-a-plain-get`, `verification-refuses-unreadable-probe-records`.
+- Node 22.22.2 (repo pin) for every final run. `tsc --noEmit` (5120 MB): 0 errors. ESLint and Prettier on touched files: clean. `regen-shared --check`: current. `expected-red validate`: 4349 entries OK.
+- Unit `verification-cleanup-order`: 15/15. PostgreSQL `verification-cleanup-order`: 2/2 (273 s; serial approval 45.7 s, scheduled 36.0 s, both including scenarios). Architecture `ci-tiers` 16/16; `repository-hygiene` 12/13 and `test-lock-observability` 18/20 fail the same tests on `816ec676e` (sandbox runs as root, no docker).
+- Controls, all red and restored on the merged tree (16): this packet's 14 (unit: `settle-before-throw`, `quantity-entry-coupled`, `unproven-goes-serial`, `stock-hold-coupled`, `totalled-lines-coupled`, `company-last`, `workers-from-pool`, `connection-wait-named`, `deadlock-retry-logged`; PostgreSQL: `parent-before-child`, `drop-one-record`, `evidence-after-cleanup`, `left-live-refused`, `serial-arm-is-serial`) and SALES-PARITY's two re-pointed anchors, whose kill messages changed on batch 246 (same claims): `verification-reads-records-through-a-plain-get` (a company-scoped read model is reached first) and `verification-refuses-unreadable-probe-records` (batch 246's revision read refuses first; the mutation removes the cleanup's names).
 
 ## Not verified
 
-- Full CI and hosted runners (none dispatched). Shard 140's 420 s estimate is the local 210 s doubled.
-- Node 22.22.2 pin: runs used 22.23.5 (no digest depends on it).
-- No combined-business change publishes with a docgen `bill` lock, so the open-invoice coupling is proved only in the unit test.
+- Full CI, hosted runner time for shard 153 (none dispatched).
+- Leftover probe rows of an abandoned candidate are reported only when that same release is approved again; a new draft (new release id) does not look for them (follow-up). The leftover query scans change documents by release id (no index; pre-tenant).
+- No combined-business change has a docgen `bill` lock or a stock hold: those couplings are proved in unit tests only.
+- On the proof's application the leftovers of a failed cleanup also make a scenario fail without the by-name check, so the control kills the by-name refusal, not an admission.
 
 ## Test it yourself
 
-1. Install PostgreSQL as in the lane brief. Run `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/verification-cleanup-order.test.ts`: one pass; the log shows `serial approval ms` against `scheduled approval ms` (about 66-72 s against 46-52 s here).
-2. Run `node --import tsx --test test/unit/verification-cleanup-order.test.ts`: 7 pass; the one-worker order is printed in the test as the expected list.
-3. Publish any change in Customize: approval is about 20 s shorter on a large application, and every probe record is still archived (no new live rows).
+1. Install PostgreSQL as in the lane brief; run `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/verification-cleanup-order.test.ts`: 2 pass; the log prints each cleanup report.
+2. `node --import tsx --test test/unit/verification-cleanup-order.test.ts`: 15 pass.
+3. In Customize, publish any change: approval is shorter on a large application; if a cleanup ever fails, approving again says which probe records were left live instead of approving.
 
-## Decisions
-
-1. The scheduler lives in a new non-Critical file so the order can be unit-tested; the Critical file only calls it. `serialVerificationCleanup` (AsyncLocalStorage) can only lower the width to the old serial order; tests use it.
-2. Open-invoice lock: coupled conservatively instead of proving order-independence.
-3. The PostgreSQL proof compares archive audit rows only: a base scenario rewrites one price list entry 20-99 times before any cleanup starts, varying run to run in serial mode too (pre-existing; filed below).
-4. Shard 140 added by hand (`package.json`, `run-matrix.sh`, `ci.yml`, producers, lock-observability pin), as fd2b76192 did; the two-run test does not fit any shard's 480 s budget.
-5. Two SALES-PARITY controls re-pointed at the moved text (same mutation in meaning).
-
-Filed: the price-list-entry repeat-update scenario (non-deterministic count) and the 15 per-company rows verification leaves live, both pre-existing.
+Filed (pre-existing): price-list-entry repeat-update count; 15 per-company rows verification leaves live; global lock order in `lockTotalledParents`.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PUBLISH-SPEED-3-CLEANUP","base":"96c50b3493b83c7b6659a1919f71809100673508","head":"7962ab162d7ca0bed04f534e1b30e17cd6f3ed40","changedPaths":[".github/workflows/ci.yml","package.json","packages/postgres-provider/src/release-verification-service.ts","packages/postgres-provider/src/verification-cleanup-order.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json","test/evidence/SALES-PARITY.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/verification-cleanup-order.test.ts","test/unit/verification-cleanup-order.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveInDependencyOrder"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"cleanupPlan"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveGuardCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"serialVerificationCleanup"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PUBLISH-SPEED-3-CLEANUP","base":"816ec676eebd194f470cd4b0372547e82ef1ed76","head":"f8fbecd508ea49d5ea75c68638bca01d09d9d914","changedPaths":[".github/workflows/ci.yml","package.json","packages/postgres-provider/src/release-verification-service.ts","packages/postgres-provider/src/request-context.ts","packages/postgres-provider/src/verification-cleanup-order.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/evidence/PUBLISH-SPEED-3-CLEANUP.expected-red.json","test/evidence/SALES-PARITY.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/verification-cleanup-order.test.ts","test/unit/verification-cleanup-order.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveInDependencyOrder"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"cleanupPlan"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"archiveGuardCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"serialVerificationCleanup"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"verificationCleanupOrder"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"quantityEntryCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"stockHoldCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"totalledCouplings"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"companyEdges"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"cleanupWorkers"},{"path":"packages/postgres-provider/src/verification-cleanup-order.ts","name":"watchConnectionWaits"},{"path":"packages/postgres-provider/src/request-context.ts","name":"deadlockRetryNotice"}]}
 ```
