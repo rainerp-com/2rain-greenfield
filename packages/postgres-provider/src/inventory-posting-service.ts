@@ -10885,6 +10885,11 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Release the receipt on or after the day the goods were received.',
   'stockAccounting.negativePolicy':
     'A company that keeps stock in the books must refuse negative stock.',
+  // COST-OBJECT-SOURCES-2 (review M1): the record a take names is checked
+  // when its cost posts, which for a held take is its release. Nothing posts
+  // without the record.
+  'ledger.costObjectUnavailable':
+    'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. Restore the record or ask for access to it, then try again; the cost is never posted without its record.',
 };
 
 export function translateInventoryPostingError(error: unknown): unknown {
