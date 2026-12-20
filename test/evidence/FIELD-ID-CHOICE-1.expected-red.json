@@ -127,7 +127,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "a live field with the same label on the same record is still refused, with or without a key",
-          "expected": "Expected values to be strictly equal"
+          "expected": "\"key\":\"amount_2\""
         }
       ]
     },
