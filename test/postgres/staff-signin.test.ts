@@ -242,7 +242,9 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       );
       // Batch 245: OWNER-ACTIVATION-3's staff_activation_settings and
       // staff_activation_waits are the fifteenth and sixteenth.
-      assert.equal(relations.rowCount, 16);
+      // Batch 248: staff_customize_review_requests and
+      // staff_worker_evidence_witness are the seventeenth and eighteenth.
+      assert.equal(relations.rowCount, 18);
       for (const { table_name } of relations.rows) {
         assert.match(table_name, /^staff_[a-z_]+$/u);
         for (const role of [runtime, identity])

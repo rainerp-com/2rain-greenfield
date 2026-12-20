@@ -1,7 +1,7 @@
 # STORAGE-RETIRE-1 — storage staged for a change that never went live no longer blocks other storage changes
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: full https://github.com/arpabove/arp/actions/runs/50622630170
+CI tier: full https://github.com/arpabove/arp/actions/runs/50626026152
 Branch `packet/STORAGE-RETIRE-1` from `claude/batch-246b` at `8e8f0bb07`. Tier: Critical (materializer, ADR-0011). No migration, no grant, no new lock. Stops taken: none.
 
 ## Start: what exists, what was missing, the slice
