@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import ts from 'typescript';
 
-import { reachabilityProducers } from '../helpers/reachability-producers.ts';
+import { reachabilityProducers } from '../helpers/reachability-producers.js';
 
 // CI-SPEED-3: a pull request whose newest commits change only packet records
 // reuses the green full run of an earlier head. Every case uses a scratch git
@@ -83,7 +83,8 @@ function world(t: TestContext) {
   return { dir, raw, write, commit, merge, base, previous };
 }
 
-const jobsFor = (merge: string, overrides: object[] = []) => [
+type Job = { name: string; conclusion: string };
+const jobsFor = (merge: string, overrides: Job[] = []): Job[] => [
   { name: 'Select CI tier and covered tests', conclusion: 'success' },
   { name: 'Clean install, quality, and build', conclusion: 'success' },
   { name: 'PostgreSQL (shard 1)', conclusion: 'success' },
