@@ -132,7 +132,11 @@ test('a sole owner may approve their own design only while nobody else could; ev
           randomBytes(32),
         ],
       );
-      const choice = { kind: 'customize', company: null, targets: [preparation] };
+      const choice = {
+        kind: 'customize',
+        company: null,
+        targets: [preparation],
+      };
       /** What the Decisions page's review shows (the registered terms reader). */
       const reviewTerms = () =>
         f.identity.review(choice, handle).then(
@@ -147,21 +151,24 @@ test('a sole owner may approve their own design only while nobody else could; ev
       /** The press: the signing re-reads the terms under the approver lock. */
       const press = async () => {
         const reviewed = await f.identity.review(choice, handle);
-        return scoped(f.identity.pool, r, async (client) =>
-          (
-            await client.query<{ id: MintedUuid }>(
-              `SELECT platform.staff_issue_decision($1,$2,$3,$4,NULL,'customize',$5,$6,
+        return scoped(
+          f.identity.pool,
+          r,
+          async (client) =>
+            (
+              await client.query<{ id: MintedUuid }>(
+                `SELECT platform.staff_issue_decision($1,$2,$3,$4,NULL,'customize',$5,$6,
                  clock_timestamp()+interval '5 minutes') AS id`,
-              [
-                tenantId,
-                environmentId,
-                digest(handle),
-                owner,
-                [preparation],
-                reviewed.digest,
-              ],
-            )
-          ).rows[0]!.id,
+                [
+                  tenantId,
+                  environmentId,
+                  digest(handle),
+                  owner,
+                  [preparation],
+                  reviewed.digest,
+                ],
+              )
+            ).rows[0]!.id,
         );
       };
       const verifier = new pg.Pool({
@@ -406,6 +413,32 @@ test('a sole owner may approve their own design only while nobody else could; ev
         "someone else's design changed for the owner",
       );
 
+      // A release the owner made carrying a patch someone else authored:
+      // not their own design, so not theirs to approve.
+      assert.equal(
+        await rolledBack(async (client) => {
+          await client.query(
+            'UPDATE platform.customization_patches SET authored_by=$4 WHERE (tenant_id,environment_id,patch_id)=($1,$2,$3)',
+            [tenantId, environmentId, patch, randomUUID()],
+          );
+          return targetAs(client, owner);
+        }),
+        'decision requires a separate approver',
+        'a sole owner approved a patch someone else authored',
+      );
+      // A draft the assistant wrote for the owner counts as the owner's, and
+      // the review says the assistant drafted it.
+      assert.deepEqual(
+        await rolledBack(async (client) => {
+          await client.query(
+            "UPDATE platform.customization_patches SET channel='conversationalAi' WHERE (tenant_id,environment_id,patch_id)=($1,$2,$3)",
+            [tenantId, environmentId, patch],
+          );
+          return targetAs(client, owner);
+        }),
+        { ...offered, draftedBy: 'assistant' },
+      );
+
       // 6. A platform upgrade with a sole owner: still refused. The upgrade
       // replays the owner's patch onto a new platform base (the preparation
       // as an upgrade of the same pair).
@@ -486,7 +519,10 @@ test('a sole owner may approve their own design only while nobody else could; ev
         await pressing.query('COMMIT');
         await appointment;
         await appointing.query('COMMIT');
-        assert.equal(await targetAs(pool, owner), 'decision waits for another approver');
+        assert.equal(
+          await targetAs(pool, owner),
+          'decision waits for another approver',
+        );
         // Appointment first (a removal, then an appointment in flight): the
         // press waits for it and then sees the new approver.
         await eligibility(third, false);
@@ -603,35 +639,62 @@ test('a sole owner may approve their own design only while nobody else could; ev
       );
       assert.equal((await approvals()).length, 1, 'a replay approved twice');
 
-      // 12. An approval row the trigger did not allow is refused, even from
-      // the verifier's own path with a forged own approval flag.
-      assert.equal(
-        await rolledBack(async (client) => {
+      // 12. The trigger that writes the record is the last line, in the
+      // transaction of the approval itself: a copy of the recorded approval
+      // (the trigger alone firing) is stored while the owner is still alone,
+      // refused under a proof whose terms carry no own approval, and refused
+      // once another person could approve (the recheck).
+      const forge = (prepare: (client: pg.PoolClient) => Promise<unknown>) =>
+        rolledBack(async (client) => {
           await client.query(
             'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
           );
-          await client.query('SAVEPOINT forge');
+          await prepare(client);
           return client
-            .query(
+            .query<{ own: unknown }>(
               `INSERT INTO platform.release_approvals
                SELECT (jsonb_populate_record(NULL::platform.release_approvals, to_jsonb(a) || $2::jsonb)).*
-                 FROM platform.release_approvals a WHERE a.staff_proof_id=$1`,
+                 FROM platform.release_approvals a WHERE a.staff_proof_id=$1
+               RETURNING staff_own_approval AS own`,
               [
                 first,
                 JSON.stringify({
                   approval_id: randomUUID(),
                   activation_attempt_id: randomUUID(),
                   staff_proof_id: twice,
+                  staff_own_approval: null,
                 }),
               ],
             )
             .then(
-              () => 'stored',
+              ({ rows }) =>
+                (rows[0]?.own as { proof?: string } | null)?.proof === twice
+                  ? 'stored'
+                  : 'stored without its record',
               (error: Error) => error.message,
             );
-        }),
+        });
+      assert.equal(await forge(async () => undefined), 'stored');
+      assert.equal(
+        await forge((client) =>
+          client.query(
+            `UPDATE platform.staff_decision_proofs SET terms=jsonb_set(terms,'{targets,0}',(terms#>'{targets,0}')-'ownApproval')
+              WHERE proof_id=$1`,
+            [twice],
+          ),
+        ),
         'decision requires a separate approver',
         'an own approval stored without a proof that allowed it',
+      );
+      assert.equal(
+        await forge((client) =>
+          client.query(
+            `UPDATE platform.staff_accounts SET status='active' WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)`,
+            [tenantId, environmentId, invited],
+          ),
+        ),
+        'decision requires a separate approver',
+        'the approval row did not recheck the sole owner',
       );
       await verifier.end();
     },
@@ -730,7 +793,9 @@ test('a blank company with one person: draft, send, review and approve alone on 
         'the review does not say it is their own change',
       );
       assert.equal(
-        await note.getByRole('link', { name: 'name a reviewer' }).getAttribute('href'),
+        await note
+          .getByRole('link', { name: 'name a reviewer' })
+          .getAttribute('href'),
         '/staff',
       );
       await page

@@ -183,7 +183,7 @@ form.addEventListener('submit',async event=>{
           // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
           if(item.ownApproval){own=true;
             const note=document.createElement('p');note.setAttribute('data-own-approval','');
-            const strong=document.createElement('strong');strong.textContent=item.ownApproval.sentence.replace(/name a reviewer\.$/,'');
+            const strong=document.createElement('strong');strong.textContent=item.ownApproval.sentence.replace(/name a reviewer[.]$/,'');
             const link=document.createElement('a');link.href='/staff';link.textContent='name a reviewer';
             note.append(strong,link,document.createTextNode('.'));
             if(item.ownApproval.draftedBy==='assistant')note.append(document.createTextNode(' The assistant drafted this change for you; it counts as your own.'));

@@ -429,7 +429,8 @@ export class PostgresReleaseApprovalService {
       'canonical preparation disappeared while approval was being created',
     );
     if (
-      release.created_by === command.approvingHumanId &&
+      (release.created_by === command.approvingHumanId ||
+        command.ownApproval === true) &&
       approvalRow.staff_own_approval == null
     ) {
       fail(

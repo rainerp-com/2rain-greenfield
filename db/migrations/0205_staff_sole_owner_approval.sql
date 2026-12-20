@@ -2,8 +2,8 @@
 -- owner's words: "Allow sole owner"). One exception to the maker check (0092
 -- staff_release_target, fed by 0203 staff_release_terms), no wider:
 --  1. The author may approve their own DESIGN (a `customize` decision on
---     Customize patches all authored by them, no platform upgrade, a release
---     they made) when, at the moment of the decision, they hold this tenant's
+--     Customize patches all authored by them, no platform upgrade) when, at
+--     the moment of the decision, they hold this tenant's
 --     owner seat AND no other active person could approve that design.
 --     "Could approve" is the kind's registered authority function itself
 --     (staff_check_kind_authority for `customize`), asked for every other
@@ -38,13 +38,11 @@ DECLARE registration platform.staff_decision_kinds; candidate uuid; counted inte
     AND principal_id IS DISTINCT FROM p ORDER BY principal_id FOR SHARE;
   FOR candidate IN SELECT a.principal_id FROM platform.staff_accounts a
       WHERE (a.tenant_id,a.environment_id)=(t,e) AND a.principal_id IS DISTINCT FROM p AND a.status='active'
-      ORDER BY a.principal_id LOOP
-    BEGIN
+      ORDER BY a.principal_id LOOP BEGIN
       PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,candidate,NULL,'approve',
         CASE WHEN target IS NULL THEN '{}'::uuid[] ELSE ARRAY[target] END);
       counted := counted + 1;
-    EXCEPTION WHEN raise_exception THEN NULL; END;
-  END LOOP;
+    EXCEPTION WHEN raise_exception THEN NULL; END; END LOOP;
   RETURN counted; END $$;
 
 -- The one answer to "may p approve their own design now": NULL, or the reason
@@ -57,8 +55,7 @@ CREATE FUNCTION north_star_internal.staff_sole_owner(t uuid,e uuid,p uuid,target
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE registration platform.staff_decision_kinds; BEGIN
   IF t IS NULL OR e IS NULL OR p IS NULL THEN RETURN NULL; END IF;
-  SELECT * INTO STRICT registration FROM platform.staff_decision_kinds WHERE kind='customize';
-  BEGIN
+  SELECT * INTO STRICT registration FROM platform.staff_decision_kinds WHERE kind='customize'; BEGIN
     PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,p,NULL,'approve',
       CASE WHEN target IS NULL THEN '{}'::uuid[] ELSE ARRAY[target] END);
   EXCEPTION WHEN raise_exception THEN RETURN NULL; END;
@@ -77,7 +74,7 @@ DECLARE item jsonb; granted jsonb; BEGIN
   item := north_star_internal.staff_release_terms(t,e,target,kind);
   IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch
     WHERE patch->>'author'=p::text) THEN
-    IF kind='customize' AND company IS NULL AND item->>'upgrade' IS NULL AND item->>'maker'=p::text
+    IF kind='customize' AND company IS NULL AND item->>'upgrade' IS NULL
       AND jsonb_typeof(item->'patches')='array' AND jsonb_array_length(item->'patches')>0
       AND NOT EXISTS (SELECT FROM jsonb_array_elements(item->'patches') patch WHERE patch->>'author' IS DISTINCT FROM p::text)
     THEN
@@ -89,12 +86,10 @@ DECLARE item jsonb; granted jsonb; BEGIN
                 AND k.patch_id::text IN (SELECT patch->>'patch' FROM jsonb_array_elements(item->'patches') patch))
             THEN 'assistant' ELSE 'author' END,
           'sentence','You are the only person who can approve changes, so you are approving your own change. '
-            ||'Nobody else has checked it. To have a second person check changes, name a reviewer.'));
-      END IF;
+            ||'Nobody else has checked it. To have a second person check changes, name a reviewer.')); END IF;
       IF platform.staff_has_role(t,e,p,'staff-owner')
         AND north_star_internal.staff_design_approvers(t,e,p,target) > 0 THEN
-        RAISE EXCEPTION 'decision waits for another approver'; END IF;
-    END IF;
+        RAISE EXCEPTION 'decision waits for another approver'; END IF; END IF;
     RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   RETURN item; END $$;
 
@@ -124,7 +119,7 @@ DECLARE granted jsonb; maker uuid; BEGIN
    WHERE proof.proof_id=NEW.staff_proof_id AND (proof.tenant_id,proof.environment_id)=(NEW.tenant_id,NEW.environment_id)
      AND proof.decision_kind='customize' AND proof.outcome='approve' AND proof.company_id IS NULL
      AND proof.principal_id=NEW.approving_human_id AND item->>'preparation'=NEW.preparation_id::text
-     AND item->>'maker'=NEW.approving_human_id::text AND NEW.customization_upgrade_id IS NULL;
+     AND NEW.customization_upgrade_id IS NULL;
   IF granted IS NULL OR jsonb_typeof(granted)<>'object' OR granted->>'reason' IS DISTINCT FROM 'sole-owner'
     OR north_star_internal.staff_sole_owner(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id) IS NULL
     THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;

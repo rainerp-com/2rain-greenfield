@@ -83,3 +83,42 @@ replay, read-back, activation history, compatible rollback, and absence of
 ambient activation. G6 must prove that authoring and customization agents
 cannot self-approve or self-activate. Protected-candidate tests must refuse
 self-approval.
+
+## Amendment 2026-12-20 — a sole owner may approve their own design (accepted)
+
+Owner decision, 2026-12-20, in the owner's words: "Allow sole owner". Until
+now a second person had to approve every design, so a person running a
+business alone could never make a change live. One exception to the
+separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0205):
+
+- **The exception.** The author may approve their own *design*: a Customize
+  change (a composed role included) whose patches they all authored, that is
+  not an upgrade to a new platform release.
+- **Its condition.** At the moment of the decision the author holds this
+  tenant's owner seat and no other active person could approve that design.
+  "Could approve" is the registered `customize` authority itself, asked for
+  every other active staff account of the tenant and environment; an invited
+  person who has not enrolled, or a suspended or removed one, does not count.
+  One database function (`staff_sole_owner`) answers it for the Decisions
+  page, the signing and the verifier. The verifier asks again in the
+  transaction that records the approval, after the shared release-approval
+  authority lock and the policy epoch that appointing, raising and removing an
+  approver take exclusively. A second approver who appears first refuses the
+  press plainly, or makes a signed decision terminally not applied; the
+  design then waits for that person. Once a second approver exists the rule
+  above holds again by itself: there is no setting, flag or permission.
+- **Unchanged.** Platform releases and upgrades, appointing approvers or
+  owners, business approvals inside the application (X30), AI employees,
+  worker processes and API keys. A draft the assistant wrote for the owner
+  counts as the owner's, and the review says so.
+- **The same review.** The owner reviews the exact prepared content with the
+  same evidence and a fresh passkey proof; the page says "You are the only
+  person who can approve changes, so you are approving your own change.
+  Nobody else has checked it. To have a second person check changes, name a
+  reviewer." and the button reads "Approve my own change".
+- **Recorded for ever.** The signed terms carry `ownApproval` (reason
+  `sole-owner`, the number of people who could approve: 1, who drafted it) and
+  the release approval row carries `staff_own_approval`, written only by the
+  `zzz_staff_own_approval` trigger, which refuses any other own approval. The
+  Customize history shows it; `self_approved` still means what it says.
+- **Follow-up, not built:** platform upgrades for a tenant with one person.
