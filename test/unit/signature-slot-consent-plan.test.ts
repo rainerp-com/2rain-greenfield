@@ -41,7 +41,8 @@ test('sign-slot-step-up: a re-baseline far above the slot steps up by at most 1,
   );
   for (const m of members)
     assert.ok(m.revision - m.fromRevision <= 1000, 'a step exceeds C17');
-  // Sixteen members hold up to 16,000; beyond that C10.
-  assert.equal(consentRevisionPlan(1, 16_000)?.steps.length, 16);
-  assert.equal(consentRevisionPlan(1, 16_001), null);
+  // PUBLISH-SET-1: a set holds 100 members (the shared cap), so up to
+  // 100,000; beyond that C10.
+  assert.equal(consentRevisionPlan(1, 100_000)?.steps.length, 100);
+  assert.equal(consentRevisionPlan(1, 100_001), null);
 });

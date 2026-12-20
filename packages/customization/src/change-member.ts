@@ -133,10 +133,20 @@ function labelOf(member: unknown): string | null {
   return null;
 }
 
+/** Kinds a set refuses in this version, so their refusal still reads plainly. */
+const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
+  addCalculatedDisplayField: 'Adds a calculated display',
+  addValidation: 'Adds a validation',
+  guardMove: 'Adds a rule on an action',
+  narrowPermission: 'Restricts an action to a role',
+  unNarrowPermission: 'Lifts an action restriction',
+};
+
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
     MEMBER_KINDS[member.kind as ChangeSetMember['kind']]?.phrase ??
+    REFUSED_IN_SETS[member.kind] ??
     `Changes ${member.kind}`;
   const label = labelOf(member);
   return label ? `${phrase} “${label}”` : phrase;

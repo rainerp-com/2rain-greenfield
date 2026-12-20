@@ -2546,6 +2546,9 @@ export class PostgresCustomizationService {
         reproduced.candidate.normalizedDefinitionBytes,
       ),
     );
+    // PUBLISH-SET-1: a set too large to record is refused before compiling.
+    const tooLarge = oversizedChange(provisional);
+    if (tooLarge) return tooLarge;
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), provisional],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -2602,14 +2605,8 @@ export class PostgresCustomizationService {
       }
     }
     const payload = new TextEncoder().encode(canonicalize(patch));
-    // PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
-    // 64 KiB (migration 0121). Refused here in words, never by the row check.
-    if (payload.length > MAX_RECORDED_PATCH_BYTES)
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
-        message: `This change is ${String(Math.ceil(payload.length / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
-      };
+    const pinnedTooLarge = oversizedChange(patch, payload.length);
+    if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
@@ -4818,6 +4815,26 @@ const PATCH_SELECT = `SELECT patch.compiler_acknowledgement, patch.base_release_
 
 /** The 64 KiB row limit on a recorded patch (migration 0121). */
 const MAX_RECORDED_PATCH_BYTES = 65_536;
+
+/**
+ * PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
+ * 64 KiB (migration 0121). Refused in words, never by the row check.
+ */
+function oversizedChange(
+  patch: CustomizationPatch,
+  bytes = new TextEncoder().encode(canonicalize(patch)).length,
+): {
+  readonly status: 'refused';
+  readonly code: string;
+  readonly message: string;
+} | null {
+  if (bytes <= MAX_RECORDED_PATCH_BYTES) return null;
+  return {
+    status: 'refused' as const,
+    code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
+    message: `This change is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
+  };
+}
 
 /** PUBLISH-SET-1: the member of a set a refusal names, when it names one. */
 function memberNamed(outcome: {

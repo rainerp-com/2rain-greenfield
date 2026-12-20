@@ -64,7 +64,10 @@ test('one shared cap of 100 members: the schema, the parser and the AI drafter r
     patches: [...hundred, field('One too many')],
   });
   assert.equal(over.status, 'invalid');
-  assert.match((over as { issues: string[] }).issues.join(' '), /100/u);
+  assert.match(
+    (over as { issues: readonly string[] }).issues.join(' '),
+    /100/u,
+  );
   const tool = drafterToolSchema(['changeSet', 'addField']) as {
     properties: { patches: { maxItems: number } };
   };
@@ -199,7 +202,7 @@ test('the preview: one section per member in order, never cut, and the release i
 
 test('every permission and posting effect of every member is listed first', () => {
   const preview = (
-    withPreview as {
+    withPreview as unknown as {
       changeSet: NonNullable<
         Extract<typeof withPreview, { status: 'compiled' }>['changeSet']
       >;
@@ -245,7 +248,7 @@ test('every permission and posting effect of every member is listed first', () =
 
 test('a failing scenario names its entity, its operation and the members that touch it', () => {
   const preview = (
-    withPreview as {
+    withPreview as unknown as {
       changeSet: {
         members: Parameters<typeof membersTouchingEntity>[0]['members'];
       };
@@ -298,12 +301,12 @@ test('editing one member and drafting again keeps the others', () => {
   });
   assert.equal(again.status, 'compiled');
   const before = (
-    withPreview as {
+    withPreview as unknown as {
       changeSet: { members: { title: string; lines: readonly string[] }[] };
     }
   ).changeSet.members;
   const after = (
-    again as {
+    again as unknown as {
       changeSet: { members: { title: string; lines: readonly string[] }[] };
     }
   ).changeSet.members;
