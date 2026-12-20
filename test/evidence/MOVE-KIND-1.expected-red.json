@@ -31,6 +31,11 @@
           "file": "test/unit/move-kind.test.ts",
           "name": "compile accepts a lifecycle with a cancelling move and its re-derived hold",
           "expected": "list every move that cancels the record among the moves that release the hold"
+        },
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review M1: a new action ticked as cancelling on a type that holds stock joins the releases, so apply and compile agree",
+          "expected": "The expression evaluated to a falsy value"
         }
       ]
     },
