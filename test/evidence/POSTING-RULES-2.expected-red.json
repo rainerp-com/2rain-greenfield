@@ -95,7 +95,7 @@
     {
       "name": "prs2-asset-stands-rule-mirror",
       "claim": "Wrong amount (review H2 scenario C): a posting rule's reversed post cannot be registered as a fixed asset's cost.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
       "original": "     OR north_star_internal.posting_rule_entry_undone(x)\n",
       "replacement": "     OR false\n",
       "test": {
@@ -113,9 +113,9 @@
     {
       "name": "prs2-asset-guard-rule-mirror",
       "claim": "Wrong amount (review H2 scenario C): a posting rule's reverse of a post that is a registered asset's cost is refused (fixedAsset.sourceCapitalized).",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
-      "original": "          OR x.entry_id = ruled)",
-      "replacement": "          OR false)",
+      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "original": "          OR x.entry_id = ruled\n",
+      "replacement": "          OR false\n",
       "test": {
         "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
         "namePattern": "."

@@ -1,7 +1,7 @@
 # SANDBOXED-LOGIC-2 — Approved logic blocks used on owner-built records, plus five rounds of review fixes
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/SANDBOXED-LOGIC-2` from `origin/packet/SANDBOXED-LOGIC-1` at `bf36866a7`. No migration, no grant or permission change, no new Customize kind, no new AI exception (still six). Outside the topic, kept small: `module-runtime-interpreter.ts` (the one write hook, re-derivation after it, audit classification, amendment patch), `composed-application-runtime.ts`, `customization-service.ts`, `render.ts`, shards 111-115 (`ci.yml`, `run-matrix.sh`, `package.json`, `reachability-producers.ts`, `test-lock-observability.test.ts`), G16 entry `header-derived-before-lines` re-pointed (same mutation and kills).
 
 ## Design (as built)

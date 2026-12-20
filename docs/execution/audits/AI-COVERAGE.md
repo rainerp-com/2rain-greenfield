@@ -78,6 +78,10 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_draft_reopen | transitionState | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_update | updateRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_fixed_asset_accounts | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_fixed_asset_dispose | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_fixed_asset_register | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_fixed_asset_run | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_recognition_reverse | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | customer_credit_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |

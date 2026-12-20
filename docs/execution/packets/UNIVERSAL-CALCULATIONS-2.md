@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/UNIVERSAL-CALCULATIONS-2` from the fixed `packet/UNIVERSAL-CALCULATIONS-1` tip `ce22694b7`. No migration, no permission or grant change. Critical path touched: `release-verification-service.ts` (one witness reads a revision; revision 1 kept when the type has no get) — a read is owed.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 ## What exists after this round
 

@@ -1,7 +1,7 @@
 # BUILTIN-LINKS-2 — a built-in order raises documents, and a link carries a same-party rule
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Lane 2026-12-18, `packet/BUILTIN-LINKS-2` cut from the accepted `packet/BUILTIN-LINKS-1` tip `4aabcdd30` (not changed). Charter P2 of `SMALLEST-CAPABILITY-SET` §4.2, the part BUILTIN-LINKS-1 left. Fix round for review REVISE `5f3c512`. No migration, no new grant or change kind; surface reader rung 116 (`DOCGEN_LINE_UNIT_SURFACE_READER`, renumber at integration).
 Critical paths: none edited. Disclosed outside the topic: the compiler's validation witness search and path resolver (round 1); `.github/workflows/ci.yml`, `package.json`, `scripts/run-matrix.sh`, the producers and the lock-observability pin (shard 113 only); `addField` (`pickFrom`) and the validation approval sentence.
 Merged first: nothing. `UNIVERSAL-CALCULATIONS-2` line 3 is not "review fixes done", so the blanket agreement price read onto a release WAITS.
