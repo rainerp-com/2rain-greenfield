@@ -316,7 +316,7 @@
     {
       "name": "allocation-overbook-explicit-only",
       "claim": "Overbook is explicit-only: a staff role holding every permission ('all') does not hold the Overbook permission until it is granted by name.",
-      "file": "db/migrations/0204_permission_by_name_only.sql",
+      "file": "db/migrations/0207_permission_by_name_only.sql",
       "original": "    UNION\n    SELECT north_star_internal.booking_explicit_permissions(definition)\n",
       "replacement": "",
       "test": {

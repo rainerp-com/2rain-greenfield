@@ -7,7 +7,7 @@
  *
  * This set is the one TypeScript reading of the mark. The SQL resolver reads
  * the same attribute (`north_star_internal.permission_by_name_only`, migration
- * 0204, taken into `staff_selected_grants`' explicit set). Every TypeScript
+ * 0207, taken into `staff_selected_grants`' explicit set). Every TypeScript
  * mirror of "all" (capability-engine-grants `explicitOnlyPermissions`, the
  * role guide, the local demo, line-totals' header read check) calls this.
  */

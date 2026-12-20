@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 1372;
+const CLASSIFIED = 1396;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -841,6 +841,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-function-execute', // DO-block dynamic SQL (0072)
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
   'tax-starter-pinned', // INSERT seed (0072)
+  'upgrade-inserter-verifier-only', // GRANT (0204 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)

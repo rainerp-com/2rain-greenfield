@@ -13,10 +13,16 @@ import {
   serviceMaterializesApprovedStorage,
 } from './from-blank-debts.js';
 import {
+  CustomizationServiceRefusal,
   openCustomizationService,
   type DraftOutcome,
   type PostgresCustomizationService,
+  type StaffReviewRequestOutcome,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import {
+  openStaffDraftingService,
+  type StaffDrafting,
+} from '../../apps/api/src/staff-drafting.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -136,6 +142,11 @@ export interface BrowserStaffFixture {
   debts?: DebtLedger;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
+    /**
+     * Review r2 R4: true makes the screens offer "Send for review" as a page
+     * rendered before storage reviews were turned off did (an old press).
+     */
+    offerWithheldReviews?: boolean;
     onClose: (close: () => Promise<void>) => void;
     verifier: pg.Pool;
     runtime: pg.Pool;
@@ -147,7 +158,22 @@ export interface BrowserStaffFixture {
       input: unknown,
       actor: Parameters<PostgresCustomizationService['draft']>[3],
     ) => ReturnType<PostgresCustomizationService['draft']>;
-    prepare: PostgresCustomizationService['prepareStaffReview'];
+    /**
+     * STAFF-DRAFTS-1: the author's request for a review through the ERP's
+     * drafting service, then the staff worker's request step (the pass a
+     * NOTIFY wakes in production). Resolves with the preparation the worker
+     * made, or rejects with the worker's refusal.
+     */
+    prepare: (
+      ...args: Parameters<StaffDrafting['requestStaffReview']>
+    ) => Promise<{
+      readonly status: 'prepared';
+      readonly preparationId: string;
+    }>;
+    /** STAFF-DRAFTS-1: the ERP's own drafting service, on its runtime login. */
+    drafting: StaffDrafting;
+    /** STAFF-DRAFTS-1: one run of the worker's request step alone. */
+    prepareRequested: () => Promise<StaffReviewRequestOutcome[]>;
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
       author: string,
@@ -182,6 +208,17 @@ export interface BrowserStaffFixture {
       noticeAfter?: number;
       /** `false` is the deployment's STAFF_WORKER_UPGRADES=hold. */
       upgrades?: boolean;
+      /**
+       * OWNER-SEAT-3: a worker deployed with these release files (a new
+       * platform release); its pass also stages drafted upgrades onto it.
+       */
+      release?: Parameters<typeof openStaffPublisher>[3];
+      /** OWNER-SEAT-3: the worker's staging memory (default: the fixture's). */
+      staging?: ActivationWorker['staging'];
+      /** OWNER-SEAT-3: receives the pass's staging outcomes. */
+      staged?: unknown[];
+      /** STAFF-APPROVAL-MERGE-1: the staging back-off's clock. */
+      stagingClock?: () => number;
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -210,6 +247,11 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
+     * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
+     */
+    storageReviews?: false;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
@@ -411,13 +453,11 @@ export async function withStaffBrowser<T>(
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
         id.on('request', identityHandler(identity));
         const rateKey = randomBytes(32);
-        // The installer owns the service. Each ERP listener receives only
-        // the draft method and still authenticates with the runtime role.
-        let draftStaffPreview:
-          PostgresCustomizationService['draftStaffPreview'] | undefined;
+        // STAFF-DRAFTS-1: each ERP listener drafts through the production
+        // drafting service on its own runtime login; the installer-owned
+        // writer below remains only for the steps tests record as debts.
+        let drafting: StaffDrafting | undefined;
         let review: BrowserStaffFixture['review'];
-        let staffRoleHolderLosses:
-          PostgresCustomizationService['staffRoleHolderLosses'] | undefined;
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored =
@@ -449,17 +489,36 @@ export async function withStaffBrowser<T>(
             writeInvariants: INVENTORY_WRITE_INVARIANTS,
           });
           cleanup.push(() => writer.close());
+          const drafts = await openStaffDraftingService(
+            db('north_star_runtime'),
+            r,
+            {
+              authored,
+              compiled,
+              acknowledgement: readUnboundPermissionAcknowledgementFor(
+                authoredPath,
+                authored.package.packageId,
+              ),
+            },
+            options.storageReviews === false ? { storageReviews: false } : {},
+          );
+          cleanup.push(() => drafts.close());
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
-          // OWNER-JOURNEYS-2: production's ERP process hosts no draft writer;
-          // its save and submit below are recorded at this one point.
+          // OWNER-JOURNEYS-2: the journeys' save and submit are recorded at
+          // this one point. STAFF-APPROVAL-MERGE-1: since STAFF-DRAFTS-1 they
+          // run on the production drafting service (runtime login) and the
+          // worker's request step; the debt stays recorded until the program
+          // retires it on the merged tree (listed follow-up, not decided here).
           const hosted = <T>(run: () => Promise<T>) =>
             fixtureHostsStaffDraftWriter(debts, run);
-          draftStaffPreview = async (...args) => {
+          const draftStaffPreview: StaffDrafting['draftStaffPreview'] = async (
+            ...args
+          ) => {
             await review?.beforeWriter?.('save');
             const result = await hosted(() =>
-              writer.service.draftStaffPreview(...args),
+              drafts.drafting.draftStaffPreview(...args),
             );
             if (result.status === 'drafted') saved ??= result;
             return result;
@@ -493,15 +552,41 @@ export async function withStaffBrowser<T>(
           );
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
+          const staging: NonNullable<ActivationWorker['staging']> = new Map();
           // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
           // as the fixture, so consecutive passes share one publisher.
           const kept = new Map<
             string,
             Awaited<ReturnType<typeof openStaffPublisher>>
           >();
-          staffRoleHolderLosses = writer.service.staffRoleHolderLosses.bind(
-            writer.service,
-          );
+          const prepareRequested = async () => {
+            const outcomes =
+              await published.publisher.prepareRequestedReviews();
+            return outcomes;
+          };
+          // The screen's "Send for review": the request, then the worker's
+          // request step, as the NOTIFY-woken worker runs it in production.
+          const requestAndPrepare: StaffDrafting['requestStaffReview'] = async (
+            ...args
+          ) => {
+            await review?.beforeWriter?.('submit');
+            return hosted(async () => {
+              const requested = await drafts.drafting.requestStaffReview(
+                ...args,
+              );
+              await prepareRequested();
+              return requested;
+            });
+          };
+          drafting = {
+            ...drafts.drafting,
+            draftStaffPreview,
+            requestStaffReview: requestAndPrepare,
+            staffReviewWithheld: async (...args) =>
+              review?.offerWithheldReviews
+                ? null
+                : drafts.drafting.staffReviewWithheld(...args),
+          };
           review = {
             databaseUrl: db,
             // OWNER-JOURNEYS-2 review M1: an in-process worker pass applies
@@ -514,12 +599,12 @@ export async function withStaffBrowser<T>(
                     key && !options?.seams ? kept.get(key) : undefined;
                   const cut =
                     !reused &&
-                    (options?.seams || options?.logins) &&
+                    (options?.seams || options?.logins || options?.release) &&
                     (await openStaffPublisher(
                       db('postgres'),
                       r,
                       verifier,
-                      {
+                      options.release ?? {
                         authored,
                         compiled,
                         acknowledgement:
@@ -538,6 +623,10 @@ export async function withStaffBrowser<T>(
                       verifier,
                       publisher: (reused || cut || published).publisher,
                       failures: options?.failures ?? failures,
+                      staging: options?.staging ?? staging,
+                      ...(options?.stagingClock && {
+                        stagingClock: options.stagingClock,
+                      }),
                       ...(options?.retryLimit
                         ? { retryLimit: options.retryLimit }
                         : {}),
@@ -547,9 +636,14 @@ export async function withStaffBrowser<T>(
                       }),
                       ...(options?.upgrades === false && { upgrades: false }),
                     };
-                    return options?.realm
-                      ? await runApprovedActivations(worker, options.realm)
-                      : (await runStaffWorkerPass(worker, r)).activations;
+                    if (options?.realm)
+                      return await runApprovedActivations(
+                        worker,
+                        options.realm,
+                      );
+                    const pass = await runStaffWorkerPass(worker, r);
+                    options?.staged?.push(...pass.staged);
+                    return pass.activations;
                   } finally {
                     if (cut && key && !options?.seams) {
                       kept.set(key, cut);
@@ -566,19 +660,39 @@ export async function withStaffBrowser<T>(
             approvals,
             saved: () => saved,
             draft: (...args) =>
-              hosted(() => writer.service.draftStaffPreview(...args)),
-            draftByAi: (input, actor) =>
-              hosted(() =>
-                writer.service.draft(
-                  input,
-                  'conversationalAi',
-                  undefined,
-                  actor,
-                ),
-              ),
+              hosted(() => drafts.drafting.draftStaffPreview(...args)),
+            draftByAi: (...args) =>
+              hosted(() => drafts.drafting.draftByAi(...args)),
+            drafting: drafts.drafting,
+            prepareRequested,
             prepare: async (...args) => {
-              await review?.beforeWriter?.('submit');
-              return hosted(() => writer.service.prepareStaffReview(...args));
+              const requested = await requestAndPrepare(...args);
+              const { rows } = await pool.query<{
+                status: string;
+                refusal_code: string | null;
+                preparation_id: string | null;
+              }>(
+                `SELECT status, refusal_code, preparation_id
+                   FROM platform.staff_customize_review_requests
+                  WHERE request_id = $1`,
+                [requested.requestId],
+              );
+              const row = rows[0];
+              if (row?.status === 'PREPARED' && row.preparation_id)
+                return {
+                  status: 'prepared' as const,
+                  preparationId: row.preparation_id,
+                };
+              throw new CustomizationServiceRefusal(
+                row?.refusal_code === 'STALE' ||
+                  row?.refusal_code === 'ANOTHER_REVIEW_PENDING'
+                  ? 'CUSTOMIZE_DRAFT_STALE'
+                  : row?.refusal_code === 'ROLE_NOT_DELEGABLE'
+                    ? 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
+                    : 'CUSTOMIZE_CHANGE_NOT_FOUND',
+                'The staff worker did not prepare the review: ' +
+                  (row?.refusal_code ?? row?.status ?? 'no request'),
+              );
             },
             approve: (target, author) =>
               fixtureFabricatesReviewer(debts, () =>
@@ -678,9 +792,7 @@ export async function withStaffBrowser<T>(
             realm: r,
             rateKey,
             identityCa: tls.cert,
-            ...(draftStaffPreview ? { draftStaffPreview } : {}),
-            ...(review && { prepareStaffReview: review.prepare }),
-            ...(staffRoleHolderLosses ? { staffRoleHolderLosses } : {}),
+            ...(drafting && { drafting }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

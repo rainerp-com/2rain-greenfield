@@ -336,6 +336,18 @@ export type SurfaceDataRenderState =
           readonly failures: number;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -368,6 +380,10 @@ export type SurfaceDataRenderState =
           readonly label: string;
         };
         readonly outcome?: 'saved' | 'reused' | 'submitted';
+        /** Review r2 R4: why "Send for review" sent nothing. */
+        readonly reviewRefusal?: string;
+        /** Review r2 R4: shown in place of "Send for review". */
+        readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
       };
@@ -2255,6 +2271,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     offer,
     reviewOffer,
     outcome,
+    reviewRefusal,
+    reviewWithheld,
     refund,
     activationGiveUps = [],
     role,
@@ -2566,8 +2584,42 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // to make live, with its reason, until something else goes live.
       // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
       // a link to the owner's go-live setting.
-      const stopped = activationGiveUps.filter((entry) => !entry.waiting);
+      const stopped = activationGiveUps.filter(
+        (entry) => !entry.waiting && !entry.staging && !entry.request,
+      );
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): the author's
+      // own review requests: sent, being prepared, ready for a reviewer,
+      // refused and why, or lapsed, with how to send one again.
+      const requested = activationGiveUps.filter((entry) => entry.request);
+      const requests = requested.length
+        ? '<section class="panel" role="status" data-review-requests><h2>Your review requests</h2><ul>' +
+          requested
+            .map(
+              (entry) =>
+                `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${escapeHtml(entry.reason)}${
+                  // Review M2: an undecided request can be withdrawn here.
+                  entry.request!.patchId &&
+                  ['REQUESTED', 'PREPARING', 'PREPARED'].includes(
+                    entry.request!.status,
+                  )
+                    ? `<form method="post" action="/?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="${escapeHtml(entry.request!.patchId)}"><button type="submit" class="secondary-action">Withdraw</button></form>`
+                    : ''
+                }</li>`,
+            )
+            .join('') +
+          '</ul></section>'
+        : '';
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
+      // OWNER-SEAT-3: a platform upgrade the staff worker could not put up
+      // for a decision, with the plain reason it recorded.
+      const staging = activationGiveUps.filter((entry) => entry.staging);
+      const notReady = staging.length
+        ? '<section class="panel" role="alert" data-upgrade-staging-refused><h2>A platform upgrade is not ready for a decision</h2>' +
+          staging
+            .map((entry) => `<p>${escapeHtml(entry.reason)}</p>`)
+            .join('') +
+          '</section>'
+        : '';
       const stillWaiting = waiting.length
         ? '<section class="panel" role="alert" data-activation-waiting><h2>An approved change is waiting to go live</h2>' +
           waiting
@@ -2590,7 +2642,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
-      const notices = givenUp + stillWaiting + settings;
+      const notices = givenUp + stillWaiting + notReady + requests + settings;
+      // Review r2 R4: a refused "Send for review" says why, on this page.
+      if (reviewRefusal !== undefined)
+        return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review</h2><p>${escapeHtml(reviewRefusal)}</p><p>Nothing was sent; the saved draft is kept.</p></section>`;
+      const withheld =
+        reviewWithheld !== undefined
+          ? `<p class="panel" role="note" data-review-withheld>${escapeHtml(reviewWithheld)}</p>`
+          : '';
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
@@ -2598,7 +2657,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : outcome === 'submitted'
               ? { code: 'FIELD_DRAFT_SUBMITTED' }
               : { code: 'FIELD_DRAFT_REUSED' };
-        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
+        return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>${withheld}`;
       }
       return (
         notices +

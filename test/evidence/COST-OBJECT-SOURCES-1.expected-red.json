@@ -46,7 +46,7 @@
     },
     {
       "name": "cos1-return-same-record",
-      "claim": "A put back reverses the cost on the same record the take named, never on another or none: its claimed mirror legs carry the original records, or the writer refuses the return.",
+      "claim": "A put back reverses the cost on the same record the take named, never on another or none: its claimed mirror legs carry the original records, or the writer refuses the return. The mutant strips the records from the claimed legs, so the writer refuses the return (ledger.originClaimRequired) and the test meets that refusal before its \"credited another record\" assertion (HOLD-WRITERS-1, review L10).",
       "file": "db/migrations/0202_stock_issue_cost_object.sql",
       "original": "      CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END\n      ORDER BY l.line_number) INTO legs",
       "replacement": "      '{}'::jsonb\n      ORDER BY l.line_number) INTO legs",
@@ -64,7 +64,7 @@
     {
       "name": "cos1-panel-once",
       "claim": "The panel counts each part once: parts and other cost partition the record's cost lines.",
-      "file": "db/migrations/0203_record_parts_put_back.sql",
+      "file": "db/migrations/0206_record_parts_put_back.sql",
       "original": "'otherCost',round((cost - parts) /",
       "replacement": "'otherCost',round(cost /",
       "test": {
@@ -86,7 +86,7 @@
     {
       "name": "cos1-panel-not-included",
       "claim": "Parts taken for the record whose cost is not in its figures are counted, so the panel says so instead of showing a margin that silently leaves them out.",
-      "file": "db/migrations/0203_record_parts_put_back.sql",
+      "file": "db/migrations/0206_record_parts_put_back.sql",
       "original": "        AND m.effect='issue'\n",
       "replacement": "        AND false\n",
       "test": {

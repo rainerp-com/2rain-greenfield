@@ -21,8 +21,8 @@
     },
     {
       "name": "lcb1-sql-all-excludes-by-name",
-      "claim": "Wider grant: a permission declared given by name only is never part of a published role's \"all\" selection in SQL (staff_selected_grants, 0204); without it the shipped Admin receives the permission.",
-      "file": "db/migrations/0204_permission_by_name_only.sql",
+      "claim": "Wider grant: a permission declared given by name only is never part of a published role's \"all\" selection in SQL (staff_selected_grants, 0207); without it the shipped Admin receives the permission.",
+      "file": "db/migrations/0207_permission_by_name_only.sql",
       "original": "    UNION\n    SELECT north_star_internal.permission_by_name_only(definition)\n",
       "replacement": "",
       "test": {

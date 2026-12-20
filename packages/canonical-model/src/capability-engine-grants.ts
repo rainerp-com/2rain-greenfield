@@ -117,7 +117,7 @@ export function explicitOnlyPermissions(definition: {
     )
       permissions.add(permission);
   }
-  // LABOUR-COST-1: a permission declared given by name only (0204's
+  // LABOUR-COST-1: a permission declared given by name only (0207's
   // `permission_by_name_only`, the same set staff_selected_grants excludes).
   for (const permission of byNameOnlyPermissions(definition))
     permissions.add(permission);

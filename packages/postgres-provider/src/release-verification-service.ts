@@ -338,6 +338,7 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executor: VerificationScenarioExecutor,
     view?: IssuedRequestRuntimeView,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     assertClosedCommand(command);
     assertUuid(command.evidenceId, 'evidenceId');
@@ -395,6 +396,7 @@ export class PostgresReleaseVerificationService {
       );
     }
 
+    await beforePersist?.(executed);
     const persist = async (client: PoolClient) => {
       if (workflowPool) await client.query('SET LOCAL ROLE north_star_runtime');
       const candidate = await client.query<{ content_hash: string }>(
@@ -462,6 +464,13 @@ export class PostgresReleaseVerificationService {
   async executeSemanticCandidateAndPersist(
     context: TrustedRequestContext,
     command: ExecuteReleaseVerificationCommand,
+    /**
+     * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): called with the
+     * executed result set after it conforms and before it is persisted, so
+     * the staff worker can record the digest it produced where the runtime
+     * login cannot write. Not called when evidence already exists.
+     */
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const snapshot = snapshotExecutionCommand(command);
     const actorIssuer = verificationActorIssuer();
@@ -482,6 +491,7 @@ export class PostgresReleaseVerificationService {
       snapshot,
       interpreter,
       actorIssuer,
+      beforePersist,
     );
   }
 
@@ -526,6 +536,7 @@ export class PostgresReleaseVerificationService {
     command: ExecuteReleaseVerificationCommand,
     executorProvider: SemanticOperationExecutor & SemanticQueryExecutor,
     actorIssuer: TrustedActorEnvelopeIssuer,
+    beforePersist?: (executed: ExecutedVerificationResultSet) => Promise<void>,
   ): Promise<DurableReleaseVerificationEvidence> {
     const binding = releaseVerificationBinding(command.compiledRelease);
     return this.#executeSemanticCandidateWithExecutor(
@@ -540,6 +551,7 @@ export class PostgresReleaseVerificationService {
           command,
           (scenario) => executor.execute(scenario),
           view,
+          beforePersist,
         ),
     );
   }

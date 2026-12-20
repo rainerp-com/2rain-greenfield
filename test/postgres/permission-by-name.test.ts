@@ -12,7 +12,7 @@ import {
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 // LABOUR-COST-1 part 1: the SQL resolver of published roles
-// (north_star_internal.staff_selected_grants, redefined by migration 0204)
+// (north_star_internal.staff_selected_grants, redefined by migration 0207)
 // never gives a permission declared given by name only to an "all"
 // selection, gives it to a selection that names it, and resolves an unmarked
 // release exactly as before. Its TypeScript mirror (the role guide's

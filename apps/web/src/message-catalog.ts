@@ -250,8 +250,10 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   },
   FIELD_DRAFT_SUBMITTED: {
     consequence: 'advisory',
-    detail: 'Nothing has been published.',
-    nextAction: 'Wait for a separate reviewer to approve the change.',
+    detail:
+      'Nothing has been published. The staff worker prepares the review in a moment.',
+    nextAction:
+      'Wait for another person to approve it on Decisions. You cannot approve your own change: if nobody else can approve changes yet, the owner names a reviewer first.',
     placements: ['slot'],
     sentence: 'Sent for review',
     subject: null,

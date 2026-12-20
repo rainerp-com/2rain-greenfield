@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "builder-pending-competing",
-      "claim": "Another target on the same live generation cannot attempt storage while the first review awaits a decision or activation.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "(p.target_release_id=$6 OR g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP'))",
-      "replacement": "p.target_release_id=$6",
+      "claim": "Another target on the same live generation cannot attempt storage while the first review awaits a decision or activation: the pre-check asks the inserting function's competing-plan clause before staging (one check since STAFF-APPROVAL-MERGE-1 r2 R2).",
+      "file": "db/migrations/0204_staff_review_requests.sql",
+      "original": "    ELSIF (rc.generation_id IS NOT NULL OR (receipt IS NULL AND coalesce(storage,false))) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g\n",
+      "replacement": "    ELSIF (rc.generation_id IS NOT NULL) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
@@ -22,10 +22,10 @@
     },
     {
       "name": "builder-pending-interrupted",
-      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded.",
+      "claim": "A different target cannot stage over a preparation interrupted before its decision was recorded: since STAFF-DRAFTS-1 the next worker pass retires the interrupted storage before anything stages again on that live release.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "AND g.state='PREPARED'\n            AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n              WHERE (p.tenant_id,p.environment_id,p.preparation_id)\n                =(g.tenant_id,g.environment_id,g.preparation_id)) LIMIT 1`,\n        [context.tenantId, context.environmentId, active.releaseId],",
-      "replacement": "AND g.target_release_id=$4 AND g.state='PREPARED'\n            AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p\n              WHERE (p.tenant_id,p.environment_id,p.preparation_id)\n                =(g.tenant_id,g.environment_id,g.preparation_id)) LIMIT 1`,\n        [context.tenantId, context.environmentId, active.releaseId, identity.releaseId],",
+      "original": "      await this.#retireGeneration(orphan.generation_id);\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
-          "expected": "a different field staged over an interrupted generation"
+          "expected": "an interrupted generation was kept or staging was repeated over it"
         }
       ]
     }

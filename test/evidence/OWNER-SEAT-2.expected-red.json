@@ -5,7 +5,7 @@
     {
       "name": "second-approver-replayed-patch-authored",
       "claim": "A patch an upgrade replays keeps counting as authored: its author (the owner) is never offered the upgrade (release approved that should be refused).",
-      "file": "db/migrations/0195_staff_review_without_storage.sql",
+      "file": "db/migrations/0204_staff_review_requests.sql",
       "original": "      OR ((k.tenant_id,k.environment_id)=(u.tenant_id,u.environment_id) AND\n        convert_from(u.payload,'UTF8')::jsonb->'patchIds' ? k.patch_id::text)) x",
       "replacement": "      OR false) x",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "second-approver-company-boundary",
       "claim": "An appointment reaches only the owner's own company: the owner of another company cannot name this company's person (crossed company boundary).",
-      "file": "db/migrations/0200_staff_second_approver.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "    WHERE (tenant_id,environment_id,principal_id)=(t,e,target) AND (status='active' OR outcome='remove');",
       "replacement": "    WHERE principal_id=target AND (status='active' OR outcome='remove');",
       "test": {
