@@ -3,7 +3,7 @@
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 
-Branch `packet/TASKS-SURVIVE-2` from `a09b572f1` merged with `origin/claude/batch-246b` @ `8e8f0bb07`. Critical (confirmation authority, migration 0204, login grants). Design: `TASKS-SURVIVE-DESIGN-1` with its review's 16 amended rulings (they win). Slices S2a (commit `a51102e1b`) and S2b (commit `1669d6c37`) only; S0, S1, S3-S5 are other lanes or later.
+Branch `packet/TASKS-SURVIVE-2` from `a09b572f1` merged with `origin/claude/batch-246b` @ `8e8f0bb07`. Critical (confirmation authority, migration 0204, login grants). Design: `TASKS-SURVIVE-DESIGN-1` with its review's 16 amended rulings (they win). Slices S2a (commit `a51102e1b`) and S2b (commit `1669d6c37`) only, then controls and gate pins; S0, S1, S3-S5 are other lanes or later.
 
 ## Logins first (the STOP question), settled: no stop
 
@@ -22,13 +22,15 @@ The staff ERP is given the approval issuer login when the deployment sets it: `a
 - The hard-delete architecture rule gets one scoped exemption for the grant sweep statement, as login transactions have; grant rows are session state, not business data.
 - `renderConfirmationGrant` re-verifies the HMAC it just issued and writes its claims; issuing stays one code path.
 - Company is bound through the target record and revision (no separate column), as today.
+- Two migration controls (a GRANT, an ALTER ROLE) pinned in `expected-red-live-target.test.ts`; nothing later redefines them.
 
 ## Proofs (sandbox PostgreSQL 16, real processes)
 
 - `confirmation-grant-rows.test.ts` (6 pass): runtime cannot issue (42501), issuer can; no role reads the table; another person, tenant or environment, an unknown token, a session-bound row without its live session, and an expired row read nothing; the sweep is the worker's and removes only rows a day past expiry; an oversized and a refused issue leave no typed value in the server log (`log_statement=all`) or the error.
 - `confirmation-grant-survive.test.ts` (7 pass), order-entry, in-process A (accept) plus two spawned servers: a page drawn with issuing on carries only `g2.` grants and is confirmed on another server; survives SIGKILL and restart; a lost reply pressed again on A, on another server and after a restart answers "Archive complete" from the receipt, revision 2, one receipt; another person, record, revision and a moved fence are refused, nothing written; an expired row is refused and a fresh review works; an accept-only server confirms its own process page and a stored page.
 - `confirmation-grant-stock.test.ts` (6 pass): Take from stock and Receive stock reviewed with a stored grant, posted on a second runtime, pressed again there, on the first and on a fresh runtime: one movement (−2 / +2), one consumed attestation; another person refused with "confirmation grant is expired or unknown".
-- Controls `test/evidence/TASKS-SURVIVE-2.expected-red.json`: CONTROLS_RESULT
+- Controls `test/evidence/TASKS-SURVIVE-2.expected-red.json`, 6 entries, all reproduced red and restored by `expected-red.mjs run`: (i) runtime login granted the issue function; (ii) principal compare dropped; (iii) session compare dropped; (iv) expiry dropped; (v) issuer log-parameter setting dropped; (vii) a rendered grant left as a process token (6 subtests die). A seventh (single-use id replaced per read) stayed green: stock posting is guarded by the terminal source index and the receipt, so it was dropped and claims nothing.
+- `tasks-survive-today.test.ts` (6 pass) is unchanged on purpose: issuing is off by default, so cases a and b still describe deploy 1; the flipped cases a and b are `confirmation-grant-survive.test.ts` with issuing on. Case c is S1 (TASKS-SURVIVE-1).
 
 ## Rollout (ruling 13)
 
@@ -39,7 +41,7 @@ Deploy 1: every server with the setting unset: accepts `g2.`, still issues proce
 - A real staff (passkey) session issuing and reading a row: only the refusal of a dead session ran. Run a staff browser check before setting `issue` in a staff deployment.
 - Issue (bill, invoice), payment apply and unapply across servers: not run (no demo door); payment apply's second deliberate application after a lost reply (design hazard) is unchanged and not run.
 - Booking doors and linked steps with a stored grant: by reading (same verify path).
-- Node 22.23.5 ran, not the 22.22.2 pin. No CI ran.
+- Node 22.23.5 ran, not the 22.22.2 pin. No CI ran. Architecture suite: 382 of 391 pass in the sandbox; the 9 others are fake-Docker matrix and lease tests (two re-run on the base commit fail the same way), one collided with my own mutation run, and the hard-delete and live-target ones were fixed and re-run green.
 
 ## Test it yourself
 
