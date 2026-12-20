@@ -331,12 +331,12 @@
       "original": "          d.arrange.some((spec) => spec.shared)",
       "replacement": "          false",
       "test": {
-        "files": ["test/postgres/calculations-joint-lanes.test.ts"]
+        "files": ["test/postgres/calculations-joint-release.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/calculations-joint-lanes.test.ts",
-          "name": "CALCULATIONS-JOINT-1: a totals refresh keeps linked values and a priced line follows its calculation",
+          "file": "test/postgres/calculations-joint-release.test.ts",
+          "name": "CALCULATIONS-JOINT-1: a type with a fixed-unit quantity and ordinary lines passes release verification",
           "expected": "Unavailable"
         }
       ]
