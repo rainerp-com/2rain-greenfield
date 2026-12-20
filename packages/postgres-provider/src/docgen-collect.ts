@@ -24,6 +24,7 @@ import {
 import {
   derivedOperandIds,
   evaluateDerivedField,
+  pathOperandKey,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
@@ -276,6 +277,9 @@ export async function executeCollect(
       const alias = `l${String(i)}`;
       return {
         fieldId: hop.fieldId,
+        // UNIVERSAL-CALCULATIONS-2 (S1): the evaluator reads a linked value
+        // by its link and its field, so the cell is kept under that key.
+        key: pathOperandKey(hop.relationId, hop.fieldId),
         cell: `(${alias}.${column(target, hop.fieldId)})`,
         join: `LEFT JOIN ${fulfillmentTable(target)} ${alias}
                  ON ${alias}.tenant_id = s.tenant_id AND ${alias}.environment_id = s.environment_id
@@ -305,7 +309,7 @@ export async function executeCollect(
       ...operands.map(
         (id) => [`op:${id}`, `(s.${column(entity, id)})`] as const,
       ),
-      ...hops.map((hop) => [`op:${hop.fieldId}`, hop.cell] as const),
+      ...hops.map((hop) => [`op:${hop.key}`, hop.cell] as const),
       ...lookups.flatMap(({ decl }, i) => [
         ...(decl.band?.measureFieldId
           ? [
@@ -356,7 +360,7 @@ export async function executeCollect(
       calc: calc && {
         decl: calc,
         lookups,
-        operands: [...operands, ...linked],
+        operands: [...operands, ...hops.map((hop) => hop.key)],
       },
       joins: hops.map((hop) => hop.join).join('\n'),
     };

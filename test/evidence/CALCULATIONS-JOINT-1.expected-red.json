@@ -33,11 +33,6 @@
           "file": "test/postgres/calculations-joint-lanes.test.ts",
           "name": "a line write keeps a linked value no line reads; only a save of the record reads it again",
           "expected": "a line write read the linked record again for a value no line reads"
-        },
-        {
-          "file": "test/postgres/calculations-joint-lanes.test.ts",
-          "name": "a line write whose new total makes a calculation set the entered quantity converts it and keeps the linked value",
-          "expected": "a line write read the linked record again when a calculation set the entered quantity"
         }
       ]
     },
@@ -343,6 +338,38 @@
           "file": "test/postgres/calculations-joint-lanes.test.ts",
           "name": "CALCULATIONS-JOINT-1: a totals refresh keeps linked values and a priced line follows its calculation",
           "expected": "Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "joint-collect-reads-link-by-key",
+      "claim": "RATED-SOURCES-2 at the merge: a collected price that reads a linked record's number gives it to the evaluator by its link and its field, so the line is priced and not refused as having no price.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        key: pathOperandKey(hop.relationId, hop.fieldId),",
+      "replacement": "        key: hop.fieldId,",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R1: each line is exact: an edge weight takes the band starting there, sheet B prices its own rows, formulas give the quantity and price, half-even once; issue posts exactly the lines",
+          "expected": "R1 weekend \\(rental\\) has no price"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R2: a re-press and a second invoice for the same period bill nothing again",
+          "expected": "Nothing new to collect for this customer and period"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R5: a changed rate does not reprice the issued invoice; the next invoice reads the new rate",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "R9 April \\(rental\\) has no price"
         }
       ]
     }
