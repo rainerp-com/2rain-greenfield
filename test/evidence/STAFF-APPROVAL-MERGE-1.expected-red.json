@@ -181,8 +181,8 @@
       "name": "witness-comparison-required",
       "claim": "Well-formed verification evidence (header, rows and digest agree) that is not what the staff worker recorded in its witness is refused, so evidence a compromised ERP computed for a candidate never reaches reviewers (review M1).",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": "      throw notReproduced();\n  } else {\n",
-      "replacement": "  } else {\n",
+      "original": "    if (existing.resultSetDigest !== (await witness.read()))\n      throw notReproduced();\n",
+      "replacement": "    if (false)\n      throw notReproduced();\n",
       "test": {
         "files": ["test/postgres/staff-review-recovery.test.ts"]
       },
