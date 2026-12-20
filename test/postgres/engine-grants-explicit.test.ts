@@ -401,7 +401,9 @@ test(
             closingBalance: '10.00',
             statementCsv: 'Date,Amount,Description\n2026-03-08,10.00,Deposit\n',
           };
-          const intercompanyActions = async (): Promise<[string, string][]> => [
+          const intercompanyActions = async (): Promise<
+            [[string, string], [string, string]]
+          > => [
             [
               'post',
               await task('bookkeeping_intercompany_post', a, {
