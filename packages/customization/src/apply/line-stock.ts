@@ -217,7 +217,7 @@ export function declareLineStock(
   if (
     patch.costObjectLink !== undefined &&
     (patch.costing !== 'withCost' ||
-      !list(authored, 'costObjects').some(
+      !((authored.costObjects ?? []) as Json[]).some(
         (c) => c.entityId === patch.recordType,
       ))
   )
