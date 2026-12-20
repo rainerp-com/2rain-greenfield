@@ -73,7 +73,7 @@
     },
     {
       "name": "hold-edit-new-record-unheld-take",
-      "claim": "An edit or a grown lifecycle that lets a new record reach a take step with nothing held (a way back from a released step) is refused naming the way. The mutant skips rule B(i) in the edit path; Restart out of Cancelled into Parts used is admitted unheld.",
+      "claim": "An edit or a grown lifecycle that lets a new record reach a take step with nothing held (a way back from a released step) is refused naming the way (rule B(i)). The mutant skips rule B(i) in the edit path; the change Restart out of Cancelled into Parts used is then caught only by the in-flight check, with its sentence about records already at Cancelled instead of the way for a new record.",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
       "original": "      if (unheld)\n",
       "replacement": "      if (unheld && Date.now() < 0)\n",
@@ -84,7 +84,7 @@
         {
           "file": "test/unit/hold-edit.test.ts",
           "name": "a move and its answer travel in one change; without the answer the change is refused in plain words",
-          "expected": "\\+ 'applied'"
+          "expected": "already at Cancelled may hold nothing"
         }
       ]
     },
