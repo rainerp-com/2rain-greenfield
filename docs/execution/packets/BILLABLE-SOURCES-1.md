@@ -1,7 +1,7 @@
 # BILLABLE-SOURCES-1 — A draft invoice collects open billable records of several owner-built types, once each
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/BILLABLE-SOURCES-1` from `claude/batch-240` at `3071170a5`. Critical paths touched: `test/architecture/engines.manifest.json` (one file added to the existing docgen engine). No migration, no new grant kind, no permission widened, no new AI exception.
 
 ## Starting point (what exists, what is missing, the slice)

@@ -2,7 +2,7 @@
 
 Status: STOP (review fixes done and gates green in lane; orchestrator ruling 3, collapsing bindRatePlan into calculated quantities, is not built: it is a rewrite of the rate-plan rating engine, not a slice)
 Branch `packet/RATED-SOURCES-1` from `origin/claude/batch-241` `fc2b52794`, continued (never rebased). Critical (money): drafts invoice amounts. No migration, no grant or permission change.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 This lane owns RATED-SOURCES-1 and BILLABLE-SOURCES-1 (they land together: collect alone has no screen form or drafter entry). Surface rungs: 115 collect, 116 calculated price (`DOCGEN_RATED_SURFACE_READER`); no operation rung of its own.
 Merged (never rebased): `packet/BILLABLE-SOURCES-1` tip `c2417c6b`, `packet/UNIVERSAL-CALCULATIONS-2` tip `056e3265` (BUILT; includes UNIVERSAL-CALCULATIONS-1), and another session's commits on this branch (`f92c16b`, `6b23930`).
 

@@ -1,7 +1,7 @@
 # RELEASE-SIZE-1 — The compiled release is one small file per recorded release, so GitHub accepts the next change to the app
 
 Status: BUILT (gates green; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/RELEASE-SIZE-1` from `claude/fix-245` at `b8c587ad3`. No migration, permission, grant, AGENTS.md or §4 Critical path change; `.github/workflows/ci.yml` gains one step in the always-on static job. Release loading changes, so a Critical read is owed on `compiled-release-files.ts` and `release-lineage-base.ts` in `apps/web/scripts/`.
 
 **Before.** `apps/web/release/app.compiled.json` held all 15 recorded releases plus the bootstrap: 103,190,387 bytes (98.4 MiB). GitHub refuses a file over 100 MiB; the next change to the app made it 110,256,715 bytes.

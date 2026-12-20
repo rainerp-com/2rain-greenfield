@@ -1,7 +1,7 @@
 # OWNER-ACTIVATION-3 — The staff worker stays alive, owners see a stuck go-live, and upgrades follow the owner's setting
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Base: `6d8706b7c` (`packet/OWNER-ACTIVATION-2`, accepted). Migration `0194_staff_activation_settings` (two tables, three functions, grants below). No new permission; no Critical file edited.
 
 ## Review items -> what changed

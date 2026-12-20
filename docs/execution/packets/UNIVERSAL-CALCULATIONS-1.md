@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/UNIVERSAL-CALCULATIONS-1` from `claude/batch-240` at `3071170a5`. No migration, no permission or grant change.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 ## Inventory (what existed, what was missing, the slice)
 

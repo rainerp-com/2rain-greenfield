@@ -1,7 +1,7 @@
 # OWNER-SEAT-1 — The install step seats the owner; stock setup is the owner's (with STOCK-ACCOUNT-SETUP-1)
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Ruling APPROVED by the owner 2026-12-18: the ADR-0081 amendment is written as accepted. This branch also carries STOCK-ACCOUNT-SETUP-1 (merged at `66bd4f966`, its record keeps its own claims) and FROM-BLANK-JOURNEYS-1 (merged at `da6663b`).
 Branch `packet/OWNER-SEAT-1` from `claude/batch-239` at `357561176`. Migrations 0184 (this) and 0185 (stock setup, renumbered from its colliding 0184) are provisional. Tier: Critical (identity, grants, money). Stops taken: none.
 

@@ -3,7 +3,7 @@
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/DEFERRED-REVENUE-1` from `claude/batch-240` at `3071170a5`. Critical: `db/migrations/0198_ledger_recognition.sql`, `test/architecture/engines.manifest.json`.
 Merge: only after owner approves the rulings below
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 **Reachable now.** Deferral: Customize "Issue posting" form (`customize-screen.ts`) and the scripted drafter (same `declareOpenItemPosting` schema); issue via `platform.open_item_post`. Recognition: released operations `bookkeeping_recognition_run` / `_reverse` (`packages/domain/src/bookkeeping/recognition.ts`) on the company page as review doors (`surface-composition.ts`); the ledger proposes (`platform.ledger_recognition_review`, executor `#recognitionReview`), a person confirms; permission `bookkeeping_recognition_run` ("Recognize revenue"), in no published role but the owner's all-permissions Admin. Close refuses while recognition is due. The PostgreSQL test runs every run and reversal through gateway + executor and commits with the receipt trigger on.
 **Built.** Owner-built lined invoices recognize lines over time (`recognizeOverTime: endDate | periods`); lined credit notes may name the deferred invoice they credit (`creditsInvoiceRelationId`). Issue credits deferred revenue and freezes a per-month schedule (ADR-0093 §4, by days). A reviewed run posts one `recognition` entry; reversal is its mirror on the run's own day. Void undoes; credit notes reduce the remaining months pro rata; a voided credit restores what is not yet recognized.
