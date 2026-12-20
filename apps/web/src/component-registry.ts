@@ -334,6 +334,9 @@ export type SurfaceDataRenderState =
         readonly activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
         }[];
@@ -2583,10 +2586,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
-            .map(
-              (entry) =>
-                `<p>It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`,
-            )
+            .map((entry) => {
+              // HARDEN-1 (review L1): name the change and its attempt id, so
+              // two give-ups with one fixed sentence can be told apart.
+              const change =
+                entry.change === 'an upgrade'
+                  ? 'An upgrade'
+                  : entry.change
+                    ? `“${entry.change}”`
+                    : 'A change';
+              const named = entry.attempt
+                ? `<strong>${escapeHtml(change)}</strong> (attempt <code>${escapeHtml(entry.attempt)}</code>). `
+                : '';
+              return `<p>${named}It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`;
+            })
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';

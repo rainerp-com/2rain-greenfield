@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
  * its siblings' environment (`/proc/<pid>/environ`). So the supervisor
  * refuses to start the worker (which holds the schema-owner publishing
  * login) beside an internet-facing service, or to start an internet-facing
- * service while its own environment holds a worker login, unless
+ * service while its own environment holds a privileged database login (any
+ * database setting no listed service owns), unless
  * `STAFF_SERVICES_SHARED_ACCOUNT=accept-worker-beside-internet-facing`.
  */
 export const SERVICE_DATABASE_SETTINGS = Object.freeze({
@@ -35,19 +36,39 @@ export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
 const isService = (name: string): name is StaffService =>
   Object.hasOwn(SERVICE_DATABASE_SETTINGS, name);
 
-/** Services that answer requests from the internet. */
+/**
+ * Services that answer requests from the internet, or parse what people
+ * upload (the scanner): none may share an account with a privileged login.
+ */
 export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
   'identity',
   'erp',
   'contact',
+  'scanner',
 ]);
 
 /** The one value that accepts the worker beside an internet-facing service. */
 export const SHARED_ACCOUNT_ACCEPTANCE = 'accept-worker-beside-internet-facing';
 
 /**
- * HARDEN-1 (M1): refuse, before anything starts, a composition that puts the
- * worker's logins within reach of an internet-facing process on one account.
+ * A database setting: every name the child filter withholds unless a service
+ * owns it. One list for the supervisor's refusal and the child filter, so a
+ * new `*_DATABASE_URL` name is refused beside an internet-facing service until
+ * a service names it in `SERVICE_DATABASE_SETTINGS`.
+ */
+export const isDatabaseSetting = (key: string) =>
+  /DATABASE_URL$/u.test(key) || /^PG[A-Z]+$/u.test(key);
+
+/** HARDEN-1: the supervisor's refusal; its message names settings, never values. */
+export class StaffServicesRefusal extends Error {
+  override readonly name = 'StaffServicesRefusal';
+}
+
+/**
+ * HARDEN-1 (M1): refuse, before anything starts, a composition that puts a
+ * privileged database login (the worker's, the installer's, libpq's PG*
+ * settings or any database setting no listed service owns) within reach of an
+ * internet-facing process on one account.
  */
 export function assertSeparateWorkerAccount(
   services: readonly StaffService[],
@@ -57,19 +78,30 @@ export function assertSeparateWorkerAccount(
     INTERNET_FACING_SERVICES.includes(service),
   );
   if (!facing.length) return;
-  const held = SERVICE_DATABASE_SETTINGS.worker.filter(
-    (key) => environment[key] !== undefined,
+  const owned = new Set<string>(
+    services
+      .filter((service) => service !== 'worker')
+      .flatMap((service) => SERVICE_DATABASE_SETTINGS[service]),
   );
+  const held = Object.keys(environment)
+    .filter(
+      (key) =>
+        environment[key] !== undefined &&
+        isDatabaseSetting(key) &&
+        !owned.has(key),
+    )
+    .sort();
   if (!services.includes('worker') && !held.length) return;
   const accepted = environment.STAFF_SERVICES_SHARED_ACCOUNT;
   if (accepted === SHARED_ACCOUNT_ACCEPTANCE) return;
-  throw new Error(
+  throw new StaffServicesRefusal(
     (services.includes('worker')
-      ? `staff services will not start the worker beside ${facing.join(', ')} under one operating-system account: `
-      : `staff services will not start ${facing.join(', ')} while its environment holds the worker's ${held.join(', ')}: `) +
-      'the worker holds the schema-owner publishing login, and an internet-facing process on the same account can read it. ' +
+      ? `staff services will not start the worker beside ${facing.join(', ')} under one operating-system account: ` +
+        'the worker holds the schema-owner publishing login, and an internet-facing process on the same account can read it. '
+      : `staff services will not start ${facing.join(', ')} while its environment holds ${held.join(', ')}: ` +
+        "a privileged database login (the worker's, the installer's or another service's) in the supervisor's environment can be read by an internet-facing process on the same account. ") +
       'Run the worker as its own service under its own account (STAFF_SERVICES=worker there, STAFF_SERVICES=identity,erp here, ' +
-      "without the worker's logins), or set STAFF_SERVICES_SHARED_ACCOUNT=" +
+      'with only their own database settings), or set STAFF_SERVICES_SHARED_ACCOUNT=' +
       SHARED_ACCOUNT_ACCEPTANCE +
       ' to accept the risk.' +
       (accepted === undefined
@@ -103,8 +135,7 @@ export function serviceEnvironment(
   const child: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(environment)) {
     if (value === undefined) continue;
-    if (/DATABASE_URL$/u.test(key) && !own.has(key)) continue;
-    if (/^PG[A-Z]+$/u.test(key)) continue;
+    if (isDatabaseSetting(key) && !own.has(key)) continue;
     child[key] = value;
   }
   return child;

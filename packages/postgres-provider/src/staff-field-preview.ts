@@ -135,26 +135,58 @@ export async function savedStaffChanges(
  * OWNER-ACTIVATION-2: approved changes the staff worker gave up making live,
  * with the reason, while nothing else has gone live since (the approval still
  * names the live fence). The Customize screen shows them to the owner.
+ * HARDEN-1 (review L1): each names its change (the change's label, or "an
+ * upgrade") and its attempt id, so two give-ups with the same fixed sentence
+ * can be told apart and the owner can quote the attempt to the operator.
  */
 export async function activationGiveUps(
   client: Pick<PoolClient, 'query'>,
   context: ReturnType<typeof trustedContextForRequestRuntimeView>,
   fence: number,
-): Promise<readonly { reason: string; failures: number }[]> {
-  const { rows } = await client.query<{ reason: string; failures: number }>(
-    `SELECT given.reason, given.failures
+): Promise<
+  readonly {
+    reason: string;
+    failures: number;
+    attempt: string;
+    change: string | null;
+  }[]
+> {
+  const { rows } = await client.query<{
+    reason: string;
+    failures: number;
+    attempt: string;
+    change: string | null;
+  }>(
+    `SELECT given.reason, given.failures,
+            given.activation_attempt_id::text AS attempt,
+            coalesce(nullif(btrim(patch.display_label), ''),
+                     CASE WHEN approval.customization_upgrade_id IS NOT NULL
+                          THEN 'an upgrade' END) AS change
        FROM platform.staff_activation_give_ups AS given
        JOIN platform.release_approvals AS approval
          ON approval.tenant_id = given.tenant_id
         AND approval.environment_id = given.environment_id
         AND approval.activation_attempt_id = given.activation_attempt_id
+       LEFT JOIN platform.release_activation_preparations AS prep
+         ON prep.tenant_id = approval.tenant_id
+        AND prep.environment_id = approval.environment_id
+        AND prep.preparation_id = approval.preparation_id
+       LEFT JOIN platform.customization_patches AS patch
+         ON patch.tenant_id = prep.tenant_id
+        AND patch.environment_id = prep.environment_id
+        AND patch.patch_id = prep.staff_review_patch_id
       WHERE given.tenant_id = $1 AND given.environment_id = $2
         AND approval.expected_fence = $3
       ORDER BY given.recorded_at DESC, given.activation_attempt_id
       LIMIT 4`,
     [context.tenantId, context.environmentId, fence],
   );
-  return rows.map(({ reason, failures }) => ({ reason, failures }));
+  return rows.map(({ reason, failures, attempt, change }) => ({
+    reason,
+    failures,
+    attempt,
+    change,
+  }));
 }
 
 /**

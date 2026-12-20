@@ -5,7 +5,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
 import { ensureScope } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
+import {
+  WAIT_NOT_RECORDED,
+  runDecisionVerifier,
+} from '../../apps/api/src/staff-decisions.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -290,6 +293,54 @@ test('an independently approved owner design goes live through the activation wo
         waitingPage.html,
         /An approved change is waiting to go live<\/h2><p>The staff worker has tried 2 times and keeps trying: The staff worker&#39;s database login was refused/u,
         'waiting login not shown on Customize',
+      );
+      // HARDEN-1 review (owner ruling 1): a waiting notice that cannot be
+      // written is reported like a give-up that cannot be written: the pass
+      // goes on, nothing is counted, and the next pass writes it.
+      await pool.query(
+        'REVOKE INSERT ON platform.staff_activation_waits FROM north_star_activation_verifier',
+      );
+      try {
+        const [unwritten, ...others] = await review.activations({
+          failures: waiting,
+          retryLimit: 1,
+          waits: notices,
+          noticeAfter: 2,
+        });
+        assert.deepEqual(others, []);
+        assert.equal(unwritten?.attempt, attempt);
+        assert.ok(
+          unwritten?.status === 'FAILED' &&
+            unwritten.reason === WAIT_NOT_RECORDED &&
+            /permission denied for table staff_activation_waits/u.test(
+              unwritten.detail ?? '',
+            ) &&
+            unwritten.failures === 0,
+          'a failed wait write was not reported: ' + JSON.stringify(unwritten),
+        );
+        assert.equal(waiting.size, 0, 'a failed wait write was counted');
+        await untouched('failed wait write: went live');
+      } finally {
+        await pool.query(
+          'GRANT INSERT ON platform.staff_activation_waits TO north_star_activation_verifier',
+        );
+      }
+      const [rewritten] = await review.activations({
+        failures: waiting,
+        retryLimit: 1,
+        waits: notices,
+        noticeAfter: 2,
+      });
+      assert.equal(rewritten?.status, 'WAITING');
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT passes FROM platform.staff_activation_waits WHERE activation_attempt_id=$1',
+            [attempt],
+          )
+        ).rows[0]?.passes,
+        4,
+        'the next pass did not write the waiting notice',
       );
       await pool.query('ALTER ROLE north_star_module_materializer LOGIN');
 

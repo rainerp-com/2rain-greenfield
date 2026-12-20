@@ -11,6 +11,7 @@ import {
   CompiledReleaseRefusal,
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
+import { StaffServicesRefusal } from './staff-services.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -503,7 +504,10 @@ async function main() {
 }
 void main().catch((error: unknown) => {
   process.stderr.write(
-    error instanceof CompiledReleaseRefusal
+    // Named refusals carry sentences written for the operator (setting names,
+    // never values); anything else gets the fixed setup line.
+    error instanceof CompiledReleaseRefusal ||
+      error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
   );

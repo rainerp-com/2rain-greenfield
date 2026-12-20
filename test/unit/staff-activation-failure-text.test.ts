@@ -23,21 +23,19 @@ test('an unexpected activation failure stores a fixed sentence and logs a redact
   assert.equal(failed.status, 'FAILED');
   assert.equal(failed.reason, UNEXPECTED_ACTIVATION_FAILURE);
   assert.ok(failed.detail);
-  for (const leaked of [
-    'hunter2',
-    'Acme',
-    'installer',
-    '/srv/release',
-    'db.internal',
-  ])
+  for (const leaked of ['hunter2', 'Acme', 'installer', 'db.internal'])
     assert.ok(!failed.detail.includes(leaked), leaked + ' reached the log');
+  // Owner ruling 5 (review L2): the operator's own log keeps file paths and
+  // identifier names; they are not secrets and say where to look.
+  assert.match(failed.detail, /open '\/srv\/release\/app\.json'/u);
+  assert.match(failed.detail, /unique constraint "release_x"/u);
   assert.match(
     failed.detail,
     /duplicate key value violates unique constraint/u,
   );
   assert.match(
     failed.detail,
-    / code=23505 table=release_x constraint=release_x_key$/u,
+    / code=23505 table=release_x constraint=release_x_key name=Error at=\S+staff-activation-failure-text\.test\.ts:\d+:\d+,\S+:\d+:\d+$/u,
   );
 
   for (const empty of [new Error(''), new Error('   '), '', undefined]) {
@@ -55,6 +53,7 @@ test('an unexpected activation failure stores a fixed sentence and logs a redact
   assert.deepEqual(refused, {
     status: 'REFUSED',
     reason: 'CUSTOMIZE_NOT_APPROVED: not approved',
+    owner: 'CUSTOMIZE_NOT_APPROVED: not approved',
   });
   // Retryable conditions keep theirs too; they are never stored.
   assert.equal(
@@ -70,4 +69,48 @@ test('the worker log detail is bounded and linear on long input', () => {
   const detail = workerLogDetail(new Error(long));
   assert.ok(performance.now() - started < 1000);
   assert.ok(detail.length <= 500);
+});
+
+// HARDEN-1 review L2, L3 (owner ruling 5): a password-like setting is
+// redacted whatever its prefix, an address without a scheme is dropped, and
+// the log keeps the error's name and a file:line stack for the operator.
+test('the worker log redacts prefixed password settings and bare addresses and keeps a redacted stack', () => {
+  const secret = 'Zq9-secret-value';
+  for (const [text, kept] of [
+    [`connect failed PGPASSWORD=${secret} PGUSER=ops`, 'PGPASSWORD=<redacted>'],
+    [`bad setting db_password=${secret}`, 'db_password=<redacted>'],
+    [
+      `bad setting STAFF_DB_PASSWORD: ${secret}`,
+      'STAFF_DB_PASSWORD=<redacted>',
+    ],
+    [`bad header api_key: ${secret}`, 'api_key=<redacted>'],
+    [`cannot reach ops:${secret}@db.internal:5432/erp`, '<address>'],
+    [`value "${secret} x" rejected`, '<value>'],
+  ] as const) {
+    const detail = workerLogDetail(new Error(text));
+    assert.ok(!detail.includes(secret), text + ' leaked into the log');
+    assert.ok(detail.includes(kept), kept + ' missing from ' + detail);
+  }
+  const bug = (() => {
+    try {
+      return String(
+        (undefined as unknown as { release: { id: string } }).release.id,
+      );
+    } catch (error) {
+      return error;
+    }
+  })();
+  const detail = workerLogDetail(bug);
+  assert.match(detail, / name=TypeError at=\S+\.ts:\d+:\d+/u);
+  assert.match(detail, /reading 'release'/u);
+  const missing = Object.assign(
+    new Error(
+      "ENOENT: no such file or directory, open '/srv/erp/app.compiled/x.json'",
+    ),
+    { code: 'ENOENT' },
+  );
+  assert.match(
+    workerLogDetail(missing),
+    /^ENOENT: no such file or directory, open '\/srv\/erp\/app\.compiled\/x\.json' code=ENOENT name=Error at=/u,
+  );
 });

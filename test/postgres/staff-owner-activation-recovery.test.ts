@@ -664,10 +664,16 @@ test('the deployed staff worker process finishes cut go-lives, skips stale appro
       const page = await visit(builder);
       assert.equal(page.status, 200);
       assert.doesNotMatch(page.html, /exact_swap/u, 'internal text shown');
+      // HARDEN-1 review L1: the notice names the change and its attempt id.
       assert.match(
         page.html,
-        /An approved change did not go live<\/h2><p>It was refused 1 times and will not be retried: an unexpected error stopped this change from going live; the staff worker log has the detail<\/p>/u,
-        'give-up not shown on Customize',
+        new RegExp(
+          '<h2>An approved change did not go live</h2><p><strong>“Carrier code”</strong> \\(attempt <code>' +
+            g.attempt +
+            '</code>\\)\\. It was refused 1 times and will not be retried: An internal check stopped the switch\\. The details are in the staff worker log; contact support\\.</p>',
+          'u',
+        ),
+        'give-up not shown on Customize, or without naming its change',
       );
       assert.doesNotMatch(
         page.html,

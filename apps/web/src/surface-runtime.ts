@@ -491,6 +491,9 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
         }[];
@@ -522,6 +525,9 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
         }[];
