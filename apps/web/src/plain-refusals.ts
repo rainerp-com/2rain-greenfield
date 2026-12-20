@@ -74,8 +74,12 @@ export function plainRefusalSentence(error: unknown): string | null {
     return message;
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    (code === 'MODULE_POSTED_VALUE_FROZEN' ||
-      code === 'MODULE_POSTING_RULE_REFUSED')
+    code === 'MODULE_POSTED_VALUE_FROZEN'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_POSTING_RULE_REFUSED'
   )
     return message;
   return null;
