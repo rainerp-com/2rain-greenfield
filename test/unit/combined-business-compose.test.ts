@@ -58,7 +58,9 @@ test('the three configurations compose into one application, with nothing refuse
     [
       [40, 86],
       [123, 265],
-      [190, 477],
+      // BATCH-249B: batch 247's FIXED-ASSETS-WIRING-1 added four operations
+      // to the shipped base.
+      [194, 481],
     ],
   );
 });
