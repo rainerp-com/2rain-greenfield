@@ -12,7 +12,7 @@ Base `562a73cd3` (origin/packet/OWNER-JOURNEYS-3) merged with `816ec676e` (origi
 2. **Sale** (`owner-clicks-sale`): "An automated test, acting as the owner in a real browser, completed a sale by clicking only: the one warehouse, set-up, a product, a supplier, a customer, receiving 10 units, an order for 6, taking them from stock at their CAD 15 cost, the invoice for CAD 33.06, the customer's payment and applying it. It read each amount on the page before confirming, and the books ended with CAD 33.06 revenue, CAD 15 cost of sales, CAD 10 of stock and nothing owed by the customer. Between the warehouse and the rest of the clicking, the test itself had posted the forms that build the four record types (a second person approved each). It ran on one server process, with no sales tax."
 3. Neither may yet say "from a blank company", "built", "alone" or "on the product as deployed". Controls are found by visible or accessible name (line fields by their accessible name "Line 1 description"; the sidebar region by "Release navigation"; home is the origin typed as an address).
 4. Nothing is sent beside the browser in the two clicked stretches (the warehouse; everything after the designs): the owner's page logs every ERP request it sends (cache off) and the ERP listener's log must match it one for one, method and path; any console error, page error, failed resource, error answer (the page itself included) or other origin fails the journey.
-5. Scoreboard, counted exactly in all four journeys: `operatorInstallsTenantWithCompany` 1, `operatorInvitesFirstOwner` 1 (the hosting company's), `fixtureHostsStaffDraftWriter` DRAFTN (on the deployed product an owner cannot yet save or submit a design; the test runs that service itself, as database superuser), `designsPostedNotClicked` 4, `reviewerIdReadFromStorage` 1, `designChosenByStoredId` 4.
+5. Scoreboard, counted exactly in all four journeys: `operatorInstallsTenantWithCompany` 1, `operatorInvitesFirstOwner` 1 (the hosting company's), `fixtureHostsStaffDraftWriter` 8 (on the deployed product an owner cannot yet save or submit a design; the test runs that service itself, as database superuser), `designsPostedNotClicked` 4, `reviewerIdReadFromStorage` 1, `designChosenByStoredId` 4.
 6. Part 1 (OWNER-JOURNEYS-3 review) as before: `assertDebts` refuses an unlisted name; Issue pressed on the reached page; `press` refuses hidden or disabled; headings asserted; Task reviews read; whole rows pinned; OJ-2 M1, M3, M4 closed.
 7. Product fixes (small, not Critical): fragment fallback answers 200 not 409 (`app-server.ts`); standalone pages declare `<link rel="icon" href="data:,">` (`surface-runtime.ts`).
 
@@ -35,15 +35,25 @@ CONTROLS
 
 ## The hosted red (ruling 8b)
 
-FLAKE
+The job log of run 50588021008 keeps only the runner's summary, not the restored run's output, so the failing step is not known. Found by reading and by running with stricter waits, two timing races in the click driver, both likelier on a loaded runner: (1) a click that loads a page waited for "the next load event"; a page a script had started earlier (the editor repeats a choice as a whole-page submit when the server asks) could hand its late load to the next click, which then went on before its own page; (2) a choice counted as kept on a passing moment when the result list was closed; the editor then refocuses the box and opens the list again. Fixed, no retry, no longer limit: page loads are counted (navigation requests started against load events) and every step first waits until the page is settled (each started load has loaded, no script request in flight); a choice is kept when the box shows it, is not busy and the page is settled, and the owner closes the re-opened list with Escape. With the stricter wait and before Escape both journeys failed in the lane on exactly (2) (the box showed "North depot" with its list open), evidence for (2), not proof that it was the hosted red. After the fix all four journeys passed with four journeys running at once (load average near 10, one process killed for memory meanwhile), and the controls' restored runs below. A failed click journey now prints its phases and last 40 steps (seconds, loads, address, heading).
 
 ## Gates (in lane, sandbox PostgreSQL 16 and Chromium, Node 22.23.5)
 
-GATES
+- `tsc --noEmit` (5120 MB): 0 errors. ESLint and Prettier on every touched code file: clean. `regen-shared --check`: current. `expected-red validate`: OK (4353 entries, 384 manifests).
+- Unit: `from-blank-debts` 2/2, `close-in-order` 1/1. Integration: `surface-data-binding` 167/167 (after the UI-GAPS-1 merge). Architecture: `test-reachability` + `repository-hygiene` 35/36 and `test-lock-observability` 18/20; the reds are the sandbox's (no `docker ps`; unwritable leases are writable for root), as UI-GAPS-1 and the first round recorded.
+- PostgreSQL at `c1c6e116f`, the click journeys side by side, the from-blank journeys side by side with two control runners: `owner-clicks-purchase` 1/1 (440 s), `owner-clicks-sale` 1/1 (458 s), `from-blank-purchase` 1/1 (494 s), `from-blank-sale` 1/1 (530 s); each printed the six debts with the counts above.
+- Not run: full CI and any hosted runner (none dispatched); the other PostgreSQL files that use the edited shared helpers (`staff-receipt-payable`, `staff-stock-cycle`, ...; their paths change only by `assertShownRows`' labels, the fixture's close and the debt records, which need a ledger); Node 22.22.2 (no digest test touched).
 
 ## Time and limits
 
-TIME
+| Phase (s) | purchase lane | sale lane | purchase hosted | sale hosted |
+|---|---|---|---|---|
+| sign-in, warehouse clicked, reviewer named | 82 | 82 | 108 | 124 |
+| four designs approved and live | 331 | 344 | 363 | 510 |
+| clicks after the designs | 25 | 28 | 24 | 36 |
+| whole test | 440 | 458 | 495 | 670 |
+
+Hosted is run 50587998117 at `9de5c4470` (before this round; the warehouse adds about 2 s). M3: no per-test limit applies to these files. Neither passes a `timeout`, `test/helpers/run-postgres-suite.ts` passes no `--test-timeout`, and the 470 s is a `{ timeout: 470_000 }` written only in the `combined-business-*` files. What does apply: the PostgreSQL shard job's `timeout-minutes: 30` (`.github/workflows/ci.yml`, about 40 s of it setup), the evidence workflow's 18-minute "Run the file" step, and the expected-red job's 45 minutes with a 40-minute step for the mutated and the restored run (the hosted wrong-amount control took 22.5 minutes). 670 s is 2.7 times under 1800 s; nothing raised.
 
 ## Test it yourself
 

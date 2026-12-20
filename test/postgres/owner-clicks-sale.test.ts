@@ -435,6 +435,14 @@ test('an owner clicks through a sale in a browser', async (t) => {
     t.diagnostic('phases so far: ' + JSON.stringify(clock.seconds));
     t.diagnostic('last clicked steps:');
     for (const line of clicks?.trace() ?? []) t.diagnostic(line);
+    // The same in the error itself, which is all a runner that keeps no
+    // output (the expected-red gate) reports.
+    if (error instanceof Error)
+      error.message +=
+        '\nphases so far: ' +
+        JSON.stringify(clock.seconds) +
+        '\nlast clicked steps:\n' +
+        (clicks?.trace() ?? []).join('\n');
     throw error;
   }
   t.diagnostic(JSON.stringify(clock.seconds));
