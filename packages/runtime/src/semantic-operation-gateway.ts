@@ -878,7 +878,7 @@ export interface ConfirmationGrantStore {
 const STORED_GRANT_PREFIX = 'g2.';
 const STORED_GRANT_PATTERN = /^g2\.[A-Za-z0-9_-]{43}$/u;
 
-/** A rendered page token is a stored grant (`g2.`), never a process HMAC. */
+/** A rendered page token is a stored grant (`g2.`), never an in-memory HMAC. */
 export function isStoredConfirmationGrant(token: string): boolean {
   return STORED_GRANT_PATTERN.test(token);
 }
