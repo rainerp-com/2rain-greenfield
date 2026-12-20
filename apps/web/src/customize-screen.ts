@@ -774,8 +774,14 @@ export async function renderCustomizeScreen(
         }
         if (submission.kind === 'declareMoveKinds') {
           const targets = (await loadTargets()).moveKinds ?? [];
-          const { entity, cancelling } = moveKindSubmission(submission);
-          const member = draftMoveKinds(targets, entity, cancelling);
+          const { entity, cancelling, shownTicked } =
+            moveKindSubmission(submission);
+          const member = draftMoveKinds(
+            targets,
+            entity,
+            cancelling,
+            shownTicked,
+          );
           return drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
@@ -1656,7 +1662,7 @@ export function moveKindForms(targets: readonly MoveKindTarget[]): string {
         `<form method="post" data-customize-form="declareMoveKinds"><fieldset class="panel"><legend>What ${escapeHtml(t.label)} moves mean</legend><p>${escapeHtml(MOVE_KIND_SENTENCES.cancels)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareMoveKinds"><input type="hidden" name="entity" value="${escapeHtml(t.entity)}">${t.moves
           .map(
             (m) =>
-              `<label><input type="checkbox" name="cancels:${escapeHtml(m.label)}" value="1"${m.cancels ? ' checked' : ''}> ${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)}) cancels the record</label>${m.suggested ? `<p class="hint" data-move-suggest>${escapeHtml(MOVE_KIND_SENTENCES.suggest(m.label))}</p>` : ''}`,
+              `${m.cancels ? `<input type="hidden" name="shown:${escapeHtml(m.label)}" value="1">` : ''}<label><input type="checkbox" name="cancels:${escapeHtml(m.label)}" value="1"${m.cancels ? ' checked' : ''}> ${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)}) cancels the record</label>${m.suggested ? `<p class="hint" data-move-suggest>${escapeHtml(MOVE_KIND_SENTENCES.suggest(m.label))}</p>` : ''}`,
           )
           .join(
             '',
@@ -1669,15 +1675,21 @@ export function moveKindForms(targets: readonly MoveKindTarget[]): string {
 export function moveKindSubmission(form: CustomizeScreenSubmission): {
   entity: string;
   cancelling: string[];
+  shownTicked: string[];
 } {
-  return {
-    entity: String(form.entity ?? ''),
-    cancelling: Object.keys(form)
+  const ticked = (prefix: string) =>
+    Object.keys(form)
       .filter(
         (key) =>
-          key.startsWith('cancels:') && ['1', 'on'].includes(String(form[key])),
+          key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
       )
-      .map((key) => key.slice('cancels:'.length)),
+      .map((key) => key.slice(prefix.length));
+  // Review L3: the boxes ticked when the form was shown (hidden fields), so
+  // a form opened before another change only sends what the owner changed.
+  return {
+    entity: String(form.entity ?? ''),
+    cancelling: ticked('cancels:'),
+    shownTicked: ticked('shown:'),
   };
 }
 

@@ -16,6 +16,7 @@ import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
 import {
   editorLifecycle,
+  isLineEntity,
   lineTableHeader,
   recordComposition,
   statePrecondition,
@@ -62,6 +63,17 @@ export function extendLifecycle(
     return unsupported(
       'extending a lifecycle that does not exist',
       'Declare a lifecycle on this record type first.',
+    );
+  // Owner ruling 2 (review M2): a line table's own move may not be marked
+  // as cancelling yet; the hold is the record's, keyed on its header.
+  if (
+    (patch.meanings?.some((m) => m.cancels) ||
+      patch.transitions.some((t) => t.cancels)) &&
+    isLineEntity(authored, patch.entity)
+  )
+    return unsupported(
+      'a line table move that cancels the record',
+      MOVE_KIND_SENTENCES.lineTable(String(entity.label ?? patch.entity)),
     );
   if (patch.meanings) {
     if (patch.states.length + patch.transitions.length > 0)
@@ -239,6 +251,13 @@ export function extendLifecycle(
     newSlugs.map((name) => stateIdOf.get(name)!),
   );
   if (joined) return joined;
+  // Review M1: a new action ticked as cancelling joins every hold's release
+  // moves, derived again as the meanings path does, so apply and compile
+  // agree.
+  if (patch.transitions.some((transition) => transition.cancels)) {
+    const held = rederiveHoldsForMeanings(authored, patch.entity);
+    if (held) return refusal('CUSTOMIZE_LINE_STOCK_INVALID', held);
+  }
   if (lineHeader) {
     lineLifecycleSurface(
       authored,
@@ -459,6 +478,11 @@ export function declareLifecycle(
     return unsupported(
       'lifecycles on line tables',
       'This line table has no line table on its header page to move lines from.',
+    );
+  if (lineHeader && patch.transitions.some((transition) => transition.cancels))
+    return unsupported(
+      'a line table move that cancels the record',
+      MOVE_KIND_SENTENCES.lineTable(String(entity.label ?? patch.entity)),
     );
   if (
     list(authored, 'stateMachines').some(

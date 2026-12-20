@@ -2421,7 +2421,7 @@ function moveMeaningSentences(
     const record = entityLabel(String((machine.entity as Json).targetId));
     if (cancels && !wasCancels)
       lines.push(
-        `${label} ${was ? 'now cancels' : 'cancels'} the ${record}. ${MOVE_KIND_SENTENCES.cancels}`,
+        `${label} ${was ? 'now cancels' : 'cancels'} the ${record}. ${MOVE_KIND_SENTENCES.cancels} ${MOVE_KIND_SENTENCES.keepsRelease}`,
       );
     else if (!cancels && wasCancels)
       lines.push(
@@ -2458,7 +2458,7 @@ function moveMeaningSentences(
     const added = releases.filter((m) => !prior.includes(m));
     if (added.length)
       lines.push(
-        `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move; declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
+        `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move, and a record already in the step ${added.length === 1 ? 'this move leads' : 'these moves lead'} to keeps what it holds until it moves again (nothing is released when this change is published); declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
       );
   }
   return lines;

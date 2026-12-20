@@ -27,6 +27,8 @@ import {
   lineStockCancellingMoves,
   lineStockDeclarationProblem,
   lineStockDeclineMoves,
+  MOVE_MEANING_LINE_TABLE,
+  moveMeaningProblem,
 } from '../../packages/canonical-model/src/line-stock.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
@@ -128,6 +130,27 @@ const compiled = (chain: readonly unknown[]) => {
       assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
       return (parsed as { patch: CustomizationPatch }).patch;
     }),
+    parent: tip,
+    sandbox: {
+      kind: 'processIsolatedCompile',
+      heapLimitBytes: 2 * 1024 * 1024 * 1024,
+      wallClockLimitMilliseconds: 120_000,
+    },
+  });
+  return result.status === 'rejected'
+    ? JSON.stringify(result.diagnostics)
+    : 'compiled';
+};
+
+/** Compile a hand-edited authored definition as the base, with no change. */
+const compiledFrom = (authored: Authored) => {
+  const result = compileCustomizationCandidate({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      resolve('apps/web/release/app.authored.json'),
+      'northstar.app:package.application',
+    ),
+    base: authored,
+    chain: [],
     parent: tip,
     sandbox: {
       kind: 'processIsolatedCompile',
@@ -329,9 +352,15 @@ test('an existing move gains the kind through an ordinary change, and the hold i
     storage: [],
   }).text;
   assert.match(text, /Withdraw now cancels the Repair order\./u);
+  assert.ok(
+    text.includes(
+      `Withdraw now cancels the Repair order. ${MOVE_KIND_SENTENCES.cancels} ${MOVE_KIND_SENTENCES.keepsRelease}`,
+    ),
+    'the tick card says unticking keeps the release (owner ruling 3)',
+  );
   assert.match(
     text,
-    /Held stock: Withdraw now also releases the stock the record holds\. A record that holds stock now keeps it until its next move; declining a request for this move never releases\./u,
+    /Held stock: Withdraw now also releases the stock the record holds\. A record that holds stock now keeps it until its next move, and a record already in the step this move leads to keeps what it holds until it moves again \(nothing is released when this change is published\); declining a request for this move never releases\./u,
   );
   // Taking it back leaves the declared release in place.
   const back = applied([meaning('Withdraw', false)], after);
@@ -366,13 +395,30 @@ test('the kind change refuses what the hold rules refuse, in plain words', () =>
   const a = applied(pause);
   // Marking Pause as cancelling releases there; Resume then reaches Parts
   // used holding nothing, and nothing has been changed.
+  // Review M3: a sentence of its own, naming the move that would have to
+  // hold and saying that an existing hold cannot be changed yet.
   assert.equal(
     refusal([meaning('Pause', true)], a),
-    LINE_STOCK_SENTENCES.holdUnheldTake('Parts used', [
-      'Parts used',
+    MOVE_KIND_SENTENCES.cannotMarkYet(
       'Pause',
-      'Resume',
-    ]),
+      'Parts used',
+      ['Parts used', 'Pause', 'Resume'],
+      ['Resume'],
+    ),
+  );
+  assert.match(
+    MOVE_KIND_SENTENCES.cannotMarkYet(
+      'Pause',
+      'Parts used',
+      ['Parts used', 'Pause', 'Resume'],
+      ['Resume'],
+    ),
+    /Resume would have to hold stock for that, and the moves an existing hold names cannot be changed yet, so Pause cannot be marked as cancelling for now; leave it unmarked\./u,
+  );
+  assert.doesNotMatch(
+    String(refusal([meaning('Pause', true)], a)),
+    /Name a move on that way/u,
+    'no advice the owner cannot follow',
   );
   assert.equal(
     refusal([meaning('Parts used', true)], a),
@@ -487,7 +533,7 @@ test('Customize: the box on a new move, the form for existing moves, and the sug
   assert.deepEqual(member.meanings, [{ action: 'Withdraw', cancels: true }]);
   assert.equal(parseCustomizationPatch(member).status, 'parsed');
   assert.deepEqual(moveKindSentences(target, member.meanings), [
-    `Withdraw cancels the Repair order. ${MOVE_KIND_SENTENCES.cancels}`,
+    `Withdraw cancels the Repair order. ${MOVE_KIND_SENTENCES.cancels} ${MOVE_KIND_SENTENCES.keepsRelease} ${MOVE_KIND_SENTENCES.alreadyCancelled}`,
     MOVE_KIND_SENTENCES.suggest('Cancel'),
   ]);
   assert.throws(
@@ -511,5 +557,148 @@ test('a move without a meaning keeps its bytes', () => {
   assert.equal(
     transition('withdraw'),
     transitionOf(a, 'Withdraw').transitionId,
+  );
+});
+
+const voidTicked = {
+  kind: 'extendLifecycle',
+  entity: ent('repair_order'),
+  states: [],
+  transitions: [
+    { label: 'Void', from: 'Requested', to: 'Withdrawn', cancels: true },
+  ],
+};
+
+// A hold with Take working in every step (no approval, no take steps):
+// adding an action to a type whose Take is limited to steps still fails
+// compile on `lineStock.takeIn`, ticked or not (APPROVAL-COMPOSES-1
+// follow-up i).
+const noApproval = () => lifecycle(false).slice(0, 2);
+const holdOnly = () => lineStockMember({ noun: 'parts' }, { hold: HOLD });
+
+test('review M1: a new action ticked as cancelling on a type that holds stock joins the releases, so apply and compile agree', () => {
+  const before = applied([...noApproval(), holdOnly()]);
+  clean(before);
+  const after = applied([voidTicked], before);
+  assert.equal(transitionOf(after, 'Void').meaning, 'cancels');
+  const hold = holdOf(after);
+  assert.ok((hold.releaseMoves as string[]).includes(move('void')));
+  assert.ok(!((hold.declineMoves ?? []) as string[]).includes(move('void')));
+  clean(after);
+  assert.equal(
+    compiled([...noApproval(), holdOnly(), voidTicked]),
+    'compiled',
+  );
+});
+
+const lineLifecycle = (cancels: boolean) => ({
+  kind: 'declareLifecycle',
+  entity: ent('repair_order_lines'),
+  initial: 'Open',
+  states: [{ label: 'Open' }, { label: 'Dropped', role: 'blocked' }],
+  transitions: [
+    {
+      label: 'Drop',
+      from: 'Open',
+      to: 'Dropped',
+      ...(cancels && { cancels: true }),
+    },
+  ],
+});
+
+test('review M2: a line table’s own move cannot be marked as cancelling, in apply and compile, and the form leaves line tables out', () => {
+  const said = MOVE_KIND_SENTENCES.lineTable('Lines');
+  assert.equal(refusal([hostChange(), lineLifecycle(true)]), said);
+  const a = applied([hostChange(), lineLifecycle(false)]);
+  assert.equal(
+    refusal(
+      [
+        {
+          kind: 'extendLifecycle',
+          entity: ent('repair_order_lines'),
+          states: [],
+          transitions: [],
+          meanings: [{ action: 'Drop', cancels: true }],
+        },
+      ],
+      a,
+    ),
+    said,
+  );
+  assert.equal(
+    refusal(
+      [
+        {
+          kind: 'extendLifecycle',
+          entity: ent('repair_order_lines'),
+          states: [],
+          transitions: [
+            { label: 'Scrap', from: 'Open', to: 'Dropped', cancels: true },
+          ],
+        },
+      ],
+      a,
+    ),
+    said,
+  );
+  assert.ok(
+    !moveKindTargets(a).some((t) => t.entity === ent('repair_order_lines')),
+  );
+  assert.ok(moveKindTargets(a).some((t) => t.entity === ent('repair_order')));
+  // Compile refuses a stored mark on a line's move by name, however written.
+  const marked = structuredClone(a);
+  const lineMachine = rows(marked, 'stateMachines').find(
+    (m) => (m.entity as Row).targetId === ent('repair_order_lines'),
+  )!;
+  const drop = (lineMachine.transitions as Row[])[0]!;
+  drop.meaning = 'cancels';
+  assert.deepEqual(moveMeaningProblem(marked), {
+    subject: String(drop.transitionId),
+    rule: MOVE_MEANING_LINE_TABLE,
+  });
+  assert.equal(moveMeaningProblem(a), null);
+  assert.match(compiledFrom(marked), /transition\.meaning\.lineTable/u);
+  assert.equal(compiledFrom(a), 'compiled');
+});
+
+test('review L3: a form opened before another change marked a move leaves that move alone', () => {
+  const marked = applied([...lifecycle(true)]);
+  const targets = moveKindTargets(marked);
+  // Shown unticked (stale), posted unticked: nothing to change.
+  assert.throws(
+    () => draftMoveKinds(targets, ent('repair_order'), [], []),
+    /Tick or untick a move/u,
+  );
+  // Shown ticked, posted unticked: the owner took it back.
+  assert.deepEqual(
+    draftMoveKinds(targets, ent('repair_order'), [], ['Withdraw']).meanings,
+    [{ action: 'Withdraw', cancels: false }],
+  );
+  const html = moveKindForms(targets);
+  assert.ok(html.includes('name="shown:Withdraw" value="1"'));
+  assert.deepEqual(
+    moveKindSubmission({
+      kind: 'declareMoveKinds',
+      entity: ent('repair_order'),
+      'shown:Withdraw': '1',
+    } as never).shownTicked,
+    ['Withdraw'],
+  );
+});
+
+test('the owner’s tick, never the label, stores the meaning on an added action too', () => {
+  const a = applied([
+    ...lifecycle(false),
+    {
+      kind: 'extendLifecycle',
+      entity: ent('repair_order'),
+      states: [],
+      transitions: [{ label: 'Void', from: 'Requested', to: 'Withdrawn' }],
+    },
+  ]);
+  assert.equal(
+    Object.hasOwn(transitionOf(a, 'Void'), 'meaning'),
+    false,
+    'Void has no stored meaning',
   );
 });

@@ -46,6 +46,27 @@ export const MOVE_KIND_SENTENCES = Object.freeze({
   twice: (move: string) => `Say what ${move} means only once in one change.`,
   holdsAndCancels: (move: string) =>
     `${move} holds stock for the record, so it cannot also cancel it. Choose another move that cancels, or stop holding on ${move}.`,
+  /** Owner ruling 3: the tick card says the release is not taken back. */
+  keepsRelease:
+    'Unticking it later does not take the release back: the move keeps releasing held stock.',
+  /** Owner ruling 1: records already past the move are not released. */
+  alreadyCancelled:
+    'A record already in the step this move leads to keeps the stock it holds until it moves again; nothing is released when this change is published.',
+  /** Owner ruling 2 (review M2): a line's own move cannot cancel yet. */
+  lineTable: (lines: string) =>
+    `${lines} is a lines table. A line's own move does not change what its record holds, so it cannot be marked as cancelling the record yet; mark the record's own move instead.`,
+  /**
+   * Review M3: marking `move` releases there, and the way back then reaches
+   * a take step unheld. Naming a later move as a hold move would fix it, but
+   * the moves an existing hold names cannot be changed yet.
+   */
+  cannotMarkYet: (
+    move: string,
+    step: string,
+    way: readonly string[],
+    after: readonly string[],
+  ) =>
+    `Marking ${move} as cancelling makes it release the held stock, and then the way ${way.join(' → ')} reaches ${step}, where Take works, with nothing held. ${after.length ? `${after.join(' or ')} would have to hold stock for that` : 'A move after it would have to hold stock for that'}, and the moves an existing hold names cannot be changed yet, so ${move} cannot be marked as cancelling for now; leave it unmarked.`,
   // Rule B(i): the way, by move labels, that reaches a take step unheld.
   unheldTake: (step: string, way: readonly string[]) =>
     `${way.length ? `On the way ${way.join(' → ')}` : 'From the start'}, the record reaches ${step}, where Take works, with nothing held. Name a move on that way, after its last release, as a move that holds stock, or stop releasing on it.`,
@@ -163,6 +184,36 @@ export function rederiveHoldsForMeanings(
       releaseMoves,
       takeStates,
     );
+    // Review M3: the way is unheld only because a newly cancelling move
+    // now releases on it; the owner cannot add the hold move it needs.
+    const declared = (hold.releaseMoves as string[] | undefined) ?? [];
+    const added = unheld?.moves.filter(
+      (m) => releaseMoves.includes(m) && !declared.includes(m),
+    );
+    if (
+      unheld &&
+      added?.length &&
+      !lineStockUnheldTakePath(
+        machine,
+        operations,
+        placeMoves,
+        declared,
+        takeStates,
+      )
+    ) {
+      const last = Math.max(
+        ...unheld.moves.map((m, i) => (releaseMoves.includes(m) ? i : -1)),
+      );
+      return MOVE_KIND_SENTENCES.cannotMarkYet(
+        added.map(label).join(', '),
+        String(
+          (machine.states as Json[]).find((st) => st.stateId === unheld.state)
+            ?.label ?? unheld.state,
+        ),
+        unheld.moves.map(label),
+        unheld.moves.slice(last + 1).map(label),
+      );
+    }
     if (unheld)
       return MOVE_KIND_SENTENCES.unheldTake(
         String(

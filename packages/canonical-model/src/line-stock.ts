@@ -221,6 +221,35 @@ export function lineStockCancellingMoves(
 }
 
 /**
+ * MOVE-KIND-1, owner ruling 2 (review M2): a line table's own move may not be
+ * marked as cancelling the record yet (a hold is the record's, keyed on its
+ * header, and a line's move has no role in it). The rule compile names and
+ * the first such transition, or null.
+ */
+export const MOVE_MEANING_LINE_TABLE = 'transition.meaning.lineTable';
+export function moveMeaningProblem(
+  revision: unknown,
+): { readonly subject: string; readonly rule: string } | null {
+  const lines = new Set(
+    rows(revision, 'relations')
+      .filter((r) => r.ownership === 'parentScopedChild')
+      .map((r) => target(r.sourceEntity)),
+  );
+  for (const machine of rows(revision, 'stateMachines')) {
+    if (!lines.has(target(machine.entity))) continue;
+    const marked = rows(machine, 'transitions').find(
+      (t) => t.meaning !== undefined,
+    );
+    if (marked)
+      return {
+        subject: String(marked.transitionId),
+        rule: MOVE_MEANING_LINE_TABLE,
+      };
+  }
+  return null;
+}
+
+/**
  * APPROVAL-COMPOSES-1 (review round 4, rule B(iii)): every active move of a
  * record into a state that no active move leaves (a cancellation, a
  * rejection or a close with no way back). Each must be a declared release

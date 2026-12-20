@@ -7,7 +7,8 @@
  * which the AI drafter can propose with the same labels.
  */
 import { lineStockMintedEntities } from '../../canonical-model/src/line-stock.js';
-import { isTenantId } from './apply/shared.js';
+import { isLineEntity } from './apply/editor.js';
+import { type Json, isTenantId } from './apply/shared.js';
 import {
   MOVE_KIND_SENTENCES,
   looksLikeCancellation,
@@ -51,7 +52,9 @@ export function moveKindTargets(source: unknown): MoveKindTarget[] {
         !host ||
         host.lifecycle === 'retired' ||
         !isTenantId(entity) ||
-        minted.has(entity)
+        minted.has(entity) ||
+        // Owner ruling 2: a line table's own move cannot cancel yet.
+        isLineEntity(source as Json, entity)
       )
         return [];
       const stateLabel = (ref: unknown) =>
@@ -85,6 +88,12 @@ export function draftMoveKinds(
   targets: readonly MoveKindTarget[],
   entity: string,
   cancelling: readonly string[],
+  /**
+   * Review L3: the moves whose box was ticked when the form was shown. A
+   * box the owner did not change is left alone, even if another change has
+   * marked the move since the form was opened.
+   */
+  shownTicked?: readonly string[],
 ) {
   const target = targets.find((t) => t.entity === entity);
   if (!target)
@@ -95,7 +104,12 @@ export function draftMoveKinds(
   if (unknown !== undefined)
     throw new Error(MOVE_KIND_SENTENCES.noAction(unknown));
   const meanings = target.moves
-    .filter((m) => m.cancels !== cancelling.includes(m.label))
+    .filter(
+      (m) =>
+        m.cancels !== cancelling.includes(m.label) &&
+        (shownTicked === undefined ||
+          shownTicked.includes(m.label) !== cancelling.includes(m.label)),
+    )
     .map((m) => ({ action: m.label, cancels: !m.cancels }));
   if (!meanings.length)
     throw new Error(
@@ -121,7 +135,7 @@ export function moveKindSentences(
 ): string[] {
   const said = meanings.map((m) =>
     m.cancels
-      ? `${m.action} cancels the ${target.label}. ${MOVE_KIND_SENTENCES.cancels}`
+      ? `${m.action} cancels the ${target.label}. ${MOVE_KIND_SENTENCES.cancels} ${MOVE_KIND_SENTENCES.keepsRelease} ${MOVE_KIND_SENTENCES.alreadyCancelled}`
       : `${m.action} no longer cancels the ${target.label}. Where it releases held stock today, it still does.`,
   );
   const suggested = target.moves
