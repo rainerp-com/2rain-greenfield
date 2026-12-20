@@ -173,6 +173,11 @@
           "file": "test/unit/approval-composes.test.ts",
           "name": "defect 1 scenario B: the starting state is never \"after approval\", even when its only way in needs one",
           "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/approval-composes.test.ts",
+          "name": "defect 1 scenario C: a later change that opens a way around the approval, or takes it off, fails compile",
+          "expected": "\\+ 'applied'"
         }
       ]
     },

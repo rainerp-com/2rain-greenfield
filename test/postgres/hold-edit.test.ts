@@ -4,7 +4,10 @@
  * Customize change, how an existing record type holds stock. Publishing
  * moves no stock: a record keeps what it holds until its next move, and
  * that move follows the new rule; a request waiting for an approval across
- * the publish follows the rule in force when it is decided.
+ * the publish follows the rule in force when it is decided: approvals are
+ * bound to the release, so one asked for or given before the publish no
+ * longer lets the move run, and the move approved again follows the new
+ * rule.
  *
  * The world: a repair order (a test case only, rule 17): Open -> Submit ->
  * Requested -> Start (needs an approval) -> Parts used, where Take works;
@@ -215,6 +218,7 @@ test(
           const held = await order('HE-2', '4');
           const pending = await order('HE-3', '6');
           const finished = await order('HE-4', '2');
+          const early = await order('HE-6', '1');
           let pendingApproval = '';
           await t.test('before the change: the old rule', async () => {
             assert.equal(await move(waiting.recordId, 'submit'), 'succeeded');
@@ -240,6 +244,14 @@ test(
             );
             assert.equal(await move(finished.recordId, 'done'), 'succeeded');
             assert.deepEqual(await holds(finished.recordId), ['2']);
+            // Done approved before the publish, not yet moved.
+            assert.equal(await move(early.recordId, 'parts_used'), 'succeeded');
+            const given = await request(early.recordId, DONE);
+            assert.equal(
+              await decide(doner, early.recordId, DONE, given),
+              'decided',
+            );
+            assert.deepEqual(await holds(early.recordId), ['1']);
           });
 
           await t.test(
@@ -270,7 +282,8 @@ test(
               assert.deepEqual(await holds(held.recordId), ['4']);
               assert.deepEqual(await holds(pending.recordId), ['6']);
               assert.deepEqual(await holds(finished.recordId), ['2']);
-              for (const r of [waiting, held, pending, finished])
+              assert.deepEqual(await holds(early.recordId), ['1']);
+              for (const r of [waiting, held, pending, finished, early])
                 assert.deepEqual(await released(r.recordId), []);
             },
           );
@@ -312,19 +325,36 @@ test(
           );
 
           await t.test(
-            'a Done request made before the publish and decided after it follows the rule in force at the decision',
+            'an approval asked for or given before the publish does not carry over: the move is approved again and follows the new rule',
             async () => {
               assert.ok(pendingApproval);
+              // A request made before the publish and approved after it is
+              // stale (approvals are bound to the release): nothing moves.
               assert.equal(
                 await decide(doner, pending.recordId, DONE, pendingApproval),
-                'decided',
+                'stale',
               );
               assert.deepEqual(await holds(pending.recordId), ['6']);
-              assert.equal(await move(pending.recordId, 'done'), 'succeeded');
-              assert.deepEqual(await holds(pending.recordId), []);
-              assert.deepEqual(await released(pending.recordId), [
-                'Released when the record moved',
-              ]);
+              // An approval given before the publish no longer lets Done run.
+              assert.notEqual(await move(early.recordId, 'done'), 'succeeded');
+              assert.deepEqual(await holds(early.recordId), ['1']);
+              // Asked and approved again, Done runs under the new rule.
+              for (const [r, qty] of [
+                [pending, '6'],
+                [early, '1'],
+              ] as const) {
+                const again = await request(r.recordId, DONE);
+                assert.equal(
+                  await decide(doner, r.recordId, DONE, again),
+                  'decided',
+                );
+                assert.deepEqual(await holds(r.recordId), [qty]);
+                assert.equal(await move(r.recordId, 'done'), 'succeeded');
+                assert.deepEqual(await holds(r.recordId), []);
+                assert.deepEqual(await released(r.recordId), [
+                  'Released when the record moved',
+                ]);
+              }
             },
           );
         } finally {
