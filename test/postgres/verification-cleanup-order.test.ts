@@ -30,7 +30,25 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { serialVerificationCleanup } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import {
+  cleanupReports,
+  serialVerificationCleanup,
+  verificationCleanupFault,
+  type CleanupReport,
+} from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import {
+  ensureScope,
+  parseCompiledApplication,
+  provisionLocalDemoAuthorization,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  loadMigrations,
+  runMigrations,
+} from '../../packages/postgres-provider/src/migrations.js';
+import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { startRuntime } from '../helpers/customization-fixture.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { measuredFixture } from '../helpers/measured-entry-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -196,18 +214,50 @@ test(
           // Approval verifies the candidate.
           const s0 = await snapshot(database.pool);
           let began = performance.now();
-          const serialApproval = await serialVerificationCleanup.run(true, () =>
-            opened.service.approve(serialPatch),
+          const serialReports: CleanupReport[] = [];
+          const serialApproval = await cleanupReports.run(serialReports, () =>
+            serialVerificationCleanup.run(true, () =>
+              opened.service.approve(serialPatch),
+            ),
           );
           assert.equal(serialApproval.status, 'approved');
+          // Review M4: the serial arm really ran the serial cleanup.
+          assert.equal(serialReports.length, 1, JSON.stringify(serialReports));
+          assert.deepEqual(
+            {
+              serialReason: serialReports[0]!.serialReason,
+              groups: serialReports[0]!.groups,
+              workers: serialReports[0]!.workers,
+              maxInFlight: serialReports[0]!.maxInFlight,
+            },
+            {
+              serialReason: 'serial order requested',
+              groups: 1,
+              workers: 1,
+              maxInFlight: 1,
+            },
+            'the serial arm did not run the serial cleanup',
+          );
+          assert.equal(serialReports[0]!.archived, serialReports[0]!.created);
           console.log(
             `${label} serial approval ms ${String(Math.round(performance.now() - began))}`,
           );
           const s1 = await snapshot(database.pool);
           began = performance.now();
-          const scheduledApproval =
-            await opened.service.approve(scheduledPatch);
+          const scheduledReports: CleanupReport[] = [];
+          const scheduledApproval = await cleanupReports.run(
+            scheduledReports,
+            () => opened.service.approve(scheduledPatch),
+          );
           assert.equal(scheduledApproval.status, 'approved');
+          assert.equal(scheduledReports.length, 1);
+          const scheduledReport = scheduledReports[0]!;
+          console.log(`${label} scheduled ${JSON.stringify(scheduledReport)}`);
+          assert.equal(scheduledReport.serialReason, null);
+          assert.ok(scheduledReport.groups > 1);
+          assert.ok(scheduledReport.maxInFlight <= scheduledReport.workers);
+          assert.equal(scheduledReport.created, serialReports[0]!.created);
+          assert.equal(scheduledReport.archived, scheduledReport.created);
           console.log(
             `${label} scheduled approval ms ${String(Math.round(performance.now() - began))}`,
           );
@@ -255,6 +305,58 @@ test(
             serial.receipts,
             'the scheduled cleanup wrote other archive receipts than the serial one',
           );
+          // Review H1: a cleanup that fails leaves the release unapproved,
+          // and a second approval does not admit the probe rows it left.
+          const faultPatch = await draft('Depot name');
+          const s3 = await snapshot(database.pool);
+          const outcome = async (run: () => Promise<{ status: string }>) => {
+            try {
+              return JSON.stringify(await run());
+            } catch (error) {
+              return `threw: ${String((error as Error)?.message ?? error)}`;
+            }
+          };
+          const failed = await outcome(() =>
+            verificationCleanupFault.run(
+              (archivedSoFar) => {
+                if (archivedSoFar === 5)
+                  throw new Error('injected cleanup failure');
+              },
+              () => opened.service.approve(faultPatch),
+            ),
+          );
+          assert.match(failed, /injected cleanup failure/u, failed);
+          const s4 = await snapshot(database.pool);
+          const leftLive = await liveProbeRecords(database.pool, s3, s4);
+          assert.notDeepEqual(
+            leftLive,
+            {},
+            'the failed cleanup archived everything',
+          );
+          const retried = await outcome(() =>
+            opened.service.approve(faultPatch),
+          );
+          assert.doesNotMatch(
+            retried,
+            /"status":"approved"/u,
+            'a second approval admitted a release whose cleanup failed, with its probe rows live',
+          );
+          assert.match(
+            retried,
+            /VERIFICATION_PROBE_RECORDS_LEFT_LIVE|left probe records live/u,
+            retried,
+          );
+          // No evidence was written for it.
+          const evidence = await database.pool.query<{ n: number }>(
+            `SELECT count(*)::int AS n FROM platform.release_verification_evidence
+              WHERE created_at >= $1::timestamptz`,
+            [s3.at],
+          );
+          assert.equal(
+            evidence.rows[0]!.n,
+            0,
+            'evidence was written for a failed cleanup',
+          );
           // The scheduled candidate still activates.
           const activated = await opened.service.activate(scheduledPatch);
           assert.equal(
@@ -265,6 +367,81 @@ test(
         } finally {
           await opened.close();
           await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'a release whose verification takes the fixture-clear path is cleaned up in the scheduled order with nothing left live',
+  { timeout: 900_000 },
+  async () => {
+    // Review H2 and ruling 5: two measured (quantity-entry) record types, so
+    // verification clears coupled-record fixtures before archiving them.
+    const fixture = measuredFixture();
+    const baseOnly = measuredFixture(true);
+    const ancestor = rentalApplication(baseOnly.authored, baseOnly.bindings);
+    const head = rentalApplication(
+      fixture.authored,
+      fixture.bindings,
+      parseCompiledApplication(ancestor).application.compiled,
+    );
+    const application = {
+      schemaVersion: 'northstar.web:compiled-application-release/v2',
+      bootstrap: ancestor.bootstrap,
+      applications: [ancestor.application, head.application],
+    };
+    await withEphemeralPostgres(
+      'cleanup-fixture',
+      async ({ pool, connection }) => {
+        const client = await pool.connect();
+        try {
+          await runMigrations(client, await loadMigrations('db/migrations'));
+        } finally {
+          client.release();
+        }
+        const scope = await ensureScope(pool, 'cleanup-fixture', 'production');
+        const parsed = parseCompiledApplication(application);
+        await provisionLocalDemoAuthorization(
+          pool,
+          scope.runtime,
+          releasePolicyBindings(
+            parsed.application.normalizedDefinitionBytes,
+            true,
+          ),
+        );
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const s0 = await snapshot(pool);
+        const reports: CleanupReport[] = [];
+        // Starting the runtime verifies and admits both releases.
+        const runtime = await cleanupReports.run(reports, () =>
+          startRuntime(databaseUrl, 'cleanup-fixture', {
+            compiledApplication: application,
+          }),
+        );
+        try {
+          const s1 = await snapshot(pool);
+          console.log(`cleanup-fixture ${JSON.stringify(reports)}`);
+          const cleared = reports.filter((report) => report.fixtureClears > 0);
+          assert.ok(
+            cleared.length > 0,
+            `no verification took the fixture-clear path: ${JSON.stringify(reports)}`,
+          );
+          for (const report of reports) {
+            assert.equal(report.serialReason, null, JSON.stringify(report));
+            assert.ok(report.groups > 1);
+            assert.ok(report.maxInFlight <= report.workers);
+            assert.equal(report.archived, report.created);
+          }
+          assert.deepEqual(
+            await liveProbeRecords(pool, s0, s1),
+            {},
+            'a live probe row remained after a verification with fixture clears',
+          );
+        } finally {
+          await runtime.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

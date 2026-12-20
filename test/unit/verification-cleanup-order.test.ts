@@ -354,6 +354,7 @@ test('H2: a dependency the declared facts cannot prove uses the serial order', (
   assert.match(
     fixture.serialReason ?? 'scheduled',
     /a fixture on a, which no quantity entry names/u,
+    'a fixture no quantity entry names was scheduled, not serial',
   );
   assert.equal(fixture.plan.groups.length, 1);
   const hold = verificationCleanupOrder(
@@ -362,7 +363,11 @@ test('H2: a dependency the declared facts cannot prove uses the serial order', (
       stockHolds: [{ host: 'host', line: 'line', reservation: null }],
     }),
   );
-  assert.match(hold.serialReason ?? 'scheduled', /no resolvable reservation/u);
+  assert.match(
+    hold.serialReason ?? 'scheduled',
+    /no resolvable reservation/u,
+    'a stock hold with no reservation entity was scheduled, not serial',
+  );
   assert.equal(hold.plan.groups.length, 1);
   const totals = verificationCleanupOrder(
     facts({
@@ -370,7 +375,11 @@ test('H2: a dependency the declared facts cannot prove uses the serial order', (
       totalled: [{ lineEntityId: 'line', headerEntityIds: null }],
     }),
   );
-  assert.match(totals.serialReason ?? 'scheduled', /cannot be read/u);
+  assert.match(
+    totals.serialReason ?? 'scheduled',
+    /cannot be read/u,
+    'unreadable totalled relations were scheduled, not serial',
+  );
   assert.equal(
     verificationCleanupOrder(facts({ entityIds: ['a', 'b'] }), true)
       .serialReason,
@@ -429,6 +438,7 @@ test('M5: every company-owned entity is archived before the probe company', asyn
   );
   const archived: string[] = [];
   await archiveInDependencyOrder(
+    // The company is created first; its archive is the quickest.
     [
       { entityId: 'company', id: 'c' },
       { entityId: 'order', id: 'o' },
@@ -437,7 +447,9 @@ test('M5: every company-owned entity is archived before the probe company', asyn
     order.plan,
     3,
     async (record) => {
-      await new Promise((resolve) => setImmediate(resolve));
+      if (record.entityId !== 'company')
+        for (let i = 0; i < 3; i++)
+          await new Promise((resolve) => setImmediate(resolve));
       archived.push(record.entityId);
     },
   );
@@ -460,16 +472,17 @@ class FakePool extends EventEmitter {
 }
 
 test('M2: the workers are sized from the free connections, keeping one free and one for the fixture clear', () => {
+  const more = 'the cleanup could need more connections than are free';
   const pool = new FakePool(4);
-  assert.equal(cleanupWorkers(pool, false), 3);
-  assert.equal(cleanupWorkers(pool, true), 2);
+  assert.equal(cleanupWorkers(pool, false), 3, more);
+  assert.equal(cleanupWorkers(pool, true), 2, more);
   pool.totalCount = 2; // both checked out
-  assert.equal(cleanupWorkers(pool, false), 1);
-  assert.equal(cleanupWorkers(pool, true), 1);
+  assert.equal(cleanupWorkers(pool, false), 1, more);
+  assert.equal(cleanupWorkers(pool, true), 1, more);
   pool.idleCount = 2; // both idle again
-  assert.equal(cleanupWorkers(pool, true), 2);
-  assert.equal(cleanupWorkers(new FakePool(6), true), 3);
-  assert.equal(cleanupWorkers(new FakePool(1), false), 1);
+  assert.equal(cleanupWorkers(pool, true), 2, more);
+  assert.equal(cleanupWorkers(new FakePool(6), true), 3, more);
+  assert.equal(cleanupWorkers(new FakePool(1), false), 1, more);
 });
 
 test('M2: a connection wait ends with a named error instead of hanging', async () => {
@@ -480,10 +493,26 @@ test('M2: a connection wait ends with a named error instead of hanging', async (
   // archives in flight do in production, this timer does here.
   const alive = setTimeout(() => undefined, 1000);
   const started = Date.now();
-  await assert.rejects(watch.wait, (error: Error & { code?: string }) => {
-    assert.equal(error.code, 'VERIFICATION_CLEANUP_CONNECTION_WAIT');
-    return true;
-  });
+  const hung = new Promise<never>((_, reject) =>
+    setTimeout(
+      () =>
+        reject(new Error('a connection wait hung instead of failing by name')),
+      900,
+    ),
+  );
+  hung.catch(() => undefined);
+  await assert.rejects(
+    Promise.race([watch.wait, hung]),
+    (error: Error & { code?: string }) => {
+      assert.equal(
+        error.message.includes('hung instead'),
+        false,
+        error.message,
+      );
+      assert.equal(error.code, 'VERIFICATION_CLEANUP_CONNECTION_WAIT');
+      return true;
+    },
+  );
   assert.ok(Date.now() - started >= 55);
   clearTimeout(alive);
   watch.stop();
