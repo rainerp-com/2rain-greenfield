@@ -6,7 +6,7 @@
       "name": "purchase-hidden-owner-command",
       "file": "test/helpers/staff-stored-receipt.ts",
       "claim": "A business step of the purchase journey sent through the in-process gateway behind the page's back (here the request's Open) fails the journey as a retired shortcut (OWNER-JOURNEYS-3 re-pointed this control: the journey no longer reaches the gateway).",
-      "original": "  await pages.step(ns + 'operation.' + source + '_action_open');",
+      "original": "  await pages.step('Open', ns + 'operation.' + source + '_action_open');",
       "replacement": "  await (await staffStockCommands(f, '')).invoke(source + '_action_open', { recordId: order, expectedRevision: 1 });",
       "test": {
         "files": ["test/postgres/from-blank-purchase.test.ts"],
