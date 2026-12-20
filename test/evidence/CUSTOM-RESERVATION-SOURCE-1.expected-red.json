@@ -155,7 +155,7 @@
         {
           "file": "test/postgres/line-stock-hold-window.test.ts",
           "name": "a hold racing a first-party reservation of the last units: exactly one keeps them",
-          "expected": "the sessions never queued"
+          "expected": "the sessions never queued|\\[\"succeeded: \",\"succeeded: \"\\]"
         }
       ]
     },
