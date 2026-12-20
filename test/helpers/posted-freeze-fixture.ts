@@ -81,13 +81,18 @@ export const CHARGE_BLOCK = {
     { key: 'quantity', label: 'Quantity (thousandths)', type: 'integer' },
     { key: 'price', label: 'Unit price (cents)', type: 'integer' },
   ],
-  outputs: [{ key: 'amount', label: 'Amount (cents)', type: 'integer' }],
-  body: 'return { amount: Math.round(input.quantity * input.price / 1000) };',
+  // POSTING-RULES-2 (POSTED-FREEZE-1 review M-b): a second output nothing
+  // bills, so a revised calculation's kept amount is seen beside it.
+  outputs: [
+    { key: 'amount', label: 'Amount (cents)', type: 'integer' },
+    { key: 'handling', label: 'Handling (cents)', type: 'integer' },
+  ],
+  body: 'const amount = Math.round(input.quantity * input.price / 1000); return { amount, handling: Math.round(amount / 10) };',
   examples: [
     {
       label: 'Two at 10.00',
       input: { quantity: 2000, price: 1000 },
-      output: { amount: 2000 },
+      output: { amount: 2000, handling: 200 },
     },
   ],
   uses: [
@@ -112,6 +117,12 @@ export const CHARGE_BLOCK = {
           when: 'always',
           decimals: 2,
         },
+        {
+          port: 'handling',
+          fieldId: lineField('charge_note', 'handling'),
+          when: 'always',
+          decimals: 2,
+        },
       ],
       guards: [],
     },
@@ -119,6 +130,11 @@ export const CHARGE_BLOCK = {
 };
 
 export const chargeLineStages = () => [
+  {
+    kind: 'addField',
+    entity: lines('charge_note'),
+    field: { label: 'Handling', type: 'decimal', scale: 2 },
+  },
   {
     kind: 'declareLifecycle',
     entity: lines('charge_note'),
@@ -146,12 +162,12 @@ export const chargeLineStages = () => [
 export const CHARGE_BLOCK_REVISED = {
   ...CHARGE_BLOCK,
   label: 'Charge line amount with handling',
-  body: 'return { amount: Math.round(input.quantity * input.price * 2 / 1000) };',
+  body: 'const amount = Math.round(input.quantity * input.price * 2 / 1000); return { amount, handling: Math.round(amount / 10) };',
   examples: [
     {
       label: 'Two at 10.00, doubled',
       input: { quantity: 2000, price: 1000 },
-      output: { amount: 4000 },
+      output: { amount: 4000, handling: 400 },
     },
   ],
 };

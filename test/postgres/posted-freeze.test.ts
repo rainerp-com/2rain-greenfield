@@ -608,6 +608,20 @@ test(
             quantity: '2',
             amount: '20',
           });
+          // POSTING-RULES-2 (review M-b): the kept calculation keeps ALL it
+          // set: its handling stays the issued version's, never the revised
+          // one's beside the issued amount.
+          assert.equal(
+            (
+              await pool.query<{ handling: string }>(
+                `SELECT trim_scale(${column('charge_note_lines_handling')})::text AS handling
+                   FROM ${table('charge_note_lines')} WHERE record_id=$1`,
+                [charge.line.recordId],
+              )
+            ).rows[0]!.handling,
+            '2',
+            'POSTED-FREEZE-1 M-b: a revised calculation showed two versions on an issued line',
+          );
           assert.deepEqual(
             await headerRow('charge_note', charge.document.recordId),
             { total: '20', balance: '20' },

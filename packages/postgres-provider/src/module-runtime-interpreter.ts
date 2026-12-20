@@ -6073,7 +6073,23 @@ async function keepIssuedCalculatedValues(
   if (!stale.length) return;
   if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
     return;
-  for (const fieldId of stale) delete added[fieldId];
+  // POSTING-RULES-2 (POSTED-FREEZE-1 review M-b): a calculation whose
+  // frozen value is kept keeps EVERY value it sets, so a record never shows
+  // two versions of one calculation; a value it shares with another
+  // calculation keeps that one whole too.
+  const dropped = new Set(stale);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { use } of bound)
+      if ((use.sets ?? []).some((set) => dropped.has(set.fieldId)))
+        for (const set of use.sets ?? [])
+          if (!dropped.has(set.fieldId)) {
+            dropped.add(set.fieldId);
+            grew = true;
+          }
+  }
+  for (const fieldId of dropped) delete added[fieldId];
 }
 
 /**
