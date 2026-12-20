@@ -86,6 +86,60 @@ export const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
             AND pointer.physical_fence = pointer.fence
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
 
+/**
+ * BATCH-250B (OWNER-JOURNEYS-5 review F4): the definition a Customize PAGE is
+ * shown from. While the staff worker switches the release, the physical
+ * pointer moves before its verification (and a view issued just before the
+ * switch meets a pointer read just after), so the authoring read above finds
+ * no row and the Builder answered "Page not found". A page then shows the
+ * release the issued view itself serves (admitted, read by its id and
+ * content), never 404. Saving, sending and every other write keep the
+ * authoring read (`ACTIVE_STAFF_DEFINITION_SQL`), so nothing is drafted on a
+ * base that is being replaced.
+ */
+export const PINNED_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
+           FROM platform.tenant_releases AS release
+           JOIN platform.tenant_release_admissions AS admission
+             ON admission.tenant_id = release.tenant_id
+            AND admission.environment_id = release.environment_id
+            AND admission.release_id = release.release_id
+            AND admission.verification_evidence_id = release.verification_evidence_id
+           JOIN platform.app_package_revisions AS revision
+             ON revision.tenant_id = release.tenant_id
+            AND revision.revision_id = release.app_package_revision_id
+          WHERE release.tenant_id = $1 AND release.environment_id = $2
+            AND release.release_id = $3 AND release.content_hash = $4
+            AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
+
+async function staffPageDefinition(
+  client: Pick<PoolClient, 'query'>,
+  context: { tenantId: string; environmentId: string },
+  view: RequestRuntimeView,
+): Promise<Buffer | null> {
+  const { rows } = await client.query<{ desired_state: Buffer }>(
+    ACTIVE_STAFF_DEFINITION_SQL,
+    [
+      context.tenantId,
+      context.environmentId,
+      view.pointer.pointerId,
+      view.pointer.fence,
+      view.release.releaseId,
+      view.release.contentHash,
+    ],
+  );
+  if (rows.length === 1) return rows[0]!.desired_state;
+  const pinned = await client.query<{ desired_state: Buffer }>(
+    PINNED_STAFF_DEFINITION_SQL,
+    [
+      context.tenantId,
+      context.environmentId,
+      view.release.releaseId,
+      view.release.contentHash,
+    ],
+  );
+  return pinned.rows.length === 1 ? pinned.rows[0]!.desired_state : null;
+}
+
 // Both panels open inside one page snapshot. Read the author's recent designs
 // once. A digest match allows inspection only. Each panel independently
 // reconstructs its own change and checks the live reads before showing terms.
@@ -498,18 +552,8 @@ export function staffFieldPreview(
           );
           return result.rowCount === 1 ? { status: 'eligible' as const } : null;
         }
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        if (rows.length !== 1) return null;
+        const definition = await staffPageDefinition(client, context, view);
+        if (!definition) return null;
         // BATCH-248A: HARDEN-1's named give-ups, the waits and staging
         // refusals, STAFF-APPROVAL-MERGE-1's request lines and (BATCH-248B)
         // SOLE-OWNER-APPROVAL-1's own-approved changes share a list.
@@ -525,7 +569,7 @@ export function staffFieldPreview(
         ];
         return {
           givenUp,
-          definition: rows[0]!.desired_state,
+          definition,
           policyEpoch: snapshot.policyVersion,
           saved:
             drafts && target.label === undefined
@@ -1191,18 +1235,7 @@ export function staffRefundActivePreview(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        return rows.length === 1 ? rows[0]!.desired_state : null;
+        return staffPageDefinition(client, context, view);
       },
     );
     if (!bytes) return null;

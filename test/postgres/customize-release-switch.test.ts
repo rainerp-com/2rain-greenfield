@@ -142,3 +142,67 @@ test('Customize answers with the page on every request across a go-live, never P
     { drafts: true, deployed: true },
   );
 });
+
+// The cause (BATCH-250B): between the swap and its verification the physical
+// release pointer is one generation ahead of the verified one the ERP serves,
+// and the Customize page read its definition only where the two agree, so it
+// answered "Page not found". Here the pointer is moved ahead exactly so (past
+// its swap trigger, as the switch does it before verifying) and Customize is
+// opened: it shows the page from the verified release it serves. A save on
+// that page is still refused (the drafting read keeps the authoring check).
+test('Customize is shown, not Page not found, while the release pointer waits for its verification', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const session = await planningSession(f);
+      const { pool, review, visit, builder, tenantId, environmentId } = session;
+      assert.ok(review);
+      const opened = await visit(builder);
+      assert.equal(opened.status, 200);
+      const before = await session.active();
+      const pointer = (
+        await pool.query<{ release_id: string; fence: string }>(
+          `SELECT release_id, fence::text FROM platform.active_release_pointers
+            WHERE tenant_id=$1 AND environment_id=$2`,
+          [tenantId, environmentId],
+        )
+      ).rows[0]!;
+      assert.equal(pointer.release_id, before.release);
+      // A release admitted for this environment other than the live one
+      // stands in for the candidate being switched to.
+      const other = (
+        await pool.query<{ release_id: string }>(
+          `SELECT release.release_id FROM platform.tenant_releases release
+             JOIN platform.tenant_release_admissions admission
+               USING (tenant_id, environment_id, release_id)
+            WHERE release.tenant_id=$1 AND release.environment_id=$2
+              AND release.release_id <> $3
+            LIMIT 1`,
+          [tenantId, environmentId, before.release],
+        )
+      ).rows[0]?.release_id;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL session_replication_role = replica');
+        await client.query(
+          `UPDATE platform.active_release_pointers
+              SET release_id = coalesce($3, release_id), fence = fence + 1
+            WHERE tenant_id=$1 AND environment_id=$2`,
+          [tenantId, environmentId, other ?? null],
+        );
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      // The ERP still serves the verified generation; Customize opens on it.
+      const during = await visit(builder);
+      assert.equal(
+        during.status,
+        200,
+        'Customize answered ' + String(during.status) + ' during the switch',
+      );
+      assert.equal(/<h1[^>]*>([^<]*)</u.exec(during.html)?.[1], 'Customize');
+    },
+    { drafts: true },
+  );
+});

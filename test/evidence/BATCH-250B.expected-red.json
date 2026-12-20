@@ -3,6 +3,24 @@
   "packet": "BATCH-250B",
   "entries": [
     {
+      "name": "customize-shown-during-switch",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "Customize opened while the release pointer waits for its verification shows the page from the verified release the ERP serves, never 'Page not found' (OWNER-JOURNEYS-5 F4, its cause): were the page to read its definition only where the physical pointer agrees with the verified generation, as before, the test opens Customize in that state and gets 404.",
+      "original": "  return pinned.rows.length === 1 ? pinned.rows[0]!.desired_state : null;",
+      "replacement": "  return pinned.rows.length === 1 ? null : null;",
+      "test": {
+        "files": ["test/postgres/customize-release-switch.test.ts"],
+        "namePattern": "waits for its verification"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customize-release-switch.test.ts",
+          "name": "Customize is shown, not Page not found, while the release pointer waits for its verification",
+          "expected": "Customize answered 404 during the switch"
+        }
+      ]
+    },
+    {
       "name": "fragment-error-not-hidden",
       "file": "apps/web/src/app-server.ts",
       "claim": "A fragment request whose handling throws is answered as a server error (500, with the header that makes the page repeat itself whole), never as a 200 that hides it (OWNER-JOURNEYS-4 P1): were the catch to answer 200, the integration test fails.",
