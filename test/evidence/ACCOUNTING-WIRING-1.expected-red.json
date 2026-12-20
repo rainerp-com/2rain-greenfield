@@ -50,6 +50,11 @@
           "file": "test/postgres/bank-reconciliation.test.ts",
           "name": "a deposit voided after the period end stays an outstanding item of that period; the month completes",
           "expected": "a deposit voided after the period end left the period impossible to complete"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit on the statement and voided the next month is matched; both months complete",
+          "expected": "a deposit on the statement and voided the next month could not be matched"
         }
       ]
     }
