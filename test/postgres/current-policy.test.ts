@@ -471,7 +471,11 @@ test("BATCH-249G: the decisions before an invocation's door share one live read 
 
           // A withdrawal before the invocation began: refused, as today.
           await withInvocationDecisionRead(view, async () => {
-            assert.equal((await decide()).decision, 'DENY');
+            assert.equal(
+              (await decide()).decision,
+              'DENY',
+              'a withdrawn grant was read as live',
+            );
           });
 
           // Each invocation reads again: nothing is carried to the next.
