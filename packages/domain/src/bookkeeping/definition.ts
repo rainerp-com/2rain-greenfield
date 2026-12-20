@@ -17,10 +17,8 @@ import {
   bookkeepingRecognitionIds,
 } from './recognition.js';
 import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
-import {
-  FIXED_ASSET_CAPABILITY_IDS,
-  bookkeepingFixedAssetIds,
-} from './fixed-assets.js';
+import { FIXED_ASSET_CAPABILITY_IDS } from '../../../canonical-model/src/fixed-asset-capabilities.js';
+import { bookkeepingFixedAssetIds } from './fixed-assets.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;

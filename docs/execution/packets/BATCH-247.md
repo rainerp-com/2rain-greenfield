@@ -2,7 +2,7 @@
 
 Status: BUILT (local gates green; the pull request's full CI decides)
 CI tier: pending full
-Branch `claude/batch-247`, from `packet/BATCH-247A` (`4c841848e`), with `packet/BATCH-246` at `458a83368` merged in.
+Branch `claude/batch-247`, from `packet/BATCH-247A` (`4c841848e`), with `packet/BATCH-246` at `458a83368`, then `e1811f1bb` (records only), merged in.
 
 ## What is in it (one merge commit each)
 
@@ -42,6 +42,7 @@ Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release 
 - `applyCustomerLink` (`apply/document.ts`): the stock and calculation refusals first, then the booking refusal, the order compile uses.
 - `cancelMarkProblem` (`apply/move-meaning.ts`): also refuses marking a move a decide link names while the record type holds stock, with the stock sentence. It asks `customerDecisionStaffOnly`, and also whether any hold exists, because the form asks before apply has added the move to the hold's release moves.
 - `LedgerAction` (`ledger-capability-executor.ts`): both sides declared `localDemoOwnerWithheld`; one declaration is left. Fixed assets are withheld from the demo manager, as stock setup is.
+- `packages/canonical-model/src/fixed-asset-capabilities.ts` (new): the fixed-asset steps, capability ids and argument keys, moved out of `domain/src/bookkeeping/fixed-assets.ts`. The gateway's executor and review imported them from the domain module, which the press law refuses (PRESS013). No value changed.
 - `CAPABILITY_ENGINE_GRANTS`: 246's explicit-only bank rows plus the four fixed-asset rows.
 - `move-kind.test.ts`: CANCEL-EFFECTS-1's split (no case lost); the estimates are that packet's.
 - `record-state-writers.test.ts` needs no new row: 0205 re-declares only the edge, which writes nothing.
@@ -57,6 +58,10 @@ Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release 
 
 - Files: cancel-effects, cancel-effects-lines, move-kind, move-kind-marked, hold-writers, customer-link-decisions, resource-allocation, resource-allocation-writers, verification-cleanup-order, fixed-assets, fixed-assets-product, ledger-close, bank-reconciliation, bank-reconciliation-product, ledger-intercompany-gateway, publish-set, combined-business-publish-set-1 to -3, shared-record-type, engine-grants-explicit, staff-owner-seat-boundaries.
 - Controls: the manifests CANCEL-EFFECTS-1, FIXED-ASSETS-WIRING-1, fixed-assets-1, PUBLISH-SPEED-3-CLEANUP, the nine re-pointed to 0205, the three re-pointed to PUBLISH-SET-1's lines, and `publish-set-review-page-unreachable`.
+
+## Records that need the pull request's run URL
+
+`CI tier: pending` is refused on a queue branch. Eight records: ACCOUNTING-WIRING-1, ACCOUNTING-WIRING-2, BATCH-247, CANCEL-EFFECTS-1, FIXED-ASSETS-WIRING-1, PUBLISH-SPEED-2-DESIGN, PUBLISH-SPEED-3-CLEANUP, SHARED-RECORD-TYPE-1.
 
 ## Not proven
 

@@ -48,8 +48,4 @@ export {
 export {
   bookkeepingFixedAssetActions,
   bookkeepingFixedAssetIds,
-  FIXED_ASSET_ARGUMENTS,
-  FIXED_ASSET_CAPABILITY_IDS,
-  FIXED_ASSET_STEPS,
-  type FixedAssetStep,
 } from './fixed-assets.js';
