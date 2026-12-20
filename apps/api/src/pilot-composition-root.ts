@@ -17,6 +17,7 @@ import {
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
+import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -80,6 +81,10 @@ export async function createPilotApplication(options: {
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
+  // TIME-ZONE-DATA-1 (R1): the staff ERP resolves typed times and writes them;
+  // refuse, with one plain sentence, before any pool opens when Node's or the
+  // runtime database's zone data differs from the recorded rules.
+  await assertZoneDataCurrentAt(options.runtimeDatabaseUrl);
   const r = options.realm;
   const pool = meterPoolStatements(
     new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),

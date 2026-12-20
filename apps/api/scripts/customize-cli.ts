@@ -5,6 +5,10 @@ import {
   CustomizationServiceRefusal,
   type DraftOutcome,
 } from '@north-star/postgres-provider/customization-service';
+import {
+  refuseStaleNodeZoneData,
+  refuseStaleZoneDataAt,
+} from '@north-star/postgres-provider/zone-data-guard';
 
 import { openCustomizeService } from '../src/composition-root.js';
 
@@ -45,6 +49,9 @@ const commands = [
   'recover',
   'status',
 ];
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
+
 const [command, ...rest] = process.argv.slice(2);
 const argument = command === 'ask' ? rest.join(' ').trim() : rest[0];
 if (
@@ -63,6 +70,8 @@ if (
 const databaseUrl =
   process.env.DATABASE_URL ??
   `postgresql://postgres@127.0.0.1:${process.env.NORTH_STAR_DATABASE_PORT ?? '55432'}/postgres`;
+// The database's zone data, once, before the first connection.
+await refuseStaleZoneDataAt(databaseUrl);
 const opened = await openCustomizeService({
   databaseUrl,
   tenantSlug:

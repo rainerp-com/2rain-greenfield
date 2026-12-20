@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
 import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
+import { refuseStaleNodeZoneData } from '@north-star/postgres-provider/zone-data-guard';
 
 import { APPLICATION_IDS } from '../../../packages/domain/src/app/builder.js';
 
@@ -14,6 +15,9 @@ import {
   startComposedApplication,
   type RunningComposedApplication,
 } from './composition-root.js';
+
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
 
 const execFileAsync = promisify(execFile);
 const postgresImage =

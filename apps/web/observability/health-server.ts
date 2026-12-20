@@ -10,7 +10,14 @@ import {
 } from '@north-star/observability';
 
 export interface ReadinessProbe {
-  readonly check: () => Promise<void>;
+  /**
+   * TIME-ZONE-DATA-1: resolves with what the check measured (this host's
+   * Node zone data and the probes PostgreSQL and Node agreed on); readiness
+   * reports exactly that, never a constant.
+   */
+  readonly check: () => Promise<{
+    readonly zoneData: { readonly node: string; readonly probesAgreed: number };
+  }>;
 }
 
 export interface HealthServerDependencies {
@@ -62,11 +69,17 @@ async function handleRequest(
 
     if (route === '/readyz') {
       try {
-        await dependencies.postgres.check();
+        const measured = await dependencies.postgres.check();
         dependencies.metrics.recordReadiness('ready');
         statusCode = 200;
         writeJson(response, statusCode, {
-          checks: { postgres: 'up', zoneData: 'current' },
+          checks: {
+            postgres: 'up',
+            zoneData: {
+              node: measured.zoneData.node,
+              probesAgreed: measured.zoneData.probesAgreed,
+            },
+          },
           status: 'ready',
         });
       } catch (error) {

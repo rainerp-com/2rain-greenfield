@@ -32,7 +32,9 @@ import {
   assertZoneDataCurrent,
   nodeZoneDataProblem,
   postgresZoneDataProblem,
+  vendoredZoneDataDirectory,
 } from '../../packages/postgres-provider/src/zone-data-guard.js';
+import { createPostgresReadinessProbe } from '../../packages/postgres-provider/src/readiness.js';
 import {
   dateTimeFromForm,
   displayInstant,
@@ -90,9 +92,16 @@ test('2025c-shaped data is refused with one plain operator sentence', async () =
       : ZONE_DATA_PROBES.find(
           (p) => p.zone === zone && Date.parse(p.at) === ms,
         )!.offsetMinutes * 60;
+  // The sentence names the vendored directory as an absolute path.
+  assert.match(vendoredZoneDataDirectory(), /^\/.*\/zone-data\/icu$/u);
   assert.equal(
-    nodeZoneDataProblem('2025c', old),
-    `Time-zone data is out of date: Node ${process.version} (zone data 2025c) gives America/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off. Start Node with ICU_TIMEZONE_FILES_DIR set to the repository directory zone-data/icu and run the pinned PostgreSQL image (zone-data/README.md).`,
+    nodeZoneDataProblem('2025c', old, ''),
+    `Time-zone data is out of date: Node ${process.version} (zone data 2025c) gives America/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off. ICU_TIMEZONE_FILES_DIR is not set: start through the package scripts (they set it) or set it to ${vendoredZoneDataDirectory()} (zone-data/README.md).`,
+  );
+  // A value already set to something else is named; the check decides.
+  assert.match(
+    nodeZoneDataProblem('2025c', old, 'zone-data/icu-old')!,
+    / ICU_TIMEZONE_FILES_DIR is zone-data\/icu-old: set it to \/.*\/zone-data\/icu \(zone-data\/README\.md\)\.$/u,
   );
   // Right offsets but an older version label is still refused.
   assert.match(
@@ -115,10 +124,12 @@ test('2025c-shaped data is refused with one plain operator sentence', async () =
   const stale = { query: async () => ({ rows }) } as never;
   const problem = await postgresZoneDataProblem(stale);
   assert.ok(problem, 'PostgreSQL data with the 2026b Edmonton rule passed');
-  assert.match(
+  assert.equal(
     problem,
-    /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z/u,
+    'Time-zone data is out of date: PostgreSQL gives America/Edmonton UTC-07:00 at 2026-12-15T12:00:00.000Z where IANA 2026c and later give UTC-06:00, so times typed there would be stored an hour off. Back up the database, then run a new container from the pinned PostgreSQL image on the same data volume, which keeps the data (16.14 to 16.15 is a minor update in place; zone-data/README.md).',
   );
+  // The sentence never sends anyone to dev:reset (it throws the data away).
+  assert.doesNotMatch(problem, /dev:reset/u);
   await assert.rejects(assertZoneDataCurrent(stale), {
     name: 'ZoneDataOutOfDate',
   });
@@ -128,6 +139,61 @@ test('2025c-shaped data is refused with one plain operator sentence', async () =
     }),
   } as never;
   assert.equal(await postgresZoneDataProblem(current), null);
+});
+
+test('data newer than the recorded rules says the rules differ, never out of date, and still refuses', async () => {
+  // Say Ontario stops changing its clocks (UTC-4 all year) in a release after
+  // this one: a correctly updated server answers Toronto January with UTC-4.
+  const newer = (zone: string, ms: number) =>
+    zone === 'America/Toronto'
+      ? -14_400
+      : ZONE_DATA_PROBES.find(
+          (p) => p.zone === zone && Date.parse(p.at) === ms,
+        )!.offsetMinutes * 60;
+  const differs = `gives America/Toronto UTC-04:00 at 2027-01-15T12:00:00.000Z where the rules this version records (IANA ${ZONE_DATA_RELEASE}) give UTC-05:00, so the server and the recorded rules would store different times. Follow "When a government changes a zone" in zone-data/README.md before starting.`;
+  const node = nodeZoneDataProblem('2027a', newer, '');
+  assert.equal(
+    node,
+    `Time-zone rules differ: Node ${process.version} (zone data 2027a) ${differs}`,
+  );
+  const rows = ZONE_DATA_PROBES.map((p) => ({
+    offset_minutes: p.zone === 'America/Toronto' ? -240 : p.offsetMinutes,
+  }));
+  const server = { query: async () => ({ rows }) } as never;
+  const problem = await postgresZoneDataProblem(server);
+  assert.equal(problem, `Time-zone rules differ: PostgreSQL ${differs}`);
+  for (const sentence of [node!, problem])
+    assert.doesNotMatch(sentence, /out of date|dev:reset/u);
+  await assert.rejects(assertZoneDataCurrent(server), {
+    name: 'ZoneDataOutOfDate',
+    message: /^Time-zone rules differ: PostgreSQL/u,
+  });
+  // The README holds the steps the sentence names.
+  assert.match(
+    readFileSync('zone-data/README.md', 'utf8'),
+    /^## When a government changes a zone$/mu,
+  );
+});
+
+test('Edmonton no longer repeats 01:30 on 2026-11-01: the old offset is refused by name', () => {
+  // record-import's repeated-hour case moved to America/Denver; this keeps
+  // the Alberta side of that proof.
+  assert.deepEqual(
+    resolveTypedEntry('2026-11-01T01:30', 'America/Edmonton', -25_200),
+    {
+      status: 'refused',
+      code: 'DATE_TIME_OFFSET_INVALID',
+      message:
+        'UTC−07:00 is not an offset of America/Edmonton at 2026-11-01T01:30.',
+      civil: '2026-11-01T01:30',
+      zone: 'America/Edmonton',
+      offsets: [-21_600],
+    },
+  );
+  assert.equal(
+    resolveTypedEntry('2026-11-01T01:30', 'America/Denver').status,
+    'refused',
+  );
 });
 
 test('a booking typed in January 2027 resolves to the current offsets and reads back unchanged', () => {
@@ -275,8 +341,11 @@ test('readiness reports out-of-date zone data by name, with the operator sentenc
     logger: new StructuredLogger({ sink: () => undefined }),
     metrics,
     postgres: {
-      check: () =>
-        assertZoneDataCurrent({ query: async () => ({ rows }) } as never),
+      check: async () => ({
+        zoneData: await assertZoneDataCurrent({
+          query: async () => ({ rows }),
+        } as never),
+      }),
     },
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -299,6 +368,69 @@ test('readiness reports out-of-date zone data by name, with the operator sentenc
   }
 });
 
+test('the readiness probe runs the guard and reports what it measured', async () => {
+  // readiness.ts on a stubbed pool: a database on the 2026b Edmonton rule is
+  // refused by name; a current one is reported as measured, not as a constant.
+  const pg = (await import('pg')).default;
+  const prototype = pg.Pool.prototype as unknown as Record<string, unknown>;
+  const saved = prototype.connect;
+  let rows = ZONE_DATA_PROBES.map((p) => ({
+    offset_minutes:
+      p.zone === 'America/Edmonton' && p.olderOffsetMinutes !== undefined
+        ? p.olderOffsetMinutes
+        : p.offsetMinutes,
+  }));
+  prototype.connect = () =>
+    Promise.resolve({
+      query: (text: string) =>
+        Promise.resolve(text === 'SELECT 1' ? { rows: [{}] } : { rows }),
+      release: () => undefined,
+    });
+  const probe = createPostgresReadinessProbe({
+    connectionString: 'postgresql://nobody@127.0.0.1:1/nowhere',
+  });
+  const metrics = new ObservabilityMetrics();
+  const server = createHealthServer({
+    logger: new StructuredLogger({ sink: () => undefined }),
+    metrics,
+    postgres: probe,
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await assert.rejects(probe.check(), {
+      name: 'ZoneDataOutOfDate',
+      message:
+        /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00/u,
+    });
+    const { port } = server.address() as AddressInfo;
+    const stale = await fetch(`http://127.0.0.1:${String(port)}/readyz`);
+    assert.equal(stale.status, 503);
+    rows = ZONE_DATA_PROBES.map((p) => ({ offset_minutes: p.offsetMinutes }));
+    assert.deepEqual(await probe.check(), {
+      zoneData: {
+        node: process.versions.tz,
+        probesAgreed: ZONE_DATA_PROBES.length,
+      },
+    });
+    const ready = await fetch(`http://127.0.0.1:${String(port)}/readyz`);
+    assert.equal(ready.status, 200);
+    assert.deepEqual(await ready.json(), {
+      checks: {
+        postgres: 'up',
+        zoneData: {
+          node: process.versions.tz,
+          probesAgreed: ZONE_DATA_PROBES.length,
+        },
+      },
+      status: 'ready',
+    });
+  } finally {
+    prototype.connect = saved;
+    await new Promise((resolve) => server.close(resolve));
+    await probe.close();
+  }
+});
+
 test('every Node that CI or the product starts reads the vendored zone data', () => {
   for (const workflow of [
     '.github/workflows/ci.yml',
@@ -316,12 +448,13 @@ test('every Node that CI or the product starts reads the vendored zone data', ()
         scripts: Record<string, string>;
       }
     ).scripts;
+  // Every product script, worker and CLI: test/unit/zone-data-entries.test.ts.
   assert.match(
     scripts('package.json').start!,
-    /^ICU_TIMEZONE_FILES_DIR=zone-data\/icu /u,
+    /^ICU_TIMEZONE_FILES_DIR=\$\{ICU_TIMEZONE_FILES_DIR:-zone-data\/icu\} /u,
   );
   assert.match(
     scripts('apps/api/package.json').dev!,
-    /^ICU_TIMEZONE_FILES_DIR=\.\.\/\.\.\/zone-data\/icu /u,
+    /^ICU_TIMEZONE_FILES_DIR=\$\{ICU_TIMEZONE_FILES_DIR:-\.\.\/\.\.\/zone-data\/icu\} /u,
   );
 });

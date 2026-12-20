@@ -286,6 +286,7 @@ const suiteDefinitions = [
       'test/unit/x30-approval-block.test.ts',
       'test/unit/x30-capability-moves.test.ts',
       'test/unit/xlsx-writer.test.ts',
+      'test/unit/zone-data-entries.test.ts',
       'test/unit/zone-data-guard.test.ts',
     ],
     // CI-SPEED-4: one ci.yml `unit` matrix job runs each part; every file
