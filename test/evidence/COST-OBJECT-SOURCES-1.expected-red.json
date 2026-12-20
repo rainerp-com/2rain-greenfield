@@ -117,7 +117,7 @@
       "kills": [
         {
           "file": "test/unit/stock-issue-cost-object.test.ts",
-          "name": "the take compiles; the compiler refuses a link that is not the issue\u2019s own record",
+          "name": "the take compiles; the compiler refuses a link that is not the issue’s own record",
           "expected": "failed"
         }
       ]
