@@ -5,7 +5,7 @@
     {
       "name": "approver-raise-takes-effect",
       "claim": "Raising a design reviewer to full approver takes effect as its own eligibility event; without the trigger's one admitted unchanged event the raise does nothing (release approved by nobody the owner can name).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible\n     AND NOT (NEW.eligible AND north_star_internal.staff_approver_raise(\n       NEW.tenant_id, NEW.principal_id, NEW.authority_event_id)) THEN",
       "replacement": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible THEN",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "refused-decision-shown-not-applied",
       "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting processing (missing audit row).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "  IF not_applied IS NOT NULL THEN\n    not_applied := left(not_applied,200);",
       "replacement": "  IF not_applied IS NOT NULL AND false THEN\n    not_applied := left(not_applied,200);",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "owner-seat-changed-terms-not-applied",
       "claim": "An owner-seat decision whose reviewed terms changed before the verifier ran is never applied (wider grant: a person raised on terms the owner did not review).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "    not_applied := 'reviewed decision changed'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "one-company-terms-exact",
       "claim": "The approver terms state exactly what a staff role for one company still allows (workflow retry or cancel and approval steps of that company), never that such a person cannot decide (wider grant the owner did not read).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": " With a staff role for one company only, they can still retry or cancel that company''s workflows and decide its workflow approval steps (when they also hold that step''s permission).",
       "replacement": " Roles for one company are not enough.",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "removal-terms-exact",
       "claim": "The removal terms say it takes effect when the staff worker applies it, never at once (the owner relies on a removal that has not happened yet).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "  SELECT 'Removal takes effect when the staff worker next applies decisions",
       "replacement": "  SELECT 'Removal takes effect at once, not when the staff worker next applies decisions",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "people-list-staff-id",
       "claim": "Each appointable person is shown with the Staff ID the owner saw when inviting them, so two people with the same name are told apart (authority given to the wrong person).",
-      "file": "db/migrations/0204_staff_approver_raise.sql",
+      "file": "db/migrations/0205_staff_approver_raise.sql",
       "original": "      'label',left(staff_name,80)||' · Staff ID '||target||' · now '||standing,",
       "replacement": "      'label',left(staff_name,80)||' · now '||standing,",
       "test": {

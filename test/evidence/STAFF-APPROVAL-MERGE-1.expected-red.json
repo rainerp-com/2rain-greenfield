@@ -5,7 +5,7 @@
     {
       "name": "claim-waits-for-retired-storage",
       "claim": "A request whose worker was killed after staging storage is not claimed again while that storage is still staged; the sweep retires it first, so the request is recovered instead of refused by its own orphan (STAFF-DRAFTS-1 review B1).",
-      "file": "db/migrations/0203_staff_review_requests.sql",
+      "file": "db/migrations/0204_staff_review_requests.sql",
       "original": "        AND (q.generation_id IS NULL OR q.generation_released)\n",
       "replacement": "",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "inserter-checks-author",
       "claim": "The inserting function itself refuses a request whose person did not author the patch, even when the request row did not come through the request function (review N6).",
-      "file": "db/migrations/0203_staff_review_requests.sql",
+      "file": "db/migrations/0204_staff_review_requests.sql",
       "original": "    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "replacement": "    IF k.resulting_release_id IS DISTINCT FROM q.candidate_release_id\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "lapsed-review-leaves-decisions",
       "claim": "A review whose request lapsed undecided is no longer offered on Decisions, so re-sending it never leaves two offers of one change (review N7).",
-      "file": "db/migrations/0203_staff_review_requests.sql",
+      "file": "db/migrations/0204_staff_review_requests.sql",
       "original": "        AND north_star_internal.staff_review_request_spent(l))\n",
       "replacement": "        AND false)\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "upgrade-inserter-verifier-only",
       "claim": "In pilot only the staff worker's verifier login can stage a platform upgrade for reviewers; the runtime login (shared with the ERP) holds neither the table grant nor the inserter (review I1; the revoked grant is not restored).",
-      "file": "db/migrations/0203_staff_review_requests.sql",
+      "file": "db/migrations/0204_staff_review_requests.sql",
       "original": "  platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier;\n",
       "replacement": "  platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier,north_star_runtime;\n",
       "test": {

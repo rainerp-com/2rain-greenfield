@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-No workflow dispatched (repository moved; runners scarce): sandbox PostgreSQL 16 is the evidence. Branch `packet/OWNER-SEAT-3` from `packet/OWNER-SEAT-2` at `6571e075e`. Migration `0204_staff_approver_raise` (provisional number); PostgreSQL shard `postgres-140` (provisional). Tier: Critical (approval authority). No new permission, grant or login; stops taken: none.
+No workflow dispatched (repository moved; runners scarce): sandbox PostgreSQL 16 is the evidence. Branch `packet/OWNER-SEAT-3` from `packet/OWNER-SEAT-2` at `6571e075e`. Migration `0205_staff_approver_raise` (provisional number); PostgreSQL shard `postgres-140` (provisional). Tier: Critical (approval authority). No new permission, grant or login; stops taken: none.
 
 ## Start (what exists, what is missing, the slice)
 

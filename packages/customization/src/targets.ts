@@ -12,6 +12,7 @@ import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import {
   timeEntriesChange,
   timeEntriesTargets,
@@ -1609,7 +1610,13 @@ function decisionMoves(
     return operation.lifecycle === 'active' &&
       move &&
       !move.approval &&
-      !move.argumentFields
+      !move.argumentFields &&
+      // HOLD-WRITERS-1 (review H1): a move only staff may press is not offered.
+      !customerDecisionStaffOnly(
+        definition,
+        entityId,
+        String(operation.operationId),
+      )
       ? [
           {
             operationId: String(operation.operationId),

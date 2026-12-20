@@ -1,7 +1,7 @@
 # STAFF-APPROVAL-MERGE-1 — OWNER-SEAT-3 and STAFF-DRAFTS-1 merged by hand; both reviews fixed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/STAFF-APPROVAL-MERGE-1` from `claude/batch-246b` (816ec676e) + OWNER-SEAT-3 (957912d6f: results-only over 78feef458) + STAFF-DRAFTS-1 (26a98b43e). Tier: Critical (approvals, grants, migrations). No workflow dispatched. Migrations edited in place and renumbered (none is on main): `0203_staff_review_requests` (STAFF-DRAFTS-1), `0204_staff_approver_raise` (OWNER-SEAT-3); no new migration. Shards 153 (staff-review-requests, alone: 600 s), 154 (staff-approver-raise), 155 (new staff-review-recovery). Stops: none.
+Branch `packet/STAFF-APPROVAL-MERGE-1` from `claude/batch-246b` (816ec676e) + OWNER-SEAT-3 (957912d6f: results-only over 78feef458) + STAFF-DRAFTS-1 (26a98b43e). Tier: Critical (approvals, grants, migrations). No workflow dispatched. Migrations edited in place and renumbered (none is on main): `0204_staff_review_requests` (STAFF-DRAFTS-1), `0205_staff_approver_raise` (OWNER-SEAT-3); no new migration. Shards 153 (staff-review-requests, alone: 600 s), 154 (staff-approver-raise), 155 (new staff-review-recovery). Stops: none.
 
 ## Start
 - Existed: two packets rewriting one approval path: OWNER-SEAT-3 stages drafted upgrades from the worker (`stageDraftedUpgrades` → `#approveOrStage(stage)`), inserting the preparation on the runtime login; STAFF-DRAFTS-1 revokes that INSERT in pilot (0203) and prepares requested reviews through a verifier-only inserter.
