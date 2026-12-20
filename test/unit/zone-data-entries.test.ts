@@ -391,16 +391,29 @@ test('the staff ERP test process does not hide a missing variable: it stops with
   }
 });
 
-test('the composed application and the staff ERP refuse a database on the old Edmonton rule before they open', async () => {
+const STALE_DATABASE = {
+  name: 'ZoneDataOutOfDate',
+  message:
+    /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00/u,
+};
+
+test('the composed application refuses a database on the old Edmonton rule before it opens', async () => {
   const restore = staleZoneDataPostgres();
   try {
     const { startComposedApplication } =
       await import('../../apps/api/src/composition-root.js');
-    await assert.rejects(startComposedApplication({ databaseUrl: NOWHERE }), {
-      name: 'ZoneDataOutOfDate',
-      message:
-        /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00/u,
-    });
+    await assert.rejects(
+      startComposedApplication({ databaseUrl: NOWHERE }),
+      STALE_DATABASE,
+    );
+  } finally {
+    restore();
+  }
+});
+
+test('the staff ERP refuses a database on the old Edmonton rule before it opens', async () => {
+  const restore = staleZoneDataPostgres();
+  try {
     const { createPilotApplication } =
       await import('../../apps/api/src/pilot-composition-root.js');
     await assert.rejects(
@@ -409,11 +422,7 @@ test('the composed application and the staff ERP refuse a database on the old Ed
         runtimeDatabaseUrl: NOWHERE,
         rateKey: Buffer.alloc(32, 1),
       } as never),
-      {
-        name: 'ZoneDataOutOfDate',
-        message:
-          /^Time-zone data is out of date: PostgreSQL gives America\/Edmonton UTC-07:00/u,
-      },
+      STALE_DATABASE,
     );
   } finally {
     restore();

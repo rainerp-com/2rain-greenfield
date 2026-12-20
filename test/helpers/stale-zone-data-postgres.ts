@@ -42,7 +42,13 @@ export function staleZoneDataPostgres(): () => void {
     end: prototype.end,
     query: prototype.query,
   };
-  prototype.connect = () => Promise.resolve();
+  // The guard awaits `connect()`; a pool passes a callback, and gets the
+  // refusal at once (a skipped check fails fast with another message).
+  prototype.connect = (callback?: (error: Error) => void) => {
+    if (!callback) return Promise.resolve();
+    callback(new Error('no database in this test'));
+    return undefined;
+  };
   prototype.end = () => Promise.resolve();
   prototype.query = staleQuery;
   return () => Object.assign(prototype, saved);
