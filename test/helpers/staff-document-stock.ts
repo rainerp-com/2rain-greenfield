@@ -102,6 +102,7 @@ export async function issueFromStaffDocument(
   const { tenantId, environmentId } = f.realm;
   const { entry, operationMediation, operationGateway } =
     await staffDocumentGateway(f, handle);
+  let issuedRows: string[][] | undefined;
   const invoke = async (
     operationId: string,
     input: ImmutableJsonValue,
@@ -119,13 +120,28 @@ export async function issueFromStaffDocument(
             ),
           )
         : null;
+    if (operationId === stock.issueOperationId && reviewed)
+      issuedRows = reviewed.review.rows.map((row) => row.slice(0, 5));
     if (operationId === stock.returnOperationId) {
       assert.ok(reviewed);
+      const rows = reviewed.review.rows.map((row) => row.slice(0, 5));
       assert.deepEqual(
-        reviewed.review.rows.map((row) => row.slice(0, 5)),
-        [[item, f.locationId, '17', 'EA', recordId]],
+        rows,
+        issuedRows,
         'return review did not mirror the issued line',
       );
+      assert.deepEqual(
+        rows.map((row) => row.slice(2, 4)),
+        [['17', 'EA']],
+        'return review did not mirror the issued quantity',
+      );
+      // UI-GAPS-1: item, location and record are named, never shown by id.
+      for (const cell of [rows[0]![0], rows[0]![1], rows[0]![4]])
+        assert.ok(
+          ![item, f.locationId, recordId].includes(cell!) &&
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-/u.test(cell!),
+          `the review showed an id: ${String(cell)}`,
+        );
     }
     if (
       operationId === stock.issueOperationId ||

@@ -115,6 +115,7 @@ import type {
 } from '../../canonical-model/src/filtered-aggregates.js';
 import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import {
+  frozenValueIds,
   isPostedState,
   postedAmountRules,
   type PostedAmountRule,
@@ -386,6 +387,7 @@ import {
   applyLogicBlockUses,
   LogicBlockUseRefusal,
   logicBlocksUsedOn,
+  type LogicBlockBound,
   type LogicBlockDefinitionSlice,
   type LogicBlockFieldShape,
 } from './logic-block-binding.js';
@@ -3999,6 +4001,13 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
    * they bind, from the pinned, digest-checked definition; empty when none.
    */
   logicBlockDefinition: LogicBlockDefinitionSlice;
+  /**
+   * POSTED-FREEZE-1 fix (L1, L2): every field's and link's label in the
+   * pinned definition, and that definition's digest (the calculation
+   * version the frozen set is cached under).
+   */
+  fieldLabels?: ReadonlyMap<string, string>;
+  definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
 }
@@ -5139,7 +5148,7 @@ function refuseLinkReadOnRefresh(
   if (reads)
     throw failure(
       'MODULE_LOGIC_BLOCK_REFUSED',
-      "A change of this record's lines would recalculate a value that reads a linked record, which is only read again when the record itself is saved.",
+      "A change of this record's lines would recalculate a value that reads a linked record, which is only read again when the record itself is saved. Save the record itself first, then change its lines.",
       field.fieldId,
     );
 }
@@ -5426,7 +5435,7 @@ async function refreshStoredTotals(
   )
     throw failure(
       'MODULE_LOGIC_BLOCK_REFUSED',
-      "A change of this record's lines would make a calculation change a value the lines read.",
+      "A change of this record's lines would make a calculation change a value the lines read. Save the record itself first (its calculation gives a new value its lines read), then change its lines.",
       header.entityId,
     );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
@@ -5526,6 +5535,164 @@ async function documentIsPosted(
       return true;
   }
   return false;
+}
+
+/**
+ * POSTED-FREEZE-1 (rulings 1 and 2): once a record, or the document its line
+ * belongs to, is posted or issued (`postedAmountRules`), no value its
+ * posting or open item was computed from changes (`frozenValueIds`, derived
+ * once from the published declarations and the pinned calculations). One
+ * check, inside `prepareMutationOnClient`, so a person's edit, a line's own
+ * move and its arguments, a calculation's value, an approved change, a
+ * linked move, import, API, an AI proposal, workflow, archive and restore
+ * all meet it with their final values. A value nothing posts or bills stays
+ * as editable as before.
+ */
+async function refuseFrozenValueWrite(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  const rules = applicableRules(
+    storage,
+    entity,
+    postedRulesFor(request.view, entity.entityId),
+  );
+  if (!rules.length) return;
+  const frozen = frozenValuesFor(request.view, storage);
+  const kind = request.definition.effect.kind;
+  let subject: string | undefined;
+  if (kind === 'updateRecordEffect' || kind === 'transitionStateEffect') {
+    for (const [fieldId, value] of Object.entries(input.patch))
+      if (
+        frozen.has(fieldId) &&
+        !(prior && sameStoredOperand(prior.values[fieldId] ?? null, value))
+      ) {
+        subject = fieldId;
+        break;
+      }
+    subject ??= Object.keys(input.relations).find((id) => frozen.has(id));
+    const effect = request.definition.effect as { stateFieldId?: string };
+    if (
+      !subject &&
+      kind === 'transitionStateEffect' &&
+      effect.stateFieldId &&
+      frozen.has(effect.stateFieldId)
+    )
+      subject = effect.stateFieldId;
+  } else if (
+    kind === 'createRecordEffect' ||
+    kind === 'archiveRecordEffect' ||
+    kind === 'restoreRecordEffect'
+  )
+    // A line created, archived or restored under a posted document changes
+    // the set its frozen values were computed from.
+    subject = entity.columns.find((column) =>
+      frozen.has(column.canonicalFieldId),
+    )?.canonicalFieldId;
+  if (!subject) return;
+  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
+    return;
+  // Review L1: the field's label from the pinned definition, whatever
+  // record type it is on (not only the types a calculation is used on).
+  const label = frozenFieldLabel(storage, subject);
+  const issued = rules.some((rule) => rule.draft !== undefined);
+  throw failure(
+    'MODULE_POSTED_VALUE_FROZEN',
+    `“${label}” was ${issued ? 'issued' : 'posted'} and cannot change. To correct it, ${
+      issued
+        ? 'void it and issue it again, or issue a credit'
+        : 'post a reversing document and enter it again'
+    }.`,
+    subject,
+  );
+}
+
+/**
+ * POSTED-FREEZE-1: the frozen value IDs of the pinned release, once per
+ * operation catalog AND calculation definition: a saved calculation changes
+ * the second without the first.
+ */
+function frozenValuesFor(
+  view: SemanticOperationExecutionRequest['view'],
+  storage: StorageTargetPayloadV1,
+): ReadonlySet<string> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const pinned = storage as Partial<PinnedStorageTarget>;
+  const definition = pinned.logicBlockDefinition ?? NO_BLOCKS;
+  // Review L2: once per release (its catalog, parsed once per content) and
+  // calculation version (the pinned definition's digest); a target without
+  // a digest (built by hand) falls back to the definition object.
+  const versionKey: object | string = pinned.definitionDigest ?? definition;
+  let byDefinition = frozenByCatalog.get(catalog);
+  if (!byDefinition) {
+    byDefinition = new Map();
+    frozenByCatalog.set(catalog, byDefinition);
+  }
+  const known = byDefinition.get(versionKey);
+  if (known) return known;
+  const frozen = frozenValueIds(
+    catalog,
+    (definition.logicBlocks ?? []).flatMap((block) =>
+      (block.uses ?? []).map((use) => ({
+        entityId: use.entityId,
+        inputs: use.inputs,
+        sets: use.sets ?? [],
+      })),
+    ),
+  );
+  if (byDefinition.size >= 32) byDefinition.clear();
+  byDefinition.set(versionKey, frozen);
+  frozenValueComputations.count += 1;
+  return frozen;
+}
+const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
+const frozenByCatalog = new WeakMap<
+  object,
+  Map<object | string, ReadonlySet<string>>
+>();
+/** Review L2: how many times the frozen set was computed (tests read it). */
+export const frozenValueComputations = { count: 0 };
+
+/**
+ * Review L2: the rules that can apply to a write of `entity`: its own, and a
+ * line rule only when that link starts at the entity. A record type that is
+ * neither posted nor a posted document's line skips the frozen set.
+ */
+function applicableRules(
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rules: readonly PostedAmountRule[],
+): readonly PostedAmountRule[] {
+  return rules.filter(
+    (rule) =>
+      rule.relationId === null ||
+      storage.relations.some(
+        (relation) =>
+          relation.relationId === rule.relationId &&
+          relation.sourceEntityId === entity.entityId,
+      ),
+  );
+}
+
+/** Review L1: a frozen field's label, never its ID or a bare "This value". */
+function frozenFieldLabel(
+  storage: StorageTargetPayloadV1,
+  fieldId: string,
+): string {
+  const pinned = storage as Partial<PinnedStorageTarget>;
+  return (
+    pinned.fieldLabels?.get(fieldId) ??
+    pinned.logicBlockDefinition?.fields?.find(
+      (field) => field.fieldId === fieldId,
+    )?.label ??
+    fieldId
+  );
 }
 
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
@@ -5683,6 +5850,24 @@ async function applyLogicBlocksToWrite(
       throw failure(error.code, error.message, error.fieldId);
     throw error;
   }
+  // POSTED-FREEZE-1 fix (review M1, orchestrator ruling 2): on an issued or
+  // posted document a calculation revised after the issue never replaces a
+  // frozen value it set before, unless the person's change touches one of
+  // its inputs. Untouched, the issued value stands and the write goes on;
+  // touched, the freeze refuses it by that input's label (an input of a
+  // calculation that sets a frozen value is frozen with it).
+  if (prior)
+    await keepIssuedCalculatedValues(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      prior,
+      bound,
+      stateFieldId,
+      added,
+    );
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -5701,6 +5886,53 @@ async function applyLogicBlocksToWrite(
       ]),
     ),
   };
+}
+
+/**
+ * POSTED-FREEZE-1 fix (review M1): drop from `added` each frozen value a
+ * calculation would change on an issued or posted record when none of the
+ * calculations that set it read a value this write changes. The stored
+ * (issued) value stands; nothing else of the write changes.
+ */
+async function keepIssuedCalculatedValues(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord,
+  bound: readonly LogicBlockBound[],
+  stateFieldId: string | undefined,
+  added: Record<string, string | boolean>,
+): Promise<void> {
+  const rules = applicableRules(
+    storage,
+    entity,
+    postedRulesFor(request.view, entity.entityId),
+  );
+  if (!rules.length) return;
+  const frozen = frozenValuesFor(request.view, storage);
+  const changes = (fieldId: string) =>
+    fieldId === stateFieldId ||
+    (Object.hasOwn(input.patch, fieldId) &&
+      !sameStoredOperand(
+        prior.values[fieldId] ?? null,
+        input.patch[fieldId] ?? null,
+      ));
+  const stale = Object.keys(added).filter(
+    (fieldId) =>
+      frozen.has(fieldId) &&
+      !sameStoredOperand(prior.values[fieldId] ?? null, added[fieldId]) &&
+      !bound.some(
+        ({ use }) =>
+          (use.sets ?? []).some((set) => set.fieldId === fieldId) &&
+          use.inputs.some((port) => changes(port.fieldId)),
+      ),
+  );
+  if (!stale.length) return;
+  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
+    return;
+  for (const fieldId of stale) delete added[fieldId];
 }
 
 /**
@@ -6840,6 +7072,8 @@ async function prepareMutationOnClient(
         authorizeAggregate,
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+    // POSTED-FREEZE-1: a line created under a posted or issued document.
+    await refuseFrozenValueWrite(client, request, storage, entity, input, null);
     return {
       changes: createChanges(
         request.definition.inputContract,
@@ -6912,7 +7146,14 @@ async function prepareMutationOnClient(
     );
   // X30-APPROVAL-BLOCK (X6): a change under approval in one of its header
   // states runs only as the application of its one staged, decided change.
+  // POSTED-FREEZE-1 (ruling 3, review F1): a totals refresh is the platform
+  // keeping a stored total current after a line write the line's own guard
+  // (and its own approval) already admitted, not a person's edit of the
+  // header: it obeys neither the header's edit state nor its change
+  // approval. It obeys the freeze (`refuseFrozenValueWrite` below).
+  const refresh = input.totalsOnly === true;
   if (
+    !refresh &&
     kind === 'updateRecordEffect' &&
     'changeApproval' in request.definition &&
     request.definition.changeApproval
@@ -6947,7 +7188,12 @@ async function prepareMutationOnClient(
   }
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
-  requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  if (!refresh)
+    requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // POSTED-FREEZE-1 (ruling 1): every route reaches this point after its
+  // own values are final (a calculation's included), before anything is
+  // written.
+  await refuseFrozenValueWrite(client, request, storage, entity, input, prior);
   if (kind === 'restoreRecordEffect' && prior.archivedAt !== null) {
     await assertRestorableLineFill(client, storage, entity, input.recordId);
     // X5-DOCGEN-3 (I1, fix round finding 7): a raised record takes its line
@@ -6983,7 +7229,7 @@ async function prepareMutationOnClient(
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
-  if (kind === 'updateRecordEffect') {
+  if (kind === 'updateRecordEffect' && !refresh) {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
     // lands terminal by press rather than by the sanctioned writer.
@@ -16300,16 +16546,19 @@ export async function loadPinnedStorageTarget(
     retired = declaredDateTimeFields(bytes).retired;
     if (guarded) guardLabels = guardMoveLabels(bytes);
   }
-  const logicBlockDefinition = await pinnedLogicBlockDefinition(
-    client,
-    request,
-    manifest.normalizedDefinitionDigest,
-  );
+  const { slice: logicBlockDefinition, fieldLabels } =
+    await pinnedLogicBlockDefinition(
+      client,
+      request,
+      manifest.normalizedDefinitionDigest,
+    );
   observeValidation('schemaValidated');
   return {
     ...validated,
     retiredDateTimeFields: retired,
     logicBlockDefinition,
+    fieldLabels,
+    definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
 }
@@ -16324,7 +16573,10 @@ async function pinnedLogicBlockDefinition(
   client: PoolClient,
   request: Pick<SemanticQueryExecutionRequest, 'view' | 'context'>,
   digest: unknown,
-): Promise<LogicBlockDefinitionSlice> {
+): Promise<{
+  readonly slice: LogicBlockDefinitionSlice;
+  readonly fieldLabels: ReadonlyMap<string, string>;
+}> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
        JOIN platform.app_package_revisions AS revision
@@ -16342,24 +16594,54 @@ async function pinnedLogicBlockDefinition(
       'MODULE_STORAGE_TARGET_MALFORMED',
       'the pinned definition is missing or does not match its release',
     );
+  // Review L2: the definition is content-addressed (its digest was checked
+  // just above), so one parse serves every request of that version.
+  const known = pinnedDefinitions.get(digest as string);
+  if (known) return known;
   const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
     logicBlocks?: LogicBlockDefinition[];
     fields?: LogicBlockFieldShape[];
+    relations?: { relationId?: unknown; label?: unknown }[];
   };
+  const fieldLabels = new Map<string, string>();
+  for (const shape of [...(parsed.fields ?? []), ...(parsed.relations ?? [])])
+    if (
+      typeof shape.label === 'string' &&
+      typeof ('fieldId' in shape ? shape.fieldId : shape.relationId) ===
+        'string'
+    )
+      fieldLabels.set(
+        String('fieldId' in shape ? shape.fieldId : shape.relationId),
+        shape.label,
+      );
   const blocks = (parsed.logicBlocks ?? []).filter(
     (block) => block.uses?.length,
   );
-  if (!blocks.length) return Object.freeze({});
   const used = new Set(
     blocks.flatMap((block) => block.uses!.map(({ entityId }) => entityId)),
   );
-  return Object.freeze({
-    logicBlocks: blocks,
-    fields: (parsed.fields ?? []).filter((field) =>
-      used.has(field.entity.targetId),
-    ),
+  const result = Object.freeze({
+    slice: blocks.length
+      ? Object.freeze({
+          logicBlocks: blocks,
+          fields: (parsed.fields ?? []).filter((field) =>
+            used.has(field.entity.targetId),
+          ),
+        })
+      : NO_BLOCKS,
+    fieldLabels,
   });
+  if (pinnedDefinitions.size >= 32) pinnedDefinitions.clear();
+  pinnedDefinitions.set(digest as string, result);
+  return result;
 }
+const pinnedDefinitions = new Map<
+  string,
+  {
+    readonly slice: LogicBlockDefinitionSlice;
+    readonly fieldLabels: ReadonlyMap<string, string>;
+  }
+>();
 
 /** CROSS-RECORD-RULES S1: the slice of the pinned definition a guard names with. */
 type GuardMoveLabels = Readonly<
