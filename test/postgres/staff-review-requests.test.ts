@@ -179,7 +179,7 @@ test('signed-in authors request reviews on the runtime login and only the staff 
       assert.deepEqual(
         prepared.map((outcome) => outcome.status),
         ['PREPARED'],
-        JSON.stringify(prepared),
+        'the worker did not verify the candidate itself, so the inserting function found no witness for its evidence',
       );
       const [firstPrep] = await preparations(first.patchId);
       assert.ok(firstPrep?.reviewed, 'the worker made no review');
