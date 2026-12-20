@@ -227,8 +227,8 @@
       "name": "publish-retry-1-h3-proof-covers-every-document",
       "file": "packages/postgres-provider/src/verification-leftovers.ts",
       "claim": "Review H3: a leftover's proof changes when any change document is written to the record after it, so the re-read before its archive sees a person's edit.",
-      "original": "  return documents\n    .map(\n",
-      "replacement": "  return documents\n    .slice(0, 1)\n    .map(\n",
+      "original": "    .sort()\n    .join(';');\n",
+      "replacement": "    .sort()\n    .slice(0, 2)\n    .join(';');\n",
       "test": {
         "files": ["test/unit/verification-leftovers.test.ts"]
       },
