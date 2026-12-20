@@ -229,15 +229,18 @@ export class PostgresDocumentGateway implements DocumentGateway {
         // HOLD-EDIT-1 (orchestrator ruling 3b): why a customer's decision
         // is refused while a slip waits, in plain words for staff.
         const { storage } = await this.release(view.release.releaseId);
+        // Read as the module runtime role, as this file reads the record.
         const notices = storage
-          ? await customerDecisionsHeldBySlip(
-              c,
-              storage,
-              view.projections.operation.payload,
-              links,
-              record.entity.entityId,
-              record.recordId,
-              record.scope,
+          ? await withModuleRuntimeRole(c, () =>
+              customerDecisionsHeldBySlip(
+                c,
+                storage,
+                view.projections.operation.payload,
+                links,
+                record.entity.entityId,
+                record.recordId,
+                record.scope,
+              ),
             )
           : [];
         return {
