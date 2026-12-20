@@ -58,7 +58,8 @@ test('the three configurations compose into one application, with nothing refuse
     [
       [40, 86],
       [123, 265],
-      [190, 477],
+      // FIXED-ASSETS-WIRING-1 ships four fixed-asset Tasks in the base (190, 477 before).
+      [194, 481],
     ],
   );
 });
