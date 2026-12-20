@@ -1,5 +1,3 @@
-import { MAX_CUSTOMIZATION_CHANGE_PATCHES } from './patch.js';
-
 /**
  * SIGN-SLOT-CUSTOMIZE S2, design note section 4.3: the next free consent
  * revision. The form and the drafter never ask for a number; the Customize
@@ -10,6 +8,14 @@ import { MAX_CUSTOMIZATION_CHANGE_PATCHES } from './patch.js';
 
 /** C17: an amend rises by at most this much (apply/document.ts). */
 export const CONSENT_REVISION_MAX_RISE = 1000;
+
+/**
+ * PUBLISH-SET-1 review M2 (orchestrator ruling 1): a re-baseline steps a
+ * consent up by at most this many amend members, so one release raises a
+ * consent revision by at most 16 x 1,000 = 16,000. Its own limit: it does not
+ * follow the change-set cap (`MAX_CUSTOMIZATION_CHANGE_PATCHES`).
+ */
+export const CONSENT_PLAN_MAX_STEPS = 16;
 
 /** ConsentRevisionSchema's maximum. */
 const CONSENT_REVISION_CEILING = 1_000_000;
@@ -57,9 +63,7 @@ export function consentRevisionPlan(
     from = Math.min(from + CONSENT_REVISION_MAX_RISE, next);
     steps.push(from);
   }
-  return steps.length > MAX_CUSTOMIZATION_CHANGE_PATCHES
-    ? null
-    : { next, steps };
+  return steps.length > CONSENT_PLAN_MAX_STEPS ? null : { next, steps };
 }
 
 export interface ConsentWords {

@@ -11,7 +11,6 @@ import test from 'node:test';
 import {
   DRAFTER_KINDS,
   applyCustomizationPatches,
-  changeMemberKindEffects,
   changeMemberTitle,
   compileCustomizationCandidate,
   createChainApplier,
@@ -231,11 +230,20 @@ test('every permission and posting effect of every member is listed first', () =
       listed(index, 'permission'),
       `permission effect missing for change ${String(index + 1)}`,
     );
-  const postings = members
-    .slice(0, PREFIX)
-    .flatMap((m, i) =>
-      changeMemberKindEffects(m).includes('posting') ? [i] : [],
-    );
+  const postings = members.slice(0, PREFIX).flatMap((m, i) =>
+    // Review: the expectation is a literal list, not the kind table.
+    [
+      'declareOpenItem',
+      'declareOpenItemPosting',
+      'declareOpenItemApplication',
+      'declareOpenItemCarryIn',
+      'declareJournalCostObject',
+      'declareDocumentTax',
+      'declareDocumentMatch',
+    ].includes(m.kind)
+      ? [i]
+      : [],
+  );
   assert.ok(
     postings.some((i) => members[i]!.kind === 'declareOpenItemPosting'),
   );

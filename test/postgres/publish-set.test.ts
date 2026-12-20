@@ -68,7 +68,11 @@ test(
             },
             'visualBuilder',
           );
-          assert.equal(refused.status, 'refused', JSON.stringify(refused));
+          assert.equal(
+            refused.status,
+            'refused',
+            `a set with a refused member was drafted: ${JSON.stringify(refused).slice(0, 300)}`,
+          );
           const named = refused as {
             memberIndex?: number;
             memberTitle?: string;

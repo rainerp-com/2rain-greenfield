@@ -1,4 +1,4 @@
-import type { CustomizationPatch } from './patch.js';
+import type { CustomizationPatch, CustomizationPatchKind } from './patch.js';
 
 /**
  * PUBLISH-SET-1: the plain title of one member of a change set, and the
@@ -10,105 +10,177 @@ export type ChangeSetMember = Extract<
   { kind: 'changeSet' }
 >['patches'][number];
 
-/** The effects a reviewer must see before reading a long diff. */
-export type ChangeSetEffect = 'permission' | 'posting' | 'stock' | 'lifecycle';
+/**
+ * The effects a reviewer must see before reading a long diff. `price`
+ * (orchestrator ruling 2, PUBLISH-SET-1 review M3): price and customer
+ * access: rate plans, billing and document-generation buttons, documents,
+ * signatures and links a customer outside the company sees or is charged by.
+ */
+export type ChangeSetEffect =
+  'permission' | 'posting' | 'stock' | 'lifecycle' | 'price';
 
 export const CHANGE_SET_EFFECTS: readonly ChangeSetEffect[] = Object.freeze([
   'permission',
   'posting',
   'stock',
   'lifecycle',
+  'price',
 ]);
 
-interface MemberKind {
-  readonly phrase: string;
-  /** Effects the kind always has, whatever the diff shows. */
-  readonly effects?: readonly ChangeSetEffect[];
-}
-
+const NONE = [] as const;
+const PERMISSION = ['permission'] as const;
 const POSTING = ['posting'] as const;
 const STOCK = ['stock'] as const;
 const LIFECYCLE = ['lifecycle'] as const;
+const PRICE = ['price'] as const;
 
 /**
- * Every member kind, so a kind added to the schema without a title and its
- * effects fails to compile here.
+ * PUBLISH-SET-1 review M3 (orchestrator ruling 3): the effects every change
+ * kind always has, whatever the diff shows, for EVERY kind (`[]` is an
+ * explicit "none by its kind", never a missing entry). The record type makes
+ * a new kind without an entry fail to compile; `changeKindEffects` names a
+ * kind it meets without one, and a unit test walks every kind.
  */
-const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], MemberKind>> = {
-  declareJournalCostObject: {
-    phrase: 'Posts a cost object to the journal',
-    effects: POSTING,
-  },
-  declareResourceBlock: { phrase: 'Plans a resource' },
-  declareResourceEligibility: { phrase: 'Sets who a resource may serve' },
-  declareBookingClass: { phrase: 'Makes a record type reservable' },
-  declareBookableResource: { phrase: 'Makes a resource bookable' },
-  declareBookingSlot: { phrase: 'Adds a booking slot' },
-  addBookingSlotTasks: { phrase: 'Adds tasks to a booking slot' },
-  limitBookingStates: {
-    phrase: 'Limits the stages a booking holds in',
-    effects: LIFECYCLE,
-  },
-  addRatePlanVersion: { phrase: 'Adds a price plan version' },
-  bindRatePlan: { phrase: 'Binds a price plan' },
-  declareLineStock: { phrase: 'Moves stock from lines', effects: STOCK },
-  declareLineFill: { phrase: 'Fills lines from a list', effects: STOCK },
-  declareStructure: { phrase: 'Lets lines contain a list', effects: STOCK },
-  declareItemFlow: { phrase: 'Declares an item flow', effects: STOCK },
-  addTimeEntries: { phrase: 'Adds time entries' },
-  setTimeClockRules: { phrase: 'Sets time clock rules' },
-  addWorkLog: { phrase: 'Adds a work log' },
-  declareDocumentGeneration: { phrase: 'Adds a button that makes a record' },
-  declareOpenItem: { phrase: 'Tracks open amounts', effects: POSTING },
-  declareOpenItemApplication: {
-    phrase: 'Applies payments to open amounts',
-    effects: POSTING,
-  },
-  declareOpenItemCarryIn: {
-    phrase: 'Carries in opening amounts',
-    effects: POSTING,
-  },
-  addDateTimeField: { phrase: 'Adds a date and time field' },
-  addAddressField: { phrase: 'Adds an address field' },
-  addMapPlacement: { phrase: 'Places records on a map' },
-  addMapViewRevision: { phrase: 'Changes a map view' },
-  addBoardViewRevision: { phrase: 'Changes a board view' },
-  addCalendarViewRevision: { phrase: 'Changes a calendar view' },
-  addCalendarResourceRowsRevision: { phrase: 'Changes calendar rows' },
-  addTimelineViewRevision: { phrase: 'Changes a timeline view' },
-  declareBookingSet: { phrase: 'Books a set of resources together' },
-  addRecordTemplateBindingRevision: { phrase: 'Binds a record template' },
-  addReportRevision: { phrase: 'Changes a report' },
-  addMeasureRevision: { phrase: 'Changes a measure' },
-  addDerivedValue: { phrase: 'Adds a calculated value' },
-  addRecordType: { phrase: 'Adds the record type' },
-  addField: { phrase: 'Adds the field' },
-  addChoice: { phrase: 'Adds the choice' },
-  addLink: { phrase: 'Adds the link' },
-  addLineTable: { phrase: 'Adds lines' },
-  declareLifecycle: { phrase: 'Declares stages', effects: LIFECYCLE },
-  extendLifecycle: { phrase: 'Adds a stage', effects: LIFECYCLE },
-  requireApproval: { phrase: 'Requires approval', effects: LIFECYCLE },
-  addLinkedStep: {
-    phrase: 'Adds a linked step between records',
-    effects: LIFECYCLE,
-  },
-  declareDocumentTax: { phrase: 'Taxes a document', effects: POSTING },
-  declareDocumentMatch: { phrase: 'Matches documents', effects: POSTING },
-  declareOpenItemPosting: {
-    phrase: 'Posts a document to the ledger',
-    effects: POSTING,
-  },
-  arrangeLayout: { phrase: 'Arranges a layout' },
-  saveListView: { phrase: 'Saves the list view' },
-  declareCustomerLink: { phrase: 'Adds the customer link' },
-  addDocumentTemplateRevision: { phrase: 'Changes the document template' },
-  retireDocumentTemplate: { phrase: 'Retires a document template' },
-  addDocumentField: { phrase: 'Adds the document field' },
-  amendSignatureConsent: { phrase: 'Amends a signature consent' },
-  retireSignatureSlot: { phrase: 'Retires a signature slot' },
-  addUploadCategory: { phrase: 'Adds the upload category' },
-  addMetricCard: { phrase: 'Adds the metric card' },
+const KIND_EFFECTS: Readonly<
+  Record<CustomizationPatchKind, readonly ChangeSetEffect[]>
+> = {
+  declareResourceBlock: NONE,
+  declareResourceEligibility: NONE,
+  declareBookingClass: NONE,
+  declareBookableResource: NONE,
+  declareBookingSlot: NONE,
+  addBookingSlotTasks: NONE,
+  limitBookingStates: LIFECYCLE,
+  addRatePlanVersion: PRICE,
+  bindRatePlan: PRICE,
+  declareLineStock: STOCK,
+  declareLineFill: STOCK,
+  declareStructure: STOCK,
+  declareItemFlow: STOCK,
+  addTimeEntries: NONE,
+  setTimeClockRules: NONE,
+  addWorkLog: NONE,
+  // A button that makes a record: it can bill or collect from a customer.
+  declareDocumentGeneration: PRICE,
+  addDateTimeField: NONE,
+  addAddressField: NONE,
+  addMapPlacement: NONE,
+  // A record type brings its own create, read and change permissions.
+  addRecordType: PERMISSION,
+  addField: NONE,
+  addChoice: NONE,
+  addLink: NONE,
+  addLineTable: NONE,
+  declareLifecycle: LIFECYCLE,
+  extendLifecycle: LIFECYCLE,
+  requireApproval: LIFECYCLE,
+  addLinkedStep: LIFECYCLE,
+  // Tax posts, and is what a customer is charged.
+  declareDocumentTax: ['posting', 'price'],
+  declareDocumentMatch: POSTING,
+  declareJournalCostObject: POSTING,
+  declareOpenItemPosting: POSTING,
+  arrangeLayout: NONE,
+  addLayoutRevision: NONE,
+  addMapViewRevision: NONE,
+  addPopupActionRevision: NONE,
+  addPresentationRevision: NONE,
+  addBoardViewRevision: NONE,
+  addCalendarViewRevision: NONE,
+  addCalendarResourceRowsRevision: NONE,
+  addTimelineViewRevision: NONE,
+  declareBookingSet: NONE,
+  addRecordTemplateBindingRevision: NONE,
+  addReportRevision: NONE,
+  addMeasureRevision: NONE,
+  saveListView: NONE,
+  addValidation: NONE,
+  guardMove: LIFECYCLE,
+  addCalculatedDisplayField: NONE,
+  addDerivedValue: NONE,
+  addMetricCard: NONE,
+  // Documents and signatures a customer sees and signs.
+  addDocumentField: PRICE,
+  amendSignatureConsent: PRICE,
+  retireSignatureSlot: PRICE,
+  addUploadCategory: NONE,
+  declareOpenItem: POSTING,
+  declareOpenItemApplication: POSTING,
+  declareOpenItemCarryIn: POSTING,
+  // Access for a customer outside the company.
+  declareCustomerLink: PRICE,
+  addDocumentTemplateRevision: PRICE,
+  retireDocumentTemplate: PRICE,
+  narrowPermission: PERMISSION,
+  unNarrowPermission: PERMISSION,
+  saveStaffRole: PERMISSION,
+  saveWorkflow: LIFECYCLE,
+  saveLogicBlock: NONE,
+  // A set's effects are its members' own.
+  changeSet: NONE,
+};
+
+/**
+ * Every member kind, so a kind added to the schema without a title fails to
+ * compile here.
+ */
+const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
+  declareJournalCostObject: 'Posts a cost object to the journal',
+  declareResourceBlock: 'Plans a resource',
+  declareResourceEligibility: 'Sets who a resource may serve',
+  declareBookingClass: 'Makes a record type reservable',
+  declareBookableResource: 'Makes a resource bookable',
+  declareBookingSlot: 'Adds a booking slot',
+  addBookingSlotTasks: 'Adds tasks to a booking slot',
+  limitBookingStates: 'Limits the stages a booking holds in',
+  addRatePlanVersion: 'Adds a price plan version',
+  bindRatePlan: 'Binds a price plan',
+  declareLineStock: 'Moves stock from lines',
+  declareLineFill: 'Fills lines from a list',
+  declareStructure: 'Lets lines contain a list',
+  declareItemFlow: 'Declares an item flow',
+  addTimeEntries: 'Adds time entries',
+  setTimeClockRules: 'Sets time clock rules',
+  addWorkLog: 'Adds a work log',
+  declareDocumentGeneration: 'Adds a button that makes a record',
+  declareOpenItem: 'Tracks open amounts',
+  declareOpenItemApplication: 'Applies payments to open amounts',
+  declareOpenItemCarryIn: 'Carries in opening amounts',
+  addDateTimeField: 'Adds a date and time field',
+  addAddressField: 'Adds an address field',
+  addMapPlacement: 'Places records on a map',
+  addMapViewRevision: 'Changes a map view',
+  addBoardViewRevision: 'Changes a board view',
+  addCalendarViewRevision: 'Changes a calendar view',
+  addCalendarResourceRowsRevision: 'Changes calendar rows',
+  addTimelineViewRevision: 'Changes a timeline view',
+  declareBookingSet: 'Books a set of resources together',
+  addRecordTemplateBindingRevision: 'Binds a record template',
+  addReportRevision: 'Changes a report',
+  addMeasureRevision: 'Changes a measure',
+  addDerivedValue: 'Adds a calculated value',
+  addRecordType: 'Adds the record type',
+  addField: 'Adds the field',
+  addChoice: 'Adds the choice',
+  addLink: 'Adds the link',
+  addLineTable: 'Adds lines',
+  declareLifecycle: 'Declares stages',
+  extendLifecycle: 'Adds a stage',
+  requireApproval: 'Requires approval',
+  addLinkedStep: 'Adds a linked step between records',
+  declareDocumentTax: 'Taxes a document',
+  declareDocumentMatch: 'Matches documents',
+  declareOpenItemPosting: 'Posts a document to the ledger',
+  arrangeLayout: 'Arranges a layout',
+  saveListView: 'Saves the list view',
+  declareCustomerLink: 'Adds the customer link',
+  addDocumentTemplateRevision: 'Changes the document template',
+  retireDocumentTemplate: 'Retires a document template',
+  addDocumentField: 'Adds the document field',
+  amendSignatureConsent: 'Amends a signature consent',
+  retireSignatureSlot: 'Retires a signature slot',
+  addUploadCategory: 'Adds the upload category',
+  addMetricCard: 'Adds the metric card',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [
@@ -145,16 +217,49 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
 /** "Adds the field “Due date”", or the kind's phrase alone. */
 export function changeMemberTitle(member: { readonly kind: string }): string {
   const phrase =
-    MEMBER_KINDS[member.kind as ChangeSetMember['kind']]?.phrase ??
+    (Object.hasOwn(MEMBER_KINDS, member.kind)
+      ? MEMBER_KINDS[member.kind as ChangeSetMember['kind']]
+      : undefined) ??
     REFUSED_IN_SETS[member.kind] ??
     `Changes ${member.kind}`;
   const label = labelOf(member);
   return label ? `${phrase} “${label}”` : phrase;
 }
 
-/** The effects a member's kind always has. */
+/**
+ * The effects a change kind always has, or null when the table has no entry
+ * for the kind (the preview then says so by name; never "no effect").
+ */
+export function changeKindEffects(
+  kind: string,
+): readonly ChangeSetEffect[] | null {
+  return Object.hasOwn(KIND_EFFECTS, kind)
+    ? KIND_EFFECTS[kind as CustomizationPatchKind]
+    : null;
+}
+
+/** The effects a member's kind always has ([] when its kind has no entry). */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
-  return MEMBER_KINDS[member.kind as ChangeSetMember['kind']]?.effects ?? [];
+  return changeKindEffects(member.kind) ?? [];
+}
+
+/**
+ * PUBLISH-SET-1 review M4: a refusal a check over every member of a set
+ * finds names the first member it is about, by index and title; a single
+ * change (or no matching member) names none.
+ */
+export function memberWhere(
+  change: { readonly kind: string; readonly patches?: readonly unknown[] },
+  test: (member: { readonly kind: string }) => boolean,
+): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  if (change.kind !== 'changeSet') return {};
+  const members = (change.patches ?? []) as readonly {
+    readonly kind: string;
+  }[];
+  const memberIndex = members.findIndex((member) => test(member));
+  return memberIndex < 0
+    ? {}
+    : { memberIndex, memberTitle: changeMemberTitle(members[memberIndex]!) };
 }

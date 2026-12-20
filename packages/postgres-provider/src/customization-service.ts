@@ -75,6 +75,7 @@ import {
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
+  memberWhere,
   CONSENT_REVISION_UNREAD,
   draftConsentChange,
   draftSignatureSlot,
@@ -2434,6 +2435,12 @@ export class PostgresCustomizationService {
         status: 'invalid',
         message: 'The server binds the posting target.',
         issues: ['shape is a recorded choice.'],
+        ...memberWhere(
+          change,
+          (m) =>
+            m.kind === 'declareOpenItemPosting' &&
+            (m as { shape?: unknown }).shape !== undefined,
+        ),
       };
     // BILLING-BINDINGS 1a (R16): binding IDs are the server's to assign.
     const billingIds = authoredBindingIdsProblem(change);
@@ -2442,6 +2449,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+        ...memberWhere(change, (m) => authoredBindingIdsProblem(m) !== null),
       };
     // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
     const stockIds = authoredLineStockIdsProblem(change);
@@ -2450,6 +2458,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_STOCK_INVALID',
         message: stockIds,
+        ...memberWhere(change, (m) => authoredLineStockIdsProblem(m) !== null),
       };
     // BOM-1: a fill's ID is the server's to assign.
     const fillIds = authoredLineFillIdsProblem(change);
@@ -2458,6 +2467,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillIds,
+        ...memberWhere(change, (m) => authoredLineFillIdsProblem(m) !== null),
       };
     // X5-DOCGEN: a button's IDs are the server's to assign.
     const generationIds = authoredGenerationIdsProblem(change);
@@ -2466,6 +2476,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
         message: generationIds,
+        ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -2576,6 +2587,11 @@ export class PostgresCustomizationService {
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
+        ...memberWhere(
+          provisional,
+          (m) =>
+            pinCompiledPostings(m as CustomizationPatch, normalized) === null,
+        ),
         status: 'refused',
         code: 'CUSTOMIZE_POSTING_CONFLICT',
         message:
@@ -5028,6 +5044,12 @@ export function classifyDraftOutcome(
     ...(outcome.code
       ? [`${outcome.code}: ${outcome.message}`]
       : [outcome.message]),
+    // PUBLISH-SET-1 review M4: the member to repair, by number and title.
+    ...(outcome.memberIndex === undefined
+      ? []
+      : [
+          `member: change ${String(outcome.memberIndex + 1)} of the set (patches[${String(outcome.memberIndex)}]${outcome.memberTitle ? `, ${outcome.memberTitle}` : ''}) was refused`,
+        ]),
     // What to change (AI-RELY-1 slice 1, the W02/T08 lesson): a repairable
     // refusal carries the platform rule it broke, not only its code.
     ...(repairableRefusal

@@ -186,6 +186,8 @@ function report(outcome: DraftOutcome): number {
         `Drafted change ${outcome.patchId}${outcome.reused ? ' (already drafted; nothing new recorded)' : ''}`,
         '',
         outcome.renderedDiff,
+        // PUBLISH-SET-1 review M4: a set's effects first, then each member.
+        ...(outcome.changeSet ? ['', outcome.changeSet.text] : []),
         ...(outcome.workflowReviewDigest
           ? [
               'Approve with: corepack pnpm customize approve ' +
@@ -208,6 +210,12 @@ function report(outcome: DraftOutcome): number {
           ? ` (missing capability: ${outcome.missingCapability})`
           : ''
       }: ${outcome.message}`,
+      // PUBLISH-SET-1 review M4: the refused member of a set, by number and title.
+      ...(outcome.memberIndex === undefined
+        ? []
+        : [
+            `Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${outcome.memberTitle})` : ''} was refused, so none of the set was drafted.`,
+          ]),
       ...(outcome.issues ?? []).map((issue) => `  - ${issue}`),
       'Nothing was recorded.',
       '',

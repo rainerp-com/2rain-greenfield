@@ -9,7 +9,7 @@ import {
 
 import {
   CHANGE_SET_EFFECTS,
-  changeMemberKindEffects,
+  changeKindEffects,
   changeMemberTitle,
   type ChangeSetEffect,
 } from './change-member.js';
@@ -21,8 +21,10 @@ import { renderReleaseDiff, type DiffDefinition } from './render.js';
  * live release to the final candidate. Beside it each member gets its own
  * section: what that member changes against the state the members before it
  * left, rendered by the same renderer from the two normalized definitions
- * (never from the patch). Permission, posting, stock and stage effects of
- * every member are listed first, so none can hide in a long diff. Nothing is
+ * (never from the patch). Permission, posting, stock, stage and price or
+ * customer-access effects detected for every member are listed first, so
+ * none can hide in a long diff. Detection is not proof: the panel never says
+ * a set has no effect, only that none was detected (review M3). Nothing is
  * truncated.
  */
 export interface ChangeSetMemberSection {
@@ -30,6 +32,8 @@ export interface ChangeSetMemberSection {
   readonly kind: string;
   readonly title: string;
   readonly effects: readonly ChangeSetEffect[];
+  /** True when the effect table has no entry for this member's kind. */
+  readonly unclassified: boolean;
   /** Entities this member's constructs belong to, for failure attribution. */
   readonly entityIds: readonly string[];
   readonly lines: readonly string[];
@@ -38,7 +42,8 @@ export interface ChangeSetMemberSection {
 export interface ChangeSetEffectLine {
   readonly memberIndex: number;
   readonly title: string;
-  readonly effect: ChangeSetEffect;
+  /** `unclassified`: the member's kind has no effect entry (named, read it). */
+  readonly effect: ChangeSetEffect | 'unclassified';
   readonly detail: string;
 }
 
@@ -56,7 +61,12 @@ const EFFECT_WORDS: Readonly<Record<ChangeSetEffect, string>> = {
   posting: 'postings',
   stock: 'stock',
   lifecycle: 'stages',
+  price: 'prices and customer access',
 };
+
+/** The sentence when nothing was detected: never a claim of no effect. */
+export const NO_EFFECT_DETECTED =
+  'No permission, posting, stock, stage, or price and customer-access change was detected. Detection is by name and kind, so read the whole diff below.';
 
 /** Changed property names that observe each effect in the definition. */
 const OBSERVED: Readonly<Record<ChangeSetEffect, RegExp>> = {
@@ -65,6 +75,8 @@ const OBSERVED: Readonly<Record<ChangeSetEffect, RegExp>> = {
   stock: /stock|itemflow|linefill|inventory/iu,
   // Not the `lifecycle` every construct carries (active or retired).
   lifecycle: /statemachine|transition|approval|linkedstep/iu,
+  price:
+    /billing|rateplan|price|customerlink|documentgeneration|documenttemplate|documentfield|signature|consent/iu,
 };
 
 /**
@@ -81,6 +93,9 @@ export function changeSetPreviewBuilder(
 } {
   const sections: (ChangeSetMemberSection | undefined)[] = [];
   let previous: State = stateOf(before);
+  // Review L1: members that could not be shown alone; the next shown
+  // section includes their changes and says so.
+  let carried: number[] = [];
   return {
     add(memberIndex, authored) {
       const member = members[memberIndex]!;
@@ -99,6 +114,7 @@ export function changeSetPreviewBuilder(
         );
       } catch (error) {
         sections[memberIndex] = unshown(memberIndex, member, title, error);
+        carried.push(memberIndex);
         return;
       }
       sections[memberIndex] = memberSection(
@@ -107,7 +123,9 @@ export function changeSetPreviewBuilder(
         title,
         previous,
         current,
+        carried,
       );
+      carried = [];
       previous = current;
     },
     finish() {
@@ -121,8 +139,18 @@ export function changeSetPreviewBuilder(
             new Error('the member was not applied'),
           ),
       );
-      const effects = all.flatMap((section) =>
-        section.effects.map((effect) =>
+      const effects: ChangeSetEffectLine[] = all.flatMap((section) => [
+        ...(section.unclassified
+          ? [
+              Object.freeze({
+                memberIndex: section.memberIndex,
+                title: section.title,
+                effect: 'unclassified' as const,
+                detail: `the effect table has no entry for the kind ${section.kind}, so its effects were not checked; read its section`,
+              }),
+            ]
+          : []),
+        ...section.effects.map((effect) =>
           Object.freeze({
             memberIndex: section.memberIndex,
             title: section.title,
@@ -130,7 +158,7 @@ export function changeSetPreviewBuilder(
             detail: effectDetail(section, effect),
           }),
         ),
-      );
+      ]);
       return Object.freeze({
         memberCount: members.length,
         effects: Object.freeze(effects),
@@ -185,9 +213,10 @@ function unshown(
     title,
     effects: Object.freeze(
       CHANGE_SET_EFFECTS.filter((e) =>
-        changeMemberKindEffects(member).includes(e),
+        (changeKindEffects(member.kind) ?? []).includes(e),
       ),
     ),
+    unclassified: changeKindEffects(member.kind) === null,
     entityIds: Object.freeze([]),
     lines: Object.freeze([
       `This change cannot be shown apart from the changes after it (${error instanceof Error ? error.message : String(error)}). The whole-set diff includes it.`,
@@ -217,6 +246,7 @@ function memberSection(
   title: string,
   previous: State,
   current: State,
+  carried: readonly number[] = [],
 ): ChangeSetMemberSection {
   const from = previous.definition;
   const to = current.definition;
@@ -230,10 +260,18 @@ function memberSection(
     to: to as unknown as DiffDefinition,
     storage: [],
   });
-  // The renderer closes with the stored-data and roll-back sentences of a
-  // whole release; a member section stops before them.
-  const end = rendered.lines.indexOf('');
-  const lines = end < 0 ? rendered.lines : rendered.lines.slice(0, end);
+  // The renderer closes with three fixed lines (a blank, the stored-data and
+  // the roll-back sentences of a whole release); a member section drops
+  // exactly those. Review M1: never cut at a blank line inside the text (a
+  // consent may have several paragraphs).
+  const lines = [
+    ...(carried.length
+      ? [
+          `This section also includes ${carried.map((i) => `change ${String(i + 1)}`).join(', ')}, which cannot be shown on its own.`,
+        ]
+      : []),
+    ...withoutReleaseTail(rendered.lines),
+  ];
   const changed = changedSections(previous, current);
   const keys = changedKeys(
     from as unknown as Json,
@@ -250,29 +288,36 @@ function memberSection(
   for (const effect of CHANGE_SET_EFFECTS) {
     const counted =
       effect === 'permission' && permissions.length
-        ? countSentence(permissions, 'permission')
+        ? `${countSentence(permissions, 'permission')}${permissions.some((c) => c.changeKind === 'added') ? ' (staff roles decide who holds a new permission; a role given every permission holds it at once)' : ''}`
         : effect === 'lifecycle' && stages.length
           ? countSentence(stages, 'stage rule')
           : null;
     // A counted section is not repeated property by property.
-    const named = keys.filter(
-      (key) =>
-        OBSERVED[effect].test(key) &&
-        !(
-          counted &&
-          (effect === 'permission'
-            ? /^permissions(\.|$)/u
-            : /^stateMachines(\.|$)/u
-          ).test(key)
-        ),
-    );
+    const named = [
+      ...new Set(
+        keys
+          .map((key) => observedPath(key, effect))
+          .filter(
+            (key): key is string =>
+              key !== null &&
+              !(
+                counted &&
+                (effect === 'permission'
+                  ? /^permissions(\.|$)/u
+                  : /^stateMachines(\.|$)/u
+                ).test(key)
+              ),
+          ),
+      ),
+    ].sort();
     const parts = [
       ...(counted ? [counted] : []),
       ...(named.length ? [`changes ${named.join(', ')}`] : []),
     ];
     if (parts.length) found.set(effect, parts.join('; '));
   }
-  for (const effect of changeMemberKindEffects(member))
+  const byKind = changeKindEffects(member.kind);
+  for (const effect of byKind ?? [])
     if (!found.has(effect))
       found.set(
         effect,
@@ -284,6 +329,7 @@ function memberSection(
     kind: member.kind,
     title,
     effects: Object.freeze(effects),
+    unclassified: byKind === null,
     entityIds: Object.freeze(
       touchedEntities(
         from as unknown as Json,
@@ -296,6 +342,16 @@ function memberSection(
   });
   details.set(section, found);
   return section;
+}
+
+function withoutReleaseTail(lines: readonly string[]): readonly string[] {
+  const n = lines.length;
+  return n >= 3 &&
+    lines[n - 3] === '' &&
+    lines[n - 2]!.startsWith('Stored data:') &&
+    lines[n - 1]!.startsWith('Rolling back ')
+    ? lines.slice(0, -3)
+    : lines;
 }
 
 function changedSections(previous: State, current: State): string[] {
@@ -319,8 +375,9 @@ function countSentence(
     .join(', ');
 }
 
+// Review L2: `entityId` last, so sections with several rows per entity
+// (document fields, taxes, open items) key each row by its own id.
 const ID_KEYS = [
-  'entityId',
   'fieldId',
   'operationId',
   'permissionId',
@@ -329,6 +386,7 @@ const ID_KEYS = [
   'queryId',
   'machineId',
   'id',
+  'entityId',
 ] as const;
 
 function idOf(value: unknown): string | null {
@@ -341,9 +399,12 @@ function idOf(value: unknown): string | null {
 }
 
 /**
- * The definition's changed places, as "section" or "section.property" names
- * (two levels into keyed rows), so an effect is observed in what the member
- * changed, not only inferred from its kind.
+ * The definition's changed places, as dotted property paths at any depth
+ * ("section", "section.property", "section.property.inner", ...; keyed rows
+ * are matched by id, array positions are not named), so an effect is
+ * observed in what the member changed wherever it sits (review M3: a change
+ * deep under a property whose name does not match is still seen), not only
+ * inferred from its kind.
  */
 function changedKeys(
   from: Json,
@@ -352,22 +413,41 @@ function changedKeys(
 ): string[] {
   const out = new Set<string>();
   for (const key of sections) {
-    const a = from[key];
-    const b = to[key];
     out.add(key);
-    if (!Array.isArray(a) && !Array.isArray(b)) {
-      if (isObject(a) && isObject(b))
-        for (const p of changedProps(a, b)) out.add(`${key}.${p}`);
-      continue;
-    }
-    for (const [before, after] of changedRows(a, b))
-      for (const p of changedProps(
-        isObject(before) ? before : {},
-        isObject(after) ? after : {},
-      ))
-        out.add(`${key}.${p}`);
+    changedPaths(from[key], to[key], key, out, 0);
   }
   return [...out].sort();
+}
+
+const MAX_PATH_DEPTH = 12;
+
+function changedPaths(
+  a: unknown,
+  b: unknown,
+  path: string,
+  out: Set<string>,
+  depth: number,
+): void {
+  if (depth > MAX_PATH_DEPTH) return;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    for (const [before, after] of changedRows(a, b))
+      changedPaths(before, after, path, out, depth + 1);
+    return;
+  }
+  if (!isObject(a) && !isObject(b)) return;
+  const x = isObject(a) ? a : {};
+  const y = isObject(b) ? b : {};
+  for (const p of changedProps(x, y)) {
+    out.add(`${path}.${p}`);
+    changedPaths(x[p], y[p], `${path}.${p}`, out, depth + 1);
+  }
+}
+
+/** A changed path, cut after its first property name that observes `effect`. */
+function observedPath(key: string, effect: ChangeSetEffect): string | null {
+  const parts = key.split('.');
+  const at = parts.findIndex((part) => OBSERVED[effect].test(part));
+  return at < 0 ? null : parts.slice(0, at + 1).join('.');
 }
 
 /** Keyed rows of two versions of a section that differ (added, removed or changed). */
@@ -452,13 +532,10 @@ function previewText(
     '',
     'Effects to check first:',
   ];
-  if (effects.length === 0)
-    lines.push(
-      '  No change in this set touches permissions, postings, stock or stages.',
-    );
+  if (effects.length === 0) lines.push(`  ${NO_EFFECT_DETECTED}`);
   for (const line of effects)
     lines.push(
-      `  Change ${String(line.memberIndex + 1)} (${line.title}): ${EFFECT_WORDS[line.effect]}: ${line.detail}.`,
+      `  Change ${String(line.memberIndex + 1)} (${line.title}): ${line.effect === 'unclassified' ? 'effects not checked' : EFFECT_WORDS[line.effect]}: ${line.detail}.`,
     );
   for (const section of sections) {
     lines.push('');
@@ -501,6 +578,6 @@ export function describeScenarioFailure(
     `Verification failed on ${failure.entityId}${failure.operationId ? `, operation ${failure.operationId}` : ''} (scenario ${failure.scenarioId}): ${failure.message}`,
     members.length
       ? `Changes that touch it: ${members.map((m) => `${String(m.memberIndex + 1)} (${m.title})`).join(', ')}.`
-      : 'No change in this set touches it directly.',
+      : 'No change in this set was detected touching it directly.',
   ].join(' ');
 }

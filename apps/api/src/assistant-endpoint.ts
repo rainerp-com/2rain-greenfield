@@ -134,12 +134,53 @@ export interface CustomizeDrafter {
     budget?: { readonly meter: SpendMeter; readonly signal?: AbortSignal },
     cookie?: string,
   ): Promise<
-    | { status: 'drafted'; renderedDiff: string; reused: boolean }
-    | { status: string; message: string; missingCapability?: string }
+    | {
+        status: 'drafted';
+        renderedDiff: string;
+        reused: boolean;
+        /** PUBLISH-SET-1 review M4: a set's effects, listed first. */
+        changeSet?: {
+          readonly effects: readonly {
+            readonly memberIndex: number;
+            readonly title: string;
+            readonly effect: string;
+            readonly detail: string;
+          }[];
+        };
+      }
+    | {
+        status: string;
+        message: string;
+        missingCapability?: string;
+        memberIndex?: number;
+        memberTitle?: string;
+      }
   >;
 }
 
 type PanelEvent = Record<string, unknown>;
+
+/**
+ * PUBLISH-SET-1 review M4: a drafted set's detected effects, one line each,
+ * never a claim that the set has none.
+ */
+function setEffectsText(
+  set:
+    | {
+        readonly effects: readonly {
+          readonly memberIndex: number;
+          readonly title: string;
+          readonly effect: string;
+          readonly detail: string;
+        }[];
+      }
+    | undefined,
+): string {
+  if (!set) return '';
+  return set.effects.length === 0
+    ? ' Check first: no permission, posting, stock, stage, or price and customer-access change was detected; read the whole change.'
+    : ` Check these first: ${set.effects.map((line) => `change ${String(line.memberIndex + 1)} (${line.title}): ${line.effect}: ${line.detail}`).join('; ')}.`;
+}
 
 interface PendingPlan {
   readonly card: PanelEvent;
@@ -855,11 +896,11 @@ export function createAssistantEndpoint(
       );
       if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
         return {
-          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.`,
+          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${setEffectsText(drafted.changeSet)}`,
           draft: { diff: drafted.renderedDiff },
         };
       return {
-        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}. Nothing was changed.`,
+        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
       };
     } catch (error) {
       return {
