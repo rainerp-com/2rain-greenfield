@@ -452,6 +452,31 @@ test(
         }),
       );
       assert.equal(after.notices, undefined);
+
+      // BATCH-249A (review M1): a record the customer has already decided
+      // on reads no notice, even with a slip Ready: the decision cannot be
+      // made from Parts used. The slip is put back to Ready directly (Take
+      // works only at Done now), so a slip really waits on this record.
+      await f.pool.query(
+        `UPDATE north_star_module."${slipTable.tab}" SET "${slipTable.state}"=$2 WHERE record_id=$1`,
+        [waiting.id, `${NS}:state.custom_repair_order_lines_stock_slip_ready`],
+      );
+      assert.deepEqual(
+        (await slip()).map((r) => r.state),
+        [`${NS}:state.custom_repair_order_lines_stock_slip_ready`],
+      );
+      const decidedAccess = await f.app.runtime.entry.run({}, (v) =>
+        f.app.runtime.documents!.contactAccess!(v, {
+          surfaceId: `${NS}:surface.custom_repair_order_detail`,
+          recordId,
+          companyId: company,
+        }),
+      );
+      assert.equal(
+        decidedAccess.notices,
+        undefined,
+        'a record the customer already decided on read a customer-decision notice',
+      );
     });
   },
 );

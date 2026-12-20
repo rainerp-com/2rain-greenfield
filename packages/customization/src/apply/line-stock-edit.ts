@@ -179,10 +179,21 @@ function newlyStaffOnly(
       purpose.approveOperationId,
       purpose.declineOperationId,
     ]) {
+      // BATCH-249A (review L1): a decided move already on `leaveMoves`
+      // from outside the take steps joins it, for this check, when the
+      // change makes its from-step a take step: the shared predicate counts
+      // a leave move only from a take step, so apply names the link and
+      // the move instead of compile's bare refusal.
+      const from = fromStateOf(authored, String(operationId));
+      const newlyTakeStep =
+        from !== undefined &&
+        listOf(next, 'takeIn', 'states').includes(from) &&
+        !listOf(beforeHost, 'takeIn', 'states').includes(from);
       const joined = DECIDED_LISTS.filter(
         ([key, group]) =>
           listOf(next, group, key).includes(operationId) &&
-          !listOf(beforeHost, group, key).includes(operationId),
+          (!listOf(beforeHost, group, key).includes(operationId) ||
+            (key === 'leaveMoves' && newlyTakeStep)),
       );
       // Each new membership on its own, so the refusal says which.
       for (const [key, , becomes] of joined) {
@@ -227,6 +238,26 @@ function newlyStaffOnly(
     }
   }
   return null;
+}
+
+/** The step `operationId`'s move leaves, read from the authored lifecycle. */
+function fromStateOf(authored: Json, operationId: string): string | undefined {
+  const operation = (
+    Array.isArray(authored.operations) ? (authored.operations as Json[]) : []
+  ).find((o) => o.operationId === operationId);
+  const transitionId = targetOf(
+    isObject(operation?.effect) ? operation.effect.transition : undefined,
+  );
+  if (transitionId === undefined) return undefined;
+  for (const machine of Array.isArray(authored.stateMachines)
+    ? (authored.stateMachines as Json[])
+    : []) {
+    const found = (
+      Array.isArray(machine.transitions) ? (machine.transitions as Json[]) : []
+    ).find((t) => t.transitionId === transitionId);
+    if (found) return targetOf(found.fromState);
+  }
+  return undefined;
 }
 
 const invalid = (message: string) =>

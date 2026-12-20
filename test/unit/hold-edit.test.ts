@@ -1291,3 +1291,224 @@ test('review L2, L3, L6: the card speaks of moves only with a hold, says "every 
     ],
   );
 });
+
+test('BATCH-249A review L1: making the from-step of a decided leave move a take step is refused at apply, naming the link and the move', () => {
+  const a = quotedLink(
+    applied([
+      hostChange(),
+      QUOTED,
+      lineStockMember(
+        { noun: 'parts' },
+        { take: { when: 'button', inStates: [state('quoted'), PARTS_USED] } },
+      ),
+    ]),
+  );
+  // Decline (Asked to Declined) is a leave move from outside the take steps.
+  assert.ok(
+    ((hostOf(a).takeIn as Row).leaveMoves as string[]).includes(
+      move('decline'),
+    ),
+  );
+  // Asked becomes a take step: Decline stays on the list (it joins
+  // nothing) but now leaves from a take step, so a customer could move a
+  // record out of one. Refused at apply in plain words, not at compile.
+  assert.equal(
+    refusal(
+      [
+        extend([], [], {
+          stock: { lines: LINES, takeIn: ['Asked', 'Quoted', 'Parts used'] },
+        }),
+      ],
+      a,
+    ),
+    HOLD_EDIT_SENTENCES.customerDecided(
+      'Approve estimate',
+      'Decline',
+      'leave the steps where Take works',
+    ),
+  );
+});
+
+// ---- BATCH-249A review M1/M2: the staff notice on the record ----
+
+const NOTICE_HOST = 'northstar.app:entity.custom_notice_host';
+const NOTICE_FIELD = 'northstar.app:derived_state_field.machine.notice_host';
+const noticeTarget = {
+  entities: [
+    {
+      entityId: NOTICE_HOST,
+      physicalTableName: 'notice_host',
+      legalEntity: { column: 'company_id' },
+      recordIdentity: { column: 'record_id' },
+      derivedStateFields: [],
+      columns: [{ canonicalFieldId: NOTICE_FIELD, physicalName: 'state' }],
+    },
+  ],
+  relations: [],
+} as never;
+const noticeCandidate = (fromStateId: string) => ({
+  label: 'Approve estimate',
+  choice: 'decline' as const,
+  take: 'take',
+  binding: { noun: 'parts' } as never,
+  fromStateId,
+  stateFieldId: NOTICE_FIELD,
+});
+function fakeClient(answer: (sql: string) => unknown[] | Error) {
+  const sent: string[] = [];
+  return {
+    sent,
+    client: {
+      query: (sql: string) => {
+        sent.push(sql.trim().split(/\s+/u).slice(0, 3).join(' '));
+        const rows = answer(sql);
+        return rows instanceof Error
+          ? Promise.reject(rows)
+          : Promise.resolve({ rows, rowCount: rows.length });
+      },
+    } as never,
+  };
+}
+
+test('BATCH-249A review M2: a record type with no customer decision that a slip could hold back reads nothing', async () => {
+  const { customerDecisionCandidates, customerDecisionsHeldBySlip } =
+    await import('../../packages/postgres-provider/src/line-stock-guard.js');
+  const decide = {
+    entityId: NOTICE_HOST,
+    label: 'Approve estimate',
+    purpose: {
+      kind: 'decide',
+      approveOperationId: 'a',
+      declineOperationId: 'd',
+    },
+  };
+  // No binding in the release, or no decide link on this record type.
+  assert.deepEqual(
+    customerDecisionCandidates({ operations: [] }, [decide], NOTICE_HOST),
+    [],
+  );
+  assert.deepEqual(
+    customerDecisionCandidates(
+      { operations: [] },
+      [{ ...decide, purpose: { kind: 'submitFiles' } }],
+      NOTICE_HOST,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    customerDecisionCandidates({ operations: [] }, [decide], 'other'),
+    [],
+  );
+  const { sent, client } = fakeClient(() => {
+    throw new Error('no read is owed');
+  });
+  assert.deepEqual(
+    await customerDecisionsHeldBySlip(
+      client,
+      noticeTarget,
+      {},
+      [],
+      NOTICE_HOST,
+      'r',
+      'c',
+    ),
+    [],
+  );
+  assert.deepEqual(sent, []);
+});
+
+test('BATCH-249A review M1: no notice when the record does not stand at the step the decided move leaves', async () => {
+  const { customerDecisionsHeldBySlip } =
+    await import('../../packages/postgres-provider/src/line-stock-guard.js');
+  const { sent, client } = fakeClient(() => [
+    { s0: 'northstar.app:state.approved' },
+  ]);
+  assert.deepEqual(
+    await customerDecisionsHeldBySlip(
+      client,
+      noticeTarget,
+      {},
+      [noticeCandidate('northstar.app:state.estimate_sent')],
+      NOTICE_HOST,
+      'record',
+      'company',
+    ),
+    [],
+  );
+  // One read of the record's step, and no read of its slips.
+  assert.equal(sent.length, 1);
+  assert.match(sent[0]!, /^SELECT "state"::text AS/u);
+});
+
+test('BATCH-249A review M2: an error in the notice read leaves the page without the notice; a lost connection still fails it', async () => {
+  const { noticeOrNothing } =
+    await import('../../packages/postgres-provider/src/document-attachments.js');
+  const ok = fakeClient(() => []);
+  assert.deepEqual(
+    await noticeOrNothing(ok.client, () => Promise.resolve(['n'])),
+    ['n'],
+  );
+  assert.deepEqual(ok.sent, [
+    'SAVEPOINT contact_notices',
+    'RELEASE SAVEPOINT contact_notices',
+  ]);
+  const failed = fakeClient(() => []);
+  assert.deepEqual(
+    await noticeOrNothing(failed.client, () =>
+      Promise.reject(new Error('read failed')),
+    ),
+    [],
+  );
+  assert.deepEqual(failed.sent, [
+    'SAVEPOINT contact_notices',
+    'ROLLBACK TO SAVEPOINT',
+    'RELEASE SAVEPOINT contact_notices',
+  ]);
+  const lost = fakeClient((sql) =>
+    sql.startsWith('ROLLBACK') ? new Error('connection lost') : [],
+  );
+  await assert.rejects(
+    noticeOrNothing(lost.client, () =>
+      Promise.reject(new Error('read failed')),
+    ),
+    /read failed/u,
+  );
+});
+
+test('BATCH-249A review I9: the set review titles a stock-only change by what it does and lists its stock effect', async () => {
+  const { previewChangeSet } =
+    await import('../../packages/customization/src/change-set-preview.js');
+  const { changeMemberTitle, changeMemberKindEffects } =
+    await import('../../packages/customization/src/change-member.js');
+  const a = applied([hostChange(), stock()]);
+  const member = edit([{ action: 'Done', does: 'releases' }]);
+  const b = applied([member], a);
+  const before = normalizeApplicationPackage(a as never);
+  const preview = previewChangeSet({
+    members: [member],
+    before: before as never,
+    after: [b as never],
+  });
+  assert.equal(
+    preview.members[0]!.title,
+    'Changes what actions do to held stock',
+  );
+  assert.ok(preview.members[0]!.effects.includes('stock'));
+  // A member that cannot be shown alone still lists the stock effect.
+  const unshown = previewChangeSet({
+    members: [member],
+    before: before as never,
+    after: [{ broken: true } as never],
+  });
+  assert.deepEqual(unshown.members[0]!.effects, ['stock', 'lifecycle']);
+  // Meanings, and a new stage, keep their own titles.
+  assert.equal(
+    changeMemberTitle(
+      extend([], [], { meanings: [{ action: 'Done', cancels: true }] }),
+    ),
+    'Says what actions mean',
+  );
+  assert.equal(changeMemberTitle(PAUSE), 'Adds a stage');
+  assert.deepEqual(changeMemberKindEffects(PAUSE), ['lifecycle']);
+  assert.deepEqual(changeMemberKindEffects(member), ['stock', 'lifecycle']);
+});

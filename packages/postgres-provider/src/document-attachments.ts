@@ -85,7 +85,10 @@ import {
   type GeneratedDocumentSource,
 } from './document-template-sources.js';
 import { holdBusinessWriteFence } from './write-fence.js';
-import { customerDecisionsHeldBySlip } from './line-stock-guard.js';
+import {
+  customerDecisionCandidates,
+  customerDecisionsHeldBySlip,
+} from './line-stock-guard.js';
 import {
   sealVerdicts,
   trustedKeys,
@@ -228,18 +231,29 @@ export class PostgresDocumentGateway implements DocumentGateway {
         }
         // HOLD-EDIT-1 (orchestrator ruling 3b): why a customer's decision
         // is refused while a slip waits, in plain words for staff.
-        const { storage } = await this.release(view.release.releaseId);
-        // Read as the module runtime role, as this file reads the record.
+        // BATCH-249A (review M2): decided from the release first; only a
+        // record type with a decided move that leaves its take steps reads.
+        const candidates = customerDecisionCandidates(
+          view.projections.operation.payload,
+          links,
+          record.entity.entityId,
+        );
+        const { storage } = candidates.length
+          ? await this.release(view.release.releaseId)
+          : { storage: null };
         const notices = storage
-          ? await withModuleRuntimeRole(c, () =>
-              customerDecisionsHeldBySlip(
-                c,
-                storage,
-                view.projections.operation.payload,
-                links,
-                record.entity.entityId,
-                record.recordId,
-                record.scope,
+          ? await noticeOrNothing(c, () =>
+              // Read as the module runtime role, as this file reads the record.
+              withModuleRuntimeRole(c, () =>
+                customerDecisionsHeldBySlip(
+                  c,
+                  storage,
+                  view.projections.operation.payload,
+                  candidates,
+                  record.entity.entityId,
+                  record.recordId,
+                  record.scope,
+                ),
               ),
             )
           : [];
@@ -1448,4 +1462,32 @@ function notFound(): DocumentRequestError {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * BATCH-249A (HOLD-EDIT-1 review M2): a staff notice is never the reason a
+ * record page fails. The read runs under a savepoint; any error rolls back
+ * to it (which also undoes the role switch, a SET LOCAL inside it) and the
+ * page shows without the notice. The customer's refusal itself is the
+ * door's and stays strict. A savepoint that cannot be rolled back to (a
+ * lost connection) still fails the page, with the original error.
+ */
+export async function noticeOrNothing(
+  client: Pick<PoolClient, 'query'>,
+  read: () => Promise<readonly string[]>,
+): Promise<readonly string[]> {
+  await client.query('SAVEPOINT contact_notices');
+  try {
+    const notices = await read();
+    await client.query('RELEASE SAVEPOINT contact_notices');
+    return notices;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK TO SAVEPOINT contact_notices');
+      await client.query('RELEASE SAVEPOINT contact_notices');
+    } catch {
+      throw error;
+    }
+    return [];
+  }
 }
