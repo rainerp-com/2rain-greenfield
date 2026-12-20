@@ -4352,7 +4352,10 @@ test('the drafting banner says why a change was not sent and why it is not offer
     );
     assert.match(refused, /Nothing was sent; the saved draft is kept\./u);
     assert.doesNotMatch(refused, /Sent for review|Draft saved/u);
-    const withheld = { ...shared, reviewWithheld: 'Storage <reviews> are off.' };
+    const withheld = {
+      ...shared,
+      reviewWithheld: 'Storage <reviews> are off.',
+    };
     for (const outcome of ['saved', 'reused'] as const) {
       const banner = component('draftBanner', { ...withheld, outcome });
       assert.match(

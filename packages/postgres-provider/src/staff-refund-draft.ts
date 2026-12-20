@@ -115,7 +115,9 @@ export async function staffReviewOffer<S extends 'saved' | 'reused'>(
   | { readonly status: S; readonly withheld: string }
 > {
   const sentence = await withheld?.(patchId, context);
-  return sentence ? { status, withheld: sentence } : { status, reviewToken: token() };
+  return sentence
+    ? { status, withheld: sentence }
+    : { status, reviewToken: token() };
 }
 
 export async function submitConfirmed(
