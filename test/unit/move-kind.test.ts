@@ -32,10 +32,7 @@ import {
 } from '../../packages/canonical-model/src/line-stock.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
-import {
-  heldLinesLabel,
-  LINE_STOCK_SENTENCES,
-} from '../../packages/customization/src/apply/line-stock.js';
+import { heldLinesLabel } from '../../packages/customization/src/apply/line-stock.js';
 import {
   MOVE_KIND_SENTENCES,
   looksLikeCancellation,
@@ -585,10 +582,7 @@ test('review M1: a new action ticked as cancelling on a type that holds stock jo
   assert.ok((hold.releaseMoves as string[]).includes(move('void')));
   assert.ok(!((hold.declineMoves ?? []) as string[]).includes(move('void')));
   clean(after);
-  assert.equal(
-    compiled([...noApproval(), holdOnly(), voidTicked]),
-    'compiled',
-  );
+  assert.equal(compiled([...noApproval(), holdOnly(), voidTicked]), 'compiled');
 });
 
 const lineLifecycle = (cancels: boolean) => ({
