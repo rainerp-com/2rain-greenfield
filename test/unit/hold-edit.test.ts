@@ -1475,6 +1475,36 @@ test('BATCH-249A review M2: an error in the notice read leaves the page without 
   );
 });
 
+test('BATCH-249 (249A review N1): a swallowed notice error is logged; a cancelled statement fails the page', async (t) => {
+  const { noticeOrNothing } =
+    await import('../../packages/postgres-provider/src/document-attachments.js');
+  const logged: string[] = [];
+  t.mock.method(console, 'error', (line: string) => {
+    logged.push(line);
+  });
+  const failed = fakeClient(() => []);
+  assert.deepEqual(
+    await noticeOrNothing(failed.client, () =>
+      Promise.reject(new Error('read failed')),
+    ),
+    [],
+  );
+  assert.equal(logged.length, 1);
+  assert.match(logged[0]!, /contact_notice_read_failed/u);
+  assert.match(logged[0]!, /read failed/u);
+  const cancelled = fakeClient(() => []);
+  await assert.rejects(
+    noticeOrNothing(cancelled.client, () =>
+      Promise.reject(
+        Object.assign(new Error('canceling statement'), { code: '57014' }),
+      ),
+    ),
+    (error: unknown) => (error as { code?: string }).code === '57014',
+  );
+  assert.deepEqual(cancelled.sent, ['SAVEPOINT contact_notices']);
+  assert.equal(logged.length, 1);
+});
+
 test('BATCH-249A review I9: the set review titles a stock-only change by what it does and lists its stock effect', async () => {
   const { previewChangeSet } =
     await import('../../packages/customization/src/change-set-preview.js');

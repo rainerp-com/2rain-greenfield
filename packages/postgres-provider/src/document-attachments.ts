@@ -1471,6 +1471,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * page shows without the notice. The customer's refusal itself is the
  * door's and stays strict. A savepoint that cannot be rolled back to (a
  * lost connection) still fails the page, with the original error.
+ * BATCH-249 (249A review N1): a cancelled statement (the request deadline)
+ * is not swallowed: it fails the page as the deadline it is; any other
+ * swallowed error is logged.
  */
 export async function noticeOrNothing(
   client: Pick<PoolClient, 'query'>,
@@ -1482,12 +1485,26 @@ export async function noticeOrNothing(
     await client.query('RELEASE SAVEPOINT contact_notices');
     return notices;
   } catch (error) {
+    if (isStatementCancelled(error)) throw error;
     try {
       await client.query('ROLLBACK TO SAVEPOINT contact_notices');
       await client.query('RELEASE SAVEPOINT contact_notices');
     } catch {
       throw error;
     }
+    errorLine({
+      event: 'contact_notice_read_failed',
+      message: error instanceof Error ? error.message : String(error),
+    });
     return [];
   }
+}
+
+function isStatementCancelled(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '57014'
+  );
 }

@@ -39,6 +39,7 @@ import {
 } from '../../packages/customization/src/move-kind.js';
 import { bookingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 import { bookingRuleChain } from '../helpers/booking-rule-fixture.js';
+import { parse } from '../helpers/line-stock-fixture.js';
 import { applied } from '../helpers/booking-states-fixture.js';
 import { MOVE_KIND_SENTENCES } from '../../packages/customization/src/apply/move-meaning.js';
 import { assertRecordStateMove } from '../../packages/postgres-provider/src/record-state-move.js';
@@ -820,4 +821,82 @@ test("ruling 6: the booking executor's refusal on a cancelled record reads as a 
     )?.sentence,
     'This Visit is in a state that only a move cancelling it reaches, so nothing can be held, confirmed or moved on it. Reopen it first; Cancel stays allowed.',
   );
+});
+
+/** limitedVisit('Dropped') whose lines take stock, held from Contract. */
+function stockedLimitedVisit(): Row {
+  const visitLines = `${NS}:entity.custom_visit_lines`;
+  const chain = [
+    {
+      kind: 'addLink',
+      entity: VISIT,
+      label: 'Take from',
+      target: `${NS}:entity.location`,
+    },
+    {
+      kind: 'addLineTable',
+      entity: VISIT,
+      label: 'Lines',
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Qty', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: visitLines,
+      label: 'Item',
+      target: `${NS}:entity.item`,
+    },
+    {
+      kind: 'declareLineStock',
+      schemaVersion: 'v6',
+      recordType: VISIT,
+      lines: `${NS}:relation.custom_visit_lines_parent`,
+      item: `${NS}:relation.custom_visit_lines_item`,
+      quantity: `${NS}:field.custom_visit_lines_qty`,
+      location: { on: 'header', link: `${NS}:relation.custom_visit_take_from` },
+      take: { when: 'button', inStates: [`${NS}:state.custom_visit_contract`] },
+      hold: {
+        on: [`${NS}:operation.custom_visit_action_sign`],
+        releaseOn: [
+          `${NS}:operation.custom_visit_action_reopen`,
+          `${NS}:operation.custom_visit_action_drop`,
+        ],
+      },
+      costing: 'quantityOnly',
+    },
+  ];
+  let authored = limitedVisit('Dropped');
+  for (const patch of chain) {
+    const result = applyOne(authored, parse(patch));
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    authored = (result as { authored: Row }).authored;
+  }
+  return authored;
+}
+
+test('BATCH-249 (249A review N2): on a type whose lines take stock, marking a move as cancelling with a stock answer is still refused by the booking limit', () => {
+  const authored = stockedLimitedVisit();
+  const sentence = MOVE_KIND_SENTENCES.limitNamesCancelled(
+    'Equipment',
+    'Visit',
+    'Dropped',
+  );
+  const result = applyOne(
+    authored,
+    parse({
+      kind: 'extendLifecycle',
+      entity: VISIT,
+      states: [],
+      transitions: [],
+      meanings: [{ action: 'Drop', cancels: true }],
+      stock: {
+        lines: `${NS}:relation.custom_visit_lines_parent`,
+        moves: [{ action: 'Drop', does: 'releases' }],
+      },
+    }),
+  );
+  assert.equal(result.status, 'refused');
+  assert.ok(JSON.stringify(result).includes(sentence), JSON.stringify(result));
 });
