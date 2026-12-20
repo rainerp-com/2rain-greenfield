@@ -1,4 +1,4 @@
-// postgres-suite: postgres-46 (estimate 200 s)
+// postgres-suite: postgres-143 (estimate 230 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { scriptedModel } from '../../packages/operations-agent/src/index.js';

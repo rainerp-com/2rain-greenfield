@@ -1,4 +1,4 @@
-// postgres-suite: postgres-44 (estimate 150 s)
+// postgres-suite: postgres-118 (estimate 372 s)
 /**
  * WRITE-FENCE-1 fix round (reads/WF1-review.md, LEAD-C2 rulings F3 and F4):
  * the swap holds the pointer FOR UPDATE for the shortest time, and what
