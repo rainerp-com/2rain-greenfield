@@ -429,13 +429,33 @@ export class PostgresMoveApprovalService {
     // values, so they are shown only to a person who may read that record.
     // The record is read through its operation's read-back (the record type's
     // get query) as the viewer; anything but an exact read hides the values.
+    // A move's read-back is the record's get query; a change approval's
+    // operation reads back a line, so its header's own get query is used.
+    const headerGet = (recordType: string) => {
+      const ids = (
+        (view.projections.query.payload as { queries?: unknown }).queries as
+          readonly { readonly queryId?: unknown }[] | undefined
+      )?.map((candidate) => String(candidate.queryId));
+      return (ids ?? [])
+        .map((id) => registeredQueryFromPinnedView(view, id))
+        .find(
+          (candidate) =>
+            candidate?.lifecycle === 'active' &&
+            candidate.queryType === 'get' &&
+            candidate.sourceEntityId === recordType,
+        );
+    };
     const readable = async (row: RecordApprovalRequest) => {
       const readBack = operations.find(
         (operation) => operation.operationId === row.operationId,
       )?.readBackQueryId;
-      const query = readBack
+      const own = readBack
         ? registeredQueryFromPinnedView(view, readBack)
         : undefined;
+      const query =
+        own?.queryType === 'get' && own.sourceEntityId === row.recordType
+          ? own
+          : headerGet(row.recordType);
       if (
         !queries ||
         query?.queryType !== 'get' ||
