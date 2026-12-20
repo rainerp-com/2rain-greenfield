@@ -329,6 +329,10 @@ export async function withStaffBrowser<T>(
       }
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
+      // OWNER-JOURNEYS-4: a failing close is reported after every other
+      // close has run (and never hides the journey's own failure).
+      const closeFailures: unknown[] = [];
+      let result: T | undefined;
       const cleanup: Array<() => Promise<unknown>> = [];
       try {
         await promisify(execFile)('openssl', [
@@ -728,7 +732,7 @@ export async function withStaffBrowser<T>(
           const server = useNarrowing ? narrowed! : next ? primary! : replica!;
           server.emit('request', req, res);
         });
-        return await run({
+        result = await run({
           realm: r,
           pool,
           identity,
@@ -749,12 +753,12 @@ export async function withStaffBrowser<T>(
         // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M4): the worker process
         // and the browsers (registered last, through onClose) close first,
         // and one failing close does not leave the others open.
-        const failures: unknown[] = [];
         for (const close of cleanup.reverse())
-          await close().catch((error: unknown) => failures.push(error));
+          await close().catch((error: unknown) => closeFailures.push(error));
         await rm(dir, { recursive: true });
-        if (failures.length) throw failures[0];
       }
+      if (closeFailures.length) throw closeFailures[0];
+      return result as T;
     },
     LINEAGE_INSTALL_VOLUME,
   );

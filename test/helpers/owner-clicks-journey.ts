@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import type { OwnerClicks } from './owner-clicks.js';
 
 // OWNER-JOURNEYS-4. Reads only: what the clicked steps stored, and the ERP
 // listener's record of who sent each request.
@@ -100,7 +101,7 @@ export function assertBrowserOnly(
   );
 }
 
-type Clicks = import('./owner-clicks.js').OwnerClicks;
+type Clicks = OwnerClicks;
 
 /**
  * A task on the company record page: press it, type each value, press
