@@ -124,10 +124,10 @@
     },
     {
       "name": "move-kind-new-action-keeps-hold",
-      "claim": "Review M1: a new action ticked as cancelling the record on a type that already holds stock joins the hold's release moves and the hold facts are derived again, as on the meanings path, so apply and compile agree and the cancel releases. The mutant skips the re-derivation; Void is stored as cancelling but the hold keeps it out of its releases.",
-      "file": "packages/customization/src/apply/lifecycle.ts",
-      "original": "  if (patch.transitions.some((transition) => transition.cancels)) {\n    const held = rederiveHoldsForMeanings(authored, patch.entity);\n",
-      "replacement": "  if (Date.now() < 0) {\n    const held = rederiveHoldsForMeanings(authored, patch.entity);\n",
+      "claim": "Review M1: a new action ticked as cancelling the record on a type that already holds stock joins the hold's release moves and the hold facts are derived again, as on the meanings path (HOLD-EDIT-1: re-pointed; the derivation now runs in redeclareLineStock for every lifecycle change), so apply and compile agree and the cancel releases. The mutant skips the re-derivation; Void is stored as cancelling but the hold keeps it out of its releases.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "    if (holds) release = releasesWithCancels(machine, operations, release);\n",
+      "replacement": "    if (holds && Date.now() < 0)\n      release = releasesWithCancels(machine, operations, release);\n",
       "test": {
         "files": ["test/unit/move-kind.test.ts"]
       },
