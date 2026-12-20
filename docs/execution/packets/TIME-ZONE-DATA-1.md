@@ -1,6 +1,6 @@
 # TIME-ZONE-DATA-1 — Node and PostgreSQL carry IANA 2026f; Alberta and BC times stop being an hour off
 
-Status: STOP-PENDING-GATES
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/TIME-ZONE-DATA-1` from `origin/claude/batch-249` `d6ab00f76`. Critical: `.github/workflows/*` (one env line each; a Critical read is owed before queueing). No migration, grant, permission or workflow dispatch.
 
@@ -33,18 +33,23 @@ Branch `packet/TIME-ZONE-DATA-1` from `origin/claude/batch-249` `d6ab00f76`. Cri
 ## Tests
 - `test/unit/zone-data-guard.test.ts` (8): hashes; floor; 2025c-shaped data refused with the sentence; booking typed in Edmonton/Vancouver Jan 2027 (16:00Z, 17:00Z) and Toronto Jan/Jul; schedule across 2026-11-01; time clock over midnight; readiness 503; CI and scripts set the variable. Four fail on stock 2025c.
 - `test/postgres/zone-data-agreement.test.ts` (2): agreement plus current offsets, booking stored and read back at 10:00, posting date near midnight (`business_day_of`). Both red on stock Node; test 2 red with the 2026b image's Edmonton file swapped into the sandbox's zoneinfo (restored after).
-- `x30-approval-block`: 09:00 Edmonton 2027-01-12 is 15:00Z, reason beside it. `billing-rules` s3a-ii-b/c goldens: only the recorded `zoneData` label moved; recomputed with `2025c` they match the old bytes exactly (passes on 2025c and 2026f).
-- `observability-health`: readiness body now has `zoneData: current`. `scripts/dev/fake-docker.sh` gains `stop`.
+- Grep of every test naming Edmonton/Vancouver (or the shared `ZONE`) with an instant after 2026-11-01, each run under 2026f; three needed the new rule, reason beside each: `x30-approval-block` (09:00 Edmonton 2027-01-12 = 15:00Z), `date-time-field-window-index` (09:15 Vancouver 2026-11-02 = 16:15Z), `record-import` (its repeated-hour case: Alberta no longer repeats 01:30, so America/Denver, same offsets).
+- Billing goldens (`billing-rules` s3a-ii-b/c, `billing-booking-possession`): only the recorded `zoneData` label moved. `test/helpers/billing-zone-data-label.ts` puts back `2025c` (after checking the digests it replaces); the old bytes match exactly, on 2025c and on 2026f.
+- `observability-health`: readiness body now has `zoneData: current`. `scripts/dev/fake-docker.sh` gains `stop`. zone-data-agreement moves postgres-50 -> postgres-61 (shard budget; provisional).
 
 ## Controls (TIME-ZONE-DATA-1.expected-red.json; all four MUTATION_RED here)
 zone-guard-postgres-offsets (2 killed), zone-guard-node-offsets (1), zone-data-ci-route (1), zone-conversion-edmonton-offset (1).
 
 ## Gates
-GATES-PLACEHOLDER
+Sandbox, Node 22.22.2 with `ICU_TIMEZONE_FILES_DIR=zone-data/icu`, apt PostgreSQL 16 (tzdata 2026e) via fake-docker; no workflow dispatched.
+- typecheck exit 0; eslint and prettier on touched files clean; `regen-shared --check` current; `git diff --check origin/main HEAD` clean; expected-red validate OK (4677 entries, 417 manifests); check-records exit 0.
+- test:unit exit 0 (5 + 939 + 850 + 1008 + 479); test:compiler 235 pass, 1 skipped; test:integration 465 pass, 2 skipped.
+- test/architecture 394/401: the 6 sandbox-only reds BATCH-249 lists (3 container-guard, 1 lock deadline, 2 unrecordable lease); the shard-budget red my estimate caused is fixed (1/1 after).
+- PostgreSQL: zone-data-agreement 2/2, observability-health 1/1, x30-approval-block 30/30, date-time-field-window-index 1/1, record-import 2/2, business-calendar 22/22, calculations-joint-price 1/1, document-templates 9/9, entered-units-receipt 2/2, line-rows 1/1, price-lists 7/7, report-reader-bounds 1/1, billing-binding-possession 15/15, rental-invoice-journey 5/5.
 
 ## Not verified
 - Pulling the new image (no Docker here): the digest, tzdata and package list were read from the registry layers; the schema snapshot and collation under the new image are left for hosted CI.
-- Browser specs (Playwright) were not run; the page converts nothing (above).
+- Browser specs (Playwright) were not run; the page converts nothing (above). PostgreSQL files outside the grep were not run.
 
 ## Test it yourself
 1. `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node -p process.versions.tz` prints `2026f`; without it, `2025c`.
@@ -59,3 +64,7 @@ GATES-PLACEHOLDER
 - Vendored ICU files over a Node bump: keeps canonical bytes; README holds the update rule.
 - 16.15-alpine3.24 over 16.16: the smallest step on the same Alpine with tzdata 2026f.
 - Billing goldens keep their 2025c measurement by relabelling, not by new digests.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"TIME-ZONE-DATA-1","base":"d6ab00f76b3c6a01e504001edc8c61298f0a6361","head":"a2d16e89d4398643d1aa227ffd1f2d1549cf55c5","changedPaths":[".gitattributes",".github/workflows/ci.yml",".github/workflows/evidence.yml",".github/workflows/main-evidence.yml","apps/api/package.json","apps/api/src/composition-root.ts","apps/api/src/main.ts","apps/web/observability/health-server.ts","package.json","packages/observability/src/metrics.ts","packages/postgres-provider/package.json","packages/postgres-provider/src/readiness.ts","packages/postgres-provider/src/zone-data-guard.ts","scripts/dev/fake-docker.sh","scripts/perf/list-search-0.mjs","test/architecture/repository-hygiene.test.ts","test/evidence/TIME-ZONE-DATA-1.expected-red.json","test/helpers/billing-zone-data-label.ts","test/helpers/postgres.ts","test/helpers/reachability-producers.ts","test/integration/billing-booking-possession.test.ts","test/integration/billing-rules.test.ts","test/postgres/date-time-field-window-index.test.ts","test/postgres/observability-health.test.ts","test/postgres/record-import.test.ts","test/postgres/x30-approval-block.test.ts","test/postgres/zone-data-agreement.test.ts","test/unit/zone-data-guard.test.ts","zone-data/README.md","zone-data/icu/SHA256SUMS","zone-data/icu/metaZones.res","zone-data/icu/timezoneTypes.res","zone-data/icu/windowsZones.res","zone-data/icu/zoneinfo64.res"],"symbols":[{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"ZONE_DATA_RELEASE"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"ZONE_DATA_FLOOR"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"ZONE_DATA_PROBES"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"nodeZoneDataProblem"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"postgresZoneDataProblem"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"assertZoneDataCurrent"},{"path":"packages/postgres-provider/src/zone-data-guard.ts","name":"assertZoneDataCurrentAt"}]}
+```
