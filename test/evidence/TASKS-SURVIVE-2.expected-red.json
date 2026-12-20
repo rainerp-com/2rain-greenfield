@@ -65,7 +65,7 @@
       "kills": [
         {
           "file": "test/postgres/confirmation-grant-rows.test.ts",
-          "name": "an expired grant is not read; the sweep is the worker's and waits a day after expiry",
+          "name": "an expired grant is not read; the sweep belongs to the worker and waits a day after expiry",
           "expected": "an expired grant was read"
         }
       ]

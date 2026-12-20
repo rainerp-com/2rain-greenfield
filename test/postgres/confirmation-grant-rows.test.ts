@@ -195,7 +195,7 @@ test(
           );
 
           await t.test(
-            "an expired grant is not read; the sweep is the worker's and waits a day after expiry",
+            "an expired grant is not read; the sweep belongs to the worker and waits a day after expiry",
             async () => {
               const expired = token(),
                 old = token(),
