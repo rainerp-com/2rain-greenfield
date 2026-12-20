@@ -110,7 +110,7 @@
       "kills": [
         {
           "file": "test/unit/universal-calculations-2.test.ts",
-          "name": "(a) a formula reading a linked record takes rung 128 and binds; the chain evaluates",
+          "name": "(a) a formula reading a linked record takes rung 135 and binds; the chain evaluates",
           "expected": "Expected values to be strictly equal"
         },
         {
