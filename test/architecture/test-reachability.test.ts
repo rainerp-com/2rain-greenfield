@@ -1231,6 +1231,65 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
   }
 });
 
+// CI-SPEED-4: `needs.unit.result` is the whole matrix's: success only when
+// every part succeeded. A part that was cancelled (a timeout), skipped or
+// failed leaves the roll-up, and so the gate, red on both tiers.
+test('a cancelled, skipped or failed unit part makes the gate red', () => {
+  for (const tier of ['quick', 'full'] as const) {
+    for (const result of ['success', 'cancelled', 'skipped', 'failure']) {
+      const jobs = {
+        ...Object.fromEntries(
+          reachabilityProducers.map((p) => [
+            p.ciJob,
+            { result: tier === 'quick' ? 'skipped' : 'success' },
+          ]),
+        ),
+        select: { result: 'success', outputs: { tier, promote: 'false' } },
+        promote: { result: 'skipped' },
+        security: { result: 'success' },
+        quality: { result: 'success' },
+        unit: { result },
+        'unit-walkthroughs': { result: 'success' },
+        'node-suites': { result: 'success' },
+        'language-coverage': {
+          result: tier === 'quick' ? 'skipped' : 'success',
+        },
+        architecture: { result: 'success' },
+        ...(tier === 'full'
+          ? Object.fromEntries(
+              [
+                'postgres-composed',
+                'postgres-composed-relation-install',
+                'postgres-composed-advancement',
+              ].map((job) => [
+                job,
+                { result: 'success', outputs: { replay: 'success' } },
+              ]),
+            )
+          : {}),
+      };
+      const run = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+        { env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) } },
+      );
+      if (result === 'success') {
+        assert.equal(run.status, 0, run.stderr.toString());
+        continue;
+      }
+      assert.notEqual(
+        run.status,
+        0,
+        `a ${result} unit part passed the ${tier} gate`,
+      );
+      assert.match(
+        run.stderr.toString(),
+        new RegExp(`unit was ${result}; expected success`, 'u'),
+      );
+    }
+  }
+});
+
 test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
   // The two unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4) and
   // the walkthroughs; unit-compile-perf is the walkthroughs job's own step.
