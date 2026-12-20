@@ -1,7 +1,7 @@
 # BATCH-249G — "task: confirm" 25 → 19 transactions by one live read per invocation; the review's F1-F4; F6
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 Critical: authorization (the policy gateway, every operation invocation) and Tasks. Branch `packet/BATCH-249G` from `origin/packet/BATCH-249F` `ad399abe0`. No migration, no grant, role or SECURITY DEFINER function.
 
 ## Today, missing, slice (≤20 lines)

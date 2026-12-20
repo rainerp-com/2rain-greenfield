@@ -1,7 +1,7 @@
 # BATCH-249F — the final join of batch 249: refused Tasks (249E) with the review's fixes, and the fewer-statements journal (249D)
 
-Status: STOP (page-budget "task: confirm" transactions 25/21, BATCH-249D's STOP: it needs an orchestrator ruling or about a day of Critical work; everything else is built and green)
-CI tier: pending full
+Status: BUILT (its one STOP, "task: confirm" 25/21, closed by BATCH-249G at 19/21; everything else done and reviewed)
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 Critical: stock and money Tasks; `0214_task_journal.sql` edited in place (batch-only, not on main; provisional number). Branch `packet/BATCH-249F` from `origin/claude/batch-249` `d6ab00f76`, plus `packet/BATCH-249E` `4c0399520` and `packet/BATCH-249D` `e90521d70` (both heads).
 
 ## Today, missing, slice (≤20 lines)

@@ -1,7 +1,7 @@
 # BATCH-249E — a Task step its own door plainly refused no longer locks anyone out
 
-Status: STOP (in progress: gates not yet complete)
-CI tier: pending full
+Status: STOP (superseded: BATCH-249F carries this work with the review's R1 fixed, a late stock commit marked refused; its gates and the batch's full run cover it)
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 Review of `4e17ca6fd`: REVISE (R1: a second attempt could be recorded refused, for example after a stock lock timeout; R2: stale snapshot; R3: missing proof). All three were fixed and proven in BATCH-249F, which also carries this branch into batch 249; see `BATCH-249F.md`.
 Critical: money-posting Tasks; migration `0214_task_journal.sql` edited in place (batch-only, not on main; provisional number). Branch `packet/BATCH-249E` from `origin/packet/BATCH-249L` `4ceead96e` + `origin/claude/batch-249` `a6c685779` (8e5ab071f, the message-catalog fix).
 
@@ -43,4 +43,4 @@ Critical: money-posting Tasks; migration `0214_task_journal.sql` edited in place
 - Staff M1 assertion changed: a Finish refused for a changed record is now refused, not running (Dismiss at once).
 
 ## Not verified
-- PENDING
+- The lane's own gates were not finished here; BATCH-249F ran them on the joined head, and the batch's full GitHub run covers every file.

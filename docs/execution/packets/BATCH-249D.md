@@ -1,7 +1,7 @@
 # BATCH-249D — batch 249's page work brought back under its ceilings, except Confirm's transactions (25 / 21)
 
-Status: STOP (task: confirm transactions 25 / 21: each of a Task's journal boundaries is one statement outside a transaction; hosting them in existing transactions means the gateway's live-decision transactions)
-CI tier: pending full
+Status: STOP (superseded: BATCH-249G brings "task: confirm" to 19 transactions of 21 by one live read per invocation; this packet's other changes land with it)
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 Critical: money-posting Tasks, confirmation authority, `db/migrations/0214_task_journal.sql` (batch-only, edited in place; no new migration) · Branch `packet/BATCH-249D` from `4ceead96e` · No ceiling raised or lowered.
 
 ## Start (evidence, missing, slice, follow-ups)
