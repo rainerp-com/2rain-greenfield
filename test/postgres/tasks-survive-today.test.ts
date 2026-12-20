@@ -24,7 +24,7 @@ import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 // and a fresh process. Every case asserts what the person sees and the
 // stored rows, with amounts. A review still dies with its process (S2 stores
 // grants) and an unconfirmed Task still does (S3); a confirmed Task's journal
-// (0204) lets the person who started it finish it.
+// (0211) lets the person who started it finish it.
 
 const ns = 'northstar.app';
 const execFileAsync = promisify(execFile);

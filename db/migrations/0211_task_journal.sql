@@ -333,4 +333,4 @@ REVOKE ALL ON FUNCTION platform.task_journal_sweep(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.task_journal_sweep(integer) TO north_star_workflow_worker;
 
 -- Bind parameters (typed values) never reach the server log from the ERP
--- login: the ALTER ROLE lines are in 0204_confirmation_grants.sql, once.
+-- login: the ALTER ROLE lines are in 0210_confirmation_grants.sql, once.

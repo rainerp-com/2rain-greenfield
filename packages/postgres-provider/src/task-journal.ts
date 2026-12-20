@@ -1,5 +1,5 @@
 /**
- * TASKS-SURVIVE-1 S1: the Task journal store (migration 0205). A confirmed
+ * TASKS-SURVIVE-1 S1: the Task journal store (migration 0211). A confirmed
  * Task writes its plan before the first step, each step's exact input before
  * the step, and what the step produced after it commits, so the person who
  * started it can finish it on any server after a restart. Every call runs in

@@ -100,7 +100,7 @@ GRANT EXECUTE ON FUNCTION platform.confirmation_grant_sweep(integer) TO north_st
 
 -- Ruling 11: the reviewed input travels as a bound parameter of these two
 -- logins' statements; keep parameter values out of the server log. The Task
--- journal (0205) relies on the same two runtime lines for typed values.
+-- journal (0211) relies on the same two runtime lines for typed values.
 ALTER ROLE north_star_runtime SET log_parameter_max_length = 0;
 ALTER ROLE north_star_runtime SET log_parameter_max_length_on_error = 0;
 ALTER ROLE north_star_approval_issuer SET log_parameter_max_length = 0;

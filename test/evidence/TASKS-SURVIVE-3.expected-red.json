@@ -32,7 +32,7 @@
     {
       "name": "ts3-staff-only-the-starter",
       "claim": "Another signed-in person, holding the starter's cookie and token, can neither finish a half-done Task nor read its typed values.",
-      "file": "db/migrations/0205_task_journal.sql",
+      "file": "db/migrations/0211_task_journal.sql",
       "original": "  IF NOT FOUND OR j.principal_id <> p THEN RETURN NULL; END IF;",
       "replacement": "  IF NOT FOUND THEN RETURN NULL; END IF;",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "ts3-staff-record-status-has-no-values",
       "claim": "What another signed-in person sees of an unfinished Task on the record page (who, when, which steps) carries no typed value.",
-      "file": "db/migrations/0205_task_journal.sql",
+      "file": "db/migrations/0211_task_journal.sql",
       "original": "  SELECT j.journal_id, j.action_id, j.task_label, j.starter_name,",
       "replacement": "  SELECT j.journal_id, j.action_id, j.task_label, j.frame::text,",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "ts3-sweep-keeps-unknown-outcome",
       "claim": "The sweep never erases a journal whose first step's outcome is unknown (its door does not write its receipt with its business write).",
-      "file": "db/migrations/0205_task_journal.sql",
+      "file": "db/migrations/0211_task_journal.sql",
       "original": "            AND j.frame -> 'receipted' -> 0 = 'true'::jsonb\n",
       "replacement": "",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "ts3-sweep-keeps-committed-step",
       "claim": "The sweep never erases a journal whose first step committed (a receipt under its key exists), however old.",
-      "file": "db/migrations/0205_task_journal.sql",
+      "file": "db/migrations/0211_task_journal.sql",
       "original": "            AND NOT EXISTS (SELECT FROM platform.semantic_operation_receipts receipt\n                             WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id\n                               AND receipt.principal_id = j.principal_id\n                               AND receipt.idempotency_key::text = j.frame -> 'keys' ->> 0))",
       "replacement": "            )",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "ts3-staff-grant-session-compare",
       "claim": "A stored confirmation page of a staff session is refused in any other session of the same person (a later sign-in, after sign-out): it is never confirmed with authority it was not reviewed under.",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "      AND g.session_digest IS NOT DISTINCT FROM session AND g.expires_at",
       "replacement": "      AND g.expires_at",
       "test": {

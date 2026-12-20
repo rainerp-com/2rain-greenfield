@@ -1,10 +1,10 @@
 # TASKS-SURVIVE-3 — the two halves of "nothing is lost by a restart", for a signed-in person
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full · Critical: money-posting Tasks, confirmation authority, migrations `0204_confirmation_grants.sql` (TS-2) and `0205_task_journal.sql` (TS-1, widened here; provisional numbers) · Branch `packet/TASKS-SURVIVE-3` = TS-1 tip + TS-2 `5e54921f2` + TS-1 `f502aa88f`.
+CI tier: pending full · Critical: money-posting Tasks, confirmation authority, migrations `0210_confirmation_grants.sql` (TS-2) and `0211_task_journal.sql` (TS-1, widened here; provisional numbers) · Branch `packet/TASKS-SURVIVE-3` = TS-1 tip + TS-2 `5e54921f2` + TS-1 `f502aa88f`.
 
 ## Start (what existed, what was missing, the slice)
-- Existed: TS-1's Task journal (`0204_task_journal`, demo root only, `sc.ts` journal branches) and TS-2's stored confirmation pages (`0204_confirmation_grants`, `STAFF_CONFIRMATION_GRANTS`, sweep only in the demo scheduler).
+- Existed: TS-1's Task journal (`0204_task_journal`, demo root only, `sc.ts` journal branches) and TS-2's stored confirmation pages (`0210_confirmation_grants`, `STAFF_CONFIRMATION_GRANTS`, sweep only in the demo scheduler).
 - Missing (review 1 B1-B4, M1-M6; review 2 items 1-6): a refused Task left a journal for ever; no staff wiring; Finish would fail for every staff session; hard-delete gate red; Finish rebound newer record values; no Dismiss; no sweep in a staff deployment; S0 wording.
 - Built: the generic journal for any owner-built Task with two or more steps (no industry code, no new change kind, no new AI exception, no grant widened). Left as follow-ups: below.
 

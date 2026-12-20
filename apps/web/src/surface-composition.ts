@@ -5232,7 +5232,7 @@ async function referenceChoices(
  * own; the Task names no action.
  */
 /**
- * TASKS-SURVIVE-1 S1: a confirmed Task's journal in the database (0204). The
+ * TASKS-SURVIVE-1 S1: a confirmed Task's journal in the database (0211). The
  * private part is returned only by `claim`, to the person who started the
  * Task, presenting its token.
  */

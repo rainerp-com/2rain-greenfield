@@ -5,7 +5,7 @@
     {
       "name": "confirmation-grant-runtime-login-issues",
       "claim": "The runtime login cannot write a confirmation grant row (no wider grant): only north_star_approval_issuer executes the issue function.",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "jsonb,uuid) TO north_star_approval_issuer;",
       "replacement": "jsonb,uuid) TO north_star_approval_issuer, north_star_runtime;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "confirmation-grant-principal-compare",
       "claim": "Another person in the same tenant cannot read, and so cannot confirm with, someone else's stored grant.",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "AND g.environment_id = e AND g.principal_id = p",
       "replacement": "AND g.environment_id = e",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "confirmation-grant-session-compare",
       "claim": "A grant issued in a staff session is not read without that session (signing out expires open reviews).",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "      AND g.session_digest IS NOT DISTINCT FROM session AND g.expires_at",
       "replacement": "      AND g.expires_at",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "confirmation-grant-expiry",
       "claim": "An expired grant (database clock) is not read, so an expired review cannot confirm.",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "IS NOT DISTINCT FROM session AND g.expires_at > clock_timestamp();",
       "replacement": "IS NOT DISTINCT FROM session;",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "confirmation-grant-issuer-log-parameters",
       "claim": "The reviewed input bound to an issue statement never reaches the PostgreSQL log.",
-      "file": "db/migrations/0204_confirmation_grants.sql",
+      "file": "db/migrations/0210_confirmation_grants.sql",
       "original": "ALTER ROLE north_star_approval_issuer SET log_parameter_max_length = 0;\n",
       "replacement": "",
       "test": {

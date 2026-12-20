@@ -1036,7 +1036,7 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
 }
 
 /**
- * TASKS-SURVIVE-2: write a rendered confirmation grant row (0204). `issuer`
+ * TASKS-SURVIVE-2: write a rendered confirmation grant row (0210). `issuer`
  * must be the approval issuer pool: only that login may execute the issue
  * function. The staff session digest stays private to this module; the
  * database writes the row only while that session is live for the person.

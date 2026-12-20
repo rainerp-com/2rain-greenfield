@@ -14,7 +14,7 @@ import {
 } from './request-context.js';
 
 /**
- * TASKS-SURVIVE-2 (S2a): rendered confirmation grants as rows (0204). Reads
+ * TASKS-SURVIVE-2 (S2a): rendered confirmation grants as rows (0210). Reads
  * run on the runtime pool; issuing runs on the approval issuer pool and is
  * unavailable without one (ruling 1: never through the runtime login).
  */

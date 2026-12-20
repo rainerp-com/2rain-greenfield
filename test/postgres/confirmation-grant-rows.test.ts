@@ -12,7 +12,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
-// TASKS-SURVIVE-2 (S2a): the stored confirmation grant (0204) at the
+// TASKS-SURVIVE-2 (S2a): the stored confirmation grant (0210) at the
 // database. Only the approval issuer writes a row; the runtime login reads
 // one by its token digest with every binding; no role reads the table; the
 // expiry is the database clock; the sweep is the workflow worker's and keeps

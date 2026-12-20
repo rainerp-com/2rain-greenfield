@@ -233,8 +233,8 @@ test('only the Task journal and confirmation grant erase statements and their sn
     'DELETE FROM platform.task_journal_steps WHERE run = 0;',
   ];
   const approved = [
-    'db/migrations/0205_task_journal.sql',
-    'db/migrations/0204_confirmation_grants.sql',
+    'db/migrations/0211_task_journal.sql',
+    'db/migrations/0210_confirmation_grants.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';
@@ -252,9 +252,9 @@ test('only the Task journal and confirmation grant erase statements and their sn
       deletes.filter((v) => v.file === path).map((v) => v.line);
     assert.deepEqual(lines('db/schema.snapshot.json'), [5, 6]);
     // Each migration may delete only with its own statement.
-    assert.deepEqual(lines('db/migrations/0205_task_journal.sql'), [4, 5, 6]);
+    assert.deepEqual(lines('db/migrations/0211_task_journal.sql'), [4, 5, 6]);
     assert.deepEqual(
-      lines('db/migrations/0204_confirmation_grants.sql'),
+      lines('db/migrations/0210_confirmation_grants.sql'),
       [1, 2, 3, 5, 6],
     );
     assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6]);
