@@ -190,12 +190,12 @@
       "original": "  PERFORM 1 FROM platform.staff_customize_review_requests r\n    WHERE (r.tenant_id,r.environment_id,r.request_id)=(t,e,requested) FOR UPDATE;\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/staff-revise-after-lapse.test.ts"],
+        "files": ["test/postgres/staff-review-lapse-race.test.ts"],
         "namePattern": "an approval and a lapse in two sessions: never both"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-revise-after-lapse.test.ts",
+          "file": "test/postgres/staff-review-lapse-race.test.ts",
           "name": "an approval and a lapse in two sessions: never both",
           "expected": "a lapse expired the storage of a review approved before it"
         }
