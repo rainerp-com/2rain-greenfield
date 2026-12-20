@@ -5,7 +5,7 @@
  * journal. The deposit and cost transfer types, their lifecycles and rules
  * are Customize patches (test/helpers/posting-rule-fixture.ts) installed at
  * boot; every step and edit goes through the real gateway and the generic
- * press, which calls `platform.posting_rule_step` (migration 0207) in the
+ * press, which calls `platform.posting_rule_step` (migration 0210) in the
  * write's transaction. Books, accounts and designations are rows written
  * here.
  *

@@ -22,6 +22,7 @@ import {
   pricedLineEntities,
 } from './line-pricing.js';
 import { derivedOperandIds, termHeaderReads } from './line-totals.js';
+import { withoutTrailing } from './linear-text.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 
 /**
@@ -1950,7 +1951,7 @@ export type BandChoice =
 function decimal(value: string): { units: bigint; scale: number } | undefined {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
   if (!match) return undefined;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   const units = BigInt(match[2]! + fraction);
   return { units: match[1] ? -units : units, scale: fraction.length };
 }

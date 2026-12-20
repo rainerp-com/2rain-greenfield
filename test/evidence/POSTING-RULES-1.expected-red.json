@@ -23,7 +23,7 @@
     {
       "name": "posting-rule-kernel-foreign-designation",
       "claim": "The kernel resolves a role only through the stored company's own designation, never another company's.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "          WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, doc.company, leg->>'roleId')",
       "replacement": "          WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, leg->>'roleId')",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "posting-rule-replay-posts-twice",
       "claim": "Taking the post step again with the same content writes nothing: the rule's held entry is compared under the document lock.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF held.entry_id IS NOT NULL AND held.reason_code = 'postingRule.post' THEN",
       "replacement": "  IF false AND held.reason_code = 'postingRule.post' THEN",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "posting-rule-reversal-not-mirror",
       "claim": "The reverse step writes the exact mirror of the posted entry: same accounts and amounts, every side flipped.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "             'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "             'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "posting-rule-closed-period-posted",
       "claim": "A post step dated in a closed period is refused and rolled back.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
       "replacement": "  IF false AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "posting-rule-date-change-left-behind",
       "claim": "A posted record whose date changed refuses the post step until reversed (review D4).",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "    IF held.accounting_date IS DISTINCT FROM doc.day THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
       "replacement": "    IF false THEN RAISE EXCEPTION 'postingRule.dateChanged'; END IF;",
       "test": {
@@ -172,7 +172,7 @@
     {
       "name": "posting-rule-negative-flipped-kernel",
       "claim": "Owner ruling 3, in the kernel: a negative amount refuses with its leg, never posts on the other side.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "never flips side.\n        IF amount IS NULL THEN RAISE EXCEPTION 'postingRule.amountMissing: %', leg->>'legId'; END IF;\n        IF amount < 0 THEN RAISE EXCEPTION 'postingRule.negativeAmount: %', leg->>'legId'; END IF;",
       "replacement": "never flips side.\n        IF amount IS NULL THEN RAISE EXCEPTION 'postingRule.amountMissing: %', leg->>'legId'; END IF;",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "posting-rule-changed-content-taken-for-replay",
       "claim": "The kernel compares a held entry's lines with the step's planned lines: changed amounts are never taken for a replay (review D2).",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "    IF north_star_internal.posting_rule_entry_text(held.entry_id, false) IS DISTINCT FROM lines_text THEN",
       "replacement": "    IF false THEN",
       "test": {
@@ -208,7 +208,7 @@
     {
       "name": "posting-rule-reversal-moved-out-of-closed-period",
       "claim": "Owner ruling 2 (corrected): a reversal is dated as the original and refused while that period is closed; never moved to another day.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "    day := held.accounting_date;",
       "replacement": "    day := CASE WHEN period.closed_through IS NULL OR held.accounting_date > period.closed_through\n      THEN held.accounting_date ELSE today END;",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "posting-rule-post-written-as-mirror",
       "claim": "The journal writer refuses a rule's post that mirrors another entry (and a rule's reverse that mirrors none).",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF provenance->>'reasonCode' LIKE 'postingRule.%' AND (kind IS DISTINCT FROM 'posting'",
       "replacement": "  IF false AND (kind IS DISTINCT FROM 'posting'",
       "test": {
@@ -244,7 +244,7 @@
     {
       "name": "posting-rule-ended-still-posts",
       "claim": "An ended rule's post step posts nothing.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF step = 'post' AND (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;",
       "replacement": "  IF false AND (rule->>'retired')::boolean THEN RETURN jsonb_build_object('status', 'ended'); END IF;",
       "test": {
@@ -262,7 +262,7 @@
     {
       "name": "posting-rule-step-outside-transaction",
       "claim": "The kernel posts only for a record that took the step in this very transaction.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "    ' AND xmin = pg_current_xact_id()::xid FOR NO KEY UPDATE',",
       "replacement": "    ' FOR NO KEY UPDATE',",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "posting-rule-step-state-unchecked",
       "claim": "The kernel posts only for a record that stands in the step's to-state.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF doc.company IS NULL OR doc.state IS DISTINCT FROM rule#>>ARRAY[step,'toStateId'] THEN",
       "replacement": "  IF doc.company IS NULL THEN",
       "test": {
@@ -298,7 +298,7 @@
     {
       "name": "posting-rule-stale-release-posts",
       "claim": "Only the active release posts (review L3): a request decided under an ended or replaced release refuses.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p",
       "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.active_release_pointers p",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "posting-rule-posted-record-edited",
       "claim": "Orchestrator ruling 2: while a rule holds an un-mirrored entry, an edit that changes what it posts is refused on the first press.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "      RAISE EXCEPTION 'postingRule.recordPosted'; END IF;\n    RETURN jsonb_build_object('status', 'unchanged', 'entryId', held.entry_id); END IF;",
       "replacement": "      NULL; END IF;\n    RETURN jsonb_build_object('status', 'unchanged', 'entryId', held.entry_id); END IF;",
       "test": {
@@ -334,7 +334,7 @@
     {
       "name": "posting-rule-left-posted",
       "claim": "Orchestrator ruling 2: only the reverse step takes a posted record out of its posted state.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "      RAISE EXCEPTION 'postingRule.leftPosted'; END IF; END IF;",
       "replacement": "      NULL; END IF; END IF;",
       "test": {
@@ -370,7 +370,7 @@
     {
       "name": "posting-rule-line-guard-skipped",
       "claim": "The kernel guards a posted record's lines as the record itself: a changed line refuses.",
-      "file": "db/migrations/0207_posting_rule_step.sql",
+      "file": "db/migrations/0210_posting_rule_step.sql",
       "original": "    entity := rule->>'sourceTypeId'; END IF;",
       "replacement": "    RETURN jsonb_build_object('status', 'open'); END IF;",
       "test": {

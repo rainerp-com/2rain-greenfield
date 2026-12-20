@@ -5,7 +5,7 @@
     {
       "name": "icra-reversed-not-registered",
       "claim": "Neither a reversed intercompany step nor its reversal is a standing cost: neither can be put in service as a fixed asset.",
-      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
       "original": "     OR north_star_internal.intercompany_entry_undone(x)\n",
       "replacement": "",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "icra-reversal-refused",
       "claim": "An intercompany step whose line is the cost of an asset in service cannot be reversed, nothing is written in either company, and the reversal holds the step's source lock against a registration.",
-      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
       "original": "          OR x.entry_id = stepped)",
       "replacement": "          OR false)",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "icra-race-guard-lock",
       "claim": "A reversal and a registration of its step serialize on the step's source lock in the journal guard, in either order, so both never commit.",
-      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
       "original": "    PERFORM north_star_internal.fixed_asset_source_lock(original);",
       "replacement": "    NULL;",
       "test": {

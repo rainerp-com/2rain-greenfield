@@ -1,8 +1,9 @@
-import type { PostgresCustomizationService } from '@north-star/postgres-provider/customization-service';
+import type { StaffDrafting } from './staff-drafting.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import {
   staffActivationSettings,
   staffFieldPreview,
+  staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
@@ -58,14 +59,12 @@ export async function createPilotApplication(options: {
   >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
-  /** Draft capability only. The ERP listener has no release administration credentials. */
-  draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
-  prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
   /**
-   * ROLE-PUBLISH-SIGNED-1: counts for the role composer's narrowing preview.
-   * Required for the composer: without it no role composer is built.
+   * STAFF-DRAFTS-1: draft capability only, on this listener's own runtime
+   * login (`openStaffDraftingService`). The ERP listener has no release
+   * administration credentials; submitting asks the staff worker for a review.
    */
-  staffRoleHolderLosses?: PostgresCustomizationService['staffRoleHolderLosses'];
+  drafting?: StaffDrafting;
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -167,44 +166,49 @@ export async function createPilotApplication(options: {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
         activationSettings: staffActivationSettings(pool),
+        // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
+        ...(options.drafting && {
+          withdrawReview: staffReviewWithdraw(
+            options.drafting.withdrawStaffReview,
+          ),
+        }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
-          options.draftStaffPreview
+          options.drafting
             ? {
                 key: options.rateKey,
-                write: options.draftStaffPreview,
-                ...(options.prepareStaffReview && {
-                  submit: options.prepareStaffReview,
-                }),
+                write: options.drafting.draftStaffPreview,
+                submit: options.drafting.requestStaffReview,
+                // Review r2 R4: shown in place of "Send for review".
+                withheld: options.drafting.staffReviewWithheld,
+                // STAFF-APPROVAL-MERGE-1: the author's request status line.
+                requests: options.drafting.staffReviewRequestLines,
               }
             : undefined,
         ),
         // BUILDER-REFUND-SCREEN-1: the customer credit refund draft, only
         // where the staff draft writer is composed. Its token label differs.
-        ...(options.draftStaffPreview && {
+        ...(options.drafting && {
           refundDraft: staffRefundDraft(pool, queryGateway, {
             key: options.rateKey,
-            write: options.draftStaffPreview,
-            ...(options.prepareStaffReview && {
-              submit: options.prepareStaffReview,
-            }),
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
           }),
         }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
         // fix S1: it is composed only with the holder count, so its preview
         // never says nobody loses anything without having counted.
-        ...(options.draftStaffPreview &&
-          options.staffRoleHolderLosses && {
-            roleDraft: staffRoleDraft(pool, queryGateway, {
-              key: options.rateKey,
-              write: options.draftStaffPreview,
-              ...(options.prepareStaffReview && {
-                submit: options.prepareStaffReview,
-              }),
-              losses: options.staffRoleHolderLosses,
-            }),
+        ...(options.drafting && {
+          roleDraft: staffRoleDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+            losses: options.drafting.staffRoleHolderLosses,
           }),
+        }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }

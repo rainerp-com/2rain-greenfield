@@ -5,6 +5,7 @@ import {
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
 import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
+import { visibleText } from '../helpers/visible-text.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -13126,7 +13127,7 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
           ...match[2]!.matchAll(
             /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
           ),
-        ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '')]),
+        ].map((cell) => [cell[1]!, visibleText(cell[2]!)]),
       ),
     }));
   const reads = (queryLocal: string) =>
@@ -14666,7 +14667,7 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
             'u',
           ).exec(itemPage.html)?.[1] ?? ''
         ).matchAll(/<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu),
-      ].map((match) => [match[1]!, match[2]!.replace(/<[^>]+>/gu, '')]),
+      ].map((match) => [match[1]!, visibleText(match[2]!)]),
     );
   assert.deepEqual(stockRow(mainStock), {
     Location: 'WH-1',

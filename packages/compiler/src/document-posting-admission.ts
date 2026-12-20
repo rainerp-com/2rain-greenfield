@@ -540,7 +540,7 @@ export function documentPostingReleaseProblem(
   };
   // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
   // stored amounts, named steps, company scope); the posting kernel reads its
-  // catalog (compared above) on the named step (migration 0207).
+  // catalog (compared above) on the named step (migration 0210).
   const rule = postingRuleProblem(revision, {
     ...context,
     // Fourth review: an engine-moved machine (its own state writer, outside

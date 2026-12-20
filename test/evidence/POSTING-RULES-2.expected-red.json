@@ -41,7 +41,7 @@
     {
       "name": "prs2-bank-trigger-rule-mirror",
       "claim": "Wrong amount (review H2 scenario A): a posting rule's reverse of a record whose receipt line is in a live deposit is refused; without it the mirror posts and the deposit stays live.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "  WHEN (NEW.reason_code IN ('openItem.void','postingRule.reverse'))",
       "replacement": "  WHEN (NEW.reason_code IN ('openItem.void'))",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "prs2-rule-post-undone",
       "claim": "Wrong amount (review H2 scenario B): a posting rule's post that its reverse has mirrored no longer stands, for the bank deposit and fixed-asset guards alike.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "    OR (x.reason_code = 'postingRule.post' AND EXISTS",
       "replacement": "    OR (false AND EXISTS",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "prs2-deposit-candidates-rule-mirror",
       "claim": "Wrong amount (review H2 scenario B): the deposit form does not offer a posting rule's reversed post or its mirror as an undeposited receipt.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "        AND NOT north_star_internal.posting_rule_entry_undone(x)\n",
       "replacement": "        AND true\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "prs2-asset-stands-rule-mirror",
       "claim": "Wrong amount (review H2 scenario C): a posting rule's reversed post cannot be registered as a fixed asset's cost.",
-      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
       "original": "     OR north_star_internal.posting_rule_entry_undone(x)\n",
       "replacement": "     OR false\n",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "prs2-asset-guard-rule-mirror",
       "claim": "Wrong amount (review H2 scenario C): a posting rule's reverse of a post that is a registered asset's cost is refused (fixedAsset.sourceCapitalized).",
-      "file": "db/migrations/0209_intercompany_reversal_asset.sql",
+      "file": "db/migrations/0212_intercompany_reversal_asset.sql",
       "original": "          OR x.entry_id = ruled\n",
       "replacement": "          OR false\n",
       "test": {

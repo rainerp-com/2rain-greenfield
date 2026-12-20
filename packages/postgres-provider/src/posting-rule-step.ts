@@ -6,7 +6,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
  * POSTING-RULES-1: the generic press's one call into the posting kernel.
  * After a company-owned record of a type an approved posting rule posts (or
  * one of its lines) has been written, in the same transaction and outside the
- * module role, `platform.posting_rule_step` (migration 0207) runs: on the
+ * module role, `platform.posting_rule_step` (migration 0210) runs: on the
  * rule's post or reverse step it posts (the rule from that release, the
  * amounts from the stored document; the journal writer stays the only writer
  * of journal rows); on any other write it guards a posted record (an edit
@@ -164,7 +164,7 @@ export function postingRuleRefusalMessage(
     case 'ledger.unknownCurrency':
       return 'The currency is not one the books know.';
     // POSTING-RULES-3 (review M-1): the two guards a reverse step meets
-    // beside the kernel (0199/0208, 0191/0206/0208). Neither names the
+    // beside the kernel (0199/0211, 0191/0206/0211/0212). Neither names the
     // deposit or the asset: the person reversing may not see the books.
     case 'bank.receiptDeposited':
       return "This record's money is in a bank deposit. Void the deposit first, then take this step.";

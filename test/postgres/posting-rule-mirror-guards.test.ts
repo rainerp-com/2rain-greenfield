@@ -1,4 +1,4 @@
-// postgres-suite: postgres-165 (estimate 150 s)
+// postgres-suite: postgres-170 (estimate 150 s)
 /**
  * POSTING-RULES-2 on PostgreSQL (batch-246 integration review H1 and H2):
  * an owner's posting rules beside a linked step, a bank deposit and a fixed
@@ -7,12 +7,12 @@
  * The record types, lifecycles, rules and the linked step are Customize
  * patches (test/helpers/posting-rule-fixture.ts) installed at boot. Every
  * step and edit goes through the real gateway and the generic press, which
- * calls `platform.posting_rule_step` (0207) in the write's transaction; the
+ * calls `platform.posting_rule_step` (0210) in the write's transaction; the
  * deposit is the bookkeeping page's operation through the gateway; the asset
  * registration is the register's own function (0206). Books, accounts and
  * designations are rows written here.
  *
- * Proves, each red without migration 0208:
+ * Proves, each red without migration 0211:
  * - a deposited cash sale's Cancel (its rule's reverse step) is refused while
  *   the deposit is live, and nothing is reversed (review H2 scenario A);
  * - a cash sale posted and cancelled offers neither its post nor its mirror as

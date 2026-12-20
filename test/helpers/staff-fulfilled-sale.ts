@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleText } from './visible-text.js';
 import type { TestContext } from 'node:test';
 import { documentGenerationsOf } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -55,7 +56,7 @@ export function stockList(
         ...row[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((m) => [m[1]!, visibleText(m[2]!).trim()]),
     );
     for (const [column, value] of Object.entries({
       'On order': onOrder,

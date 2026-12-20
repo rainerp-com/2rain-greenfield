@@ -2108,7 +2108,7 @@ function decorateV3ProjectionPlans(
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
       const dimensions = ledgerDimensionCatalogOf(packageRevision);
-      // POSTING-RULES-1: the rules the posting kernel reads (migration 0207).
+      // POSTING-RULES-1: the rules the posting kernel reads (migration 0210).
       const postingRules = postingRuleCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,

@@ -58,7 +58,7 @@ Run red and restored on the final code (each its own mutated and restored run): 
 ## Not verified / open
 
 - No full CI, no hosted run (none dispatched). Not run: every other PostgreSQL file, preflight, browser tests. `test-lock-observability` cases 8 and 20 fail identically without these changes (the sandbox runs as root).
-- posted-freeze now runs in its own shard `postgres-153` (581 s in the sandbox; estimate 300 s on CI, postgres-102 would have passed its 480 s budget). Shard number provisional.
+- posted-freeze now runs in its own shard `postgres-170` (581 s in the sandbox; estimate 300 s on CI, postgres-102 would have passed its 480 s budget). Shard number provisional (BATCH-248B: 153 had three claimants, moved to 170).
 - Follow-ups: M2 if Customize ever allows lines of lines; billing sources not frozen by a state; `withdrawLines` could check the draft state itself.
 
 ## Record claim (fix round: after the two merges, to the final code head; the record commit follows it)

@@ -49,7 +49,7 @@
     {
       "name": "cos1-panel-once",
       "claim": "The panel counts each part once: parts and other cost partition the record's cost lines.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "'otherCost',round((cost - parts) /",
       "replacement": "'otherCost',round(cost /",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "cos1-panel-not-included",
       "claim": "Parts taken for the record whose cost is not in its figures are counted, so the panel says so instead of showing a margin that silently leaves them out.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "        AND m.effect IN ('issue','return')\n",
       "replacement": "        AND false\n",
       "test": {

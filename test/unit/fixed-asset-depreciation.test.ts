@@ -181,11 +181,11 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     'openItem.void',
     // INTERCOMPANY-REVERSAL-ASSET-1 (joined by BATCH-249C): an intercompany
     // step's reversal, known to both register functions through
-    // intercompany_entry_undone / intercompany_reversed_entry (0209).
+    // intercompany_entry_undone / intercompany_reversed_entry (0212).
     'intercompany.reversal',
     // POSTING-RULES-2 (batch-246 review H2): a posting rule's reverse, known
     // to fixed_asset_entry_stands and fixed_asset_source_guard through
-    // posting_rule_entry_undone / posting_rule_reversed_entry (0208).
+    // posting_rule_entry_undone / posting_rule_reversed_entry (0211).
     'postingRule.reverse',
     // DEFERRED-REVENUE-1: mirrors a recognition entry (deferred revenue to
     // revenue roles only), never a fixed-asset-role debit.
@@ -222,7 +222,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   // The rule mirror and the intercompany reversal: the latest definitions of
   // both register functions.
   const ruled = readFileSync(
-    'db/migrations/0209_intercompany_reversal_asset.sql',
+    'db/migrations/0212_intercompany_reversal_asset.sql',
     'utf8',
   );
   assert.ok(
@@ -245,14 +245,14 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   // No later migration re-creates either function without these clauses.
   for (const file of readdirSync('db/migrations').filter(
     (name) =>
-      name.endsWith('.sql') && name > '0209_intercompany_reversal_asset.sql',
+      name.endsWith('.sql') && name > '0212_intercompany_reversal_asset.sql',
   )) {
     const later = readFileSync(join('db/migrations', file), 'utf8');
     assert.ok(
       !/FUNCTION north_star_internal\.fixed_asset_(entry_stands|source_guard)\b/u.test(
         later,
       ),
-      `${file} re-creates a register function after 0209`,
+      `${file} re-creates a register function after 0212`,
     );
   }
   assert.ok(

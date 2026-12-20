@@ -107,7 +107,7 @@
     {
       "name": "bank-receipt-void-guard",
       "claim": "Wrong amount (review defect 1): the open-item void of a receipt whose line is in a live deposit is refused; without the guard trigger the void is admitted and undeposited funds goes negative while the deposit stays posted.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "  WHEN (NEW.reason_code IN ('openItem.void','postingRule.reverse'))",
       "replacement": "  WHEN (false)",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "bank-deposit-before-receipt",
       "claim": "Wrong amount (review defect 5): a deposit cannot be dated before its latest receipt; without the check undeposited funds is negative between the two dates.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "  IF day < (SELECT max((p->>'date')::date)",
       "replacement": "  IF false AND day < (SELECT max((p->>'date')::date)",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "bank-deposit-permission",
       "claim": "Wider grant: a deposit checks its own permission bank_deposit; widening it to accept bank_reconcile as well lets a reconcile-only principal post a deposit.",
-      "file": "db/migrations/0208_posting_rule_mirror_guards.sql",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
       "original": "    'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
       "replacement": "    CASE WHEN north_star_internal.ledger_may((input->>'recordId')::uuid, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank') THEN 'northstar.ledger:permission.bank_reconcile' ELSE 'northstar.ledger:permission.bank_deposit' END, released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal']);",
       "test": {

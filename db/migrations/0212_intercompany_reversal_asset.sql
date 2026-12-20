@@ -18,11 +18,11 @@
 --
 -- Function changes, each the latest definition copied whole with only the
 -- named clause added (every other clause kept). BATCH-249C joined this with
--- POSTING-RULES-2/-3: this migration is ordered after 0208_posting_rule_mirror_guards,
--- so both bodies are 0208's (which already carry the posting rule's clauses):
--- 1. fixed_asset_entry_stands (0208): a step that has been reversed, or the
+-- POSTING-RULES-2/-3: this migration is ordered after 0211_posting_rule_mirror_guards,
+-- so both bodies are 0211's (which already carry the posting rule's clauses):
+-- 1. fixed_asset_entry_stands (0211): a step that has been reversed, or the
 --    reversal of a step, never stands, so neither can be registered.
--- 2. fixed_asset_source_guard (0208): the reversal of a step whose line is the
+-- 2. fixed_asset_source_guard (0211): the reversal of a step whose line is the
 --    cost of an asset not disposed of or withdrawn is refused, under the same
 --    source lock the register takes; the refusal now carries a plain sentence
 --    that says what to do (also for the open-item void it already refused).
@@ -65,7 +65,7 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.intercompany_entry_undone(platform.ledger_entries) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.intercompany_reversed_entry(platform.ledger_entries) FROM PUBLIC;
 
--- 1. 0208's body (0191 + the posting rule's clause); one clause added: half of
+-- 1. 0211's body (0191 + the posting rule's clause); one clause added: half of
 --    a reversed intercompany step.
 CREATE OR REPLACE FUNCTION north_star_internal.fixed_asset_entry_stands(company uuid, entry uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -88,7 +88,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RETURN false; END IF;
   RETURN true; END $$;
 
--- 2. 0208's body (0206 + the posting rule's reverse); an intercompany reversal
+-- 2. 0211's body (0206 + the posting rule's reverse); an intercompany reversal
 -- is a mirror and its step's entry in the same company the original; the
 -- refusal says what to do.
 CREATE OR REPLACE FUNCTION north_star_internal.fixed_asset_source_guard() RETURNS trigger

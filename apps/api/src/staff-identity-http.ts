@@ -56,6 +56,43 @@ const post=async(path,body)=>{
   if(!res.ok) throw new Error('Unable to verify this request. Open the page again to retry.');
   return res.json();
 };
+// OWNER-SEAT-3: a decision the verifier refused says why, in plain words.
+const reasons={'decision target unavailable':'the person can no longer be named or removed this way: their account or approval role changed after you reviewed it',
+  'reviewed decision changed':'the terms changed after you reviewed them',
+  'decision authority refused':'you no longer have the authority to make this decision',
+  'decision requires a separate approver':'nobody may decide about themself',
+  // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
+  'decision waits for another approver':'someone else can now approve changes, so this change waits for them to approve it',
+  'release approver eligibility event must change current eligibility':'it would not change what this person may approve'};
+// An unmapped reason is never shown raw (review F8).
+const notApplied=(reason)=>'Not applied, because '+(Object.hasOwn(reasons,reason||'')?reasons[reason]:'the decision was refused')+'. Review the decision again.';
+const recheck=async(proof)=>{
+  if(!status.textContent.startsWith('Confirmed. Decision reference '+proof))return;
+  const receipt=await post('/receipt',{reference:proof}).catch(()=>null);
+  if(receipt&&receipt.refusal==='not-applied'&&status.textContent.startsWith('Confirmed. Decision reference '+proof))
+    status.textContent=notApplied(receipt.reason)+' Decision reference '+proof;
+};
+// OWNER-SEAT-3: pending decisions, then the people the owner may name (by
+// name search, a page at a time; the last row says when more match).
+const showChoices=async(after)=>{
+  const choices=await post('/choices',{search:(form.elements.peopleSearch?.value||'').trim(),after});
+  status.replaceChildren();
+  if(!choices.length){status.textContent='No decisions available.';return;}
+  for(const choice of choices){
+    if(choice.kind==='more'){
+      const note=document.createElement('p');note.textContent=choice.label;
+      const next=document.createElement('button');next.type='button';next.textContent='Next people';
+      next.addEventListener('click',()=>showChoices(choice.target).catch(()=>{status.textContent='Unable to list more people. Open the page again to retry.';}));
+      status.append(note,next);continue;
+    }
+    const pick=document.createElement('button');pick.type='button';
+    pick.textContent=choice.kind+' · '+choice.label;
+    pick.addEventListener('click',()=>{form.elements.kind.value=choice.kind;
+      form.elements.targets.value=choice.target;form.elements.company.value=choice.company||'';
+      reviewed=undefined;document.querySelector('#terms').replaceChildren();status.replaceChildren();});
+    status.append(pick);
+  }
+};
 form.addEventListener('submit',async event=>{
   event.preventDefault();
   takeFragment();status.replaceChildren();
@@ -96,10 +133,10 @@ form.addEventListener('submit',async event=>{
     }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
-      status.textContent=receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
+      status.textContent=receipt.refusal==='not-applied'?notApplied(receipt.reason):receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
         receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
         receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
-        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Confirmation expired. Review the decision again.':'Awaiting decision processing.';
+        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Not applied, because the confirmation expired before it was processed. Review the decision again.':'Awaiting decision processing.';
       return;
     }
     if(action==='company-roles'){
@@ -118,19 +155,7 @@ form.addEventListener('submit',async event=>{
       }
       return;
     }
-    if(action==='choices'){
-      const choices=await post('/choices',{});
-      if(!choices.length){status.textContent='No decisions available.';return;}
-      for(const choice of choices){
-        const pick=document.createElement('button');pick.type='button';
-        pick.textContent=choice.kind+' · '+choice.label;
-        pick.addEventListener('click',()=>{form.elements.kind.value=choice.kind;
-          form.elements.targets.value=choice.target;form.elements.company.value=choice.company||'';
-          reviewed=undefined;document.querySelector('#terms').replaceChildren();status.replaceChildren();});
-        status.append(pick);
-      }
-      return;
-    }
+    if(action==='choices'){await showChoices('');return;}
     if(action==='review'||action==='decision'){
       const selected=form.elements.kind.selectedOptions[0];
       const choice={kind:fields.kind,outcome:selected?.dataset.outcome,company:fields.company?.trim()||null,
@@ -150,17 +175,36 @@ form.addEventListener('submit',async event=>{
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
+        let own=0;
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
-          preview.append(heading,facts);
+          preview.append(heading);
+          // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
+          if(item.ownApproval){own+=1;
+            const note=document.createElement('p');note.setAttribute('data-own-approval','');
+            const strong=document.createElement('strong');strong.textContent=item.ownApproval.sentence.replace(/name a reviewer[.]$/,'');
+            const link=document.createElement('a');link.href='/staff';link.textContent='name a reviewer';
+            note.append(strong,link,document.createTextNode('.'));
+            // Review L8: naming a reviewer starts with inviting the person.
+            const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
+            help.textContent='Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
+            for(const gone of item.ownApproval.departures||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-departure','');
+              line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
+            if(item.ownApproval.draftedBy==='assistant')note.append(document.createTextNode(' The assistant drafted this change for you; it counts as your own.'));
+            preview.append(note,help);}
+          preview.append(facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
-            if(key!=='diff' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
+            if(key!=='diff' && key!=='ownApproval' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
           }
         }
         reviewed={...choice,reviewed:result.digest};
-        document.querySelector('[value=decision]').disabled=false;
+        const confirmButton=document.querySelector('[value=decision]');
+        // Review L6: a batch with someone else's change as well names both.
+        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?'Approve my own change':'Approve, including my own change';
+        confirmButton.disabled=false;
         return;
       }
       if(!reviewed || JSON.stringify(choice)!==JSON.stringify({kind:reviewed.kind,outcome:reviewed.outcome,company:reviewed.company,targets:reviewed.targets}))
@@ -173,7 +217,11 @@ form.addEventListener('submit',async event=>{
       ? await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)})
       : await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
     const result=await post('/finish',{credential:credential.toJSON()});
-    if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;return;}
+    if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;
+      // OWNER-SEAT-3: the staff worker applies it later; a refusal replaces this line.
+      if(form.elements.reference){form.elements.reference.value=result.proof;
+        for(const wait of [35000,95000])setTimeout(()=>recheck(result.proof),wait);}
+      return;}
     if(result.handoff){location.replace(document.body.dataset.erp+'/auth/callback#'+result.handoff);return;}
     if(result.enrolled){status.textContent='Passkey enrolled. ';const a=document.createElement('a');a.href=document.body.dataset.erp;a.textContent='Sign in to the ERP';status.append(a);return;}
     status.textContent=result.invite?'Hand this one-use enrollment link to the verified person.':action==='link-record'?'Record linked.':action==='unlink-record'?'Record unlinked.':'Account updated.';
@@ -270,6 +318,7 @@ export function identityHandler(
                 ),
             );
             decisionFields =
+              '<label>Search people by name<input name="peopleSearch" maxlength="64"></label>' +
               '<button value="choices" formnovalidate>Find pending decisions</button>' +
               '<label>Decision<select name="kind" required>' +
               options.join('') +
@@ -479,7 +528,11 @@ export function identityHandler(
         json(
           res,
           url.pathname === '/choices'
-            ? await identity.choices(identityCookie)
+            ? await identity.choices(
+                identityCookie,
+                input.search ?? '',
+                input.after ?? '',
+              )
             : await identity.review(input, identityCookie),
         );
         return;
@@ -527,6 +580,26 @@ export function identityHandler(
       res.statusCode = 404;
       res.end();
     } catch (error) {
+      // SOLE-OWNER-APPROVAL-1: a second approver appeared between the review
+      // and the press; say so plainly. Nothing else of a database error shows.
+      if (
+        error instanceof Error &&
+        (error as { code?: unknown }).code === 'P0001' &&
+        error.message === 'decision requires a separate approver' &&
+        (error as { detail?: unknown }).detail ===
+          'another approver can now decide'
+      ) {
+        res.statusCode = 409;
+        // Ruling 3: only people re-enrolling a lost passkey: what to do.
+        const hint = (error as { hint?: unknown }).hint;
+        json(res, {
+          message:
+            typeof hint === 'string' && hint !== ''
+              ? 'Not approved: ' + hint
+              : 'Not approved: someone else can now approve changes, so this change waits for them to approve it on Decisions.',
+        });
+        return;
+      }
       // S2: a Request signature refusal names its cause (C12, C13, C13g).
       if (error instanceof ContactRequestRefused) {
         res.statusCode = 409;

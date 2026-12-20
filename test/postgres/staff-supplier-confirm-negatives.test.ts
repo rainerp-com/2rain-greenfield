@@ -197,14 +197,15 @@ test('the supplier confirmation admits only the author, the exact saved change a
       assert.equal(section(blank.html), undefined, 'a foreign patch filled');
       const base = field(blank.html, 'previewBase');
 
-      // 2. Typing the other author's choices reuses their patch on save,
-      // but the confirmed submit is refused by the ownership check.
-      const foreign = await saveThrough(formFor(base, other));
-      assert.equal(foreign.token.split('.')[0], seeded.other);
-      const foreignForm = formFor(base, other);
-      foreignForm.set('previewReview', foreign.token);
+      // 2. Typing the other author's choices no longer hands this author
+      // their patch (STAFF-DRAFTS-1, review P2): the save is refused as
+      // someone else's change, so there is nothing to submit.
+      const foreignPreview = await visit(builder, formFor(base, other));
+      assert.equal(foreignPreview.status, 200, 'no supplier preview');
+      const foreignSave = formFor(base, other);
+      foreignSave.set('previewSave', field(foreignPreview.html, 'previewSave'));
       assert.equal(
-        (await visit(builder, foreignForm)).status,
+        (await visit(builder, foreignSave)).status,
         403,
         "another author's AI patch was submitted",
       );

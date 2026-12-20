@@ -114,6 +114,14 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 0,
       reason: 'Fulfilment progress is a projection row, not a record.',
     },
+    'packages/postgres-provider/src/composed-application-runtime.ts': {
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review R1): clientRowWriter
+      // names its table from a fixed two-entry map at run time.
+      inserts: 1,
+      records: 0,
+      reason:
+        'A release preparation and its transition receipt are platform rows (platform.release_activation_preparations, platform.transition_preparation_receipts), not records.',
+    },
     'packages/postgres-provider/src/received-quantity-projection.ts': {
       inserts: 1,
       records: 0,

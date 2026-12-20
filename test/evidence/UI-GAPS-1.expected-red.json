@@ -57,6 +57,11 @@
           "file": "test/integration/surface-data-binding.test.ts",
           "name": "UI-GAPS-1: a stock posting refusal from the fixed sentence table on the page",
           "expected": "data-plain-refusal"
+        },
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "UI-GAPS-1: the freeze of an issued value on the page",
+          "expected": "data-plain-refusal"
         }
       ]
     },

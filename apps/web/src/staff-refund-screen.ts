@@ -37,9 +37,16 @@ export type StaffRefundSaveOutcome =
   | 'reused'
   | 'stale'
   | 'refused'
-  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
+  /** Review r2 R4: storage reviews off for this change; shown, not offered. */
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
 
-export type StaffRefundSubmitOutcome = 'submitted' | 'stale' | 'refused';
+/** Review r2 R4: `notSent` carries the refusal's sentence for the page. */
+export type StaffRefundSubmitOutcome =
+  | 'submitted'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'notSent'; readonly message: string };
 
 /** The provider's answer for one signed-in Builder request. */
 export type StaffRefundResult =

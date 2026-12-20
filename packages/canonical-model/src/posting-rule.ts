@@ -18,7 +18,7 @@ import type {
  *    credit multiplicities are equal, or one `balance` leg takes what the
  *    others leave. A rule that cannot be proved balanced is refused.
  * 2. `postingRuleCatalog` (compile): what the posting kernel reads from the
- *    release (`platform.posting_rule_step`, migration 0207), re-derived and
+ *    release (`platform.posting_rule_step`, migration 0210), re-derived and
  *    compared at admission.
  * 3. `planPostingRuleEntry` (the kernel's plan, stated in TypeScript for the
  *    preview and the proofs): on the post step, the legs; on the reverse
@@ -651,7 +651,7 @@ export interface PostingRuleCatalogEntry {
 }
 
 /**
- * The query-catalog member the posting kernel reads (migration 0207): every
+ * The query-catalog member the posting kernel reads (migration 0210): every
  * rule with its compiled steps (from and to states), its state field, its
  * line table and its legs, sides as the journal states them. Admission
  * re-derives it from the definition and refuses a release whose catalog
