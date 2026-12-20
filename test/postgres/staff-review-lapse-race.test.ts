@@ -180,10 +180,17 @@ test('an approval and a lapse in two sessions: never both', async () => {
                     'activation_attempt_id', gen_random_uuid(),
                     'preparation_id', $2::uuid,
                     'target_release_id', p.target_release_id,
-                    'staff_review_target', $2::uuid))).*
+                    'staff_review_target', $2::uuid,
+                    -- BATCH-250C: approved while the review was open, so
+                    -- at the live fence (A's copy names the fence A moved;
+                    -- the worker settles an approval it never runs).
+                    'expected_pointer_id', ptr.pointer_id,
+                    'expected_fence', ptr.fence))).*
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations p
                ON p.preparation_id = $2::uuid
+             JOIN platform.active_release_pointers ptr
+               ON (ptr.tenant_id, ptr.environment_id) = (a.tenant_id, a.environment_id)
             WHERE a.preparation_id = $1::uuid`,
           [approvedFirst.preparation_id, held.preparation_id],
         );
