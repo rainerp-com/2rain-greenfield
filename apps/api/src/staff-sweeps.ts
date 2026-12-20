@@ -68,7 +68,9 @@ export async function openStaffSweepsOrNone(
   workflowWorkerUrl: string | undefined,
   report: (line: string) => void,
   open: typeof openStaffSweeps = openStaffSweeps,
-): Promise<Pick<Awaited<ReturnType<typeof openStaffSweeps>>, 'poll' | 'close'>> {
+): Promise<
+  Pick<Awaited<ReturnType<typeof openStaffSweeps>>, 'poll' | 'close'>
+> {
   try {
     return await open(publishingUrl, workflowWorkerUrl);
   } catch (error) {

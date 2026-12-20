@@ -637,8 +637,28 @@ test(
               archived: false,
               revision: '2',
             });
-            // The clerk, who may edit items, dismisses it from the record page.
+            // BATCH-249B (P2): just touched, the Task may still be running:
+            // the box says so and offers no Dismiss.
             f.erp!.use(1);
+            const runningPage = await call(
+              f,
+              session(memberHandle),
+              itemPath(duplicate),
+            );
+            assert.match(runningPage.html, /is still running/u);
+            assert.doesNotMatch(
+              runningPage.html,
+              new RegExp(`>Dismiss ${label}<`, 'u'),
+              'Dismiss was offered while the Task may still be running',
+            );
+            // Disclosed fixture state: the two-minute window passes on the
+            // database clock the guard reads.
+            await pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes'
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [tenantId, environmentId, duplicate],
+            );
+            // The clerk, who may edit items, dismisses it from the record page.
             const page = await call(
               f,
               session(memberHandle),

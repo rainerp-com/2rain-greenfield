@@ -385,9 +385,8 @@ test('a composition without the worker says that nothing goes live until one run
 // BATCH-249B: a workflow worker login that cannot connect stops the sweeps
 // with one plain line; the activation worker is not stopped.
 test('a sweep login that cannot connect is reported once and the worker runs on without the sweeps', async () => {
-  const { openStaffSweepsOrNone } = await import(
-    '../../apps/api/src/staff-sweeps.js'
-  );
+  const { openStaffSweepsOrNone } =
+    await import('../../apps/api/src/staff-sweeps.js');
   const lines: string[] = [];
   const sweeps = await openStaffSweepsOrNone(
     'postgres://publisher@db/erp',

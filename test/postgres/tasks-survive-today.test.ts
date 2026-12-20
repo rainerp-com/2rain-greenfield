@@ -802,7 +802,11 @@ test(
             const stolen = await post(
               B.baseUrl,
               orderPath(order),
-              { compositionAction: action, taskStage: 'finish', taskToken: token },
+              {
+                compositionAction: action,
+                taskStage: 'finish',
+                taskToken: token,
+              },
               `${manager}; ${cookie}`,
             );
             assert.doesNotMatch(
@@ -1025,6 +1029,289 @@ test(
               sold('1'),
               'the books do not hold exactly one sale',
             );
+          },
+        );
+
+        /** Run `sql` as `principal` on the runtime login, rolled back. */
+        const asPerson = async (
+          principal: string,
+          sql: string,
+          values: unknown[],
+        ) => {
+          const { tenantId, environmentId } = fixture.app.runtime.identity;
+          const client = await fixture.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL ROLE north_star_runtime');
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                      set_config('north_star.principal_id',$3,true)`,
+              [tenantId, environmentId, principal],
+            );
+            return (await client.query<Record<string, unknown>>(sql, values))
+              .rows;
+          } finally {
+            await client.query('ROLLBACK').catch(() => undefined);
+            client.release();
+          }
+        };
+        const journalRow = async (order: string) =>
+          (
+            await fixture.pool.query<{
+              journal_id: string;
+              principal: string;
+              next_run: number;
+              steps: number;
+            }>(
+              `SELECT j.journal_id::text, j.principal_id::text AS principal, j.next_run,
+                      (SELECT count(*)::int FROM platform.task_journal_steps s WHERE s.token_digest = j.token_digest) AS steps
+                 FROM platform.task_journals j WHERE j.record_id = $1`,
+              [order],
+            )
+          ).rows[0];
+        const dismissals = async (order: string) =>
+          (
+            await fixture.pool.query<{
+              by: string;
+              done: string[];
+              never: string[];
+              unknown: string[];
+            }>(
+              `SELECT dismissed_by::text AS by, steps_done AS done, steps_never AS never, steps_unknown AS unknown
+                 FROM platform.task_journal_dismissals WHERE record_id = $1`,
+              [order],
+            )
+          ).rows;
+        const dismissButton = new RegExp(
+          `<button[^>]*>Dismiss ${label}</button>`,
+          'u',
+        );
+
+        await t.test(
+          'h. BATCH-249B (P2): a Dismiss while the Task is running changes nothing, the database refuses it too, and the Task then completes once',
+          async () => {
+            const order = await draft('2');
+            const stock = await onHand();
+            const target = await governedStorageTarget();
+            const shipment = target.entities.find(
+              (value) => value.entityId === `${ns}:entity.shipment`,
+            )!;
+            await fixture.pool.query(`
+              CREATE FUNCTION public.tasks_survive_hold() RETURNS trigger
+              LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+              BEGIN PERFORM pg_advisory_xact_lock_shared(774413); RETURN NEW; END $$;
+              GRANT EXECUTE ON FUNCTION public.tasks_survive_hold() TO PUBLIC;
+              CREATE TRIGGER tasks_survive_hold BEFORE INSERT ON ${fulfillmentTable(shipment)}
+                FOR EACH ROW EXECUTE FUNCTION public.tasks_survive_hold();`);
+            const holder = await fixture.pool.connect();
+            let confirming: Promise<{ status: number; html: string }>;
+            try {
+              await holder.query('SELECT pg_advisory_lock(774413)');
+              // Session 1: the starter confirms; the Task waits at its shipment.
+              const opened = await open(B.baseUrl, order);
+              assert.ok(opened.token);
+              const review = await prepare(B.baseUrl, order, opened.token);
+              confirming = post(B.baseUrl, orderPath(order), {
+                taskToken: opened.token,
+                compositionAction: action,
+                taskStage: 'confirm',
+                preparedId: hidden(review.html, 'preparedId'),
+              });
+              let waiting = 0;
+              for (let i = 0; i < 600 && !waiting; i++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+                waiting = (
+                  await fixture.pool.query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM pg_stat_activity
+                      WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`,
+                  )
+                ).rows[0]!.n;
+              }
+              assert.equal(waiting, 1, 'the Task never reached its shipment');
+              const before = await journalRow(order);
+              assert.ok(before, 'the running Task has no journal');
+              // Session 2: the same person in another tab, and an editor.
+              for (const [who, cookie] of [
+                ['the starter in another tab', undefined],
+                ['an editor', manager],
+              ] as const) {
+                const page = await get(B.baseUrl, orderPath(order), cookie);
+                assert.match(page.html, /is still running/u);
+                assert.doesNotMatch(
+                  page.html,
+                  dismissButton,
+                  `Dismiss was offered to ${who} while the Task was running`,
+                );
+                const pressed = await post(
+                  B.baseUrl,
+                  orderPath(order),
+                  {
+                    compositionAction: action,
+                    taskJournal: before.journal_id,
+                    taskStage: 'dismissConfirm',
+                  },
+                  cookie,
+                );
+                assert.match(
+                  said(pressed.html),
+                  /is still running\. Nothing was dismissed/u,
+                  `a Dismiss by ${who} during the run: ${said(pressed.html)}`,
+                );
+                t.diagnostic(
+                  `${who} presses Dismiss during the run: "${said(pressed.html)}"`,
+                );
+              }
+              // The database is the guard, not the page.
+              await assert.rejects(
+                asPerson(
+                  before.principal,
+                  'SELECT platform.task_journal_dismiss($1::uuid, NULL, true, $2) AS v',
+                  [before.journal_id, 'Direct caller'],
+                ),
+                /taskJournal\.running/u,
+                'the database dismissed a running Task',
+              );
+              assert.deepEqual(
+                await journalRow(order),
+                before,
+                'a Dismiss during the run changed the journal',
+              );
+              assert.deepEqual(await dismissals(order), []);
+            } finally {
+              await holder.query('SELECT pg_advisory_unlock(774413)');
+              holder.release();
+              await fixture.pool.query(
+                `DROP TRIGGER tasks_survive_hold ON ${fulfillmentTable(shipment)};
+                 DROP FUNCTION public.tasks_survive_hold();`,
+              );
+            }
+            const done = await confirming;
+            assert.match(
+              done.html,
+              /Counter sale: take payment: done/u,
+              `the Task did not complete after the refused Dismiss: ${said(done.html)}`,
+            );
+            assert.deepEqual(await books(order), sold('2'));
+            assert.equal(await onHand(), stock - units('2'));
+            assert.equal(await journalRow(order), undefined);
+            assert.deepEqual(await dismissals(order), []);
+          },
+        );
+
+        await t.test(
+          "i. BATCH-249B: a person who may not edit the record cannot dismiss another person's unfinished Task, on the page or in the database; once they may, the cut step is listed done from its receipt",
+          async () => {
+            const order = await draft('1');
+            await killDuring(
+              order,
+              'platform.task_journal_steps',
+              'UPDATE',
+              'NEW.run = 0 AND OLD.committed_at IS NULL',
+            );
+            // Disclosed fixture state: the two-minute window passes on the
+            // database clock the guard reads.
+            await fixture.pool.query(
+              `UPDATE platform.task_journals SET touched_at = touched_at - interval '3 minutes' WHERE record_id = $1`,
+              [order],
+            );
+            const before = await journalRow(order);
+            assert.ok(before);
+            // Disclosed fixture state: the demo roles lose the sales order
+            // edit for this check only.
+            const narrowed = await fixture.pool.query<{ role_id: string }>(
+              `UPDATE platform.current_policy_permission_grants g SET revoked_at = clock_timestamp()
+                 FROM platform.current_policy_roles r
+                WHERE (r.tenant_id, r.environment_id, r.role_id) = (g.tenant_id, g.environment_id, g.role_id)
+                  AND r.role_key LIKE 'local-demo-%' AND g.revoked_at IS NULL AND g.permission_id = $1
+               RETURNING g.role_id::text`,
+              [`${ns}:permission.sales_order_update`],
+            );
+            assert.ok((narrowed.rowCount ?? 0) >= 1);
+            try {
+              const page = await get(B.baseUrl, orderPath(order), manager);
+              assert.match(page.html, /was started by another person/u);
+              assert.doesNotMatch(
+                page.html,
+                dismissButton,
+                'Dismiss was offered to a person who may not edit the record',
+              );
+              const pressed = await post(
+                B.baseUrl,
+                orderPath(order),
+                {
+                  compositionAction: action,
+                  taskJournal: before.journal_id,
+                  taskStage: 'dismissConfirm',
+                },
+                manager,
+              );
+              assert.match(
+                said(pressed.html),
+                /Only the person who started this task, or someone who may edit this record, can dismiss it\./u,
+                said(pressed.html),
+              );
+              t.diagnostic(
+                `a person who may not edit presses Dismiss: "${said(pressed.html)}"`,
+              );
+            } finally {
+              await fixture.pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                  WHERE role_id = ANY($1::uuid[]) AND permission_id = $2`,
+                [
+                  narrowed.rows.map((row) => row.role_id),
+                  `${ns}:permission.sales_order_update`,
+                ],
+              );
+            }
+            // In the database: another person, not said to be an editor.
+            assert.equal(
+              (
+                await asPerson(
+                  '00000000-0000-4000-8000-0000000000aa',
+                  'SELECT platform.task_journal_dismiss($1::uuid, NULL, false, $2) AS v',
+                  [before.journal_id, 'Not an editor'],
+                )
+              )[0]!.v,
+              null,
+              'a person who may not edit dismissed the Task in the database',
+            );
+            assert.deepEqual(
+              await journalRow(order),
+              before,
+              'a person who may not edit dismissed the Task',
+            );
+            assert.deepEqual(await dismissals(order), []);
+            // Now an editor: the step cut before the journal recorded it is
+            // listed done from its receipt; nothing is undone.
+            const page = await get(B.baseUrl, orderPath(order), manager);
+            const review = await post(
+              B.baseUrl,
+              form(page.html, `Dismiss ${label}`).action,
+              {
+                ...form(page.html, `Dismiss ${label}`).fields,
+                taskStage: 'dismiss',
+              },
+              manager,
+            );
+            const confirmed = await post(
+              B.baseUrl,
+              form(review.html, 'Dismiss task').action,
+              {
+                ...form(review.html, 'Dismiss task').fields,
+                taskStage: 'dismissConfirm',
+              },
+              manager,
+            );
+            assert.match(
+              said(confirmed.html),
+              /was dismissed/u,
+              said(confirmed.html),
+            );
+            const audit = await dismissals(order);
+            assert.equal(audit.length, 1);
+            assert.equal(audit[0]!.done.length, 1, JSON.stringify(audit));
+            assert.deepEqual(audit[0]!.unknown, []);
+            assert.equal(await journalRow(order), undefined);
           },
         );
 

@@ -83,12 +83,7 @@ export class TaskJournalRefusal extends Error {
   override readonly name = 'TaskJournalRefusal';
   constructor(
     readonly reason:
-      | 'tooLarge'
-      | 'limit'
-      | 'started'
-      | 'running'
-      | 'refused'
-      | 'unavailable',
+      'tooLarge' | 'limit' | 'started' | 'running' | 'refused' | 'unavailable',
   ) {
     super(`task journal ${reason}`);
   }
@@ -106,8 +101,8 @@ function refusal(error: unknown): TaskJournalRefusal {
           : message === 'taskJournal.running'
             ? 'running'
             : message === 'taskJournal.refused'
-            ? 'refused'
-            : 'unavailable',
+              ? 'refused'
+              : 'unavailable',
   );
 }
 
