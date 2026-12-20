@@ -189,6 +189,8 @@ interface ScreenPatch extends PatchSummary {
   readonly state: 'live' | 'approved' | 'drafted' | 'stale';
   /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
   readonly reuse?: readonly ReuseReport[];
+  /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
+  readonly ownApproval?: true;
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -1682,7 +1684,11 @@ async function overview(
                   .map((r) => `<li>${escapeHtml(r.heading)}</li>`)
                   .join('')}</ul>`
               : ''),
-          stateLabel(patch.state),
+          // SOLE-OWNER-APPROVAL-1 (ruling 5): said in the history to everyone.
+          stateLabel(patch.state) +
+            (patch.ownApproval
+              ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
+              : ''),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action,
         ],

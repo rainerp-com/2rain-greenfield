@@ -351,6 +351,11 @@ export type SurfaceDataRenderState =
             /** Review M2: an open request carries a Withdraw button. */
             readonly patchId?: string;
           };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -2588,8 +2593,27 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
       // a link to the owner's go-live setting.
       const stopped = activationGiveUps.filter(
-        (entry) => !entry.waiting && !entry.staging && !entry.request,
+        (entry) =>
+          !entry.waiting &&
+          !entry.staging &&
+          !entry.request &&
+          !entry.ownApproval,
       );
+      // SOLE-OWNER-APPROVAL-1 (ruling 5): changes nobody else checked, for
+      // everybody who may open this screen.
+      const ownApproved = activationGiveUps.filter(
+        (entry) => entry.ownApproval,
+      );
+      const selfApproved = ownApproved.length
+        ? '<section class="panel" role="status" data-own-approvals><h2>Changes approved by their own author</h2><ul>' +
+          ownApproved
+            .map(
+              (entry) =>
+                `<li data-own-approval><strong>${escapeHtml(entry.ownApproval!.label)}</strong>: ${escapeHtml(entry.reason)}</li>`,
+            )
+            .join('') +
+          '</ul></section>'
+        : '';
       // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): the author's
       // own review requests: sent, being prepared, ready for a reviewer,
       // refused and why, or lapsed, with how to send one again.
@@ -2655,7 +2679,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
-      const notices = givenUp + stillWaiting + notReady + requests + settings;
+      const notices =
+        givenUp + stillWaiting + notReady + requests + selfApproved + settings;
       // Review r2 R4: a refused "Send for review" says why, on this page.
       if (reviewRefusal !== undefined)
         return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review</h2><p>${escapeHtml(reviewRefusal)}</p><p>Nothing was sent; the saved draft is kept.</p></section>`;
