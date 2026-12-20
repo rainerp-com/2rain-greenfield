@@ -78,7 +78,7 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
         'queries',
         'permissions',
       ].map(count),
-      [71, 431, 218, 384, 323, 429],
+      [71, 433, 218, 384, 323, 429],
     );
   });
 

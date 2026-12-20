@@ -842,7 +842,16 @@ export function customerDecisionStaffOnly(
     if (
       named(host, ['reopenMoves']) ||
       named(host.hold, ['placeMoves', 'releaseMoves', 'approvedMoves']) ||
-      named(host.takeIn, ['leaveMoves'])
+      // HOLD-WRITERS-1 fix (review B1): a slip is readied only in a take
+      // step and every staff move out of one refuses while it waits, so a
+      // leave move counts only when it starts in a take step. A record that
+      // stands outside the take steps with a slip waiting (take steps that
+      // changed under it) is refused by the door itself (migration 0203,
+      // platform.contact_decision_slip_waits).
+      (named(host.takeIn, ['leaveMoves']) &&
+        record(host.takeIn) &&
+        Array.isArray(host.takeIn.states) &&
+        host.takeIn.states.includes(fromStateOf(value, operationId)))
     )
       return 'stock';
   }
@@ -868,6 +877,22 @@ export function customerDecisionStaffOnly(
   )
     return 'calculation';
   return null;
+}
+
+/** The state a move of the package starts in, or undefined. */
+function fromStateOf(value: unknown, operationId: string): string | undefined {
+  const operation = rows(value, 'operations').find(
+    (o) => o.operationId === operationId,
+  );
+  const effect = record(operation?.effect) ? operation.effect : {};
+  const transitionId = target(effect.transition);
+  for (const machine of rows(value, 'stateMachines')) {
+    const found = rows(machine, 'transitions').find(
+      (t) => t.transitionId === transitionId,
+    );
+    if (found) return target(found.fromState);
+  }
+  return undefined;
 }
 
 export function hasLineStockTakeIn(value: unknown): boolean {
