@@ -335,9 +335,42 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         clock.mark('invoice, payment and application');
 
         // BATCH-250B: the owner reads the stock and the books on the
-        // product's own pages, by clicking (LEARN: printed first).
+        // product's own pages, by clicking: 4 on hand, and a balanced trial
+        // balance with revenue, cost of sales, the receipt not yet deposited,
+        // CAD 10 of stock and, left over (review R2), CAD 25 received from the
+        // supplier and not billed. (Inventory value shows the 4 but no cost
+        // for stock received on an owner-built record type: listed gap.)
         const onScreen = await booksOnScreen(o, 'Seal kit');
         t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
+        assert.equal(onScreen.stock?.['On hand'], '4', 'Stock by item');
+        assert.equal(onScreen.value?.['On hand'], '4', 'Inventory value');
+        assert.deepEqual(
+          onScreen.trial.map((table) => [table.caption, table.rows]),
+          [
+            [
+              'Account balances',
+              [
+                ['CAD', '1050', 'Undeposited funds', 'asset', '33.06', '0.00'],
+                ['CAD', '1200', 'Inventory', 'asset', '10.00', '0.00'],
+                [
+                  'CAD',
+                  '2400',
+                  'Accrued liabilities',
+                  'liability',
+                  '0.00',
+                  '25.00',
+                ],
+                ['CAD', '4000', 'Revenue', 'income', '0.00', '33.06'],
+                ['CAD', '5000', 'Cost of sales', 'expense', '15.00', '0.00'],
+              ],
+            ],
+            [
+              'Whole trial balance',
+              [['CAD', '58.06', '58.06', '0.00', 'Balanced']],
+            ],
+          ],
+          'the trial balance on the company page',
+        );
         clock.mark('books and stock on screen');
 
         // Stock, ledger and documents, with the exact amounts.
@@ -359,7 +392,7 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
             revenue: '-3306',
             undeposited_funds: '3306',
           },
-          'the sale did not book revenue, cost of sales, receivable, cash and stock',
+          'the sale did not book revenue, cost of sales, receivable, cash and stock; CAD 25 received and not billed',
         );
         assert.deepEqual(
           [

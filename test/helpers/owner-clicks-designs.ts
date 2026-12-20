@@ -68,9 +68,7 @@ export const designTitlePattern = (name: string) =>
  * is searched by the same words.
  */
 async function saveAndSend(o: OwnerClicks, name: string, title: string) {
-  // LEARN-TITLES (temporary): an empty title takes the one shown.
-  if (title !== '')
-    assert.match(title, designTitlePattern(name), 'a malformed expected title');
+  assert.match(title, designTitlePattern(name), 'a malformed expected title');
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
@@ -86,17 +84,8 @@ async function saveAndSend(o: OwnerClicks, name: string, title: string) {
   );
   let line: string | undefined;
   for (const deadline = Date.now() + 90_000; ;) {
-    if (title === '') {
-      const learned = (await o.requestTitles()).find((one) =>
-        designTitlePattern(name).test(one),
-      );
-      if (learned) {
-        title = learned;
-        console.log('LEARNED TITLE ' + name + ' => ' + title);
-      }
-    }
-    line = title === '' ? undefined : await o.requestLine(title);
-    if (!line && title !== '') {
+    line = await o.requestLine(title);
+    if (!line) {
       const shown = (await o.requestTitles()).filter((one) =>
         designTitlePattern(name).test(one),
       );

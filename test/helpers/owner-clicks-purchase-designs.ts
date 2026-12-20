@@ -4,7 +4,8 @@ import type { ClickedRecordDesign } from './owner-clicks-designs.js';
  * OWNER-JOURNEYS-5. The purchase's four designs as the owner clicks them on
  * Customize: every value is a word the owner types or an option they pick by
  * its visible text (its request line and Decisions row are named by
- * `designTitle(name)`);
+ * `title`: every record type it creates and how many other changes it
+ * carries, as the page shows it);
  * `entry` is the sidebar entry that appears once it is live.
  */
 const DECIMAL = 'Decimal (up to 20 whole digits and 9 decimal places)';
@@ -114,7 +115,8 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
     kind: 'record',
     entry: 'Dispatch orders',
     name: 'Dispatch orders',
-    title: '',
+    title:
+      'Dispatch orders and Customer bill: new record types and 13 more changes',
     header: { type: 'Party', name: 'Customer' },
     lines: 'Entries',
     value: 'Requested',
@@ -135,7 +137,8 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
     button: 'Preview receipt',
     nameLabel: 'Receipt record name',
     name: 'Customer receipt',
-    title: '',
+    title:
+      'Customer receipt and Payment allocation: new record types and 7 more changes',
     targetLabel: 'Invoice type',
     target: 'Customer bill · Party',
     prefixLabel: 'Receipt number prefix',
