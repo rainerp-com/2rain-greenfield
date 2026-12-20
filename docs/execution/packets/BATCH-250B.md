@@ -33,7 +33,7 @@ TBD
 
 - "Inventory value" shows the quantity but no cost for stock received on an owner-built record type (Known value 0.00, the units "unvalued"); the stock value is checked in the database only.
 - `staff_review_choices` keeps a share lock on the release pointer across its own terms reads (pre-existing, 0208); a migration would read each in a rolled-back block.
-- F4's cause; the hidden-tab pause has no test.
+- The list's pause while the tab is hidden has no test.
 
 ## Test it yourself
 
@@ -43,4 +43,10 @@ TBD
 
 ## Decisions
 
-TBD
+- F4: the fallback is for showing Customize only; every write keeps the authoring read, so a save on a moving base is refused as before.
+- R9 without a migration: the title reads leave the listing transaction; the listing's own lock is a listed gap.
+- A line ready on Decisions is watched every 15 s; the driver allows only that list's own background fetch (GET, text/html) to be cut by a navigation (recorded, compared with the ERP log).
+- The own-approval Live line keeps SOLE-OWNER-APPROVAL-1's sentence ("Approved by you, its author: ... nobody else checked it."); found by running staff-sole-owner-approval, which OWNER-JOURNEYS-5 had not run.
+- R5: only Save draft gets 60 s; the worker's preparation wait is named `PREPARE_WAIT` 180 s (OJ-5 had 90 s; one sale run exceeded it).
+- R10 renamed, not retired. Inventory value's cost is not asserted (gap). Merged BATCH-249 twice; its posting-rule type fix equals mine.
+- Edits outside the topic, minimal: `app-server.ts` (the catch), `staff-identity.ts` (Decisions titles), `customization-service.ts` (one sentence), `staff-field-preview.ts` (page definition read).
