@@ -1,7 +1,8 @@
 # TASKS-SURVIVE-1 — a confirmed Task cut by a restart is finished from its record page, each write once; an expired review says so and keeps what was typed
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full · Critical: `db/migrations/0204_task_journal.sql` (new; provisional number), RLS/grant SQL · No STOP · Base `a09b572f1` + `origin/claude/batch-246b` @ `8e8f0bb07`
+CI tier: pending full
+Critical: `db/migrations/0204_task_journal.sql` (new; provisional number), RLS/grant SQL · No STOP · Base `a09b572f1` + `origin/claude/batch-246b` @ `8e8f0bb07`
 
 **Today (evidence).** Confirmation key per process (`semantic-operation-gateway.ts:846`); Task sessions in a process Map (`surface-composition.ts` `sessions`); design proof `tasks-survive-today.test.ts` case c: a counter sale killed between writes stays half done and cannot be finished. **Missing:** any durable Task state; honest wording. **Built (smallest generic slice):** S0 honest refusal; S1 a Task journal for every composition Task (any owner-built record's Tasks, AI-drafted or visual), written from Confirm on. **Left (listed follow-ups):** S2a/S2b grant rows (lane TASKS-SURVIVE-2), S3 typed values before Confirm, S4, S5; Dismiss of a stuck journal; staff-session proof; payment lost-reply run.
 
@@ -36,7 +37,11 @@ CI tier: pending full · Critical: `db/migrations/0204_task_journal.sql` (new; p
 - Not controllable in the sandbox: the staff-session compare (ruling iii) — the demo identity has no session.
 
 ## Gates
-@@GATES@@
+- Sandbox PostgreSQL 16 (fake docker), Node 22.23.5: `tasks-survive-today.test.ts` 9/9 subtests (10 tests) green at `03f3afd7d`, about 7 min; 11 kill points each "finished, one sale".
+- Controls: 6/6 TASKS-SURVIVE-1 entries and the design entry ran red with their exact kill sets (`expected-red.mjs run`, two worktrees on local commits differing only in the manifest split; production text identical to head).
+- typecheck green; eslint and prettier green on every touched file; `regen-shared --check` current; `check:schema` PASS (snapshot regenerated under C collation: additions only).
+- Unit/architecture files touching the changed modules: 467/468; the one red (`repository-hygiene` matrix lock) needs `docker ps`, which the sandbox's fake docker lacks.
+- CI shard: the file's tag puts it in `postgres-sales` (ci.yml job, 30-minute timeout); that job's new total is not measured. No workflow dispatched.
 
 ## Test it yourself
 1. Install PostgreSQL as in the lane brief; `mkdir -p /tmp/fakebin && ln -sf $PWD/scripts/dev/fake-docker.sh /tmp/fakebin/docker`.
@@ -48,5 +53,5 @@ CI tier: pending full · Critical: `db/migrations/0204_task_journal.sql` (new; p
 - Not verified: staff (passkey) processes; the payment-apply lost-reply case (ruling 16, read only); a mixed-version fleet; Dismiss of a journal whose Finish is refused for good (it stays on the record page); Node 22.23.5 ran, not the 22.22.2 pin.
 
 ```record-claim
-@@CLAIM@@
+{"schemaVersion":"northstar.record-claim/v1","packet":"TASKS-SURVIVE-1","base":"8e8f0bb07022d03241095d56b0afeed47feb390b","head":"2dedeeee64e1fb036d12825e58f130434de7dcbf","changedPaths":["apps/api/src/composition-root.ts","apps/web/src/app-server.ts","apps/web/src/message-catalog.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-runtime.ts","apps/web/test/surface-runtime-contract.test.ts","db/migrations/0204_task_journal.sql","db/schema.snapshot.json","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/request-context.ts","packages/postgres-provider/src/task-journal.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/TASKS-SURVIVE-1.expected-red.json","test/evidence/TASKS-SURVIVE-DESIGN-1.expected-red.json","test/helpers/erp-process.ts","test/helpers/order-entry-fixture.ts","test/postgres/tasks-survive-today.test.ts","test/unit/learn-tour.test.ts"],"symbols":[{"path":"apps/web/src/surface-runtime.ts","name":"renderReviewExpired"},{"path":"apps/web/src/surface-composition.ts","name":"resumeTask"},{"path":"apps/web/src/surface-composition.ts","name":"renderTaskJournals"},{"path":"apps/web/src/surface-composition.ts","name":"withTaskCookieToken"},{"path":"apps/web/src/surface-composition.ts","name":"taskCookieName"},{"path":"packages/postgres-provider/src/task-journal.ts","name":"createTaskJournal"},{"path":"packages/postgres-provider/src/request-context.ts","name":"staffSessionHandleParameter"}]}
 ```
