@@ -572,7 +572,7 @@ async function proof(
   const reversedDeposit = await deposit([cancelledPost!.number], '200.00');
   assert.match(
     reversedDeposit,
-    /notUndepositedReceipt|receipt/iu,
+    /bank\.notUndepositedReceipt/u,
     `a reversed cash sale was deposited (H2 scenario B): ${reversedDeposit}`,
   );
 
