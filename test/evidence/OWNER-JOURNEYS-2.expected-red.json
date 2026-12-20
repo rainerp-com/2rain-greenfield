@@ -60,8 +60,8 @@
       "name": "purchase-author-reviews-own-design",
       "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "claim": "In the purchase journey the reviewer is never the author: the owner, an eligible approver since install, cannot open a review of their own design.",
-      "original": "IF item->>'maker'=p::text OR EXISTS",
-      "replacement": "IF false AND EXISTS",
+      "original": "      IF granted IS NOT NULL THEN\n",
+      "replacement": "      IF true THEN\n",
       "test": {
         "files": ["test/postgres/from-blank-purchase.test.ts"],
         "namePattern": "from a blank company"
