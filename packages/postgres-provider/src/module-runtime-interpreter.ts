@@ -480,6 +480,7 @@ interface RawRecord {
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
+type StorageRelation = StorageTargetPayloadV1['relations'][number];
 
 export interface StorageLegalEntityReadScopeRequirement {
   readonly column: string;
@@ -4063,14 +4064,26 @@ type DatedBinding = CompiledResolvedValue & {
   selectionPolicy: NonNullable<CompiledResolvedValue['selectionPolicy']>;
 };
 
-function datedBindings(catalog: unknown): DatedBinding[] {
-  return parsePinnedOperationCatalog(catalog).flatMap((op) =>
-    op.effect.kind === 'createRecordEffect' && 'inputContract' in op
-      ? (op.inputContract?.resolvedValues ?? []).filter(
-          (rule): rule is DatedBinding => !!rule.selectionPolicy,
-        )
-      : [],
+// PUBLISH-SPEED-1: a frozen parsed catalog (`parsePinnedOperationCatalog`
+// reuses one per release payload) has one answer; every write used to rescan
+// the whole catalog, which grows with the record types.
+const datedBindingsByCatalog = new WeakMap<object, readonly DatedBinding[]>();
+export function datedBindings(catalog: unknown): readonly DatedBinding[] {
+  const operations = parsePinnedOperationCatalog(catalog);
+  const known = datedBindingsByCatalog.get(operations);
+  if (known) return known;
+  const bindings = Object.freeze(
+    operations.flatMap((op) =>
+      op.effect.kind === 'createRecordEffect' && 'inputContract' in op
+        ? (op.inputContract?.resolvedValues ?? []).filter(
+            (rule): rule is DatedBinding => !!rule.selectionPolicy,
+          )
+        : [],
+    ),
   );
+  if (Object.isFrozen(operations))
+    datedBindingsByCatalog.set(operations, bindings);
+  return bindings;
 }
 
 const resolvedTable = (e: StorageEntity) =>
@@ -9426,28 +9439,69 @@ async function assertNoActiveDependents(
   entity: StorageEntity,
   recordId: string,
 ): Promise<void> {
-  for (const relation of storage.relations.filter(
+  const restricting = storage.relations.filter(
     (entry) =>
       entry.targetEntityId === entity.entityId &&
       entry.archiveBehavior === 'restrict',
-  )) {
-    const source = requiredEntity(storage, relation.sourceEntityId);
-    const result = await client.query(
-      `SELECT 1
+  );
+  // PUBLISH-SPEED-1: every restricting relation is asked in ONE statement (one
+  // EXISTS per relation, in declaration order) instead of one round trip per
+  // relation; the first relation with a live dependent is refused by name, as
+  // before. The checks stop at a relation whose source entity is missing, and
+  // that error is raised after the relations before it were asked, as before.
+  // A relation column that is not a uuid keeps the one-query-per-relation path.
+  const checks: { relation: StorageRelation; source: StorageEntity }[] = [];
+  let missing: unknown;
+  for (const relation of restricting) {
+    try {
+      checks.push({
+        relation,
+        source: requiredEntity(storage, relation.sourceEntityId),
+      });
+    } catch (error) {
+      missing = error;
+      break;
+    }
+  }
+  const dependentSql = ({ relation, source }: (typeof checks)[number]) =>
+    `SELECT 1
          FROM north_star_module.${quoted(source.physicalTableName)}
         WHERE ${quoted(relation.relationColumn.physicalName)} = $1
           AND ${quoted(source.archive.archivedAtColumn)} IS NULL
-        LIMIT 1`,
+        LIMIT 1`;
+  const restricted = (relation: StorageRelation) =>
+    failure(
+      'MODULE_ARCHIVE_RESTRICTED',
+      'record has active dependent records',
+      relation.relationId,
+    );
+  if (
+    checks.length > 1 &&
+    checks.every(
+      ({ relation }) => relation.relationColumn.postgresqlType === 'uuid',
+    )
+  ) {
+    const result = await client.query<{ active: boolean[] }>(
+      `SELECT ARRAY[${checks
+        .map((check) => `EXISTS (${dependentSql(check)})`)
+        .join(',\n')}]::boolean[] AS active`,
       [recordId],
     );
-    if (result.rowCount === 1) {
+    const active = result.rows[0]?.active;
+    if (!Array.isArray(active) || active.length !== checks.length)
       throw failure(
         'MODULE_ARCHIVE_RESTRICTED',
-        'record has active dependent records',
-        relation.relationId,
+        'the dependent-record check did not answer for every relation',
       );
+    const first = active.findIndex((value) => value !== false);
+    if (first !== -1) throw restricted(checks[first]!.relation);
+  } else {
+    for (const check of checks) {
+      const result = await client.query(dependentSql(check), [recordId]);
+      if (result.rowCount === 1) throw restricted(check.relation);
     }
   }
+  if (missing !== undefined) throw missing;
 }
 
 async function assertRestorableRelations(
@@ -16355,8 +16409,13 @@ export async function withModuleRuntimeRole<T>(
       'module role assumption requires the trusted runtime login',
     );
   }
-  await client.query('SET LOCAL ROLE north_star_module_runtime');
-  const assumed = await roleFacts(client);
+  // PUBLISH-SPEED-1: the switch and the read of its result go in one round
+  // trip (one simple query, two statements, run in order); the read still
+  // follows the switch and is checked before any DML runs.
+  const assumed = await roleFacts(
+    client,
+    'SET LOCAL ROLE north_star_module_runtime',
+  );
   if (
     assumed.currentRole !== 'north_star_module_runtime' ||
     assumed.sessionRole !== 'north_star_runtime' ||
@@ -16369,8 +16428,7 @@ export async function withModuleRuntimeRole<T>(
     );
   }
   const result = await run();
-  await client.query('RESET ROLE');
-  const reset = await roleFacts(client);
+  const reset = await roleFacts(client, 'RESET ROLE');
   if (
     reset.currentRole !== 'north_star_runtime' ||
     reset.sessionRole !== 'north_star_runtime'
@@ -16383,26 +16441,40 @@ export async function withModuleRuntimeRole<T>(
   return result;
 }
 
-async function roleFacts(client: PoolClient): Promise<{
+const ROLE_FACTS_SQL = `SELECT current_user AS current_role,
+            session_user AS session_role,
+            role.rolsuper AS superuser,
+            role.rolbypassrls AS bypass_rls
+       FROM pg_catalog.pg_roles AS role
+      WHERE role.rolname = current_user`;
+
+interface RoleFactsRow {
+  bypass_rls: boolean;
+  current_role: string;
+  session_role: string;
+  superuser: boolean;
+}
+
+/**
+ * The connection's role facts. With `before`, that role statement and the read
+ * are sent as ONE simple query (`before; SELECT ...`), so PostgreSQL runs the
+ * read after the statement in the same transaction; a failing statement fails
+ * the call and the read does not run. The read is the result checked.
+ */
+async function roleFacts(
+  client: PoolClient,
+  before?: 'SET LOCAL ROLE north_star_module_runtime' | 'RESET ROLE',
+): Promise<{
   bypassRls: boolean;
   currentRole: string;
   sessionRole: string;
   superuser: boolean;
 }> {
-  const result = await client.query<{
-    bypass_rls: boolean;
-    current_role: string;
-    session_role: string;
-    superuser: boolean;
-  }>(
-    `SELECT current_user AS current_role,
-            session_user AS session_role,
-            role.rolsuper AS superuser,
-            role.rolbypassrls AS bypass_rls
-       FROM pg_catalog.pg_roles AS role
-      WHERE role.rolname = current_user`,
-  );
-  const row = result.rows[0];
+  const row = before
+    ? roleFactsRowAfter(
+        (await client.query(`${before}; ${ROLE_FACTS_SQL}`)) as unknown,
+      )
+    : (await client.query<RoleFactsRow>(ROLE_FACTS_SQL)).rows[0];
   if (!row) throw failure('MODULE_ROLE_MISSING', 'database role is missing');
   return {
     bypassRls: row.bypass_rls,
@@ -16410,6 +16482,16 @@ async function roleFacts(client: PoolClient): Promise<{
     sessionRole: row.session_role,
     superuser: row.superuser,
   };
+}
+
+/** The read's row from a two-statement simple query: exactly two results, the second one the read. */
+function roleFactsRowAfter(results: unknown): RoleFactsRow | undefined {
+  if (!Array.isArray(results) || results.length !== 2)
+    throw failure(
+      'MODULE_ROLE_MISSING',
+      'the role switch and its role read did not both answer',
+    );
+  return (results[1] as { rows: RoleFactsRow[] }).rows[0];
 }
 
 /**

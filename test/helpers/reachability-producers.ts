@@ -243,6 +243,7 @@ export const reachabilityProducers = [
     'test/unit/approval-composes.test.ts',
     'test/unit/line-stock-hold.test.ts',
     'test/unit/move-kind.test.ts',
+    'test/unit/publish-speed-memos.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
