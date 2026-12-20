@@ -454,4 +454,6 @@ export async function issueInvoiceOnPages(
 
 /** A header without the fields an Edit of the date may move. */
 const withoutRevision = (rows: Record<string, unknown>[]) =>
-  rows.map(({ revision: _revision, ...rest }) => rest);
+  rows.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'revision')),
+  );
