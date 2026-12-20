@@ -20,13 +20,13 @@ Branch `packet/FIELD-ID-CHOICE-1` from `origin/packet/BATCH-249` `12dfe062d`, fa
 6. Deterministic: the key is in the stored bytes; a replayed draft returns the same patch (`reused`), the worker's reproduction goes live under it, an upgrade over another base derives the same ID.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-- typecheck (tsc, 5120 MB): one error, `test/postgres/posting-rule-customize-form.test.ts:222`, also on the base (not touched here). eslint and prettier clean on touched files; `git diff --check` clean.
-- PostgreSQL, each file run whole: `staff-same-label-other-type` STAFF_COUNT; `field-id-choice-shared` 2/2; RERUNS.
-- Unit: `label-key` 12/12; UNIT_SUITE. `test:compiler` 235/236 pass, 1 skipped. ARCH_INTEG.
-- `regen-shared --check`, `pack-postgres-shards --check`, `expected-red validate`: SHARED_CHECKS.
+- typecheck (tsc, 5120 MB) exit 0 after merging BATCH-249 `0a7f0c325` (its own tsc fix). eslint and prettier clean on touched files; `git diff --check origin/main HEAD` clean.
+- PostgreSQL, each file run whole: `staff-same-label-other-type` 1/1 (312 s); `field-id-choice-shared` 2/2; `staff-revise-after-lapse` 1/1 and `module-storage-revise-after-refusal` 8/8 (they meet the draft path or the old refusal; `git grep` of `INERT_STORAGE_CONFLICT`/`another label` finds only materializer-level files, unchanged). No sentence, code or count changed; one sentence added (2..99 exhausted). No migration, so no schema snapshot.
+- `test:unit` 3281/3281 (5 + 2797 + 479). `test:compiler` 235 pass, 1 skipped (Node 22.22.2; on 22.23.5 the pin test reds). `test:integration` 465 pass, 2 skipped. `test:architecture` 393/399: the 6 reds are the docker/lease matrix tests, the same 6 red on the base `52a18c5ea` (sandbox).
+- `regen-shared --check` current; `pack-postgres-shards --check` packed (it moved three STORAGE-RETIRE-2 tags the base left unpacked; the base's own `--check` fails the same way); `expected-red validate` OK (4690 entries, 417 manifests).
 
 ## Controls (expected-red, `test/evidence/FIELD-ID-CHOICE-1.expected-red.json`)
-CONTROLS
+All 8 reproduced red and restored (`expected-red run`, 8/8): `same-shape-keeps-identity`, `never-choose-existing-column`, `never-choose-existing-table`, `live-column-never-rekeyed`, `field-key-is-the-identity` (a stored key ignored on replay), `record-type-key-is-the-identity`, `live-label-still-refused`, `catalog-read-decides-across-companies` (PostgreSQL: both cases red).
 
 ## Decisions (one line each)
 - Merged BATCH-250C's SR2 merge commit instead of re-merging STORAGE-RETIRE-2 (same resolution, no duplicate conflicts).
@@ -39,3 +39,9 @@ Full CI. A decimal and a new record type through the staff screens (not reviewab
 
 ## Test it yourself
 `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-same-label-other-type.test.ts` (about 4 min): "Amount" as text on Item lapses; "Amount" as a number is saved as `amount_2`, goes live; "Count" withdrawn then a number goes live and holds 1250; a choice keeps its identity. `test/postgres/field-id-choice-shared.test.ts` (about 30 s): two companies, and a record type.
+
+`scripts/check-records.sh` cannot run in this sandbox (shallow clone: a recorded base's parent is missing). Record-claim base: BATCH-250C's SR2 merge `52a18c5ea`; head: the last commit before merging BATCH-249 again.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"FIELD-ID-CHOICE-1","base":"52a18c5ea4e0ac8d99de183962d1e5c56314f658","head":"b1077cd5e256c1126165a51e15f630f727969a40","changedPaths":[".github/workflows/ci.yml","docs/execution/packets/FIELD-ID-CHOICE-1.md","package.json","packages/canonical-model/src/record-members.ts","packages/customization/src/apply/field.ts","packages/customization/src/apply/link.ts","packages/customization/src/apply/record-type.ts","packages/customization/src/apply/shared.ts","packages/customization/src/index.ts","packages/customization/src/label-key.ts","packages/postgres-provider/src/customization-service.ts","packages/postgres-provider/src/label-key-choice.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/evidence/FIELD-ID-CHOICE-1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/field-id-choice-shared.test.ts","test/postgres/module-storage-revise-after-refusal.test.ts","test/postgres/staff-review-lapse-race.test.ts","test/postgres/staff-revise-after-lapse.test.ts","test/postgres/staff-same-label-other-type.test.ts","test/unit/label-key.test.ts"],"symbols":["chooseLabelKeys","labelKeyTables","addedFieldId","chooseLabelKeysFromCatalog","labelKeyProblem","labelKeyFor"]}
+```
