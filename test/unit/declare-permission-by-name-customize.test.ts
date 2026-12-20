@@ -607,3 +607,57 @@ test('review F1: a role recorded with add but no view replays on every later dra
     'a role drafted now with add but no view was not asked for the view',
   );
 });
+
+// BATCH-250A fix (ruling): the owner is told, on the roles page, about every
+// existing role that may add or change an owner-built record but not view it;
+// the role is not widened.
+test('review F1 ruling: the roles page names an existing role that may add a record but not view it', async () => {
+  const CREATE = 'northstar.app:permission.custom_example_create';
+  const authored = applied([
+    recordType,
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'time-clerk',
+        label: 'Time clerk',
+        applicationPermissions: [CREATE],
+      },
+    },
+  ]);
+  const unread = customization.rolesMissingRead(authored);
+  assert.deepEqual(
+    unread.map((entry) => [entry.roleLabel, entry.readId]),
+    [['Time clerk', READ]],
+    'an existing role that may add but not view is not named',
+  );
+  assert.deepEqual(
+    (authored.staffRoles as Json[]).find((r) => r.roleKey === 'time-clerk')
+      ?.applicationPermissions,
+    [CREATE],
+    'the role was widened',
+  );
+  const { unreadRoles } = await import(
+    '../../apps/web/src/component-registry.js'
+  );
+  const line = unreadRoles({ choices: [], unread });
+  assert.match(
+    line,
+    /The role <strong>Time clerk<\/strong> may “[^”]+” but cannot view that record, so its holders are refused that change: add “[^”]+” <code>northstar\.app:permission\.custom_example_read<\/code> to it\./u,
+  );
+  assert.equal(
+    customization.rolesMissingRead(
+      applied([
+        recordType,
+        {
+          kind: 'saveStaffRole',
+          role: {
+            roleKey: 'time-clerk',
+            label: 'Time clerk',
+            applicationPermissions: [CREATE, READ],
+          },
+        },
+      ]),
+    ).length,
+    0,
+  );
+});

@@ -119,6 +119,36 @@ export function draftedRoleMissingRead(
   return null;
 }
 
+/**
+ * BATCH-250A fix (ruling): the owner is told about existing roles that may
+ * add or change an owner-built record but not view it (each such use is
+ * refused by the operation gateway's read-back check). Nothing is widened:
+ * one line per role on the roles page names the role and the missing view.
+ */
+export function rolesMissingRead(definition: Readonly<Json>): {
+  readonly roleLabel: string;
+  readonly writeLabel: string;
+  readonly readLabel: string;
+  readonly readId: string;
+}[] {
+  const found = [];
+  for (const role of list(definition as Json, 'staffRoles')) {
+    if (!Array.isArray(role.applicationPermissions)) continue;
+    const unread = missingReadBack(
+      definition,
+      role.applicationPermissions as string[],
+    );
+    if (unread)
+      found.push({
+        roleLabel: String(role.label),
+        writeLabel: String(unread.write.label),
+        readLabel: String(unread.read.label),
+        readId: String(unread.read.permissionId),
+      });
+  }
+  return found;
+}
+
 export function saveStaffRole(
   authored: Json,
   patch: SaveStaffRole,

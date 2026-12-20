@@ -2150,6 +2150,17 @@ function renderRefundSlot(
 // ROLE-PUBLISH-SIGNED-1: a company staff role from permissions the release
 // declares and the author holds. Preview, save and review repeat every check
 // on the server; nobody holds the role until an owner assigns it.
+// BATCH-250A fix (ruling): one plain line per existing role that may add or
+// change a record but not view it; nothing is widened for it.
+export function unreadRoles(role: StaffRoleScreen): string {
+  return (role.unread ?? [])
+    .map(
+      (entry) =>
+        `<p role="note" data-role-missing-view>The role <strong>${escapeHtml(entry.roleLabel)}</strong> may “${escapeHtml(entry.writeLabel)}” but cannot view that record, so its holders are refused that change: add “${escapeHtml(entry.readLabel)}” <code>${escapeHtml(entry.readId)}</code> to it.</p>`,
+    )
+    .join('');
+}
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -2165,6 +2176,7 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       .join('') +
     '</fieldset>' +
     '<p>Use the name of an existing role to change its permissions.</p>' +
+    unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
   );
 }

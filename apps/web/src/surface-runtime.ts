@@ -2543,6 +2543,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 invalid: shown.status === 'invalid',
                 role: {
                   choices: shown.choices,
+                  ...(shown.unread?.length && { unread: shown.unread }),
                   request: roleRequest,
                   ...(shown.status === 'preview' && { terms: shown.role }),
                   ...(roleDraft &&
@@ -2561,6 +2562,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ...data.fieldPreview,
                 role: {
                   choices: shown.choices,
+                  ...(shown.unread?.length && { unread: shown.unread }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),
                 },

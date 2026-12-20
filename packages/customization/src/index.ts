@@ -119,7 +119,10 @@ export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './structure.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
-export { draftedRoleMissingRead } from './apply/staff-role.js';
+export {
+  draftedRoleMissingRead,
+  rolesMissingRead,
+} from './apply/staff-role.js';
 export * from './item-flow.js';
 export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './time-clock.js';

@@ -49,12 +49,14 @@ export type StaffRoleResult =
       readonly choices: readonly StaffRolePermission[];
       /** A saved role (Builder or AI drafter) the form reopens with. */
       readonly saved?: StaffRoleChoice;
+      readonly unread?: readonly StaffRoleUnread[];
     }
   | {
       readonly status: 'preview';
       readonly entityLabel: string;
       readonly choices: readonly StaffRolePermission[];
       readonly role: StaffRoleTerms;
+      readonly unread?: readonly StaffRoleUnread[];
       readonly draft?: {
         readonly token: string;
         save(token: string): Promise<
@@ -88,4 +90,14 @@ export interface StaffRoleScreen {
   readonly saved?: StaffRoleChoice;
   readonly terms?: StaffRoleTerms;
   readonly offer?: string;
+  /** BATCH-250A fix: existing roles that may write a record but not view it. */
+  readonly unread?: readonly StaffRoleUnread[];
+}
+
+/** An existing role that may add or change a record it cannot view. */
+export interface StaffRoleUnread {
+  readonly roleLabel: string;
+  readonly writeLabel: string;
+  readonly readLabel: string;
+  readonly readId: string;
 }
