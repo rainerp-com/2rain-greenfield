@@ -1,7 +1,7 @@
 # ACCOUNTING-WIRING-2 — Bank month-end finished; intercompany preview shown on the page
 
 Status: STOP (the intercompany Customize binding and its AI-drafter twin need a link from a published change to company account data that the code does not have, plus an edit to release activation, which another lane owns; slice 1 and the rest of slice 2 are built, with gates green in this lane)
-CI tier: pending full (no workflow dispatched; sandbox PostgreSQL runs are the evidence)
+CI tier: pending full
 Branch `packet/ACCOUNTING-WIRING-2` from `origin/packet/ACCOUNTING-WIRING-1` at `0e626b52c`, plus a merge of `origin/packet/RELEASE-SIZE-1` at `ec72b2872` (merge commit `c04526bd8`; the record-claim base). No new migration: **0200 amended in place** (it is unmerged, same topic, and the branch's own base). No permission or grant added or widened; one GRANT line (below).
 
 ## Today, missing, slice (file evidence)
