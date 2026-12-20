@@ -3064,10 +3064,10 @@ export class PostgresCustomizationService {
   }
 
   /**
-   * SHARED-RECORD-TYPE-1 (owner rulings 1 and 3): a drafted change that
-   * shares a record type, shown again from its stored report (after a
-   * reload, from the status list, to a second approver): the same reviewed
-   * text the approval is bound to.
+   * A drafted change set shown again (after a reload, from the status list,
+   * to a second approver): every effect and member section, the stored
+   * sharing report if it has one (SHARED-RECORD-TYPE-1, owner rulings 1 and
+   * 3), and the same reviewed text the approval is bound to.
    */
   async reviewChange(patchId: string, actor?: TrustedRequestContext) {
     const context = await this.#context(actor);
@@ -4398,14 +4398,21 @@ export class PostgresCustomizationService {
         return { parent: reproduced.candidate, candidate: parent };
     }
     if (chain.length === 0) return { parent, candidate: parent };
+    const patches = await this.#readPatches(context, chain);
+    const origins = await this.#origins(
+      context,
+      chain,
+      base.compiled.releaseRoot,
+      false,
+    );
     const compiled = await this.#compile(
-      await this.#readPatches(context, chain),
+      patches,
       base,
       parent,
       offset,
       false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
-      await this.#origins(context, chain, base.compiled.releaseRoot, false),
+      origins,
       undefined,
       // ADR-0047 §5: each recorded link reproduces under the profile its own
       // release was compiled at, not today's adopted one.
@@ -4413,7 +4420,6 @@ export class PostgresCustomizationService {
         context,
         chain.slice(offset).map((record) => record.resultingReleaseId),
       ),
-      changeSetPreview,
     );
     if (compiled.status !== 'compiled') {
       throw new CustomizationServiceRefusal(
@@ -4425,10 +4431,38 @@ export class PostgresCustomizationService {
     const releases = compiled.steps.map((step) =>
       parseSerializedRelease(step.release),
     );
-    const changeSet = compiled.steps.at(-1)?.changeSet;
+    const previous = releases.at(-2) ?? parent;
+    if (!changeSetPreview)
+      return { candidate: releases.at(-1)!, parent: previous };
+    // BATCH-247 (247A review L1): the sections belong to the last change
+    // only, so only that step compiles with the flag, as a draft does. The
+    // flag is part of the step cache key: the steps before it stay cached.
+    const last = chain.slice(-1);
+    const sections = await this.#compile(
+      patches,
+      base,
+      previous,
+      chain.length - 1,
+      false,
+      last.map((record) => record.compilerAcknowledgement),
+      origins,
+      undefined,
+      await this.#recordedProfiles(
+        context,
+        last.map((record) => record.resultingReleaseId),
+      ),
+      true,
+    );
+    if (sections.status !== 'compiled')
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        sections.message,
+      );
+    this.#assertReproduced(last, sections.steps);
+    const changeSet = sections.steps.at(-1)?.changeSet;
     return {
       candidate: releases.at(-1)!,
-      parent: releases.at(-2) ?? parent,
+      parent: previous,
       ...(changeSet && { changeSet }),
     };
   }

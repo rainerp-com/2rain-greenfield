@@ -146,7 +146,13 @@ test(
               ),
               `permission effect missing for change ${String(index + 1)}`,
             );
-          await opened.service.approve(outcome.patchId);
+          // BATCH-247: opened again from the list, the set shows the same
+          // effects, member sections and bound text as the draft page did.
+          const reviewed = await opened.service.reviewChange(outcome.patchId);
+          assert.deepEqual(reviewed.changeSet, set);
+          assert.equal(reviewed.renderedDiff, outcome.renderedDiff);
+          const approved = await opened.service.approve(outcome.patchId);
+          assert.equal(approved.renderedDiff, reviewed.renderedDiff);
           const activated = await opened.service.activate(outcome.patchId);
           assert.equal(activated.status, 'activated');
           const published = await live();

@@ -23,8 +23,18 @@ Branch `claude/batch-247`, from `packet/BATCH-247A` (`4c841848e`), with `packet/
 | `cancel-effects`, `move-kind-marked`, `cancel-effects-lines` | 153 to 155 | 161 to 163 |
 | `verification-cleanup-order` | 153 | 164 |
 | `fixed-assets-product` | 116 | 116 |
+| `bank-reconciliation` | 138 (247A), 136 (246) | 160, 240 s |
+
+`bank-reconciliation` fits neither old shard: 246 filled 138 (438 s), and 136 held it at the old file's 111 s, before ACCOUNTING-WIRING-2's tests. The 240 s is an estimate, not a measurement.
 
 Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release is rebuilt on batch 246's lineage with one new entry; 247A's unshipped build (`73af7596…`) is dropped. The X9 composed root is re-pinned (four fixed-asset Tasks).
+
+## Taken from the review of 247A (accepted at `4c841848e`)
+
+- M1: every drafted change set opens its review page from the Customize list ("Review the set", or "Review sharing"), so effects past the assistant's ten can be read before approving. Its test and the control `publish-set-review-page-unreachable` are new; `publish-set.test.ts` also compares the reopened set with the draft.
+- L1: reopening a set compiles only its last step with the preview flag, so the steps before it stay cached.
+- L4: three BANK-RECONCILIATION-1 claims now say 0204.
+- Follow-ups, not done: L2 (the limits of 8 shared types, 128 parts and 64 choices did not grow with the cap of 100, so a large shared set is refused in poor words) and L3 (a refused member is numbered in the resolved set, not in the set the person sent).
 
 ## Functions merged by hand
 
@@ -42,3 +52,20 @@ Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release 
 - `fa-wiring-close-unfinished` declares a third kill, the scrap test: with the mutant November closes with nothing posted, so the disposal's review refuses a skipped period and the test fails with "an asset could not be scrapped without proceeds". The message is read from the code; the hosted run 50586928276 named only the test.
 - Re-pointed to 0205, the live definition: six X14 edge controls and three of HOLD-WRITERS-1.
 - Re-pointed to PUBLISH-SET-1's wording of the same lines (247A had left them stale): `link-later-required-refused`, `link-later-first-party-refused`, `rechecked-once-per-save`.
+
+## To run on GitHub (nothing here ran PostgreSQL suites or controls locally)
+
+- Files: cancel-effects, cancel-effects-lines, move-kind, move-kind-marked, hold-writers, customer-link-decisions, resource-allocation, resource-allocation-writers, verification-cleanup-order, fixed-assets, fixed-assets-product, ledger-close, bank-reconciliation, bank-reconciliation-product, ledger-intercompany-gateway, publish-set, combined-business-publish-set-1 to -3, shared-record-type, engine-grants-explicit, staff-owner-seat-boundaries.
+- Controls: the manifests CANCEL-EFFECTS-1, FIXED-ASSETS-WIRING-1, fixed-assets-1, PUBLISH-SPEED-3-CLEANUP, the nine re-pointed to 0205, the three re-pointed to PUBLISH-SET-1's lines, and `publish-set-review-page-unreachable`.
+
+## Not proven
+
+- The new 0205 clause and its subtest have not run against PostgreSQL; the schema snapshot was generated with all 206 migrations, which proves only that they apply.
+- The hosted times of shards 156 to 164 and of `bank-reconciliation`.
+- `resource-allocation` and `staff-published-assignment` are near or over the single-file time ceiling, as in batch 246.
+
+## Test it yourself
+
+1. Customize: ask the assistant for a set of more than ten changes. Open Customize, press "Review the set": every effect is listed. Approve from there.
+2. Bookkeeping, as the owner: register an asset, run a month's depreciation, dispose of the asset. Admin without the fixed-asset permission is refused.
+3. On a record type that holds bookings, mark a move that a customer link decides as cancelling: it is refused, and the message says why.

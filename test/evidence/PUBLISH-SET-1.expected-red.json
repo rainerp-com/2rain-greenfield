@@ -307,6 +307,24 @@
           "expected": "the refusal names the wrong member"
         }
       ]
+    },
+    {
+      "name": "publish-set-review-page-unreachable",
+      "claim": "BATCH-247 (247A review M1): a drafted set without sharing opens its review page from the Customize list, the one page that lists the effects the assistant's chat cut.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "(patch.kind === 'changeSet' || patch.reuse?.length) &&",
+      "replacement": "patch.reuse?.length &&",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "BATCH-247: a drafted set without sharing opens a review page that lists every effect the assistant cut"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "BATCH-247: a drafted set without sharing opens a review page that lists every effect the assistant cut",
+          "expected": "a drafted set has no way to its review page"
+        }
+      ]
     }
   ]
 }

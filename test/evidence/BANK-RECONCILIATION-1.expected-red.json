@@ -206,7 +206,7 @@
     },
     {
       "name": "bank-void-principal",
-      "claim": "Missing audit row (review defect 6): the person who voids a deposit is stored on it; storing the depositor instead loses who voided. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0200, which replaces the void body.)",
+      "claim": "Missing audit row (review defect 6): the person who voids a deposit is stored on it; storing the depositor instead loses who voided. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0204, which replaces the void body.)",
       "file": "db/migrations/0204_bank_completion_review.sql",
       "original": "      void_principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid",
       "replacement": "      void_principal_id = x.principal_id",
@@ -257,7 +257,7 @@
     },
     {
       "name": "bank-void-while-matched",
-      "claim": "Wrong amount: a deposit matched in a reconciliation cannot be voided with a void dated into a completed reconciliation of its account (or while the matching reconciliation is open); without the check a reconciled deposit is reversed inside a completed month. (ACCOUNTING-WIRING-2 review fixes, ruling B: retargeted at 0200, which replaces the void body; a void dated after the latest completed month is admitted, under its own controls.)",
+      "claim": "Wrong amount: a deposit matched in a reconciliation cannot be voided with a void dated into a completed reconciliation of its account (or while the matching reconciliation is open); without the check a reconciled deposit is reversed inside a completed month. (ACCOUNTING-WIRING-2 review fixes, ruling B: retargeted at 0204, which replaces the void body; a void dated after the latest completed month is admitted, under its own controls.)",
       "file": "db/migrations/0204_bank_completion_review.sql",
       "original": "  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
       "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n      WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (t, e, head.company, d.entry_id) AND m.live)\n     AND (EXISTS",
@@ -398,7 +398,7 @@
     },
     {
       "name": "bank-void-before-deposit",
-      "claim": "Wrong amount (review defect 5): a deposit's void cannot be dated before the deposit; without the check the bank and undeposited funds are wrong between the two dates. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0200, which replaces the void body.)",
+      "claim": "Wrong amount (review defect 5): a deposit's void cannot be dated before the deposit; without the check the bank and undeposited funds are wrong between the two dates. (ACCOUNTING-WIRING-2 review fixes: retargeted at 0204, which replaces the void body.)",
       "file": "db/migrations/0204_bank_completion_review.sql",
       "original": "  IF day < (SELECT x.accounting_date FROM platform.ledger_entries x\n      WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, d.entry_id)) THEN\n    RAISE EXCEPTION 'bank.voidBeforeDeposit'; END IF;\n",
       "replacement": "",

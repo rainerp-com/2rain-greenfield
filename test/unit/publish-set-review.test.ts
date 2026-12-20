@@ -32,7 +32,11 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { classifyDraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
-import { changeSetEffects } from '../../apps/web/src/customize-screen.js';
+import {
+  changeSetEffects,
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 import { escapeHtml } from '../../apps/web/src/html.js';
 import {
   acknowledgement,
@@ -283,6 +287,76 @@ test('the assistant shortens a long effect list and says how many more (BATCH-24
       ),
     }).endsWith('; and 1 more effect, listed on the Customize review page.'),
   );
+});
+
+test('BATCH-247: a drafted set without sharing opens a review page that lists every effect the assistant cut', async () => {
+  const effects = Array.from(
+    { length: ASSISTANT_EFFECT_LINES + 4 },
+    (_, i) => ({
+      memberIndex: i,
+      title: `Field ${String(i + 1)}`,
+      effect: 'posting' as const,
+      detail: `posting rule number ${String(i + 1)}.`,
+    }),
+  );
+  const changeSet = { memberCount: effects.length, effects, members: [] };
+  assert.ok(
+    changeSetEffectsSentence({ effects }).endsWith(
+      '; and 4 more effects, listed on the Customize review page.',
+    ),
+  );
+  let reviewed: string | undefined;
+  const patch = (patchId: string, kind: string) => ({
+    patchId,
+    kind,
+    state: 'drafted',
+    displayLabel: 'A drafted change',
+    createdAt: '2026-12-20T00:00:00.000Z',
+  });
+  const service = {
+    status: () =>
+      Promise.resolve({
+        activeChain: [],
+        activeFence: 1n,
+        activeReleaseId: 'r',
+        rollbackAvailable: false,
+        patches: [patch('set-1', 'changeSet'), patch('one-1', 'addField')],
+        upgrades: [],
+      }),
+    targets: () =>
+      Promise.resolve({ choiceFields: [], lists: [], recordTypes: [] }),
+    reviewChange: (patchId: string) => {
+      reviewed = patchId;
+      return Promise.resolve({
+        status: 'drafted',
+        patchId,
+        renderedDiff: 'the whole diff',
+        changeSet,
+      });
+    },
+  } as unknown as CustomizeScreenService;
+  const list = (await renderCustomizeScreen(service, 'http://local/?customize'))
+    .html;
+  const row = (id: string) =>
+    list.slice(list.indexOf(`data-patch-id="${id}"`)).split('</tr>')[0]!;
+  assert.ok(
+    row('set-1').includes('value="reviewChange"') &&
+      !row('set-1').includes('value="approve"'),
+    'a drafted set has no way to its review page',
+  );
+  assert.ok(row('set-1').includes('Review the set'));
+  // One change that is not a set is approved from the list, as before.
+  assert.ok(row('one-1').includes('value="approve"'));
+  const review = (
+    await renderCustomizeScreen(service, 'http://local/?customize', {
+      action: 'reviewChange',
+      patchId: 'set-1',
+    })
+  ).html;
+  assert.equal(reviewed, 'set-1');
+  for (const { detail } of effects)
+    assert.ok(review.includes(escapeHtml(detail)), detail);
+  assert.ok(review.includes('value="approve"'));
 });
 
 // ---- Detection in the diff itself, member by member ----------------------

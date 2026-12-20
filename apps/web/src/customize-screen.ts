@@ -438,7 +438,7 @@ export interface CustomizeScreenService {
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
   approve(patchId: string, reviewedDigest?: string): Promise<ApprovalOutcome>;
-  /** SHARED-RECORD-TYPE-1: a drafted sharing change, from its stored report. */
+  /** A drafted set again: its effects, member sections and sharing report. */
   reviewChange?(
     patchId: string,
     actor?: TrustedRequestContext,
@@ -1494,7 +1494,7 @@ export async function renderCustomizeScreen(
         );
       case 'reviewChange':
         if (!service.reviewChange)
-          return failure('Reviewing a shared record type is unavailable.');
+          return failure('Reviewing a set of changes is unavailable.');
         return drafted(
           await service.reviewChange(String(submission.patchId), actor),
         );
@@ -1658,10 +1658,15 @@ async function overview(
             ? button('reviewWorkflow', 'Review workflow', {
                 patchId: patch.patchId,
               })
-            : patch.reuse?.length && service.reviewChange
-              ? button('reviewChange', 'Review sharing', {
-                  patchId: patch.patchId,
-                })
+            : // BATCH-247 (247A review M1): every drafted set opens its review
+              // page, the only place that lists all of its effects.
+              (patch.kind === 'changeSet' || patch.reuse?.length) &&
+                service.reviewChange
+              ? button(
+                  'reviewChange',
+                  patch.reuse?.length ? 'Review sharing' : 'Review the set',
+                  { patchId: patch.patchId },
+                )
               : button('approve', 'Approve', { patchId: patch.patchId })
           : patch.state === 'approved'
             ? button('activate', 'Activate', { patchId: patch.patchId })
