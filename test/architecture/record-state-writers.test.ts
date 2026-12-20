@@ -221,6 +221,12 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'X14 Decide moves only a customer-designated edge, names it with north_star_internal.record_transitions and writes one trust receipt, as the generic transition writer does. Admission refuses any recordTransitioned or conditionOnRecord workflow on it.',
     },
+    'db/migrations/0203_customer_decision_stock_moves.sql': {
+      updates: 1,
+      names: true,
+      reason:
+        "HOLD-WRITERS-1 re-declares 0127's Decide whole (the same one UPDATE, named with north_star_internal.record_transitions, one trust receipt) with one more refusal: a move out of the take steps while a parts slip of the record waits.",
+    },
   });
 
 function sources(directory: string): string[] {
@@ -393,6 +399,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0117_hosted_card_collection.sql',
     'db/migrations/0127_customer_link_decisions.sql',
     'db/migrations/0154_ledger_scheduled_reversals.sql',
+    'db/migrations/0203_customer_decision_stock_moves.sql',
   ]);
   assert.deepEqual(
     found,
