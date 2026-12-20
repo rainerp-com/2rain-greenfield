@@ -196,6 +196,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
     '<button type="submit">': 18,
     '<button class="secondary-action" type="submit">': 1,
+    // Batch 248B (STAFF-APPROVAL-MERGE-1): Withdraw a pending review request
+    // on the Customize page (listed by BATCH-249C; red on 248B's tip too).
+    '<button type="submit" class="secondary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
