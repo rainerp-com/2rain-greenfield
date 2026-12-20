@@ -4522,13 +4522,19 @@ async function loadRetiredStorage(
                  AND other.target_release_id = generation.target_release_id
                  AND other.state <> 'EXPIRED'
             ) AS settled,
+            -- BATCH-250C (item 3): an in-attempt step other than a generated
+            -- column (search key, folded column: additive, never refuses a
+            -- write) may have tightened or rewritten a live table.
             EXISTS (
               SELECT 1
                 FROM north_star_internal.module_storage_element_applications AS step
+                JOIN north_star_internal.module_storage_elements AS element
+                  ON element.element_id = step.element_id
                WHERE step.tenant_id = generation.tenant_id
                  AND step.environment_id = generation.environment_id
                  AND step.generation_id = generation.generation_id
                  AND step.attempt_id IS NOT NULL
+                 AND element.element_kind <> 'addColumn'
             ) AS attempted
        FROM north_star_internal.module_storage_generations AS generation
       WHERE generation.state = ANY($1::text[])
@@ -4610,9 +4616,10 @@ async function loadRetiredStorage(
         );
         if (row.attempted) {
           // BATCH-250C (item 3): the staff worker expires a review whose
-          // go-live failed for good. One that changed stored tables inside
-          // its attempt (tightenings, backfills, search keys on live tables)
-          // explains nothing: its leftovers stay unaccounted and it is named.
+          // go-live failed for good. One that ran a step other than a
+          // generated column inside its attempt (a tightening, a backfill or
+          // an index on a live table) explains nothing: its leftovers stay
+          // unaccounted and it is named.
           unreadable.push(
             `${named}, which entered go-live and changed stored tables before it failed (an operator compares those tables with the design or, before the first tenant, re-baselines the lineage)`,
           );

@@ -69,6 +69,174 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_review_go_live_failed(uuid,uuid,uuid) FROM PUBLIC;
 
+-- 0215's live-root reader, its newest body, with one more clause (item 3).
+CREATE OR REPLACE FUNCTION north_star_internal.module_storage_read_kernel_live_roots(
+  requested_tenant_id uuid,
+  requested_environment_id uuid
+)
+RETURNS TABLE (release_id uuid)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT pointer.release_id
+    FROM platform.active_release_pointers AS pointer
+   WHERE requested_tenant_id IS NOT NULL
+     AND requested_environment_id IS NOT NULL
+     AND requested_tenant_id =
+           nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     AND requested_environment_id =
+           nullif(current_setting('north_star.environment_id', true), '')::uuid
+     AND pointer.tenant_id = requested_tenant_id
+     AND pointer.environment_id = requested_environment_id
+     AND pointer.release_id IS NOT NULL
+  UNION
+  SELECT preparation.target_release_id
+    FROM platform.release_activation_preparations AS preparation
+   WHERE requested_tenant_id IS NOT NULL
+     AND requested_environment_id IS NOT NULL
+     AND requested_tenant_id =
+           nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     AND requested_environment_id =
+           nullif(current_setting('north_star.environment_id', true), '')::uuid
+     AND preparation.tenant_id = requested_tenant_id
+     AND preparation.environment_id = requested_environment_id
+     -- STORAGE-RETIRE-2 (review F2): a preparation that can never go live is
+     -- no root. Proven from recorded facts only, never from age alone: no
+     -- approval exists; its generation is EXPIRED (it can never enter an
+     -- attempt) and either lapsed past its own recorded expiry or belongs to
+     -- a staff review its author withdrew or that lapsed undecided; and no
+     -- activation ever swapped its target in. An approved, pending or
+     -- in-flight preparation stays a root. The staff worker expires a
+     -- review's generation only under the request rows' lock, after reading
+     -- that no approval holds them (staff_review_generation_released below),
+     -- and an approval's terms need a PREPARED, unexpired generation, so an
+     -- approval cannot land after this clause stops counting it.
+     AND NOT (
+       NOT EXISTS (
+         SELECT 1
+           FROM platform.release_approvals AS approval
+          WHERE approval.tenant_id = preparation.tenant_id
+            AND approval.environment_id = preparation.environment_id
+            AND approval.preparation_id = preparation.preparation_id
+       )
+       AND EXISTS (
+         SELECT 1
+           FROM north_star_internal.module_storage_generations AS generation
+          WHERE generation.tenant_id = preparation.tenant_id
+            AND generation.environment_id = preparation.environment_id
+            AND generation.preparation_id = preparation.preparation_id
+            AND generation.target_release_id = preparation.target_release_id
+            AND generation.state = 'EXPIRED'
+            AND (
+              generation.expires_at <= clock_timestamp()
+              OR EXISTS (
+                SELECT 1
+                  FROM platform.staff_customize_review_requests AS request
+                 WHERE request.tenant_id = preparation.tenant_id
+                   AND request.environment_id = preparation.environment_id
+                   AND request.preparation_id = preparation.preparation_id
+                   AND request.status IN ('PREPARED', 'WITHDRAWN', 'EXPIRED')
+                   AND north_star_internal.staff_review_request_spent(request)
+              )
+            )
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM platform.release_activation_history AS history
+          WHERE history.tenant_id = preparation.tenant_id
+            AND history.environment_id = preparation.environment_id
+            AND preparation.target_release_id IN (
+              history.to_release_id, history.from_release_id
+            )
+            AND history.pointer_outcome IN (
+              'SWAPPED', 'SWAPPED_THEN_SUPERSEDED', 'AMBIGUOUS'
+            )
+       )
+     )
+     AND (
+       NOT EXISTS (
+         SELECT 1
+           FROM platform.release_approvals AS approval
+          WHERE approval.tenant_id = preparation.tenant_id
+            AND approval.environment_id = preparation.environment_id
+            AND approval.preparation_id = preparation.preparation_id
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM platform.release_approvals AS approval
+          WHERE approval.tenant_id = preparation.tenant_id
+            AND approval.environment_id = preparation.environment_id
+            AND approval.preparation_id = preparation.preparation_id
+            AND NOT EXISTS (
+              SELECT 1
+                FROM platform.release_activation_attempt_outcomes AS outcome
+               WHERE outcome.tenant_id = approval.tenant_id
+                 AND outcome.environment_id = approval.environment_id
+                 AND outcome.activation_attempt_id =
+                       approval.activation_attempt_id
+                 AND (
+                   outcome.terminal
+                   OR outcome.workflow_disposition = 'CONSUMED'
+                 )
+            )
+            AND NOT EXISTS (
+              SELECT 1
+                FROM platform.release_activation_history AS history
+               WHERE history.tenant_id = approval.tenant_id
+                 AND history.environment_id = approval.environment_id
+                 AND (
+                   history.approval_id = approval.approval_id
+                   OR history.activation_attempt_id =
+                        approval.activation_attempt_id
+                 )
+                 AND (
+                   history.terminal
+                   OR history.workflow_disposition = 'CONSUMED'
+                 )
+            )
+       )
+     )
+     -- BATCH-250C (item 3): a staff review whose approved go-live failed for
+     -- good and whose generation the staff worker then expired
+     -- (staff_review_generation_released, 0216) is no root. An EXPIRED
+     -- generation can never swap (a switch needs it READY_TO_SWAP) and a staff
+     -- preparation admits no second approval; the history still keeps a target
+     -- that was ever swapped in or out.
+     AND NOT (
+       preparation.staff_review_patch_id IS NOT NULL
+       AND EXISTS (
+         SELECT 1
+           FROM platform.release_approvals AS approval
+          WHERE approval.tenant_id = preparation.tenant_id
+            AND approval.environment_id = preparation.environment_id
+            AND approval.preparation_id = preparation.preparation_id
+       )
+       AND EXISTS (
+         SELECT 1
+           FROM north_star_internal.module_storage_generations AS generation
+          WHERE generation.tenant_id = preparation.tenant_id
+            AND generation.environment_id = preparation.environment_id
+            AND generation.preparation_id = preparation.preparation_id
+            AND generation.target_release_id = preparation.target_release_id
+            AND generation.state = 'EXPIRED'
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM platform.release_activation_history AS history
+          WHERE history.tenant_id = preparation.tenant_id
+            AND history.environment_id = preparation.environment_id
+            AND preparation.target_release_id IN (
+              history.to_release_id, history.from_release_id
+            )
+            AND history.pointer_outcome IN (
+              'SWAPPED', 'SWAPPED_THEN_SUPERSEDED', 'AMBIGUOUS'
+            )
+       )
+     )
+$$;
+
 -- 0207's body plus the failed go-lives (item 3).
 CREATE OR REPLACE FUNCTION platform.staff_review_generations_to_release(t uuid,e uuid)
 RETURNS TABLE (request_id uuid,generation_id uuid)
