@@ -335,8 +335,9 @@ test('BATCH-247: a drafted set without sharing opens a review page that lists ev
       });
     },
   } as unknown as CustomizeScreenService;
-  const list = (await renderCustomizeScreen(service, 'http://local/?customize'))
-    .html;
+  const list = (
+    await renderCustomizeScreen(service, 'http://local/?customize', null)
+  ).html;
   const row = (id: string) =>
     list.slice(list.indexOf(`data-patch-id="${id}"`)).split('</tr>')[0]!;
   assert.ok(

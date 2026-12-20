@@ -121,6 +121,10 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
@@ -1928,6 +1932,7 @@ function verifyFormulaProjectionReference(
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(normalized) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(normalized) ? POSTING_RULE_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,

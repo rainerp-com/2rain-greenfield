@@ -47,6 +47,7 @@ import {
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
+import { postingRuleLegSchema } from '../../canonical-model/src/posting-rule-schema.js';
 import { z } from 'zod';
 import { CHANGE_KINDS, changeKindNames } from './change-kinds/index.js';
 import {
@@ -413,6 +414,43 @@ export const AddDateTimeFieldSchema = z.strictObject({
 // block names, by IDs generated from the entity and fixed labels, and appends
 // the `documentTaxes` entry; the platform assesses tax at issue.
 export const OpenItemPostingChoiceSchema = postingChoiceSchema(canonicalId);
+// POSTING-RULES-1 (ADR-0093 §2): a declarative posting rule on an
+// owner-built record type. Legs name account ROLES, never accounts; amounts
+// are stored exact numbers of the type or its own lines, or one balance leg.
+export const AddPostingRuleSchema = z.strictObject({
+  kind: z.literal('addPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type the rule posts, by its ID.'),
+  lineRelation: canonicalId
+    .optional()
+    .describe('Its line table relation, when a leg reads lines.'),
+  postStep: canonicalId.describe(
+    'The transition ID of the named step that posts the legs.',
+  ),
+  reverseStep: canonicalId
+    .optional()
+    .describe(
+      'The transition ID of the named step that posts the exact mirror of what the rule posted.',
+    ),
+  dateField: canonicalId.describe(
+    'A required date field: the accounting date.',
+  ),
+  currencyField: canonicalId.describe('A required currency field of the type.'),
+  replace: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Replace the type's existing rule (a new version of the same rule).",
+    ),
+  legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
+});
+// POSTING-RULES-1: end a type's posting rule through the same approval path.
+// Its post step stops posting; its reverse step still mirrors what it posted.
+export const EndPostingRuleSchema = z.strictObject({
+  kind: z.literal('endPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type whose posting rule ends.'),
+});
 export const DeclareDocumentTaxSchema = z.strictObject({
   kind: z.literal('declareDocumentTax'),
   schemaVersion: z.literal('v6'),
@@ -576,6 +614,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLinkedStep,
   DeclareDocumentTaxSchema,
   DeclareDocumentMatchSchema,
+  AddPostingRuleSchema,
+  EndPostingRuleSchema,
   OpenItemPostingChoiceSchema.extend({
     // Available to structured authoring only. The assistant's role chooser
     // has no catalogue of eligible receipt lines.
@@ -860,6 +900,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareDocumentMatch',
   'declareJournalCostObject',
   'declareOpenItemPosting',
+  'addPostingRule',
+  'endPostingRule',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',

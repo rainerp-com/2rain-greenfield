@@ -1,0 +1,18 @@
+{
+  "packet": "POSTING-RULES-1",
+  "rationale": {
+    "unobserved": "POSTING-RULES-1 adds postingRules (ADR-0093 §2: a declarative posting rule by account role on an owner-built record type). No first-party sample declares one; the compiler proof, the Customize members (add, replace, end), the drafter, the planner and the posting kernel are exercised on two tenant-built document shapes no engine covers, a forfeited deposit and an internal cost transfer with lines (test/unit/posting-rule.test.ts, test/postgres/posting-rule-step.test.ts)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.postingRules.$presence",
+    "authoredLanguage:$.postingRules[].legs[].amount.kind",
+    "authoredLanguage:$.postingRules[].legs[].dimensionRelationId.$presence",
+    "authoredLanguage:$.postingRules[].legs[].scope",
+    "authoredLanguage:$.postingRules[].legs[].side",
+    "authoredLanguage:$.postingRules[].lineRelationId.$presence",
+    "authoredLanguage:$.postingRules[].retired",
+    "authoredLanguage:$.postingRules[].retired.$presence",
+    "authoredLanguage:$.postingRules[].reverseStepId.$presence",
+    "authoredLanguage:$.postingRules[].schemaVersion"
+  ]
+}

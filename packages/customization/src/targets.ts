@@ -1,4 +1,5 @@
 import { collectTargets, type CollectTarget } from './collect-draft.js';
+import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
   type BookingStatesTarget,
@@ -285,6 +286,12 @@ export interface CustomizationTargets {
     creditLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
+  /**
+   * POSTING-RULES-1: owner-built company-owned types addPostingRule may post,
+   * with every ID it names (steps, date, currency, amounts, line tables,
+   * dimension links) and whether a rule already exists (then replace).
+   */
+  readonly postingRuleTargets?: readonly PostingRuleTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
@@ -472,7 +479,11 @@ export function customizationTargets(definition: {
   readonly openItemPostings?:
     readonly { readonly openItemEntityId: string }[] | undefined;
   readonly postingRules?:
-    readonly { readonly sourceTypeId: string }[] | undefined;
+    | readonly {
+        readonly sourceTypeId: string;
+        readonly retired?: true | undefined;
+      }[]
+    | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
@@ -1429,7 +1440,6 @@ export function customizationTargets(definition: {
       definition.openItemPostings?.some(
         (p) => p.openItemEntityId === item.entityId,
       ) ||
-      definition.postingRules?.some((p) => p.sourceTypeId === item.entityId) ||
       definition.operations?.some(
         (o) =>
           ((o.documentPosting as Json | undefined)?.header as Json | undefined)
@@ -1489,7 +1499,9 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
+  const postingRuleTargets = postingRuleTargetsOf(definition, entityLabel);
   return Object.freeze({
+    ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
@@ -1821,4 +1833,112 @@ function lineFillTargets(definition: unknown): {
   } catch {
     return {};
   }
+}
+
+/** POSTING-RULES-1: one type a posting rule may post, with what it may name. */
+export interface PostingRuleTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly hasRule: boolean;
+  readonly steps: readonly { transitionId: string; label: string }[];
+  readonly dateFields: readonly string[];
+  readonly currencyFields: readonly string[];
+  readonly amountFields: readonly string[];
+  readonly lineTables: readonly {
+    relationId: string;
+    amountFields: readonly string[];
+  }[];
+  readonly roleIds: readonly string[];
+}
+
+function postingRuleTargetsOf(
+  definition: Parameters<typeof customizationTargets>[0],
+  entityLabel: ReadonlyMap<string, string>,
+): PostingRuleTarget[] {
+  const live = (x: Json) => x.lifecycle !== 'retired';
+  const fieldsOf = (
+    entityId: string,
+    kind: string,
+    extra?: (f: Json) => boolean,
+  ) =>
+    definition.fields
+      .filter(
+        (f) =>
+          live(f) &&
+          (f.entity as Json | undefined)?.targetId === entityId &&
+          (f.fieldType as Json | undefined)?.kind === kind &&
+          (!extra || extra(f)),
+      )
+      .map((f) => String(f.fieldId))
+      .sort();
+  const posted = new Set(
+    (definition.operations ?? []).flatMap((op) => {
+      const header = (op.documentPosting as Json | undefined)?.header as
+        Json | undefined;
+      return header ? [String(header.entity)] : [];
+    }),
+  );
+  return definition.entities
+    .filter(
+      (e) =>
+        live(e) &&
+        isTenantId(String(e.entityId)) &&
+        e.companyOwnership === 'entityOwned' &&
+        !posted.has(String(e.entityId)),
+    )
+    .flatMap((e) => {
+      const entityId = String(e.entityId);
+      const machines = (definition.stateMachines ?? []).filter(
+        (m) => live(m) && (m.entity as Json | undefined)?.targetId === entityId,
+      );
+      if (machines.length !== 1) return [];
+      const steps = ((machines[0]!.transitions ?? []) as Json[]).map((t) => ({
+        transitionId: String(t.transitionId),
+        label: String(t.label),
+      }));
+      const dateFields = fieldsOf(
+        entityId,
+        'dateFieldType',
+        (f) => f.presence === 'required',
+      );
+      const currencyFields = fieldsOf(
+        entityId,
+        'textFieldType',
+        (f) =>
+          f.presence === 'required' &&
+          (f.fieldType as Json).maximumLength === 3,
+      );
+      if (!steps.length || !dateFields.length || !currencyFields.length)
+        return [];
+      const lineTables = (definition.relations ?? [])
+        .filter(
+          (r) =>
+            live(r) &&
+            r.ownership === 'parentScopedChild' &&
+            (r.targetEntity as Json | undefined)?.targetId === entityId,
+        )
+        .map((r) => ({
+          relationId: String(r.relationId),
+          amountFields: fieldsOf(
+            String((r.sourceEntity as Json).targetId),
+            'exactDecimalFieldType',
+          ),
+        }));
+      return [
+        {
+          entityId,
+          label: entityLabel.get(entityId) ?? entityId,
+          hasRule: (definition.postingRules ?? []).some(
+            (r) => r.sourceTypeId === entityId && r.retired !== true,
+          ),
+          steps,
+          dateFields,
+          currencyFields,
+          amountFields: fieldsOf(entityId, 'exactDecimalFieldType'),
+          lineTables,
+          roleIds: Object.keys(POSTING_RULE_ROLES).sort(),
+        },
+      ];
+    })
+    .sort((left, right) => left.label.localeCompare(right.label));
 }

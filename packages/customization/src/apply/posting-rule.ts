@@ -1,0 +1,142 @@
+import { createHash } from 'node:crypto';
+import {
+  POSTING_RULE_ROLES,
+  postingRuleBalances,
+} from '@north-star/canonical-model';
+import type { SingleCustomizationPatch } from '../patch.js';
+import {
+  type Json,
+  type Outcome,
+  list,
+  refusal,
+  tierBoundary,
+} from './shared.js';
+
+type PostingRulePatch = Extract<
+  SingleCustomizationPatch,
+  { kind: 'addPostingRule' }
+>;
+type EndPostingRulePatch = Extract<
+  SingleCustomizationPatch,
+  { kind: 'endPostingRule' }
+>;
+
+/** One rule per record type: its ID is derived from the type, never chosen. */
+export function postingRuleIdFor(entity: string): string {
+  return (
+    entity.split(':')[0] +
+    ':posting.custom_rule_' +
+    createHash('sha256').update(entity).digest('hex').slice(0, 32)
+  );
+}
+
+/**
+ * POSTING-RULES-1 (ADR-0093 §2 `addPostingRule`): attach a declarative
+ * posting rule to an owner-built record type, or (`replace`) a new version
+ * of its rule. The member names only IDs the owner sees (the type, its line
+ * table, its post and reverse steps, date, currency and amount fields) and,
+ * per leg, a side, an account ROLE and an amount source; it never names an
+ * account. The compiler proves the rule (roles, stored amounts, steps,
+ * company scope, balance for every input); here the member is checked only
+ * for what makes the change itself incoherent, with the same role list and
+ * balance proof so the owner hears it before the candidate compiles. An open
+ * item type keeps its open-item posting beside a rule.
+ */
+export function addPostingRule(
+  authored: Json,
+  patch: PostingRulePatch,
+): Outcome | null {
+  const entity = patch.entity;
+  const reject = (reason: string) =>
+    refusal('CUSTOMIZE_POSTING_CONFLICT', entity + ' — ' + reason);
+  const boundary = tierBoundary(entity);
+  if (boundary) return boundary;
+  if (
+    !list(authored, 'entities').some(
+      (e) => e.entityId === entity && e.lifecycle !== 'retired',
+    )
+  )
+    return reject('A live record type is required.');
+  const rules = (authored.postingRules ?? []) as Json[];
+  const existing = rules.find((r) => r.sourceTypeId === entity);
+  if (existing && patch.replace !== true)
+    return reject(
+      'This type already has a posting rule: replace it or end it first.',
+    );
+  if (!existing && patch.replace === true)
+    return reject('This type has no posting rule to replace.');
+  // Review L6: records the rule posted keep their way back.
+  if (existing?.reverseStepId !== undefined && patch.reverseStep === undefined)
+    return reject(
+      'The rule being replaced has a reverse step: a replacement keeps one, so every record it posted can still be reversed.',
+    );
+  if (
+    list(authored, 'operations').some(
+      (op) =>
+        ((op.documentPosting as Json | undefined)?.header as Json | undefined)
+          ?.entity === entity,
+    )
+  )
+    return reject('A document-posting engine already posts this type.');
+  const unknown = patch.legs.find((leg) => !POSTING_RULE_ROLES[leg.roleId]);
+  if (unknown)
+    return reject(
+      'A rule may not post the role ' +
+        unknown.roleId +
+        ' (customer, supplier, retained earnings, clearing, rounding, stock, tax and opening roles are posted only by the platform).',
+    );
+  if (!postingRuleBalances(patch.legs))
+    return reject(
+      'The legs do not balance for every amount: read each amount on both sides equally often, or add one balance leg.',
+    );
+  const rule = {
+    schemaVersion: 'v6',
+    ruleId: postingRuleIdFor(entity),
+    version: existing ? Number(existing.version) + 1 : 1,
+    sourceTypeId: entity,
+    ...(patch.lineRelation !== undefined && {
+      lineRelationId: patch.lineRelation,
+    }),
+    postStepId: patch.postStep,
+    ...(patch.reverseStep !== undefined && {
+      reverseStepId: patch.reverseStep,
+    }),
+    dateFieldId: patch.dateField,
+    currencyFieldId: patch.currencyField,
+    legs: patch.legs.map((leg) => ({ ...leg, amount: { ...leg.amount } })),
+  };
+  authored.postingRules = existing
+    ? rules.map((r) => (r === existing ? rule : r))
+    : [...rules, rule];
+  return null;
+}
+
+/**
+ * POSTING-RULES-1: end a type's posting rule (ADR-0093 `endPostingRule`).
+ * The rule stays in the definition as ended: its post step stops posting and
+ * its reverse step still mirrors what it posted, so no posted record is left
+ * without its way back.
+ */
+export function endPostingRule(
+  authored: Json,
+  patch: EndPostingRulePatch,
+): Outcome | null {
+  const entity = patch.entity;
+  const boundary = tierBoundary(entity);
+  if (boundary) return boundary;
+  const rules = (authored.postingRules ?? []) as Json[];
+  const existing = rules.find(
+    (r) => r.sourceTypeId === entity && r.retired !== true,
+  );
+  if (!existing)
+    return refusal(
+      'CUSTOMIZE_POSTING_CONFLICT',
+      entity + ' — This type has no posting rule in force to end.',
+    );
+  authored.postingRules = rules.map((r) =>
+    r === existing
+      ? { ...r, version: Number(r.version) + 1, retired: true }
+      : r,
+  );
+  return null;
+}

@@ -107,6 +107,9 @@ const KIND_EFFECTS: Readonly<
   declareOpenItem: POSTING,
   declareOpenItemApplication: POSTING,
   declareOpenItemCarryIn: POSTING,
+  // POSTING-RULES-1: an owner's own rule posts and reverses on named steps.
+  addPostingRule: POSTING,
+  endPostingRule: POSTING,
   // Access for a customer outside the company.
   declareCustomerLink: PRICE,
   addDocumentTemplateRevision: PRICE,
@@ -146,6 +149,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOpenItem: 'Tracks open amounts',
   declareOpenItemApplication: 'Applies payments to open amounts',
   declareOpenItemCarryIn: 'Carries in opening amounts',
+  addPostingRule: 'Adds a posting rule',
+  endPostingRule: 'Ends a posting rule',
   addDateTimeField: 'Adds a date and time field',
   addAddressField: 'Adds an address field',
   addMapPlacement: 'Places records on a map',
