@@ -447,26 +447,35 @@ export function ownerClicks(page: Page, origin: string) {
       // the box shows the choice, is no longer busy, and that page (if any)
       // has loaded.
       for (let wait = 0; ; wait++) {
-        const kept =
+        const box = await chosen
+          .evaluate((element) => ({
+            value: (element as HTMLInputElement).value,
+            expanded: element.getAttribute('aria-expanded'),
+            busy: Boolean(element.closest('[aria-busy="true"]')),
+            readOnly: (element as HTMLInputElement).readOnly,
+          }))
+          .catch(() => undefined);
+        if (
+          box?.value === option &&
+          box.expanded === 'false' &&
+          !box.busy &&
           loads >= navigations &&
-          inflight.size === 0 &&
-          (await chosen
-            .evaluate(
-              (box) =>
-                (box as HTMLInputElement).value +
-                '|' +
-                box.getAttribute('aria-expanded') +
-                '|' +
-                String(
-                  (box as HTMLInputElement).readOnly ||
-                    Boolean(box.closest('[aria-busy="true"]')),
-                ),
-            )
-            .catch(() => ''));
-        if (kept === option + '|false|false') break;
+          inflight.size === 0
+        )
+          break;
         assert.ok(
           wait < 200,
-          'the editor did not keep ' + option + ' for ' + label,
+          'the editor did not keep ' +
+            option +
+            ' for ' +
+            label +
+            ': ' +
+            JSON.stringify({
+              box,
+              loads,
+              navigations,
+              inflight: [...inflight].map((request) => request.url()),
+            }),
         );
         await page.waitForTimeout(100);
       }
