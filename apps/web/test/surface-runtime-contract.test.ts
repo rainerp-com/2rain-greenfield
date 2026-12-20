@@ -4345,13 +4345,21 @@ test('the drafting banner shows the author each review request with its status s
         {
           reason: 'Sent. The staff worker prepares the review in a moment.',
           failures: 0,
-          request: { label: 'New field Dock <note>', status: 'REQUESTED' },
+          request: {
+            label: 'New field Dock <note>',
+            status: 'REQUESTED',
+            patchId: '0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f',
+          },
         },
         {
           reason:
             'Refused: you no longer hold Customize author permission. Open the change again and choose Send for review to send it again on the same base, without redrafting it.',
           failures: 0,
-          request: { label: 'Staff role Picker', status: 'REFUSED' },
+          request: {
+            label: 'Staff role Picker',
+            status: 'REFUSED',
+            patchId: '1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a',
+          },
         },
         {
           reason: 'Lapsed: nobody prepared or decided it in time.',
@@ -4370,6 +4378,13 @@ test('the drafting banner shows the author each review request with its status s
       /data-review-request="REFUSED"><strong>Staff role Picker<\/strong>: Refused: you no longer hold Customize author permission\. Open the change again/u,
     );
     assert.match(html, /data-review-request="EXPIRED"/u);
+    // STAFF-APPROVAL-MERGE-1 review M2: an undecided request has a Withdraw
+    // button (the "Withdraw one" sentence points at it); a refused one not.
+    assert.match(
+      html,
+      /<form method="post" action="\/\?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f"><button type="submit" class="secondary-action">Withdraw<\/button><\/form><\/li>/u,
+    );
+    assert.doesNotMatch(html, /1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a/u);
     assert.doesNotMatch(
       html,
       /did not go live/u,

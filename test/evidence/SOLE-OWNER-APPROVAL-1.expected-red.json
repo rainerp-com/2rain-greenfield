@@ -5,7 +5,7 @@
     {
       "name": "sole-owner-seat",
       "claim": "Rule 1, owner seat: an author who does not hold this tenant's owner seat never approves their own design, even alone (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "  IF NOT platform.staff_has_role(t,e,p,'staff-owner') OR platform.is_ai_employee(t,e,p)",
       "replacement": "  IF platform.is_ai_employee(t,e,p)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "sole-owner-nobody-else",
       "claim": "Rule 1, nobody else: with one enrolled approver the owner is refused their own design and it waits for that person (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "    OR north_star_internal.staff_design_approvers(t,e,p,target) <> 0 THEN RETURN NULL; END IF;",
       "replacement": "    THEN RETURN NULL; END IF;",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "sole-owner-verifier-recheck",
       "claim": "Rule 2: the verifier asks again in the transaction that records the approval; a press a second approver overtook is refused for good, never recorded (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "    facts := north_star_internal.staff_decision_terms(t,e,proof.principal_id,proof.company_id,proof.decision_kind,proof.target_ids,proof.outcome);",
       "replacement": "    facts := proof.terms;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "sole-owner-row-recheck",
       "claim": "Rule 2: the approval row itself re-asks the sole-owner question under the approver lock; a copy of an own approval once another person could approve is refused (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "    OR north_star_internal.staff_sole_owner(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id) IS NULL\n",
       "replacement": "    OR false\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "sole-owner-recorded-reason",
       "claim": "Rule 6: the release history records the own approval for ever with its reason, the number of approvers, the author and the proof (missing audit row).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "    'draftedBy',granted->>'draftedBy','author',NEW.approving_human_id,'proof',NEW.staff_proof_id);",
       "replacement": "    'draftedBy',granted->>'draftedBy');",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "sole-owner-no-upgrade",
       "claim": "Rule 4: a platform upgrade replaying the sole owner's own patches is still refused to them (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "    IF kind='customize' AND company IS NULL AND item->>'upgrade' IS NULL\n",
       "replacement": "    IF kind='customize' AND company IS NULL\n",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "sole-owner-own-patches-only",
       "claim": "Rule 1: only the owner's own design: a release carrying a patch someone else authored is never the owner's to approve as their own (release approved that should be refused).",
-      "file": "db/migrations/0205_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "      AND NOT EXISTS (SELECT FROM jsonb_array_elements(item->'patches') patch WHERE patch->>'author' IS DISTINCT FROM p::text)",
       "replacement": "      AND true",
       "test": {

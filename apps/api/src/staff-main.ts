@@ -207,8 +207,10 @@ async function main() {
           { count: number; reason: string; owner?: string }
         >(),
         waits: new Map<string, number>(),
-        // OWNER-SEAT-3: an upgrade it could not stage is not staged again
-        // until the live application changes (or this process restarts).
+        // OWNER-SEAT-3, as changed by STAFF-APPROVAL-MERGE-1 (review L6): an
+        // upgrade it could not stage is tried again by itself, after a
+        // growing wait of at most 30 minutes (30 minutes once it prepared
+        // storage), or at once when the live application changes.
         staging: new Map(),
         // The deployment may force upgrades off; otherwise the owner's
         // setting, stored with the company, decides (OWNER-ACTIVATION-3).
@@ -440,13 +442,20 @@ async function main() {
     check(rateKey);
     // STAFF-DRAFTS-1: Customize drafting on this process's own runtime login
     // (no installer login); submitting asks the staff worker for a review.
-    // STAFF_ERP_DRAFTING=off leaves the draft screens out.
-    const draftingSetting = process.env.STAFF_ERP_DRAFTING ?? 'on';
-    check(draftingSetting === 'on' || draftingSetting === 'off');
+    // STAFF_ERP_DRAFTING=off leaves the draft screens out. STAFF-APPROVAL-
+    // MERGE-1 (orchestrator ruling 4): the default, no-storage, sends roles
+    // and changes without storage for review but not changes that add
+    // storage, until packet STORAGE-RETIRE-1 lands (on: everything).
+    const draftingSetting = process.env.STAFF_ERP_DRAFTING ?? 'no-storage';
+    check(
+      draftingSetting === 'on' ||
+        draftingSetting === 'no-storage' ||
+        draftingSetting === 'off',
+    );
     const { openStaffDraftingService } = await import('./staff-drafting.js');
     const { readStaffRelease } = await import('./staff-publisher.js');
     const drafts =
-      draftingSetting === 'on'
+      draftingSetting !== 'off'
         ? await openStaffDraftingService(
             setting('STAFF_RUNTIME_DATABASE_URL'),
             realm,
@@ -458,6 +467,7 @@ async function main() {
                 new URL('../../web/release/app.compiled', import.meta.url)
                   .pathname,
             ),
+            { storageReviews: draftingSetting === 'on' },
           )
         : undefined;
     const app = await createPilotApplication({

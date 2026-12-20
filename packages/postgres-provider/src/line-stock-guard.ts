@@ -15,6 +15,11 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
+  termHeaderReads,
+  termOperandKeys,
+  type CompiledDerivedField,
+} from '../../canonical-model/src/line-totals.js';
+import {
   lineStockBindings,
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
@@ -269,6 +274,117 @@ export function frozenLineStockBindings(
   lineStockBindingsByCatalog.set(catalog, bindings);
   return bindings;
 }
+
+/**
+ * HOLD-WRITERS-1 (review M3): does this write on a line table change what a
+ * "Lines take stock" binding holds or slips by (its quantity, unit or
+ * per-slip limit)? A line's own move writes its arguments, a calculation's
+ * values and every formula reading them, so such a move is checked as the
+ * line edit it is: a live hold and a waiting slip each refuse it.
+ */
+export function lineStockLineFieldsWritten(
+  catalog: unknown,
+  lineEntityId: string,
+  patch: Readonly<Record<string, unknown>>,
+): boolean {
+  return frozenLineStockBindings(catalog).some(
+    ({ binding }) =>
+      binding.host.lineEntity === lineEntityId &&
+      [
+        binding.host.quantity,
+        binding.host.unit,
+        binding.host.limitPerSlip,
+      ].some(
+        (fieldId) => fieldId !== undefined && Object.hasOwn(patch, fieldId),
+      ),
+  );
+}
+
+/**
+ * HOLD-WRITERS-1 (review M2, owner ruling 2): a move that places a hold (or
+ * holds again after an approval) reads the lines as stored before the move;
+ * the lines whose stored quantity, unit or per-slip limit reads a header
+ * value the move sets (its arguments or a calculation's values) are
+ * re-derived only afterwards. So the hold would be the old amount, or the
+ * re-derive would meet the hold just placed. Such a move is refused by name,
+ * before anything commits. Decided from the line edit's compiled formulas,
+ * so it is known before the lines are touched.
+ */
+export function lineStockHoldMoveFeedsLines(
+  catalog: unknown,
+  write: { readonly operationId: string; readonly entityId: string },
+  patch: Readonly<Record<string, unknown>>,
+  /** The stored values the move replaces: the same value again is no change. */
+  prior: Readonly<Record<string, unknown>>,
+): boolean {
+  const decimal = /^-?\d+(?:\.\d+)?$/u;
+  const canonical = (value: unknown) =>
+    typeof value === 'string' && decimal.test(value)
+      ? value.includes('.')
+        ? value.replace(/\.?0+$/u, '')
+        : value
+      : (value ?? null);
+  const changed = (fieldId: string) =>
+    Object.hasOwn(patch, fieldId) &&
+    canonical(patch[fieldId]) !== canonical(prior[fieldId]);
+  if (!Object.keys(patch).length) return false;
+  const operations =
+    typeof catalog === 'object' &&
+    catalog !== null &&
+    Array.isArray((catalog as { operations?: unknown }).operations)
+      ? ((catalog as { operations: unknown[] }).operations as {
+          lifecycle?: string;
+          effect?: { kind?: string; entity?: { targetId?: string } };
+          inputContract?: { derivedFields?: readonly CompiledDerivedField[] };
+        }[])
+      : [];
+  return frozenLineStockBindings(catalog).some(({ binding }) => {
+    const hold = binding.host.hold;
+    if (
+      binding.host.entity !== write.entityId ||
+      !hold ||
+      !(
+        hold.placeMoves.includes(write.operationId) ||
+        (hold.approvedMoves ?? []).includes(write.operationId)
+      )
+    )
+      return false;
+    const held = new Set(
+      [
+        binding.host.quantity,
+        binding.host.unit,
+        binding.host.limitPerSlip,
+      ].filter((id): id is string => id !== undefined),
+    );
+    return operations.some((op) => {
+      if (
+        op.lifecycle !== 'active' ||
+        op.effect?.kind !== 'updateRecordEffect' ||
+        op.effect.entity?.targetId !== binding.host.lineEntity
+      )
+        return false;
+      // Review B2: a stored value of the line reading another one (Needed =
+      // Factor, Factor = Per unit x the order's Units) is fed through it. The
+      // derived fields are pinned in evaluation order, so one pass sees the
+      // chain: a field feeds when it reads a changed header value or a field
+      // already feeding.
+      const feeding = new Set<string>();
+      for (const field of op.inputContract?.derivedFields ?? []) {
+        if (
+          termHeaderReads(field.expression).some(
+            (read) =>
+              read.relationId === binding.host.lines && changed(read.fieldId),
+          ) ||
+          [...termOperandKeys(field.expression)].some((key) => feeding.has(key))
+        )
+          feeding.add(field.fieldId);
+      }
+      return [...held].some((fieldId) => feeding.has(fieldId));
+    });
+  });
+}
+export const LINE_STOCK_HOLD_MOVE_FEEDS_LINES =
+  "This move sets a value the lines' quantities read, so stock cannot be held on it; set the value before this move.";
 
 /**
  * Refuse the write while a slip waits, with the design's sentence (§7.1).

@@ -25,6 +25,10 @@ CREATE TABLE platform.staff_customize_review_requests (
   candidate_release_id uuid NOT NULL,
   status text NOT NULL DEFAULT 'REQUESTED',
   refusal_code text,
+  -- STAFF-APPROVAL-MERGE-1 (review M3): the code of the last refusal no
+  -- closed code names (a CUSTOMIZE_* refusal), shown to the author as is.
+  refusal_detail text CONSTRAINT staff_review_request_refusal_detail
+    CHECK (refusal_detail ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   attempts integer NOT NULL DEFAULT 0,
   claim_token uuid,
   claimed_at timestamptz,
@@ -71,6 +75,14 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     AND EXISTS (SELECT FROM platform.active_release_pointers p
       WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.fence)=(r.tenant_id,r.environment_id,r.expected_pointer_id,r.expected_fence))
     AND r.updated_at > clock_timestamp() - interval '23 hours')
+$$;
+
+-- STAFF-APPROVAL-MERGE-1 (review M2): a request still waiting for the worker
+-- 15 minutes after it was sent; the worker's claim would expire it, so it
+-- lapses on its own when no worker runs.
+CREATE FUNCTION north_star_internal.staff_review_request_unattended(r platform.staff_customize_review_requests)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT r.status IN ('REQUESTED','PREPARING') AND r.requested_at <= clock_timestamp() - interval '15 minutes'
 $$;
 
 -- STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N3, N7): a request whose
@@ -151,6 +163,12 @@ DECLARE s platform.staff_sessions; k platform.customization_patches; live platfo
     OR k.parent_revision_id IS DISTINCT FROM (SELECT r.app_package_revision_id FROM platform.tenant_releases r
       WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,live.release_id))
     THEN RAISE EXCEPTION 'STAFF_REVIEW_STALE'; END IF;
+  -- STAFF-APPROVAL-MERGE-1 (review M2): a request no worker prepared in 15
+  -- minutes (the staff worker is not running) is closed as lapsed before
+  -- anything is counted, so it no longer holds a place under the limits.
+  UPDATE platform.staff_customize_review_requests r SET status='EXPIRED',claim_token=NULL,updated_at=clock_timestamp()
+    WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.status IN ('REQUESTED','PREPARING')
+      AND north_star_internal.staff_review_request_unattended(r);
   SELECT r.request_id INTO existing FROM platform.staff_customize_review_requests r
     WHERE (r.tenant_id,r.environment_id,r.patch_id)=(t,e,k.patch_id) AND north_star_internal.staff_review_request_open(r);
   IF FOUND THEN RETURN existing; END IF;
@@ -179,12 +197,14 @@ DECLARE s platform.staff_sessions; k platform.customization_patches; live platfo
 
 -- The author's own latest request for a patch; nothing about anyone else's.
 CREATE FUNCTION platform.staff_review_request_status(t uuid,e uuid,handle bytea,requested uuid)
-RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean)
+RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,refusal_detail text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.staff_sessions; BEGIN
   s := north_star_internal.staff_review_session(t,e,handle,false);
   RETURN QUERY SELECT
-    CASE WHEN r.status='PREPARED' AND EXISTS (SELECT FROM platform.release_approvals a
+    -- Review M2: not picked up in 15 minutes reads as such, worker or not.
+    CASE WHEN north_star_internal.staff_review_request_unattended(r) THEN 'UNATTENDED'
+      WHEN r.status='PREPARED' AND EXISTS (SELECT FROM platform.release_approvals a
         WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,r.preparation_id)) THEN 'APPROVED'
       WHEN r.status='PREPARED' AND NOT north_star_internal.staff_review_request_open(r) THEN 'EXPIRED'
       ELSE r.status END,
@@ -198,7 +218,8 @@ DECLARE s platform.staff_sessions; BEGIN
         AND (SELECT v.eligible FROM platform.release_approver_eligibility_events v
              WHERE v.tenant_id=t AND v.principal_id=a.principal_id ORDER BY v.policy_version DESC LIMIT 1) IS TRUE
         AND NOT EXISTS (SELECT FROM platform.workflow_definitions w WHERE w.tenant_id=t AND w.automation_principal_id=a.principal_id)
-        AND NOT platform.is_ai_employee(t,e,a.principal_id))
+        AND NOT platform.is_ai_employee(t,e,a.principal_id)),
+    r.refusal_detail
   FROM platform.staff_customize_review_requests r
   WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
   ORDER BY r.requested_at DESC,r.request_id LIMIT 1; END $$;
@@ -278,7 +299,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 -- STAFF-APPROVAL-MERGE-1 (review N4): WAIT gives the claim back without
 -- spending an attempt (a waiting swap, a held lock); the 15-minute request
 -- age still bounds it.
-CREATE FUNCTION platform.staff_mark_review_request(t uuid,e uuid,requested uuid,token uuid,outcome text)
+-- Review M3: a retry may name the refusal no closed code covers (detail).
+CREATE FUNCTION platform.staff_mark_review_request(t uuid,e uuid,requested uuid,token uuid,outcome text,
+  detail text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE marked text; BEGIN
   IF outcome='WAIT' THEN
@@ -289,7 +312,8 @@ DECLARE marked text; BEGIN
     RETURN marked; END IF;
   UPDATE platform.staff_customize_review_requests r SET claim_token=NULL,updated_at=clock_timestamp(),
       status=CASE WHEN outcome='RETRY' AND r.attempts<3 THEN 'REQUESTED' ELSE 'REFUSED' END,
-      refusal_code=CASE WHEN outcome='RETRY' AND r.attempts<3 THEN NULL WHEN outcome='RETRY' THEN 'INTERNAL' ELSE outcome END
+      refusal_code=CASE WHEN outcome='RETRY' AND r.attempts<3 THEN NULL WHEN outcome='RETRY' THEN 'INTERNAL' ELSE outcome END,
+      refusal_detail=CASE WHEN outcome='RETRY' THEN detail END
     WHERE (r.tenant_id,r.environment_id,r.request_id,r.claim_token)=(t,e,requested,token) AND r.status='PREPARING'
     RETURNING coalesce(r.refusal_code,r.status) INTO marked;
   RETURN marked; END $$;
@@ -337,6 +361,81 @@ DECLARE changed integer; BEGIN
   GET DIAGNOSTICS changed = ROW_COUNT;
   RETURN changed=1; END $$;
 
+-- STAFF-APPROVAL-MERGE-1 (review B1, orchestrator ruling 2): the inserting
+-- function's own refusal checks, in one place. The inserter asks them with
+-- the rows the worker built (and raises on rows that do not match); the
+-- worker's pre-check asks them with no rows, before it stages storage, so a
+-- refusal known then leaves no storage behind. Owner-only.
+CREATE FUNCTION north_star_internal.staff_review_refusal(t uuid,e uuid,q platform.staff_customize_review_requests,
+  receipt jsonb,preparation jsonb,storage boolean)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE k platform.customization_patches; live platform.active_release_pointers;
+  rc platform.transition_preparation_receipts; pr platform.release_activation_preparations;
+  refusal text; author uuid := q.principal_id; BEGIN
+  PERFORM 1 FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,author)
+    AND a.status='active';
+  IF NOT FOUND THEN refusal := 'ACCOUNT_INACTIVE';
+  ELSIF EXISTS (SELECT FROM platform.staff_sessions s WHERE s.family_id=q.session_family_id AND s.revoked_at IS NOT NULL)
+    THEN refusal := 'SESSION_ENDED';
+  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;
+  IF refusal IS NULL THEN
+    SELECT * INTO STRICT k FROM platform.customization_patches c WHERE (c.tenant_id,c.environment_id,c.patch_id)=(t,e,q.patch_id);
+    SELECT * INTO live FROM platform.active_release_pointers a WHERE a.tenant_id=t AND a.environment_id=e;
+    rc := jsonb_populate_record(NULL::platform.transition_preparation_receipts,receipt);
+    pr := jsonb_populate_record(NULL::platform.release_activation_preparations,preparation);
+    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id
+      OR EXISTS (SELECT FROM platform.customization_patches o WHERE (o.tenant_id,o.environment_id,o.resulting_release_id)
+        =(t,e,k.resulting_release_id) AND o.patch_id<>k.patch_id)
+      OR EXISTS (SELECT FROM platform.customization_upgrades u WHERE (u.tenant_id,u.environment_id,u.candidate_release_id)
+        =(t,e,k.resulting_release_id))
+      OR live.pointer_id IS DISTINCT FROM q.expected_pointer_id OR live.release_id IS DISTINCT FROM q.expected_release_id
+      OR live.fence IS DISTINCT FROM q.expected_fence OR k.resulting_release_id=live.release_id
+      OR k.parent_revision_id IS DISTINCT FROM (SELECT r.app_package_revision_id FROM platform.tenant_releases r
+        WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,live.release_id))
+      OR north_star_internal.staff_review_candidate_offered(t,e,k.resulting_release_id,k.patch_id)
+      THEN refusal := 'STALE';
+    ELSIF receipt IS NOT NULL AND ((pr.tenant_id,pr.environment_id,rc.tenant_id,rc.environment_id) IS DISTINCT FROM (t,e,t,e)
+      OR (pr.expected_pointer_id,pr.expected_release_id,pr.expected_fence,pr.target_release_id)
+        IS DISTINCT FROM (live.pointer_id,live.release_id,live.fence,k.resulting_release_id)
+      OR rc.target_release_id IS DISTINCT FROM k.resulting_release_id OR rc.source_release_id IS DISTINCT FROM live.release_id
+      OR pr.transition_preparation_receipt_id IS DISTINCT FROM rc.receipt_id OR pr.reviewed_diff IS NULL
+      OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
+      OR NOT EXISTS (SELECT FROM platform.staff_customize_review_requests o
+        WHERE (o.tenant_id,o.environment_id,o.candidate_release_id)=(t,e,k.resulting_release_id) AND o.candidate_admitted)
+      -- Review L1: the evidence the preparation names is the worker's own.
+      OR encode(pr.verification_evidence_digest,'hex') IS DISTINCT FROM (SELECT w.result_set_digest
+        FROM platform.staff_worker_evidence_witness w WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,k.resulting_release_id))
+      OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
+      OR (rc.generation_id IS NOT NULL AND (rc.generation_id IS DISTINCT FROM q.generation_id OR q.generation_released
+        OR NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+          WHERE (g.tenant_id,g.environment_id,g.generation_id,g.preparation_id,g.target_release_id,g.source_release_id)
+            =(t,e,rc.generation_id,pr.preparation_id,k.resulting_release_id,live.release_id)
+            AND g.state='PREPARED' AND g.expires_at>clock_timestamp()))))
+      THEN RAISE EXCEPTION 'STAFF_REVIEW_ROWS_MISMATCH';
+    -- The 0195 delegation rule for a composed role, for the request's author.
+    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION
+          SELECT m.legal_entity_id FROM platform.current_policy_memberships m
+           WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,author)
+             AND m.legal_entity_id IS NOT NULL AND m.revoked_at IS NULL) scope
+        WHERE NOT EXISTS (SELECT FROM jsonb_array_elements_text(
+            convert_from(k.payload,'UTF8')::jsonb->'role'->'applicationPermissions') selected(permission_id)
+          WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
+            JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+            WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,author)
+              AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)
+              AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+              AND g.permission_id=selected.permission_id)))
+      THEN refusal := 'ROLE_NOT_DELEGABLE';
+    -- Storage is shared by every target of a live generation: one staged review at a time.
+    -- Before staging (no rows yet) a storage change asks it of every plan.
+    ELSIF (rc.generation_id IS NOT NULL OR (receipt IS NULL AND coalesce(storage,false))) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+        WHERE (g.tenant_id,g.environment_id,g.source_release_id)=(t,e,live.release_id)
+          AND g.generation_id IS DISTINCT FROM rc.generation_id AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
+          AND (g.state<>'PREPARED' OR g.expires_at>clock_timestamp()))
+      THEN refusal := 'ANOTHER_REVIEW_PENDING'; END IF; END IF;
+  RETURN refusal; END $$;
+
 -- Review R1 and R3: the one way a staff review becomes visible to reviewers.
 -- Inside this transaction, under the policy epoch lock: the claim is current and
 -- young, the author's account is active, the session family that asked is not
@@ -364,62 +463,10 @@ DECLARE q platform.staff_customize_review_requests; k platform.customization_pat
     RETURN 'EXPIRED'; END IF;
   PERFORM 1 FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,author)
     AND a.status='active' FOR SHARE;
-  IF NOT FOUND THEN refusal := 'ACCOUNT_INACTIVE';
-  ELSIF EXISTS (SELECT FROM platform.staff_sessions s WHERE s.family_id=q.session_family_id AND s.revoked_at IS NOT NULL)
-    THEN refusal := 'SESSION_ENDED';
-  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;
-  IF refusal IS NULL THEN
-    SELECT * INTO STRICT k FROM platform.customization_patches c WHERE (c.tenant_id,c.environment_id,c.patch_id)=(t,e,q.patch_id);
-    SELECT * INTO live FROM platform.active_release_pointers a WHERE a.tenant_id=t AND a.environment_id=e FOR SHARE;
-    rc := jsonb_populate_record(NULL::platform.transition_preparation_receipts,receipt);
-    pr := jsonb_populate_record(NULL::platform.release_activation_preparations,preparation);
-    IF k.authored_by IS DISTINCT FROM author OR k.resulting_release_id IS DISTINCT FROM q.candidate_release_id
-      OR EXISTS (SELECT FROM platform.customization_patches o WHERE (o.tenant_id,o.environment_id,o.resulting_release_id)
-        =(t,e,k.resulting_release_id) AND o.patch_id<>k.patch_id)
-      OR EXISTS (SELECT FROM platform.customization_upgrades u WHERE (u.tenant_id,u.environment_id,u.candidate_release_id)
-        =(t,e,k.resulting_release_id))
-      OR live.pointer_id IS DISTINCT FROM q.expected_pointer_id OR live.release_id IS DISTINCT FROM q.expected_release_id
-      OR live.fence IS DISTINCT FROM q.expected_fence OR k.resulting_release_id=live.release_id
-      OR k.parent_revision_id IS DISTINCT FROM (SELECT r.app_package_revision_id FROM platform.tenant_releases r
-        WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,live.release_id))
-      OR north_star_internal.staff_review_candidate_offered(t,e,k.resulting_release_id,k.patch_id)
-      THEN refusal := 'STALE';
-    ELSIF (pr.tenant_id,pr.environment_id,rc.tenant_id,rc.environment_id) IS DISTINCT FROM (t,e,t,e)
-      OR (pr.expected_pointer_id,pr.expected_release_id,pr.expected_fence,pr.target_release_id)
-        IS DISTINCT FROM (live.pointer_id,live.release_id,live.fence,k.resulting_release_id)
-      OR rc.target_release_id IS DISTINCT FROM k.resulting_release_id OR rc.source_release_id IS DISTINCT FROM live.release_id
-      OR pr.transition_preparation_receipt_id IS DISTINCT FROM rc.receipt_id OR pr.reviewed_diff IS NULL
-      OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
-      OR NOT EXISTS (SELECT FROM platform.staff_customize_review_requests o
-        WHERE (o.tenant_id,o.environment_id,o.candidate_release_id)=(t,e,k.resulting_release_id) AND o.candidate_admitted)
-      OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
-      OR (rc.generation_id IS NOT NULL AND (rc.generation_id IS DISTINCT FROM q.generation_id OR q.generation_released
-        OR NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
-          WHERE (g.tenant_id,g.environment_id,g.generation_id,g.preparation_id,g.target_release_id,g.source_release_id)
-            =(t,e,rc.generation_id,pr.preparation_id,k.resulting_release_id,live.release_id)
-            AND g.state='PREPARED' AND g.expires_at>clock_timestamp())))
-      THEN RAISE EXCEPTION 'STAFF_REVIEW_ROWS_MISMATCH';
-    -- The 0195 delegation rule for a composed role, for the request's author.
-    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION
-          SELECT m.legal_entity_id FROM platform.current_policy_memberships m
-           WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,author)
-             AND m.legal_entity_id IS NOT NULL AND m.revoked_at IS NULL) scope
-        WHERE NOT EXISTS (SELECT FROM jsonb_array_elements_text(
-            convert_from(k.payload,'UTF8')::jsonb->'role'->'applicationPermissions') selected(permission_id)
-          WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships m
-            JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-            JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-            WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,author)
-              AND (m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)
-              AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-              AND g.permission_id=selected.permission_id)))
-      THEN refusal := 'ROLE_NOT_DELEGABLE';
-    -- Storage is shared by every target of a live generation: one staged review at a time.
-    ELSIF rc.generation_id IS NOT NULL AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g
-        WHERE (g.tenant_id,g.environment_id,g.source_release_id)=(t,e,live.release_id)
-          AND g.generation_id<>rc.generation_id AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
-          AND (g.state<>'PREPARED' OR g.expires_at>clock_timestamp()))
-      THEN refusal := 'ANOTHER_REVIEW_PENDING'; END IF; END IF;
+  SELECT * INTO live FROM platform.active_release_pointers a WHERE a.tenant_id=t AND a.environment_id=e FOR SHARE;
+  -- Review B1: the checks the worker's pre-check also asked before staging.
+  refusal := north_star_internal.staff_review_refusal(t,e,q,receipt,preparation,NULL);
+  pr := jsonb_populate_record(NULL::platform.release_activation_preparations,preparation);
   IF refusal IS NOT NULL THEN
     UPDATE platform.staff_customize_review_requests r SET status='REFUSED',refusal_code=refusal,claim_token=NULL,
       updated_at=clock_timestamp() WHERE r.request_id=q.request_id;
@@ -473,6 +520,44 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_
    WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,release)
 $$;
 
+-- STAFF-APPROVAL-MERGE-1 (review B1, orchestrator ruling 2): the upgrade
+-- inserter's refusals, in one place: the upgrade exists, its source is live,
+-- it is not staged on this pointer and fence yet, and (for a storage plan) no
+-- other plan is staged or in flight. Owner-only.
+CREATE FUNCTION north_star_internal.staff_upgrade_refusal(t uuid,e uuid,upgrade uuid,storage boolean,own_generation uuid)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE u platform.customization_upgrades; live platform.active_release_pointers; BEGIN
+  SELECT * INTO u FROM platform.customization_upgrades c WHERE (c.tenant_id,c.environment_id,c.upgrade_id)=(t,e,upgrade);
+  IF NOT FOUND THEN RETURN 'STAFF_UPGRADE_UNAVAILABLE'; END IF;
+  SELECT * INTO live FROM platform.active_release_pointers a WHERE a.tenant_id=t AND a.environment_id=e;
+  IF NOT FOUND OR live.release_id IS DISTINCT FROM u.source_release_id OR u.candidate_release_id=live.release_id
+    THEN RETURN 'STAFF_UPGRADE_STALE'; END IF;
+  IF EXISTS (SELECT FROM platform.release_activation_preparations p
+      WHERE (p.tenant_id,p.environment_id,p.expected_pointer_id,p.expected_fence,p.expected_release_id,p.target_release_id)
+        =(t,e,live.pointer_id,live.fence,live.release_id,u.candidate_release_id) AND p.reviewed_diff IS NOT NULL)
+    THEN RETURN 'STAFF_UPGRADE_ALREADY_STAGED'; END IF;
+  IF coalesce(storage,false) AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+      WHERE (g.tenant_id,g.environment_id,g.source_release_id)=(t,e,live.release_id)
+        AND g.generation_id IS DISTINCT FROM own_generation AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
+        AND (g.state<>'PREPARED' OR g.expires_at>clock_timestamp()))
+    THEN RETURN 'STAFF_UPGRADE_ANOTHER_REVIEW_PENDING'; END IF;
+  RETURN NULL; END $$;
+
+-- STAFF-APPROVAL-MERGE-1 (review B1, orchestrator ruling 2): the worker's
+-- one pre-check, asked before it stages storage, for a requested review (its
+-- claim) or a drafted upgrade: the inserting functions' own refusal checks,
+-- without rows. A refusal it returns is recorded with nothing staged. It
+-- writes nothing; the inserters keep every check. Verifier login only.
+CREATE FUNCTION platform.staff_preparation_refusal(t uuid,e uuid,requested uuid,token uuid,upgrade uuid,storage boolean)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE q platform.staff_customize_review_requests; BEGIN
+  IF (requested IS NULL) = (upgrade IS NULL) THEN RAISE EXCEPTION 'STAFF_PRECHECK_SUBJECT'; END IF;
+  IF upgrade IS NOT NULL THEN RETURN north_star_internal.staff_upgrade_refusal(t,e,upgrade,storage,NULL); END IF;
+  SELECT * INTO q FROM platform.staff_customize_review_requests r WHERE (r.tenant_id,r.environment_id,r.request_id)=(t,e,requested);
+  IF NOT FOUND OR q.status<>'PREPARING' OR q.claim_token IS DISTINCT FROM token THEN RETURN 'UNCLAIMED'; END IF;
+  IF q.requested_at <= clock_timestamp() - interval '15 minutes' THEN RETURN 'EXPIRED'; END IF;
+  RETURN north_star_internal.staff_review_refusal(t,e,q,NULL,NULL,storage); END $$;
+
 -- STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1, orchestrator ruling 3):
 -- the one way a drafted platform upgrade becomes visible to reviewers in
 -- pilot, where the runtime login holds no INSERT on preparations (above). Only
@@ -488,7 +573,8 @@ CREATE FUNCTION platform.staff_insert_upgrade_preparation(t uuid,e uuid,upgrade 
   receipt jsonb,preparation jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE u platform.customization_upgrades; live platform.active_release_pointers;
-  rc platform.transition_preparation_receipts; pr platform.release_activation_preparations; columns text; BEGIN
+  rc platform.transition_preparation_receipts; pr platform.release_activation_preparations; columns text;
+  refusal text; BEGIN
   PERFORM set_config('north_star.tenant_id',t::text,true),set_config('north_star.environment_id',e::text,true);
   SELECT * INTO u FROM platform.customization_upgrades c WHERE (c.tenant_id,c.environment_id,c.upgrade_id)=(t,e,upgrade);
   IF NOT FOUND THEN RAISE EXCEPTION 'STAFF_UPGRADE_UNAVAILABLE'; END IF;
@@ -505,21 +591,20 @@ DECLARE u platform.customization_upgrades; live platform.active_release_pointers
     OR pr.diff_binding_kind IS DISTINCT FROM 'RELEASE_DIFF'
     OR NOT EXISTS (SELECT FROM platform.tenant_release_admissions m
       WHERE (m.tenant_id,m.environment_id,m.release_id)=(t,e,u.candidate_release_id))
+    -- Review L1: the evidence the preparation names is the worker's own.
+    OR encode(pr.verification_evidence_digest,'hex') IS DISTINCT FROM (SELECT w.result_set_digest
+      FROM platform.staff_worker_evidence_witness w WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,u.candidate_release_id))
     OR (rc.generation_id IS NULL) IS DISTINCT FROM (pr.transition_plan_digest IS NULL)
     OR (rc.generation_id IS NOT NULL AND NOT EXISTS (SELECT FROM north_star_internal.module_storage_generations g
         WHERE (g.tenant_id,g.environment_id,g.generation_id,g.preparation_id,g.target_release_id,g.source_release_id)
           =(t,e,rc.generation_id,pr.preparation_id,u.candidate_release_id,live.release_id)
           AND g.state='PREPARED' AND g.expires_at>clock_timestamp()))
     THEN RAISE EXCEPTION 'STAFF_REVIEW_ROWS_MISMATCH'; END IF;
-  IF EXISTS (SELECT FROM platform.release_activation_preparations p
-      WHERE (p.tenant_id,p.environment_id,p.expected_pointer_id,p.expected_fence,p.expected_release_id,p.target_release_id)
-        =(t,e,live.pointer_id,live.fence,live.release_id,u.candidate_release_id) AND p.reviewed_diff IS NOT NULL)
-    THEN RAISE EXCEPTION 'STAFF_UPGRADE_ALREADY_STAGED'; END IF;
-  IF rc.generation_id IS NOT NULL AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g
-      WHERE (g.tenant_id,g.environment_id,g.source_release_id)=(t,e,live.release_id)
-        AND g.generation_id<>rc.generation_id AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
-        AND (g.state<>'PREPARED' OR g.expires_at>clock_timestamp()))
-    THEN RAISE EXCEPTION 'STAFF_UPGRADE_ANOTHER_REVIEW_PENDING'; END IF;
+  -- Review B1: one staged decision per upgrade, pointer and fence, and one
+  -- staged storage plan at a time; the worker's pre-check asked the same
+  -- before it staged.
+  refusal := north_star_internal.staff_upgrade_refusal(t,e,upgrade,rc.generation_id IS NOT NULL,rc.generation_id);
+  IF refusal IS NOT NULL THEN RAISE EXCEPTION '%',refusal; END IF;
   receipt := (receipt - 'created_at') || jsonb_build_object('tenant_id',t,'environment_id',e);
   preparation := (preparation - 'created_at' - 'staff_review_patch_id') || jsonb_build_object('tenant_id',t,'environment_id',e);
   SELECT string_agg(quote_ident(key),',' ORDER BY key) INTO columns FROM jsonb_object_keys(receipt) key;
@@ -556,6 +641,10 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_review_requests_per_author(),
   platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb),
   platform.staff_record_evidence_witness(uuid,uuid,uuid,text),
   platform.staff_evidence_witness(uuid,uuid,uuid),
+  north_star_internal.staff_review_request_unattended(platform.staff_customize_review_requests),
+  north_star_internal.staff_review_refusal(uuid,uuid,platform.staff_customize_review_requests,jsonb,jsonb,boolean),
+  north_star_internal.staff_upgrade_refusal(uuid,uuid,uuid,boolean,uuid),
+  platform.staff_preparation_refusal(uuid,uuid,uuid,uuid,uuid,boolean),
   north_star_internal.staff_holds_customize_author(uuid,uuid,uuid),
   north_star_internal.staff_review_session(uuid,uuid,bytea,boolean),
   platform.staff_request_customize_review(uuid,uuid,bytea,uuid,uuid,uuid,bigint),
@@ -563,7 +652,7 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_review_requests_per_author(),
   platform.staff_withdraw_review_request(uuid,uuid,bytea,uuid),
   platform.staff_role_holder_losses(uuid,uuid,bytea,text,text[]),
   platform.staff_claim_review_requests(uuid,uuid,integer),
-  platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text),
+  platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text,text),
   platform.staff_record_review_generation(uuid,uuid,uuid,uuid,uuid),
   platform.staff_record_review_admission(uuid,uuid,uuid,uuid),
   platform.staff_review_generations_to_release(uuid,uuid),
@@ -574,13 +663,14 @@ GRANT EXECUTE ON FUNCTION platform.staff_request_customize_review(uuid,uuid,byte
   platform.staff_withdraw_review_request(uuid,uuid,bytea,uuid),
   platform.staff_role_holder_losses(uuid,uuid,bytea,text,text[]) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.staff_claim_review_requests(uuid,uuid,integer),
-  platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text),
+  platform.staff_mark_review_request(uuid,uuid,uuid,uuid,text,text),
   platform.staff_record_review_generation(uuid,uuid,uuid,uuid,uuid),
   platform.staff_record_review_admission(uuid,uuid,uuid,uuid),
   platform.staff_review_generations_to_release(uuid,uuid),
   platform.staff_review_generation_released(uuid,uuid,uuid,uuid),
   platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb),
   platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb),
+  platform.staff_preparation_refusal(uuid,uuid,uuid,uuid,uuid,boolean),
   platform.staff_record_evidence_witness(uuid,uuid,uuid,text),
   platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier;
 

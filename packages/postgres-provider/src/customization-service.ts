@@ -259,6 +259,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
   // STAFF-DRAFTS-1: the ERP's drafting-only service reached an installer step.
   | 'CUSTOMIZE_DRAFTING_ONLY'
+  // STAFF-APPROVAL-MERGE-1 (ruling 4): storage reviews are off in this ERP.
+  | 'CUSTOMIZE_STORAGE_REVIEWS_OFF'
   // STAFF-DRAFTS-1 (review P2): the same change was saved by someone else first.
   | 'CUSTOMIZE_DRAFTED_BY_ANOTHER'
   // STAFF-DRAFTS-1 (ruling 4): too many reviews are already waiting.
@@ -382,6 +384,13 @@ export class CustomizationServiceRefusal extends Error {
 
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
+  /**
+   * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): a change that adds
+   * storage is not sent for review from the ERP's drafting screens (the
+   * deployment default until packet STORAGE-RETIRE-1 lands); roles and
+   * changes without storage are.
+   */
+  readonly storageReviewsOff?: boolean;
   /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
@@ -437,6 +446,12 @@ export interface CustomizationServiceOptions {
    * generation is prepared and before admission, under the release-scope lock.
    */
   readonly afterStagedStorage?: () => Promise<void>;
+  /**
+   * Test seam (STAFF-APPROVAL-MERGE-1, review M4): runs right after the
+   * upgrade inserter committed its preparation; a throw here stands for a
+   * reply lost after the commit.
+   */
+  readonly afterUpgradePreparationInserted?: () => Promise<void>;
 }
 
 export interface CustomizationConnection {
@@ -477,6 +492,13 @@ export const STAFF_REVIEW_REFUSAL_CODES = Object.freeze([
 export type StaffReviewRefusalCode =
   (typeof STAFF_REVIEW_REFUSAL_CODES)[number];
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): what the author reads when
+ * a change that adds storage is not sent for review from this screen.
+ */
+export const STAFF_STORAGE_REVIEWS_OFF =
+  'This change adds storage (a new field or record type), and this company does not send those for review from this screen yet: a review refused after its storage was prepared could block every later storage change. Changes without storage, such as staff roles, can be sent. Ask your administrator to turn on storage reviews (STAFF_ERP_DRAFTING=on) when the fix is installed.';
+
 /** STAFF-DRAFTS-1 (ruling 4): mirrors of the migration's named limits. */
 export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;
 export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
@@ -500,7 +522,10 @@ export interface StaffReviewRequestStatus {
     | 'APPROVED'
     | 'REFUSED'
     | 'WITHDRAWN'
-    | 'EXPIRED';
+    | 'EXPIRED'
+    // STAFF-APPROVAL-MERGE-1 (review M2): no staff worker picked it up
+    // within 15 minutes; it no longer counts against the limits.
+    | 'UNATTENDED';
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly reviewerAvailable: boolean;
   /**
@@ -511,6 +536,11 @@ export interface StaffReviewRequestStatus {
   readonly selfApprovable?: boolean;
   /** SOLE-OWNER-APPROVAL-1: approved by its author as the sole owner. */
   readonly ownApproved?: boolean;
+  /**
+   * Review M3: the code of the refusal no closed code names (a `CUSTOMIZE_*`
+   * code), shown as is.
+   */
+  readonly refusalDetail?: string | null;
 }
 
 /**
@@ -548,6 +578,16 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     'an internal check stopped it three times; the details are in the staff worker log',
 });
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (review M3): a refusal no closed code names, shown
+ * as what it is, by its own code.
+ */
+const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
+  Object.freeze({
+    CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED:
+      'a calculation is used where the application no longer allows it',
+  });
+
 /** The status line's sentence for one request (ruling 4). */
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
@@ -573,7 +613,22 @@ export function staffReviewRequestSentence(
       return 'Withdrawn.' + again;
     case 'EXPIRED':
       return 'Lapsed: nobody prepared or decided it in time.' + again;
+    case 'UNATTENDED':
+      return (
+        'Lapsed: the staff worker did not pick it up within 15 minutes, so it is probably not running. It no longer counts against your limit. Ask whoever runs the staff worker to start it.' +
+        again
+      );
     case 'REFUSED':
+      if (status.refusalCode === 'INTERNAL' && status.refusalDetail)
+        return (
+          'Refused: the staff worker refused it three times with ' +
+          status.refusalDetail +
+          ' (' +
+          (STAFF_REVIEW_DETAIL_SENTENCES[status.refusalDetail] ??
+            'a check this screen has no sentence for yet; the details are in the staff worker log') +
+          ').' +
+          again
+        );
       return (
         'Refused: ' +
         STAFF_REVIEW_REFUSAL_SENTENCES[status.refusalCode ?? 'INTERNAL'] +
@@ -637,7 +692,7 @@ const STAFF_REVIEW_SQL_REFUSALS: Readonly<
   ],
   STAFF_REVIEW_AUTHOR_LIMIT: [
     'CUSTOMIZE_REVIEW_LIMIT',
-    `You already have ${STAFF_REVIEW_REQUESTS_PER_AUTHOR} changes waiting for review. Withdraw one, or wait for a decision.`,
+    `You already have ${STAFF_REVIEW_REQUESTS_PER_AUTHOR} changes waiting for review. Withdraw one under Your review requests, or wait for a decision.`,
   ],
   STAFF_REVIEW_TENANT_LIMIT: [
     'CUSTOMIZE_REVIEW_LIMIT',
@@ -921,8 +976,20 @@ export function upgradeStagingRetryDelay(
  * compared segment by segment, numerically where both are numbers.
  */
 export function comparePackageVersions(left: string, right: string): number {
-  const a = left.split(/[.+-]/u);
-  const b = right.split(/[.+-]/u);
+  // STAFF-APPROVAL-MERGE-1 (review L3): build metadata never orders, and a
+  // pre-release (1.0.0-rc1) comes before its release (1.0.0).
+  const [leftCore = '', leftPre] = left.split('+')[0]!.split(/-(.*)/su);
+  const [rightCore = '', rightPre] = right.split('+')[0]!.split(/-(.*)/su);
+  const core = compareVersionSegments(leftCore, rightCore);
+  if (core || leftPre === rightPre) return core;
+  if (leftPre === undefined) return 1;
+  if (rightPre === undefined) return -1;
+  return compareVersionSegments(leftPre, rightPre);
+}
+
+function compareVersionSegments(left: string, right: string): number {
+  const a = left.split('.');
+  const b = right.split('.');
   for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
     const x = a[i] ?? '0';
     const y = b[i] ?? '0';
@@ -1174,6 +1241,32 @@ function preparationRowJson(values: Readonly<Record<string, unknown>>) {
   );
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1: the upgrade inserter's (and its pre-check's)
+ * refusals as the Customize refusals the staging step records; null for
+ * anything else.
+ */
+function upgradeInsertRefusal(
+  message: string,
+): CustomizationServiceRefusal | null {
+  if (/STAFF_UPGRADE_(STALE|ALREADY_STAGED)/u.test(message))
+    return new CustomizationServiceRefusal(
+      'CUSTOMIZE_DRAFT_STALE',
+      'the live application changed while this upgrade was being staged',
+    );
+  if (/STAFF_UPGRADE_UNAVAILABLE/u.test(message))
+    return new CustomizationServiceRefusal(
+      'CUSTOMIZE_CHANGE_NOT_FOUND',
+      'there is no drafted upgrade to stage',
+    );
+  if (/STAFF_UPGRADE_ANOTHER_REVIEW_PENDING/u.test(message))
+    return new CustomizationServiceRefusal(
+      'CUSTOMIZE_DRAFT_STALE',
+      "another change's storage is waiting for a decision; this upgrade is staged once that one is decided or lapses",
+    );
+  return null;
+}
+
 /** A refusal a worker pass records as a closed code; null means retry. */
 function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
   if (error instanceof CustomizationServiceRefusal) {
@@ -1205,11 +1298,18 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
 /**
  * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N4): a condition that clears
  * by itself (an unverified pointer, a waiting swap, a held release lock) gives
- * the claim back without spending one of the three attempts.
+ * the claim back without spending one of the three attempts. Review M3: only
+ * these named conditions wait; any other refusal spends an attempt and, the
+ * third time, is refused with its own code shown to the author.
  */
+const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
+  'CUSTOMIZE_ACTIVATION_UNVERIFIED',
+  'CUSTOMIZE_ACTIVATION_WAITING',
+  'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+]);
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
-    return staffReviewRefusalFor(error) === null;
+    return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -3552,6 +3652,16 @@ export class PostgresCustomizationService {
       (record.channel !== 'visualBuilder' && !confirmed)
     )
       throw unavailable();
+    if (
+      this.options.storageReviewsOff &&
+      storageElements(
+        (await this.#loadRelease(actor, record.resultingReleaseId)).compiled,
+      ).length > 0
+    )
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_STORAGE_REVIEWS_OFF',
+        STAFF_STORAGE_REVIEWS_OFF,
+      );
     if (confirmed) {
       // The confirmed change, recorded and pinned exactly as a draft would
       // against the saved parent and candidate, must be the stored bytes. An
@@ -3626,6 +3736,7 @@ export class PostgresCustomizationService {
           reviewer_available: boolean;
           self_approvable: boolean;
           own_approved: boolean;
+          refusal_detail: string | null;
         }>(client, actor, 'staff_review_request_status', [patchId]),
     ).catch(() => null);
     const row = rows?.[0];
@@ -3636,6 +3747,7 @@ export class PostgresCustomizationService {
           reviewerAvailable: row.reviewer_available,
           selfApprovable: row.self_approvable === true,
           ownApproved: row.own_approved === true,
+          refusalDetail: row.refusal_detail,
         }
       : null;
   }
@@ -3674,6 +3786,7 @@ export class PostgresCustomizationService {
               reviewer_available: boolean;
               self_approvable: boolean;
               own_approved: boolean;
+              refusal_detail: string | null;
             }>(client, actor, 'staff_review_request_status', [row.patch_id])) ??
             [];
           if (!found) continue;
@@ -3683,6 +3796,7 @@ export class PostgresCustomizationService {
             reviewerAvailable: found.reviewer_available,
             selfApprovable: found.self_approvable === true,
             ownApproved: found.own_approved === true,
+            refusalDetail: found.refusal_detail,
           };
           lines.push({
             patchId: row.patch_id,
@@ -3781,10 +3895,11 @@ export class PostgresCustomizationService {
     for (const request of claimed) {
       const mark = async (
         outcome: StaffReviewRefusalCode | 'RETRY' | 'WAIT',
+        detail: string | null = null,
       ) => {
         const [row] = await call<{ marked: string | null }>(
-          'SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5) AS marked',
-          [request.request_id, request.claim_token, outcome],
+          'SELECT platform.staff_mark_review_request($1,$2,$3,$4,$5,$6) AS marked',
+          [request.request_id, request.claim_token, outcome, detail],
         );
         return row?.marked ?? null;
       };
@@ -3814,6 +3929,12 @@ export class PostgresCustomizationService {
         try {
           const marked = await mark(
             code ?? (staffReviewWaits(error) ? 'WAIT' : 'RETRY'),
+            // Review M3: the refusal no closed code names, by its own code.
+            !code &&
+              error instanceof CustomizationServiceRefusal &&
+              /^[A-Z][A-Z0-9_]{0,63}$/u.test(error.code)
+              ? error.code
+              : null,
           );
           outcomes.push({
             request: request.request_id,
@@ -4046,6 +4167,25 @@ export class PostgresCustomizationService {
         rows[row] = values;
       };
       const preparationId = randomUUID() as MintedUuid;
+      // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the
+      // inserting function would return that is known now is asked now,
+      // before any storage is staged: storage staged and then refused stays
+      // in its table and blocks every other storage change.
+      const [asked] = await call<{ refusal: string | null }>(
+        'SELECT platform.staff_preparation_refusal($1,$2,$3,$4,NULL,$5) AS refusal',
+        [request.request_id, request.claim_token, !withoutStorage],
+      );
+      if (asked?.refusal === 'UNCLAIMED' || asked?.refusal === 'EXPIRED')
+        return asked.refusal;
+      if (asked?.refusal) {
+        if (
+          !(STAFF_REVIEW_REFUSAL_CODES as readonly string[]).includes(
+            asked.refusal,
+          )
+        )
+          throw new Error('the review pre-check returned ' + asked.refusal);
+        return asked.refusal as StaffReviewRefusalCode;
+      }
       let prepared:
         | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
         | undefined;
@@ -4750,7 +4890,22 @@ export class PostgresCustomizationService {
           let prepared:
             | Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>
             | undefined;
+          // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): the upgrade
+          // inserter's refusals known now (another plan waiting for a
+          // decision included) are asked before anything is staged.
+          const preCheck = async (storage: boolean) => {
+            const [asked] = await onVerifier<{ refusal: string | null }>(
+              'SELECT platform.staff_preparation_refusal($1,$2,NULL,NULL,$3,$4) AS refusal',
+              [upgrade!.upgradeId, storage],
+            );
+            if (asked?.refusal)
+              throw (
+                upgradeInsertRefusal(asked.refusal) ??
+                new Error('the upgrade pre-check returned ' + asked.refusal)
+              );
+          };
           if (storageElements(candidate.compiled).length === 0) {
+            await preCheck(false);
             await admitHere();
           } else {
             // OWNER-SEAT-3 review M3: storage an earlier staging of this
@@ -4762,6 +4917,7 @@ export class PostgresCustomizationService {
               active.releaseId,
               upgrade!.candidateReleaseId,
             );
+            await preCheck(true);
             generationId = randomUUID();
             if (staging.progress) staging.progress.storagePrepared = true;
             prepared = (
@@ -4820,29 +4976,34 @@ export class PostgresCustomizationService {
               ],
             ),
           ).catch((error: unknown) => {
-            const message = error instanceof Error ? error.message : '';
-            if (/STAFF_UPGRADE_(STALE|ALREADY_STAGED)/u.test(message))
-              throw new CustomizationServiceRefusal(
-                'CUSTOMIZE_DRAFT_STALE',
-                'the live application changed while this upgrade was being staged',
-              );
-            if (/STAFF_UPGRADE_UNAVAILABLE/u.test(message))
-              throw new CustomizationServiceRefusal(
-                'CUSTOMIZE_CHANGE_NOT_FOUND',
-                'there is no drafted upgrade to stage',
-              );
-            if (/STAFF_UPGRADE_ANOTHER_REVIEW_PENDING/u.test(message))
-              throw new CustomizationServiceRefusal(
-                'CUSTOMIZE_DRAFT_STALE',
-                "another change's storage is waiting for a decision; this upgrade is staged once that one is decided or lapses",
-              );
-            throw error;
+            throw (
+              upgradeInsertRefusal(
+                error instanceof Error ? error.message : '',
+              ) ?? error
+            );
           });
+          await this.options.afterUpgradePreparationInserted?.();
         } catch (error) {
           // M3: storage this attempt prepared and no preparation names is
-          // retired now, not left to grow one generation per pass.
-          if (generationId)
-            await this.#retireGeneration(generationId).catch(() => undefined);
+          // retired now, not left to grow one generation per pass. Review
+          // M4: an insert that committed and whose reply was lost names it,
+          // and that staged decision keeps its storage.
+          if (generationId) {
+            // An unreadable answer counts as named: the next attempt
+            // retires it then if no preparation names it after all.
+            const namedByPreparation = await admin
+              .query(
+                `SELECT 1 FROM platform.release_activation_preparations
+                  WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+                [context.tenantId, context.environmentId, preparationId],
+              )
+              .then(
+                (found) => (found.rowCount ?? 0) > 0,
+                () => true,
+              );
+            if (!namedByPreparation)
+              await this.#retireGeneration(generationId).catch(() => undefined);
+          }
           throw error;
         }
         return { status: 'prepared' as const, preparationId };

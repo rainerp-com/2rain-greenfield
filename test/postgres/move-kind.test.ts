@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 240 s)
+// postgres-suite: postgres-112 (estimate 446 s)
 /**
  * MOVE-KIND-1 on PostgreSQL: an owner says, through an ordinary reviewed
  * Customize change, that an existing lifecycle move cancels the record.

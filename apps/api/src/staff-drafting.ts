@@ -67,6 +67,12 @@ export async function openStaffDraftingService(
   runtimeDatabaseUrl: string,
   realm: StaffRealm,
   release: Awaited<ReturnType<typeof readStaffRelease>>,
+  /**
+   * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): false leaves changes
+   * that add storage out of Send for review (`STAFF_ERP_DRAFTING=no-storage`,
+   * the deployment default until packet STORAGE-RETIRE-1 lands).
+   */
+  options: { readonly storageReviews?: boolean } = {},
 ): Promise<{ drafting: StaffDrafting; close(): Promise<void> }> {
   const runtimePool = new pg.Pool({
     connectionString: runtimeDatabaseUrl,
@@ -88,6 +94,7 @@ export async function openStaffDraftingService(
         firstPartyAuthored: release.authored,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        ...(options.storageReviews === false && { storageReviewsOff: true }),
       },
     );
     const compile = oneAtATime(STAFF_DRAFT_QUEUE_LIMIT);

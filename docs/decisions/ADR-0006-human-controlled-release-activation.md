@@ -89,7 +89,7 @@ self-approval.
 Owner decision, 2026-12-20, in the owner's words: "Allow sole owner". Until
 now a second person had to approve every design, so a person running a
 business alone could never make a change live. One exception to the
-separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0205):
+separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0206):
 
 - **The exception.** The author may approve their own *design*: a Customize
   change (a composed role included) whose patches they all authored, that is

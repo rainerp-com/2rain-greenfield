@@ -27,4 +27,11 @@ test('platform package versions compare numerically by segment', () => {
   assert.equal(comparePackageVersions('2.0', '2.0.0'), 0);
   assert.equal(comparePackageVersions('1.0.0', '1.0.0'), 0);
   assert.equal(comparePackageVersions('0.9.12', '1.0.0'), -1);
+  // STAFF-APPROVAL-MERGE-1 review L3: a pre-release is older than its
+  // release; build metadata does not order.
+  assert.equal(comparePackageVersions('1.0.0-rc1', '1.0.0'), -1);
+  assert.equal(comparePackageVersions('1.0.0', '1.0.0-rc1'), 1);
+  assert.equal(comparePackageVersions('1.0.0-rc1', '1.0.0-rc2'), -1);
+  assert.equal(comparePackageVersions('1.0.0+build7', '1.0.0'), 0);
+  assert.equal(comparePackageVersions('1.0.1-rc1', '1.0.0'), 1);
 });

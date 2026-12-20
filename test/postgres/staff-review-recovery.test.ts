@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 420 s)
+// postgres-suite: postgres-158 (estimate 420 s)
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -8,7 +8,10 @@ import {
   openStaffPublisher,
   readStaffRelease,
 } from '../../apps/api/src/staff-publisher.js';
-import type { DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
+import {
+  CustomizationServiceRefusal,
+  type DraftOutcome,
+} from '../../packages/postgres-provider/src/customization-service.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -29,6 +32,12 @@ const AUTHOR = [
 //      trusted, and the worker's own admission after a cut is accepted;
 //  N6  the inserting function checks the request's author itself;
 //  N7  a lapsed review is sent again on the same base without a redraft;
+//  M1  well-formed evidence the worker did not produce (its witness differs)
+//      is refused;
+//  M2  a request no worker picks up reads as such after 15 minutes, stops
+//      counting against the limits, and can be withdrawn;
+//  M3  a refusal no closed code names spends attempts and is refused with
+//      its own code, not shown as lapsed;
 //  FORCE RLS: the definer functions owned by a non-superuser installer.
 test('the staff worker recovers a killed pass, never trusts a forged admission, and lets a lapsed review be sent again', async () => {
   await withStaffBrowser(
@@ -348,6 +357,70 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
         'the worker refused its own admission after a cut',
       );
 
+      // 4b. STAFF-APPROVAL-MERGE-1 review M1: evidence that is well formed
+      // (a real verification run produced it, so its header, rows and digest
+      // agree) but that is not what the worker recorded in its witness is
+      // refused. A compromised ERP holds the candidate and the digest
+      // function, so well-formed evidence is what it would write; here the
+      // installer changes the witness after the worker's own run instead.
+      const foreign = await drafted(role('recovery-foreign'));
+      await request(foreign.patchId);
+      assert.deepEqual(
+        await seamed({
+          afterReviewCandidateAdmitted: async () => {
+            throw new Error('cut after admission');
+          },
+        }),
+        ['RETRY'],
+      );
+      const changedWitness = await pool.query(
+        `UPDATE platform.staff_worker_evidence_witness
+            SET result_set_digest=encode(sha256(convert_to(result_set_digest,'UTF8')),'hex')
+          WHERE release_id=$1`,
+        [foreign.releaseId],
+      );
+      assert.equal(changedWitness.rowCount, 1, 'the worker wrote no witness');
+      assert.deepEqual(
+        await pass(),
+        ['NOT_REPRODUCIBLE'],
+        'the worker accepted well-formed evidence it did not produce',
+      );
+      assert.deepEqual(await preparations(foreign.patchId), []);
+
+      // 4c. Review M3: a refusal no closed code names is not a waiting
+      // condition. It spends one of the three attempts each pass and is then
+      // refused, shown with its own code (it used to wait without spending
+      // attempts and read "Lapsed" after 15 minutes).
+      const unnamed = await drafted(role('recovery-unnamed'));
+      await request(unnamed.patchId);
+      const refusing = {
+        afterReviewCandidateAdmitted: async () => {
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
+            'refused in the test',
+          );
+        },
+      };
+      assert.deepEqual(await seamed(refusing), ['RETRY']);
+      assert.deepEqual(await seamed(refusing), ['RETRY']);
+      assert.deepEqual(
+        await seamed(refusing),
+        ['INTERNAL'],
+        'an unclassified refusal waited instead of spending its attempts',
+      );
+      const unnamedStatus = await review.drafting.staffReviewRequestStatus(
+        unnamed.patchId,
+        owner,
+      );
+      assert.deepEqual(
+        [
+          unnamedStatus?.status,
+          unnamedStatus?.refusalCode,
+          unnamedStatus?.refusalDetail,
+        ],
+        ['REFUSED', 'INTERNAL', 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'],
+      );
+
       // 5. Review N6: the inserting function checks the author itself. A
       // request row for another Customize author, written behind the
       // request function's back, naming the owner's patch, is refused.
@@ -467,6 +540,62 @@ test('the staff worker recovers a killed pass, never trusts a forged admission, 
         await review.drafting.staffReviewRequestStatus(forged.patchId, owner)
       )?.refusalCode;
       assert.equal(forgedLine, 'NOT_REPRODUCIBLE');
+
+      // 6b. Review M2: with no staff worker running, requests are never
+      // picked up. After 15 minutes the author reads that the staff worker
+      // did not pick them up, they stop counting against the limit (three
+      // open requests per author), and an undecided one can be withdrawn.
+      const stalled = [
+        await drafted(role('recovery-stalled-one')),
+        await drafted(role('recovery-stalled-two')),
+      ];
+      for (const change of stalled) await request(change.patchId);
+      await assert.rejects(
+        async () => request((await drafted(role('recovery-over'))).patchId),
+        /Withdraw one under Your review requests/u,
+        'the author limit did not hold while the requests were young',
+      );
+      await pool.query(
+        `UPDATE platform.staff_customize_review_requests SET requested_at=requested_at - interval '16 minutes'
+          WHERE patch_id = ANY($1::uuid[])`,
+        [stalled.map((change) => change.patchId)],
+      );
+      const unattended = await review.drafting.staffReviewRequestStatus(
+        stalled[0]!.patchId,
+        owner,
+      );
+      assert.equal(unattended?.status, 'UNATTENDED');
+      const stalledLine = (
+        await review.drafting.staffReviewRequestLines(owner)
+      ).find((line) => line.patchId === stalled[0]!.patchId);
+      assert.match(
+        stalledLine?.sentence ?? '',
+        /^Lapsed: the staff worker did not pick it up within 15 minutes, so it is probably not running\. It no longer counts against your limit\./u,
+      );
+      const later = await drafted(role('recovery-after-stall'));
+      assert.equal(
+        (
+          await request(later.patchId).catch((error: Error) => ({
+            status: error.message,
+          }))
+        ).status,
+        'requested',
+        'requests no worker picked up still counted against the limit',
+      );
+      assert.deepEqual(
+        (await requests(stalled[0]!.patchId)).map((row) => row.status),
+        ['EXPIRED'],
+      );
+      // The status line's Withdraw button (the screen posts to this).
+      assert.equal(
+        await review.drafting.withdrawStaffReview(later.patchId, owner),
+        true,
+      );
+      assert.equal(
+        (await review.drafting.staffReviewRequestStatus(later.patchId, owner))
+          ?.status,
+        'WITHDRAWN',
+      );
 
       // 7. FORCE RLS probe (STAFF-DRAFTS-1 review check 6). Every schema,
       // table, view, sequence and function the installer created is handed to

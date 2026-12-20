@@ -1,6 +1,6 @@
 -- SOLE-OWNER-APPROVAL-1 (ADR-0006 amendment; owner decision 2026-12-20, in the
 -- owner's words: "Allow sole owner"). One exception to the maker check (0092
--- staff_release_target, fed by 0203 staff_release_terms), no wider:
+-- staff_release_target, fed by 0204 staff_release_terms), no wider:
 --  1. The author may approve their own DESIGN (a `customize` decision on
 --     Customize patches all authored by them, no platform upgrade) when, at
 --     the moment of the decision, they hold this tenant's
@@ -134,7 +134,7 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_design_approvers(uuid,uuid,uuid
 CREATE TRIGGER zzz_staff_own_approval BEFORE INSERT ON platform.release_approvals
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_own_approval();
 
--- 0204's verifier body. One change: a `customize` decision whose signed terms
+-- 0205's verifier body. One change: a `customize` decision whose signed terms
 -- carried `ownApproval` and that the verifier now refuses (a second approver
 -- appeared, the seat was lost) is recorded as terminally not applied, with
 -- the reason, instead of being retried until it expires.
@@ -212,25 +212,29 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
     INTO verifier_action USING proof,facts;
   RETURN facts || jsonb_build_object('verifierAction',verifier_action); END $$;
 
--- 0203's status read, answering rule 7 with the same function: whether
+-- 0204's status read, answering rule 7 with the same function: whether
 -- another person could approve this request's design now, whether its author
 -- may approve it themself, and whether it was approved as their own. The
 -- return type grows by two columns, so the function is re-created with its
--- 0203 grant, unchanged.
+-- 0204 grant, unchanged. Everything else is 0204's body.
 DROP FUNCTION platform.staff_review_request_status(uuid,uuid,bytea,uuid);
 CREATE FUNCTION platform.staff_review_request_status(t uuid,e uuid,handle bytea,requested uuid)
-RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,self_approvable boolean,
-  own_approved boolean)
+RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,refusal_detail text,
+  self_approvable boolean,own_approved boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.staff_sessions; BEGIN
   s := north_star_internal.staff_review_session(t,e,handle,false);
   RETURN QUERY SELECT
-    CASE WHEN r.status='PREPARED' AND EXISTS (SELECT FROM platform.release_approvals a
+    -- Review M2: not picked up in 15 minutes reads as such, worker or not.
+    CASE WHEN north_star_internal.staff_review_request_unattended(r) THEN 'UNATTENDED'
+      WHEN r.status='PREPARED' AND EXISTS (SELECT FROM platform.release_approvals a
         WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,r.preparation_id)) THEN 'APPROVED'
       WHEN r.status='PREPARED' AND NOT north_star_internal.staff_review_request_open(r) THEN 'EXPIRED'
       ELSE r.status END,
     r.refusal_code,r.requested_at,
+    -- Ruling 7: another active person who could decide this design now.
     north_star_internal.staff_design_approvers(t,e,s.principal_id,r.preparation_id) > 0,
+    r.refusal_detail,
     north_star_internal.staff_sole_owner(t,e,s.principal_id,r.preparation_id) IS NOT NULL,
     -- The release history: this request's design was approved as the sole
     -- owner's own (the approval row's record, rule 6).

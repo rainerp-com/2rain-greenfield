@@ -257,7 +257,7 @@ The review (verdict REVISE at `9afe94553`) kept option B and corrected it; where
 - **R1, the inserter.** The worker's runtime login cannot be told apart from `erp`'s, so the
   narrowing is not "runtime only". In pilot, runtime loses INSERT on both
   `release_activation_preparations` and `transition_preparation_receipts` (0058's store-writer body,
-  replaced in migration 0203). The only way a staff review becomes visible to reviewers is
+  replaced in migration 0204). The only way a staff review becomes visible to reviewers is
   `platform.staff_insert_review_preparation`, SECURITY DEFINER, EXECUTE to the verifier login only;
   the worker builds the two rows and hands them over. This is security-critical: before it, the
   runtime login could insert a preparation with `staff_review_patch_id` NULL and any
