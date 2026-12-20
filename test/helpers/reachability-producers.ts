@@ -257,6 +257,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/linear-text.test.ts',
     'test/unit/staff-activation-failure-text.test.ts',
+    'test/unit/sole-owner-sentences.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -477,6 +478,7 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-166', 'postgres', 'test:postgres:166'),
   postgresSuiteProducer('postgres-167', 'postgres', 'test:postgres:167'),
   postgresSuiteProducer('postgres-168', 'postgres', 'test:postgres:168'),
+  postgresSuiteProducer('postgres-169', 'postgres', 'test:postgres:169'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

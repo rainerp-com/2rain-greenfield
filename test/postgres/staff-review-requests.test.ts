@@ -17,6 +17,7 @@ import { staffRequestEntry } from '../../packages/postgres-provider/src/request-
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
@@ -192,6 +193,28 @@ test('signed-in authors request reviews on the runtime login and only the staff 
         [],
         'a prepared request was claimed again',
       );
+      // SOLE-OWNER-APPROVAL-1: alone, the seated owner is told they may
+      // approve it themself, and the terms reader offers it as their own.
+      assert.equal(
+        (await review.drafting.staffReviewRequestStatus(first.patchId, owner))
+          ?.selfApprovable,
+        true,
+      );
+      assert.equal(
+        (
+          await pool.query<{ item: { ownApproval?: { reason: string } } }>(
+            `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4) AS item`,
+            [
+              tenantId,
+              environmentId,
+              owner.principalId,
+              firstPrep.preparation_id,
+            ],
+          )
+        ).rows[0]!.item.ownApproval?.reason,
+        'sole-owner',
+      );
+      await anotherApprover(pool, { tenantId, environmentId });
       // The separate-approver rule binds a worker-inserted preparation: its
       // author cannot decide it (0092), another approver is offered it.
       await assert.rejects(

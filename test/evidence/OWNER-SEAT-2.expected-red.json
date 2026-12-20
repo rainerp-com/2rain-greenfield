@@ -22,9 +22,9 @@
     {
       "name": "second-approver-authored-patch-refused",
       "claim": "The appointment never exempts its holder from the maker check: an appointed approver who authored a patch of the chain is refused (release approved that should be refused).",
-      "file": "db/migrations/0092_staff_decision_kinds.sql",
-      "original": "    WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
-      "replacement": "    WHERE patch->>'author'=p::text AND NOT EXISTS (SELECT FROM platform.release_approver_eligibility_events ev JOIN platform.staff_decision_proofs pr ON pr.proof_id=ev.authority_event_id WHERE ev.principal_id=p AND pr.decision_kind='approver')) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    WHERE patch->>'author'=p::text) THEN",
+      "replacement": "    WHERE patch->>'author'=p::text AND NOT EXISTS (SELECT FROM platform.release_approver_eligibility_events ev JOIN platform.staff_decision_proofs pr ON pr.proof_id=ev.authority_event_id WHERE ev.principal_id=p AND pr.decision_kind='approver')) THEN",
       "test": {
         "files": ["test/postgres/staff-second-approver.test.ts"]
       },
