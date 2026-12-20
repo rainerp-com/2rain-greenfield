@@ -128,7 +128,6 @@ import {
   readPointer,
   readVerifiedServing,
   unprovenLivePointer,
-  clientRowWriter,
   type PreparationRowWriter,
   releaseDiffBinding,
   rolePool,
