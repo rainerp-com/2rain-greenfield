@@ -79,7 +79,12 @@
         },
         {
           "file": "test/unit/hold-edit.test.ts",
-          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives",
+          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives, naming the link and the move",
+          "expected": "\\+ 'A move can release held stock only when another move holds it"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move",
           "expected": "\\+ 'A move can release held stock only when another move holds it"
         },
         {
@@ -277,7 +282,7 @@
     },
     {
       "name": "hold-edit-customer-decision",
-      "claim": "Review M4 (HOLD-WRITERS-1, owner ruling 6): a customer decision's door holds and releases no stock, so an edit may not make a customer-decided move hold or release it. The mutant admits the edit; the decided move would then bypass the hold.",
+      "claim": "Review M4 (HOLD-WRITERS-1, owner ruling 6), narrowed by review B1 (orchestrator ruling 2): a customer decision's door holds and releases no stock, so an edit may not make a customer-decided move newly hold, release, reopen or leave the take steps from one. The mutant admits every such edit; the decided move would then bypass the hold.",
       "file": "packages/customization/src/apply/line-stock-edit.ts",
       "original": "          ) === 'stock'\n",
       "replacement": "          ) === 'stock' &&\n          Date.now() < 0\n",
@@ -287,7 +292,46 @@
       "kills": [
         {
           "file": "test/unit/hold-edit.test.ts",
-          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives",
+          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives, naming the link and the move",
+          "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-decided-newly",
+      "claim": "Review B1 (orchestrator ruling 2): only a list a customer-decided move newly joins counts, compared list by list with the binding before the member, so a live record type whose decided move a binding already names keeps every lifecycle change that leaves it as it is. The mutant counts every list the move is on; a plain new step on such a record type is refused and the lifecycle is frozen.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "          !listOf(beforeHost, group, key).includes(operationId),\n",
+      "replacement": "          beforeHost !== null,\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives, naming the link and the move",
+          "expected": "would make Resume hold stock\\. A move that holds or releases stock"
+        }
+      ]
+    },
+    {
+      "name": "hold-edit-decided-from-step",
+      "claim": "Review B1 / M1.2 (orchestrator ruling 2): the shared predicate reads the authored definition with the candidate binding put in, so it sees each move's from-step. The mutant passes a package of the binding alone (the earlier argument); the predicate never finds a from-step, and a change of the take steps that lets a customer's Accept move a record out of a take step is admitted.",
+      "file": "packages/customization/src/apply/line-stock-edit.ts",
+      "original": "            candidate,\n",
+      "replacement": "            { operations: [{ lineStock: { host: cut } }] },\n",
+      "test": {
+        "files": ["test/unit/hold-edit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move",
           "expected": "\\+ 'applied'"
         }
       ]

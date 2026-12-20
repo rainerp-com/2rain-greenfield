@@ -72,6 +72,12 @@ export interface LineStockEdit {
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
+  /**
+   * Review B1 (orchestrator ruling 2): a move a customer presses on a link
+   * would newly hold, release or leave the take steps; names both.
+   */
+  customerDecided: (link: string, move: string, becomes: string) =>
+    `The customer link ${link} lets a customer press ${move}, and this change would make ${move} ${becomes}. ${CUSTOMER_DECISION_STOCK_REFUSAL} Take ${move} off the link first, or leave what ${move} does as it is.`,
   noStock: (record: string) =>
     `Choose lines of ${record} that take stock; these lines do not.`,
   noAction: (action: string) =>
@@ -124,6 +130,104 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
   leavesByDefault: (moves: readonly string[]) =>
     `${moves.join(', ')} ${moves.length === 1 ? 'leaves' : 'leave'} held stock as it is (the default for a new action): ${moves.length === 1 ? 'it neither holds nor releases' : 'they neither hold nor release'}. Say otherwise in the same change.`,
 });
+
+/**
+ * The five lists of a binding a customer decision may not join, each with
+ * what joining it makes of the move (review B1, orchestrator ruling 2).
+ */
+const DECIDED_LISTS = [
+  ['reopenMoves', undefined, 'reopen the record and release its stock'],
+  ['placeMoves', 'hold', 'hold stock'],
+  ['releaseMoves', 'hold', 'release held stock'],
+  ['approvedMoves', 'hold', 'hold stock again after an approval'],
+  ['leaveMoves', 'takeIn', 'leave the steps where Take works'],
+] as const;
+
+const listOf = (
+  host: Json | undefined,
+  group: 'hold' | 'takeIn' | undefined,
+  key: string,
+): readonly unknown[] => {
+  const holder = group === undefined ? host : host?.[group];
+  const value = isObject(holder) ? holder[key] : undefined;
+  return Array.isArray(value) ? value : [];
+};
+
+/**
+ * Review B1 (orchestrator ruling 2): the refusal for the first customer-
+ * decided move that `next` newly puts on one of the five lists (compared
+ * list by list with the binding before the member) where the shared
+ * predicate, reading the authored definition with the candidate binding
+ * cut to those new memberships, finds it pressed by staff only; or null.
+ */
+function newlyStaffOnly(
+  authored: Json,
+  operations: readonly Json[],
+  binding: Json,
+  next: Json,
+  beforeOperation: Json | undefined,
+  links: readonly Json[],
+  entityId: string,
+  label: (operationId: string) => string,
+): string | null {
+  const beforeHost = isObject(beforeOperation?.lineStock)
+    ? ((beforeOperation.lineStock as Json).host as Json | undefined)
+    : undefined;
+  for (const link of links) {
+    const purpose = link.purpose as Json;
+    for (const operationId of [
+      purpose.approveOperationId,
+      purpose.declineOperationId,
+    ]) {
+      const joined = DECIDED_LISTS.filter(
+        ([key, group]) =>
+          listOf(next, group, key).includes(operationId) &&
+          !listOf(beforeHost, group, key).includes(operationId),
+      );
+      // Each new membership on its own, so the refusal says which.
+      for (const [key, , becomes] of joined) {
+        const only = (k: string) => (k === key ? [operationId] : []);
+        const cut: Json = { ...next, reopenMoves: only('reopenMoves') };
+        if (isObject(next.hold))
+          cut.hold = {
+            ...next.hold,
+            placeMoves: only('placeMoves'),
+            releaseMoves: only('releaseMoves'),
+            approvedMoves: only('approvedMoves'),
+          };
+        if (isObject(next.takeIn))
+          cut.takeIn = { ...next.takeIn, leaveMoves: only('leaveMoves') };
+        const candidate: Json = {
+          ...authored,
+          operations: operations.map((o) => {
+            if (o === binding)
+              return {
+                ...o,
+                lineStock: { ...(o.lineStock as Json), host: cut },
+              };
+            if (!isObject(o.lineStock)) return o;
+            const rest = { ...o };
+            delete rest.lineStock;
+            return rest;
+          }),
+        };
+        if (
+          customerDecisionStaffOnly(
+            candidate,
+            entityId,
+            String(operationId),
+          ) === 'stock'
+        )
+          return HOLD_EDIT_SENTENCES.customerDecided(
+            String(link.label ?? link.definitionId ?? 'on this record'),
+            label(String(operationId)),
+            becomes,
+          );
+      }
+    }
+  }
+  return null;
+}
 
 const invalid = (message: string) =>
   refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
@@ -519,24 +623,27 @@ export function redeclareLineStock(
     else delete next.beforeApproval;
     const lost = lostStockAttribute(host, next);
     if (lost) return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));
-    // Review M4 (HOLD-WRITERS-1, owner ruling 6): a customer decision may
-    // not make a move this binding now names; the same predicate and
-    // sentence as compile and the link form.
-    for (const link of decided) {
-      const purpose = link.purpose as Json;
-      for (const operationId of [
-        purpose.approveOperationId,
-        purpose.declineOperationId,
-      ])
-        if (
-          customerDecisionStaffOnly(
-            { operations: [{ lineStock: { host: next } }] },
-            entityId,
-            String(operationId),
-          ) === 'stock'
-        )
-          return invalid(CUSTOMER_DECISION_STOCK_REFUSAL);
-    }
+    // Review M4 (HOLD-WRITERS-1, owner ruling 6), narrowed by review B1
+    // (orchestrator ruling 2): a customer decision may not make a move this
+    // change newly names. Each decided move is compared list by list with
+    // the binding as it stood before this member; only a list it newly
+    // joins counts (a Decline already among the leave moves stays allowed,
+    // and an unrelated change of a live record type is not refused). The
+    // shared predicate then reads the authored definition with this
+    // candidate binding put in, cut to those new memberships, so it sees
+    // each move's from-step (a leave move counts only from a take step; a
+    // slip stranded elsewhere is refused by the door itself, 0203).
+    const decidedProblem = newlyStaffOnly(
+      authored,
+      operations,
+      binding,
+      next,
+      beforeOperations.find((o) => o.operationId === binding.operationId),
+      decided,
+      entityId,
+      label,
+    );
+    if (decidedProblem) return invalid(decidedProblem);
     written.push({ binding, host: next });
   }
   for (const { binding, host } of written)

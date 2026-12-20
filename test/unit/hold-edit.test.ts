@@ -37,7 +37,9 @@ import {
   derivedHold,
   rederiveHoldsForMeanings,
 } from '../../packages/customization/src/apply/move-meaning.js';
+import * as handyman from '../helpers/handyman-discovery-steps.js';
 import {
+  applyCustomizationPatches,
   compileCustomizationCandidate,
   parseCustomizationPatch,
   renderReleaseDiff,
@@ -815,7 +817,7 @@ test('review L1 (owner ruling 7): a first hold that leaves a way to Take with no
   );
 });
 
-test('review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives', () => {
+test('review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives, naming the link and the move', () => {
   const a = applied([
     hostChange(),
     PAUSE,
@@ -828,6 +830,7 @@ test('review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-
   a.customerLinks = [
     {
       entityId: ORDER,
+      label: 'Pause or resume',
       purpose: {
         kind: 'decide',
         approveOperationId: move('pause'),
@@ -837,14 +840,248 @@ test('review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-
   ];
   assert.equal(
     refusal([edit([{ action: 'Resume', does: 'holds' }])], a),
-    CUSTOMER_DECISION_STOCK_REFUSAL,
+    HOLD_EDIT_SENTENCES.customerDecided(
+      'Pause or resume',
+      'Resume',
+      'hold stock',
+    ),
+  );
+  assert.ok(
+    HOLD_EDIT_SENTENCES.customerDecided('x', 'y', 'z').includes(
+      CUSTOMER_DECISION_STOCK_REFUSAL,
+    ),
   );
   assert.equal(
     refusal([edit([{ action: 'Pause', does: 'releases' }])], a),
-    CUSTOMER_DECISION_STOCK_REFUSAL,
+    HOLD_EDIT_SENTENCES.customerDecided(
+      'Pause or resume',
+      'Pause',
+      'release held stock',
+    ),
   );
   // A move no decision makes is changed as before.
   applied([edit([{ action: 'Done', does: 'releases' }])], a);
+  // Review B1: only a list a decided move newly joins counts. Resume held
+  // before the link was declared (a binding older than the link rules);
+  // a later change that leaves Resume as it is, here a new step, applies.
+  const older = applied([edit([{ action: 'Resume', does: 'holds' }])], {
+    ...a,
+    customerLinks: [],
+  });
+  older.customerLinks = a.customerLinks;
+  applied(
+    [
+      extend(
+        [{ label: 'Checked', role: 'attention' }],
+        [
+          { label: 'Check', from: 'Parts used', to: 'Checked' },
+          { label: 'Back to work', from: 'Checked', to: 'Parts used' },
+        ],
+      ),
+    ],
+    older,
+  );
+});
+
+/**
+ * Review B1 (orchestrator ruling 2): Take at Quoted and Parts used; a
+ * customer accepts (Quoted to Parts used, between two take steps) or
+ * declines (Open... Quoted to Declined, a leave move from a take step is
+ * refused by compile, so Decline here starts at Asked, before them).
+ */
+const QUOTED = extend(
+  [{ label: 'Asked' }, { label: 'Quoted' }, { label: 'Declined' }],
+  [
+    { label: 'Ask', from: 'Open', to: 'Asked' },
+    { label: 'Quote', from: 'Asked', to: 'Quoted' },
+    { label: 'Decline', from: 'Asked', to: 'Declined' },
+    { label: 'Accept', from: 'Quoted', to: 'Parts used' },
+  ],
+);
+const quotedLink = (a: Authored) => {
+  a.customerLinks = [
+    {
+      entityId: ORDER,
+      label: 'Approve estimate',
+      purpose: {
+        kind: 'decide',
+        approveOperationId: move('accept'),
+        declineOperationId: move('decline'),
+      },
+    },
+  ];
+  return a;
+};
+
+test('review B1 (orchestrator ruling 2): with take steps and a customer Decline that already leaves them, a plain new step is applied; only a decided move newly joining a list from a take step is refused, naming the link and the move', () => {
+  const a = quotedLink(
+    applied([
+      hostChange(),
+      QUOTED,
+      lineStockMember(
+        { noun: 'parts' },
+        { take: { when: 'button', inStates: [state('quoted'), PARTS_USED] } },
+      ),
+    ]),
+  );
+  // Decline ends outside the take steps: it is a leave move, and always was.
+  assert.ok(
+    ((hostOf(a).takeIn as Row).leaveMoves as string[]).includes(
+      move('decline'),
+    ),
+  );
+  assert.ok(
+    !((hostOf(a).takeIn as Row).leaveMoves as string[]).includes(
+      move('accept'),
+    ),
+  );
+  // A step and an action that have nothing to do with stock or the link.
+  const b = applied(
+    [
+      extend(
+        [{ label: 'On hold', role: 'attention' }],
+        [{ label: 'Put on hold', from: 'Parts used', to: 'On hold' }],
+      ),
+    ],
+    a,
+  );
+  clean(b);
+  // The take steps no longer include Parts used: Accept (Quoted to Parts
+  // used) now leaves them from a take step, so a customer could move a
+  // record out of a take step: refused, naming the link and the move.
+  assert.equal(
+    refusal(
+      [extend([], [], { stock: { lines: LINES, takeIn: ['Quoted'] } })],
+      a,
+    ),
+    HOLD_EDIT_SENTENCES.customerDecided(
+      'Approve estimate',
+      'Accept',
+      'leave the steps where Take works',
+    ),
+  );
+  // Take moved to Parts used only: Accept now ends in it (not a leave move)
+  // and Decline still leaves from outside the take steps: allowed.
+  const c = applied(
+    [extend([], [], { stock: { lines: LINES, takeIn: ['Parts used'] } })],
+    a,
+  );
+  assert.ok(
+    ((hostOf(c).takeIn as Row).leaveMoves as string[]).includes(
+      move('decline'),
+    ),
+  );
+  // A Decline already among the leave moves may not become a hold move.
+  const held = quotedLink(
+    applied([
+      hostChange(),
+      QUOTED,
+      extend([], [{ label: 'Ask again', from: 'Declined', to: 'Asked' }]),
+      lineStockMember(
+        { noun: 'parts' },
+        {
+          take: { when: 'button', inStates: [state('quoted'), PARTS_USED] },
+          hold: { on: [move('quote'), move('parts_used')], releaseOn: ENDS },
+        },
+      ),
+    ]),
+  );
+  assert.equal(
+    refusal([edit([{ action: 'Decline', does: 'releases' }])], held),
+    HOLD_EDIT_SENTENCES.customerDecided(
+      'Approve estimate',
+      'Decline',
+      'release held stock',
+    ),
+  );
+  // And a plain new step and its way back on the held one are applied too
+  // (the new actions leave held stock as it is, the stated default).
+  clean(
+    applied(
+      [
+        extend(
+          [{ label: 'On hold', role: 'attention' }],
+          [
+            { label: 'Put on hold', from: 'Parts used', to: 'On hold' },
+            { label: 'Take off hold', from: 'On hold', to: 'Parts used' },
+          ],
+        ),
+      ],
+      held,
+    ),
+  );
+});
+
+test('review B1 (orchestrator ruling 2), walkthrough shape: the handyman Job with its approve/decline estimate link and parts taken at Approved and In progress gains a new step and action', () => {
+  // The handyman walkthrough's own steps, as its test applies them, up to
+  // H25 (kept here: the walkthrough does not keep it).
+  let authored: Authored = handyman.base;
+  const chain: CustomizationPatch[] = [];
+  for (const step of handyman.STEPS) {
+    const key = step.id.split(' ')[0]!;
+    if (step.expect !== 'accepted') continue;
+    if (key !== 'H25' && step.keep === false) continue;
+    if (step.compile && step.compile !== 'compiled') continue;
+    const parsed = parseCustomizationPatch(step.build(authored, chain));
+    assert.equal(parsed.status, 'parsed', key);
+    const patch = (parsed as { patch: CustomizationPatch }).patch;
+    const result = applyCustomizationPatches(
+      handyman.base,
+      [...chain, patch],
+      undefined,
+      true,
+    );
+    assert.equal(result.status, 'applied', `${key}: ${JSON.stringify(result)}`);
+    authored = (result as { authored: Authored }).authored;
+    chain.push(patch);
+    if (key === 'H25') break;
+  }
+  const job = handyman.ent('job');
+  const decide = rows(authored, 'customerLinks').find(
+    (l) => l.entityId === job && (l.purpose as Row).kind === 'decide',
+  );
+  assert.ok(decide, 'H23 declared the estimate decision link');
+  const binding = rows(authored, 'operations').find(
+    (o) =>
+      ((o.lineStock as Row | undefined)?.host as Row | undefined)?.entity ===
+      job,
+  );
+  const takeIn = ((binding!.lineStock as Row).host as Row).takeIn as Row;
+  // Decline estimate leaves the take steps, from Estimate sent, before them.
+  assert.ok(
+    (takeIn.leaveMoves as string[]).includes(
+      (decide.purpose as Row).declineOperationId as string,
+    ),
+  );
+  const grown = applyCustomizationPatches(
+    handyman.base,
+    [
+      ...chain,
+      (
+        parseCustomizationPatch({
+          kind: 'extendLifecycle',
+          entity: job,
+          states: [{ label: 'Waiting for parts', role: 'attention' }],
+          transitions: [
+            {
+              label: 'Wait for parts',
+              from: 'In progress',
+              to: 'Waiting for parts',
+            },
+            {
+              label: 'Parts arrived',
+              from: 'Waiting for parts',
+              to: 'In progress',
+            },
+          ],
+        }) as { patch: CustomizationPatch }
+      ).patch,
+    ],
+    undefined,
+    true,
+  );
+  assert.equal(grown.status, 'applied', JSON.stringify(grown));
+  clean((grown as { authored: Authored }).authored);
 });
 
 test('review L4: a cancelling move named as leaving held stock is refused in plain words', () => {
