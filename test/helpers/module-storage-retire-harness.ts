@@ -61,6 +61,11 @@ export const tenantA = 'a1000000-0000-4000-8000-0000000000e1';
 export const environmentA = 'a2000000-0000-4000-8000-0000000000e2';
 export const principalA = 'a3000000-0000-4000-8000-0000000000e3';
 export const approverA = 'a4000000-0000-4000-8000-0000000000e4';
+/** Review F1: a second company on the same shared tables. */
+export const tenantB = 'b1000000-0000-4000-8000-0000000000f1';
+export const environmentB = 'b2000000-0000-4000-8000-0000000000f2';
+export const principalB = 'b3000000-0000-4000-8000-0000000000f3';
+export const approverB = 'b4000000-0000-4000-8000-0000000000f4';
 
 export type FieldType = Record<string, unknown>;
 export const textType = (maximumLength: number): FieldType => ({
@@ -175,6 +180,8 @@ export interface Harness {
    *  compiled operations do (only the live release's columns). */
   moduleWriter: pg.Pool;
   runtime: pg.Pool;
+  /** The same pools in a second company's scope (review F1). */
+  otherCompany?: Harness;
 }
 
 export interface Staged {
@@ -194,20 +201,25 @@ export async function withHarness(
     try {
       const loaded = await loadMigrations(migrations);
       await runMigrations(client, loaded);
-      await client.query(
-        `INSERT INTO platform.tenants (id, slug) VALUES ($1,'retired-a')`,
-        [tenantA],
-      );
-      await client.query(
-        `INSERT INTO platform.environments (tenant_id, id, slug)
-         VALUES ($1,$2,'production')`,
-        [tenantA, environmentA],
-      );
-      await client.query(
-        `SELECT platform.set_release_executor_authority($1,$2,true,$2,$3),
-                platform.set_release_approver_eligibility($1,$4,true,$4,$5)`,
-        [tenantA, principalA, randomUUID(), approverA, randomUUID()],
-      );
+      for (const [tenant, environment, principal, approver, slug] of [
+        [tenantA, environmentA, principalA, approverA, 'retired-a'],
+        [tenantB, environmentB, principalB, approverB, 'retired-b'],
+      ] as const) {
+        await client.query(
+          `INSERT INTO platform.tenants (id, slug) VALUES ($1,$2)`,
+          [tenant, slug],
+        );
+        await client.query(
+          `INSERT INTO platform.environments (tenant_id, id, slug)
+           VALUES ($1,$2,'production')`,
+          [tenant, environment],
+        );
+        await client.query(
+          `SELECT platform.set_release_executor_authority($1,$2,true,$2,$3),
+                  platform.set_release_approver_eligibility($1,$4,true,$4,$5)`,
+          [tenant, principal, randomUUID(), approver, randomUUID()],
+        );
+      }
     } finally {
       client.release();
     }
@@ -235,24 +247,43 @@ export async function withHarness(
     moduleRuntimePool.on('error', () => undefined);
     moduleWriter.on('error', () => undefined);
     try {
-      const entry = new AuthenticatedRequestEntryAdapter(async (request) => ({
-        environmentId: environmentA,
-        principalId:
-          request.headers?.authorization === 'approver'
-            ? approverA
-            : principalA,
-        tenantId: tenantA,
-      }));
+      const materializer = new PostgresModuleStorageMaterializer(
+        materializerPool,
+        moduleRuntimePool,
+      );
+      const scoped = async (
+        tenantId: string,
+        environmentId: string,
+        principalId: string,
+        approverId: string,
+      ): Promise<Harness> => {
+        const entry = new AuthenticatedRequestEntryAdapter(async (request) => ({
+          environmentId,
+          principalId:
+            request.headers?.authorization === 'approver'
+              ? approverId
+              : principalId,
+          tenantId,
+        }));
+        return {
+          admin: pool,
+          approver: await entry.enter({
+            headers: { authorization: 'approver' },
+          }),
+          context: await entry.enter({ headers: { authorization: 'a' } }),
+          materializer,
+          moduleWriter,
+          runtime,
+        };
+      };
       await body({
-        admin: pool,
-        approver: await entry.enter({ headers: { authorization: 'approver' } }),
-        context: await entry.enter({ headers: { authorization: 'a' } }),
-        materializer: new PostgresModuleStorageMaterializer(
-          materializerPool,
-          moduleRuntimePool,
+        ...(await scoped(tenantA, environmentA, principalA, approverA)),
+        otherCompany: await scoped(
+          tenantB,
+          environmentB,
+          principalB,
+          approverB,
         ),
-        moduleWriter,
-        runtime,
       });
     } finally {
       await moduleWriter.end();
@@ -340,10 +371,35 @@ export async function goLive(
   await activateFixtureRelease(
     harness.admin,
     harness.runtime,
-    tenantA,
-    environmentA,
+    harness.context.tenantId,
+    harness.context.environmentId,
     staged.release,
   );
+}
+
+export interface StagedPreparation {
+  generationId: string;
+  preparationId: string;
+  prepared: Awaited<ReturnType<PostgresModuleStorageMaterializer['prepare']>>;
+}
+
+/** Review F1: the storage of a review staged and not yet recorded as a
+ *  preparation (the window between a worker's staging and its row). */
+export async function prepareForAttempt(
+  harness: Harness,
+  staged: Staged,
+): Promise<StagedPreparation> {
+  const generationId = randomUUID();
+  const preparationId = randomUUID();
+  const prepared = await harness.materializer.prepare({
+    context: harness.context,
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    generationId,
+    initiatedBy: harness.context.principalId,
+    preparationId,
+    targetReleaseId: staged.release,
+  });
+  return { generationId, preparationId, prepared };
 }
 
 /** The real path: prepare, record the preparation, approve it, run the
@@ -352,17 +408,10 @@ export async function goLive(
 export async function goLiveThroughAttempt(
   harness: Harness,
   staged: Staged,
+  alreadyPrepared?: StagedPreparation,
 ): Promise<void> {
-  const generationId = randomUUID();
-  const preparationId = randomUUID();
-  const prepared = await harness.materializer.prepare({
-    context: harness.context,
-    expiresAt: new Date(Date.now() + 600_000).toISOString(),
-    generationId,
-    initiatedBy: principalA,
-    preparationId,
-    targetReleaseId: staged.release,
-  });
+  const { generationId, preparationId, prepared } =
+    alreadyPrepared ?? (await prepareForAttempt(harness, staged));
   const pointer = await harness.admin.query<{
     fence: string;
     pointer_id: MintedUuid;
@@ -370,7 +419,7 @@ export async function goLiveThroughAttempt(
   }>(
     `SELECT fence, pointer_id, release_id FROM platform.active_release_pointers
       WHERE tenant_id = $1 AND environment_id = $2`,
-    [tenantA, environmentA],
+    [harness.context.tenantId, harness.context.environmentId],
   );
   const live = pointer.rows[0]!;
   const receiptId = randomUUID();
@@ -397,8 +446,8 @@ export async function goLiveThroughAttempt(
          $14,'ALLOW','REVERSIBLE',$15,$16,$17,'APPLIED',$18
        )`,
         [
-          tenantA,
-          environmentA,
+          harness.context.tenantId,
+          harness.context.environmentId,
           receiptId,
           TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
           live.release_id,
@@ -440,8 +489,8 @@ export async function goLiveThroughAttempt(
          'northstar.release-diff-renderer/v1','northstar.release-diff-view/v1',$20,$21
        )`,
         [
-          tenantA,
-          environmentA,
+          harness.context.tenantId,
+          harness.context.environmentId,
           preparationId,
           live.pointer_id,
           live.release_id,
@@ -471,9 +520,9 @@ export async function goLiveThroughAttempt(
     {
       activationAttemptId,
       approvalId: randomUUID() as MintedUuid,
-      approvingHumanId: approverA as MintedUuid,
-      initiatingHumanId: principalA as MintedUuid,
-      issuingActorId: approverA as MintedUuid,
+      approvingHumanId: harness.approver.principalId as MintedUuid,
+      initiatingHumanId: harness.context.principalId as MintedUuid,
+      issuingActorId: harness.approver.principalId as MintedUuid,
       preparationId: preparationId as MintedUuid,
       targetReleaseId: staged.release,
     },
@@ -501,7 +550,7 @@ export async function prepare(
     context: harness.context,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     generationId,
-    initiatedBy: principalA,
+    initiatedBy: harness.context.principalId,
     preparationId: randomUUID(),
     targetReleaseId: staged.release,
   });

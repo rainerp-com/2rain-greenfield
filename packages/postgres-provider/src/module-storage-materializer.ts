@@ -431,7 +431,7 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         prepared,
         accountedBeforeTarget,
-        retired.targets,
+        retired,
       );
       for (const element of prepared) {
         await applyDdlElement(
@@ -1761,20 +1761,36 @@ async function planInertPreparation(
   target: StorageTargetPayloadV1,
   prepared: readonly StorageTransitionElement[],
   accountedRoots: readonly StorageTargetPayloadV1[],
-  retired: readonly StorageTargetPayloadV1[],
+  retiredStorage: Pick<RetiredStorage, 'settled' | 'targets'>,
 ): Promise<InertPreparation> {
+  const retired = retiredStorage.targets;
   if (retired.length === 0) return NO_INERT_PREPARATION;
+  // Review F1: only a plan every generation of which is EXPIRED is acted on.
+  // A PREPARED one may be another company's design between staging and its
+  // preparation row; it is accepted as it is, never converged over, and its
+  // options are not abandoned.
+  const settledPlans = new Set(retiredStorage.settled);
+  const unsettled = retired.filter((plan) => !settledPlans.has(plan));
   const liveBeforeTarget = new Set(
     accountedRoots.flatMap((root) =>
       root.entities.map((entity) => entity.physicalTableName),
     ),
   );
-  // Abandoned means named only by retired plans: an option any accounted
-  // root admits is live, and a target without it narrows (refused).
-  const abandonedEnumOptions = abandonedEnumOptionsOf(retired);
-  for (const [key, options] of abandonedEnumOptionsOf(accountedRoots)) {
+  // Abandoned means named only by settled retired plans: an option any
+  // accounted root or any unsettled retired plan admits is kept out, and a
+  // target without it narrows (refused).
+  const abandonedEnumOptions = abandonedEnumOptionsOf(retiredStorage.settled);
+  for (const [key, options] of abandonedEnumOptionsOf([
+    ...accountedRoots,
+    ...unsettled,
+  ])) {
     for (const option of options) abandonedEnumOptions.get(key)?.delete(option);
   }
+  const unsettledTables = new Set(
+    unsettled.flatMap((plan) =>
+      plan.entities.map((entity) => entity.physicalTableName),
+    ),
+  );
   const retiredEntities = new Map<string, StorageEntityTarget[]>();
   for (const plan of retired) {
     for (const entity of plan.entities) {
@@ -1794,11 +1810,9 @@ async function planInertPreparation(
     if (!entity) continue;
     const table = entity.physicalTableName;
     const existing = await client.query<{
-      empty: boolean;
       kind: string;
     }>(
-      `SELECT relation.relkind AS kind,
-              pg_relation_size(relation.oid) = 0 AS empty
+      `SELECT relation.relkind AS kind
          FROM pg_class AS relation
          JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
         WHERE namespace.nspname = 'north_star_module' AND relation.relname = $1`,
@@ -1811,19 +1825,37 @@ async function planInertPreparation(
       ? 'a live release already stores this record type with another layout'
       : plans.length === 0
         ? 'no refused change explains the stored table'
-        : plans.some(
-              (plan) =>
-                canonicalize(nonAdditiveEntityShape(plan)) !==
-                canonicalize(nonAdditiveEntityShape(entity)),
-            )
-          ? 'a refused change stored this record type as another kind of record'
-          : found.kind !== 'r' || !found.empty
-            ? 'the stored table is not empty'
-            : await changedColumnType(client, entity);
+        : unsettledTables.has(table)
+          ? 'another change to this record type is still being prepared for review'
+          : plans.some(
+                (plan) =>
+                  canonicalize(nonAdditiveEntityShape(plan)) !==
+                  canonicalize(nonAdditiveEntityShape(entity)),
+              )
+            ? 'a refused change stored this record type as another kind of record'
+            : found.kind !== 'r'
+              ? 'the stored table is partitioned or not a plain table'
+              : !(await heapNeverHeldRow(client, table))
+                ? 'the stored table is not empty'
+                : await changedColumnType(client, entity);
     if (reason === null) convergeTables.add(table);
     else notConverged.set(table, reason);
   }
   return { abandonedEnumOptions, convergeTables, notConverged };
+}
+
+/** The heap of a managed table has never held a tuple since its last
+ *  truncate: deleted-but-unvacuumed and rolled-back rows still count, and
+ *  row-level security cannot hide it. */
+async function heapNeverHeldRow(
+  client: PoolClient,
+  table: string,
+): Promise<boolean> {
+  const result = await client.query<{ empty: boolean }>(
+    `SELECT pg_relation_size($1::regclass) = 0 AS empty`,
+    [`north_star_module.${quoted(table)}`],
+  );
+  return result.rows[0]?.empty === true;
 }
 
 /** Per enum-domain check (`table.check`), every option a retired plan names. */
@@ -1901,6 +1933,15 @@ async function convergeInertTable(
   entity: StorageEntityTarget,
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  // Review F1: emptiness is read again under a table lock that no writer can
+  // pass, before any ALTER. The transaction's lock timeout applies.
+  await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+  if (!(await heapNeverHeldRow(client, entity.physicalTableName))) {
+    throw failure(
+      'INERT_STORAGE_CONFLICT',
+      `a change that never went live already stored this record type and it cannot be brought up to date (the stored table is not empty); give the record type another label`,
+    );
+  }
   const stored = await managedColumnShapes(client, entity.physicalTableName);
   const relationColumns = target.relations
     .filter(
@@ -3491,7 +3532,7 @@ async function verifyCatalogOnClient(
     columns: new Set(),
     indexes: new Set(),
   },
-  retired: RetiredStorage = { drift: [], targets: [] },
+  retired: RetiredStorage = { drift: [], settled: [], targets: [] },
 ): Promise<CatalogVerification> {
   const expectedTables = mergeExpectedTables(targets);
   const expectedRelations = mergeExpectedRelations(targets);
@@ -3502,6 +3543,7 @@ async function verifyCatalogOnClient(
     expectedRelations,
     retired.targets,
     drift,
+    retired.settled,
   );
 
   const registry = await loadObjectOwnershipRegistry(client);
@@ -4388,6 +4430,15 @@ async function verifyCatalogOnClient(
 interface RetiredStorage {
   readonly drift: readonly string[];
   readonly targets: readonly StorageTargetPayloadV1[];
+  /**
+   * Review F1: the retired plans every generation of which is EXPIRED. Only
+   * these are acted on (converged over, options treated as abandoned): an
+   * EXPIRED generation can never enter an attempt (`loadGeneration`), while a
+   * PREPARED one may be another company's design between staging and its
+   * preparation row, which is still on its way to an approver. The others are
+   * accepted as they are, never acted on.
+   */
+  readonly settled: readonly StorageTargetPayloadV1[];
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
@@ -4413,13 +4464,22 @@ async function loadRetiredStorage(
   const generations = await client.query<{
     environment_id: string;
     generation_id: string;
+    settled: boolean;
     target_manifest_root: Buffer;
     target_release_id: string;
     tenant_id: string;
   }>(
     `SELECT generation.tenant_id, generation.environment_id,
             generation.generation_id, generation.target_release_id,
-            generation.target_manifest_root
+            generation.target_manifest_root,
+            NOT EXISTS (
+              SELECT 1
+                FROM north_star_internal.module_storage_generations AS other
+               WHERE other.tenant_id = generation.tenant_id
+                 AND other.environment_id = generation.environment_id
+                 AND other.target_release_id = generation.target_release_id
+                 AND other.state <> 'EXPIRED'
+            ) AS settled
        FROM north_star_internal.module_storage_generations AS generation
       WHERE generation.state = ANY($1::text[])
         AND EXISTS (
@@ -4445,6 +4505,7 @@ async function loadRetiredStorage(
   const drift: string[] = [];
   const unreadable: string[] = [];
   const targets: StorageTargetPayloadV1[] = [];
+  const settled: StorageTargetPayloadV1[] = [];
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
     if (accountedReleaseIds.has(row.target_release_id)) continue;
@@ -4516,7 +4577,10 @@ async function loadRetiredStorage(
           );
           continue;
         }
-        if (seen === undefined) targets.push(storage.target);
+        if (seen === undefined) {
+          targets.push(storage.target);
+          if (row.settled) settled.push(storage.target);
+        }
         loaded.set(row.target_release_id, recordedRoot);
       }
     }
@@ -4546,7 +4610,7 @@ async function loadRetiredStorage(
       `generation ${row.generation_id}, which entered go-live and did not finish (an operator retries that change's go-live or, before the first tenant, re-baselines the lineage)`,
     );
   }
-  return { drift, targets, unreadable };
+  return { drift, settled, targets, unreadable };
 }
 
 /**
@@ -4680,6 +4744,7 @@ function buildInertCatalog(
   accountedRelations: ReadonlyMap<string, StorageRelationTarget>,
   retired: readonly StorageTargetPayloadV1[],
   drift: string[],
+  settled: readonly StorageTargetPayloadV1[] = [],
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
@@ -4766,11 +4831,15 @@ function buildInertCatalog(
   // A column only retired plans name (no accounted root claims it) is
   // read and written by nothing live; convergence makes a required one
   // optional so the application's writes are not refused. That relaxed shape
-  // is the plan's shape with the NOT NULL dropped, and nothing else.
+  // is the plan's shape with the NOT NULL dropped, and nothing else. Review
+  // F1/F7: only on a table convergence may touch, one that settled plans
+  // (every generation EXPIRED) name and no other retired plan names.
+  const convergible = settledOnlyTables(retired, settled);
   const claimedColumns = live.get('managed column') ?? new Map();
   const acceptedColumns = accepted.get('managed column');
   for (const [key, shapes] of acceptedColumns ?? []) {
     if (claimedColumns.has(key)) continue;
+    if (!convergible.has(key.slice(0, key.indexOf('.')))) continue;
     for (const shape of [...shapes]) {
       const column = JSON.parse(shape) as { nullable: boolean };
       if (!column.nullable)
@@ -4790,6 +4859,23 @@ function buildInertCatalog(
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
+
+/** Review F1: tables some settled retired plan names and no unsettled one
+ *  does; only these may be converged or have a leftover column relaxed. */
+function settledOnlyTables(
+  retired: readonly StorageTargetPayloadV1[],
+  settled: readonly StorageTargetPayloadV1[],
+): Set<string> {
+  const settledPlans = new Set(settled);
+  const result = new Set<string>();
+  for (const plan of settled)
+    for (const entity of plan.entities) result.add(entity.physicalTableName);
+  for (const plan of retired) {
+    if (settledPlans.has(plan)) continue;
+    for (const entity of plan.entities) result.delete(entity.physicalTableName);
+  }
+  return result;
+}
 
 /**
  * STORAGE-RETIRE-2 (review M2): what one retired plan adds to the accepted

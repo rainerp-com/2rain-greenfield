@@ -27,6 +27,7 @@ import {
   liveV1,
   masterTarget,
   prepare,
+  prepareForAttempt,
   projectionPayload,
   refusal,
   roleOptionId,
@@ -36,6 +37,7 @@ import {
   withHarness,
   withRoleOptions,
 } from '../helpers/module-storage-retire-harness.js';
+import { createRoleThroughGateway } from '../helpers/module-storage-gateway-write.js';
 
 const tenantA = 'a1000000-0000-4000-8000-0000000000e1';
 const environmentA = 'a2000000-0000-4000-8000-0000000000e2';
@@ -83,7 +85,11 @@ async function insertAsApplication(
     'environment_id',
     entity.recordIdentity.column,
   ];
-  const parameters: unknown[] = [tenantA, environmentA, randomUUID()];
+  const parameters: unknown[] = [
+    harness.context.tenantId,
+    harness.context.environmentId,
+    randomUUID(),
+  ];
   for (const column of entity.columns) {
     const supplied = values[column.canonicalFieldId];
     if (supplied === undefined && column.nullable) continue;
@@ -103,7 +109,7 @@ async function insertAsApplication(
     await client.query(
       `SELECT set_config('north_star.tenant_id', $1, true),
               set_config('north_star.environment_id', $2, true)`,
-      [tenantA, environmentA],
+      [harness.context.tenantId, harness.context.environmentId],
     );
     await client.query(
       `INSERT INTO north_star_module."${entity.physicalTableName}"
@@ -155,6 +161,28 @@ test('a choice option refused, then another option proposed instead, goes live',
         roleOptionId('Paused'),
       ].toSorted(),
       'the live check keeps every option, live or abandoned, as the union',
+    );
+
+    // Review F3: the check now admits On hold, so the application is the
+    // guard. A person who writes On hold through the gateway (form, API,
+    // import, workflow and AI writes all run through it) is refused by the
+    // interpreter itself; Paused and the live options save.
+    assert.equal(
+      (await createRoleThroughGateway(harness, roleOptionId('Paused'))).readBack
+        ?.revision,
+      1,
+    );
+    await assert.rejects(
+      createRoleThroughGateway(harness, roleOptionId('On hold')),
+      (error: Error & { code?: string }) => {
+        assert.equal(
+          error.code,
+          'MODULE_ENUM_VALUE_INVALID',
+          'an abandoned option written through the gateway was not refused by the application',
+        );
+        return true;
+      },
+      'an abandoned option written through the gateway was stored',
     );
 
     // The check is exact: an option no plan names, hand-added to the union,
@@ -339,5 +367,61 @@ test('a release that was live once is never read as a refused change, even with 
       ),
       'a target the activation history shows was live is never inert',
     );
+  });
+});
+
+// Review F1: "retired" also matches a design another company staged seconds
+// ago whose preparation row is not written yet (its worker is still
+// verifying). Converging over it would add this company's required Region to
+// the shared table; the other company's later go-live would then be green and
+// every one of its saves refused (23502). Only a plan every generation of
+// which is EXPIRED is acted on.
+test('a design another company staged and has not yet recorded is never converged over', async () => {
+  await withHarness('revise-two-companies', async (harness) => {
+    const other = harness.otherCompany!;
+    const emptyA = await stage(harness, emptyModuleDefinition(), null);
+    await goLive(harness, emptyA);
+    const emptyB = await stage(other, emptyModuleDefinition(), null);
+    await goLive(other, emptyB);
+    const memo = { local: 'memo', label: 'Memo', type: textType(80) };
+
+    // Company B stages the record type with Memo; its worker has not yet
+    // written the preparation row.
+    const designB = await stage(
+      other,
+      withFields(ordinaryModuleV1(), [memo]),
+      emptyB.compiled,
+    );
+    const stagedB = await prepareForAttempt(other, designB);
+
+    // Company A sends the same record type with a required Region.
+    const designA = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        memo,
+        {
+          local: 'region',
+          label: 'Region',
+          type: textType(40),
+          required: true,
+        },
+      ]),
+      emptyA.compiled,
+    );
+    assert.match(
+      await refusal(prepare(harness, designA)),
+      /^INERT_STORAGE_CONFLICT: .*still being prepared for review/u,
+      'a design another company staged and has not recorded was converged over',
+    );
+    const table = masterTarget(designA).physicalTableName;
+    assert.equal(
+      await columnType(harness, table, columnOf(designA, 'region')),
+      undefined,
+      'the refused convergence left a column behind',
+    );
+
+    // B's preparation row lands, B is approved and goes live, and B saves.
+    await goLiveThroughAttempt(other, designB, stagedB);
+    await insertAsApplication(other, masterTarget(designB));
   });
 });
