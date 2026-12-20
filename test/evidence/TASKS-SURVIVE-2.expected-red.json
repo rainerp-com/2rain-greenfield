@@ -96,7 +96,13 @@
       "test": {
         "files": ["test/postgres/confirmation-grant-survive.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-survive.test.ts",
+          "name": "a page drawn with issuing on carries only stored grants and is confirmed on another server, once",
+          "expected": "a rendered grant is not a stored grant"
+        }
+      ]
     },
     {
       "name": "confirmation-grant-single-use-id",
@@ -107,7 +113,13 @@
       "test": {
         "files": ["test/postgres/confirmation-grant-stock.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/confirmation-grant-stock.test.ts",
+          "name": "pressed again on the same server, on the first and after a restart: one posting",
+          "expected": "."
+        }
+      ]
     }
   ]
 }
