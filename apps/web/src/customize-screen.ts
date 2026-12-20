@@ -85,6 +85,7 @@ import {
   type ReuseProposal,
 } from '../../../packages/customization/src/record-type-reuse.js';
 import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
+import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
 import {
   popupCommand,
   popupOptionId,
@@ -3426,7 +3427,7 @@ function stateLabel(state: string): string {
  * and price or customer-access effects, above the whole-set diff, so none
  * hides in a long diff. Never claims a set has no effect (review M3).
  */
-function changeSetEffects(set: ChangeSetReview | undefined): string {
+export function changeSetEffects(set: ChangeSetReview | undefined): string {
   if (!set) return '';
   const words: Readonly<Record<string, string>> = {
     permission: 'Permissions',
@@ -3438,7 +3439,7 @@ function changeSetEffects(set: ChangeSetReview | undefined): string {
   };
   return `<section class="panel" data-customize-set-effects><h2>Check these first</h2><p>This set publishes ${String(set.memberCount)} changes together. If one is refused, none is published.</p>${
     set.effects.length === 0
-      ? '<p data-customize-set-effects-none>No permission, posting, stock, stage, or price and customer-access change was detected. Detection is by name and kind, so read the whole diff below.</p>'
+      ? `<p data-customize-set-effects-none>${escapeHtml(NO_EFFECT_DETECTED)}</p>`
       : `<ul>${set.effects.map((line) => `<li data-member="${String(line.memberIndex)}" data-effect="${escapeHtml(line.effect)}">${escapeHtml(words[line.effect] ?? line.effect)} · change ${String(line.memberIndex + 1)} (${escapeHtml(line.title)}): ${escapeHtml(line.detail)}</li>`).join('')}</ul>`
   }</section>`;
 }

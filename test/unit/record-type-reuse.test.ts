@@ -834,9 +834,89 @@ test('H3: a rule the existing type lacks is an explicit question naming the chan
       name: 'requireApproval "Issue"',
       outcome: 'added',
       reasons: [
-        'takes the approval on "Issue" off on the existing Invoice (the owner\'s choice)',
+        // BATCH-247A (review F2): the report says who chose; with no
+        // chooser given, only that it was chosen in this draft.
+        'takes the approval on "Issue" off on the existing Invoice (chosen in this draft)',
       ],
     },
+  );
+});
+
+test('F2 (BATCH-247A): the report says who chose a rule it applies', () => {
+  const on = chainOf(plainInvoice(), approvalLifecycle(), approval('Cancel'));
+  const reasonFor = (chosenBy: 'person' | 'assistant') => {
+    const applied = resolveRecordTypeReuse({
+      namespace: NS,
+      chain: on,
+      chosenBy,
+      change: parse({
+        kind: 'changeSet',
+        patches: [
+          plainInvoice(),
+          approvalLifecycle(),
+          approval('Issue', { required: false }),
+        ],
+        reuse: [
+          useInvoice([
+            {
+              part: 'rule',
+              name: 'requireApproval "Issue"',
+              choice: { kind: 'add' },
+            },
+          ]),
+        ],
+      }),
+    });
+    assert.equal(applied.status, 'resolved', JSON.stringify(applied));
+    return reportOf(applied).find((p) => p.name === 'requireApproval "Issue"')
+      ?.reasons;
+  };
+  assert.deepEqual(reasonFor('assistant'), [
+    'takes the approval on "Issue" off on the existing Invoice (chosen in this draft by the AI assistant)',
+  ]);
+  assert.deepEqual(reasonFor('person'), [
+    'takes the approval on "Issue" off on the existing Invoice (chosen in this draft by the person who drafted it)',
+  ]);
+});
+
+test('F1 (BATCH-247A): a rule later taken off the existing type is not reported as already there', () => {
+  // Business A put an approval on Issue and later took it off: two
+  // requireApproval "Issue" members, the last one in force.
+  const reversed = chainOf(
+    plainInvoice(),
+    approvalLifecycle(),
+    approval('Issue'),
+    approval('Issue', { required: false }),
+  );
+  const asked = resolveOn(
+    reversed,
+    [plainInvoice(), approvalLifecycle(), approval('Issue')],
+    [useInvoice()],
+  );
+  assert.equal(
+    asked.status,
+    'refused',
+    'an approval that was taken off was reported as already there and dropped',
+  );
+  assert.match(
+    messageOf(asked),
+    /rule requireApproval "Issue" \(matches an earlier Invoice rule requireApproval "Issue", but a later change to it is in force/u,
+  );
+  // Still in force (the last of its name): already there, as before.
+  const kept = resolveOn(
+    chainOf(plainInvoice(), approvalLifecycle(), approval('Issue')),
+    [
+      plainInvoice(),
+      approvalLifecycle(),
+      approval('Issue'),
+      { kind: 'addField', entity: ent('invoice'), field: { label: 'Notes', type: 'longText' } },
+    ],
+    [useInvoice()],
+  );
+  assert.equal(kept.status, 'resolved', JSON.stringify(kept));
+  assert.equal(
+    reportOf(kept).find((p) => p.name === 'requireApproval "Issue"')?.outcome,
+    'same',
   );
 });
 

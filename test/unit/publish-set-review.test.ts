@@ -22,6 +22,8 @@ import {
   compileCustomizationCandidate,
   createChainApplier,
   CUSTOMIZATION_PATCH_KINDS,
+  ASSISTANT_EFFECT_LINES,
+  changeSetEffectsSentence,
   CustomizationPatchSchema,
   memberWhere,
   NO_EFFECT_DETECTED,
@@ -30,6 +32,8 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { classifyDraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
+import { changeSetEffects } from '../../apps/web/src/customize-screen.js';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import {
   acknowledgement,
   base,
@@ -232,6 +236,53 @@ test('a set with no detected effect says so and sends the reader to the diff', (
     'the panel claims a set has no effect',
   );
   assert.ok(!/touches permissions/u.test(preview.text));
+});
+
+test('the screen and the assistant say "none detected" in the one sentence (BATCH-247A)', () => {
+  const none = { memberCount: 2, effects: [], members: [], text: '' };
+  const html = changeSetEffects(none as never);
+  const escaped = escapeHtml(NO_EFFECT_DETECTED);
+  assert.ok(
+    html.includes(`<p data-customize-set-effects-none>${escaped}</p>`),
+    'the screen has its own copy of the none-detected sentence',
+  );
+  assert.equal(
+    changeSetEffectsSentence(none),
+    ` Check first: ${NO_EFFECT_DETECTED}`,
+    'the assistant has its own copy of the none-detected sentence',
+  );
+});
+
+test('the assistant shortens a long effect list and says how many more (BATCH-247A)', () => {
+  const line = (index: number) => ({
+    memberIndex: index,
+    title: `Field ${String(index + 1)}`,
+    effect: 'posting',
+    detail: 'a posting rule',
+  });
+  const short = changeSetEffectsSentence({
+    effects: Array.from({ length: ASSISTANT_EFFECT_LINES }, (_, i) => line(i)),
+  });
+  assert.ok(!short.includes('more'), short);
+  assert.equal(short.split('; ').length, ASSISTANT_EFFECT_LINES);
+  const long = changeSetEffectsSentence({
+    effects: Array.from({ length: 100 }, (_, i) => line(i)),
+  });
+  assert.ok(long.includes(`change ${String(ASSISTANT_EFFECT_LINES)} (`));
+  assert.ok(!long.includes(`change ${String(ASSISTANT_EFFECT_LINES + 1)} (`));
+  assert.ok(
+    long.endsWith(
+      `; and ${String(100 - ASSISTANT_EFFECT_LINES)} more effects, listed on the Customize review page.`,
+    ),
+    long,
+  );
+  assert.ok(
+    changeSetEffectsSentence({
+      effects: Array.from({ length: ASSISTANT_EFFECT_LINES + 1 }, (_, i) =>
+        line(i),
+      ),
+    }).endsWith('; and 1 more effect, listed on the Customize review page.'),
+  );
 });
 
 // ---- Detection in the diff itself, member by member ----------------------

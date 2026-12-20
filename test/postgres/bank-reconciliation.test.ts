@@ -3083,6 +3083,24 @@ test(
                 /name="preparedId"/u,
                 'the Complete review offered Confirm while the month could not complete',
               );
+              // BATCH-247A (review N1): with more than 50 items and a
+              // difference, page 2 opens too (no "Open page 1 first"), still
+              // with no Confirm, and names the items past the first 50.
+              const earlyPage2 = await prepare('complete', {
+                bank: '1000',
+                page: '2',
+              });
+              const earlyShown2 = decoded(earlyPage2.html);
+              assert.match(
+                earlyShown2,
+                /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\..*\(page 2 of 2, items 51 to \d+\)/su,
+                'page 2 of a month that cannot complete yet could not be opened',
+              );
+              assert.doesNotMatch(
+                earlyPage2.html,
+                /name="preparedId"/u,
+                'page 2 of a month that cannot complete yet offered Confirm',
+              );
               // Match with nothing typed: the review lists the candidate.
               const blind = decoded(
                 (await prepare('match', { bank: '1000' })).html,

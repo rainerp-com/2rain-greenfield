@@ -68,6 +68,42 @@ const EFFECT_WORDS: Readonly<Record<ChangeSetEffect, string>> = {
 export const NO_EFFECT_DETECTED =
   'No permission, posting, stock, stage, or price and customer-access change was detected. Detection is by name and kind, so read the whole diff below.';
 
+/**
+ * BATCH-247A (PUBLISH-SET-1 follow-up): the assistant's chat text lists at
+ * most this many effect lines; the rest are counted and left to the review
+ * page, which lists every one.
+ */
+export const ASSISTANT_EFFECT_LINES = 10;
+
+/**
+ * BATCH-247A: a drafted set's detected effects as one chat sentence for the
+ * assistant: never a claim that the set has none (the one sentence
+ * `NO_EFFECT_DETECTED`), and a long list shortened, saying how many more.
+ */
+export function changeSetEffectsSentence(
+  set:
+    | {
+        readonly effects: readonly {
+          readonly memberIndex: number;
+          readonly title: string;
+          readonly effect: string;
+          readonly detail: string;
+        }[];
+      }
+    | undefined,
+  limit = ASSISTANT_EFFECT_LINES,
+): string {
+  if (!set) return '';
+  if (set.effects.length === 0) return ` Check first: ${NO_EFFECT_DETECTED}`;
+  const shown = set.effects.slice(0, limit);
+  const more = set.effects.length - shown.length;
+  return ` Check these first: ${shown.map((line) => `change ${String(line.memberIndex + 1)} (${line.title}): ${line.effect}: ${line.detail}`).join('; ')}${
+    more > 0
+      ? `; and ${String(more)} more ${more === 1 ? 'effect' : 'effects'}, listed on the Customize review page`
+      : ''
+  }.`;
+}
+
 /** Changed property names that observe each effect in the definition. */
 const OBSERVED: Readonly<Record<ChangeSetEffect, RegExp>> = {
   permission: /permission|staffrole|rolekey|grant|narrow/iu,

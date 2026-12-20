@@ -461,6 +461,17 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         return refused(
           `There ${itemPages(items.length) === 1 ? 'is 1 page' : `are ${String(itemPages(items.length))} pages`} of outstanding items (${String(items.length)} items, ${String(SHOWN_ITEMS)} per page). Type a page from 1 to ${String(itemPages(items.length))}.`,
         );
+      // Review fix L4 (ruling D): no Confirm when the month cannot complete
+      // yet; the items stay reviewable page by page. BATCH-247A (review N1):
+      // checked before the page references, so pages 2 and up open in this
+      // state too (a refused review is never bound, so nothing can mix).
+      if (
+        BigInt(review.difference ?? 0) !== 0n ||
+        Number(review.unmatchedLines ?? 0) !== 0
+      )
+        return refused(
+          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage)}.`,
+        );
       // Review fix L1 (ruling C): every page of one review comes from the
       // same items. Page 1 starts a review; a later page must carry the
       // reference of the page before it (kept through Edit inputs).
@@ -476,15 +487,6 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         );
       const count = String(review.outstandingItems ?? items.length);
       const total = bankDecimal(review.outstanding ?? 0, minorUnit);
-      // Review fix L4 (ruling D): no Confirm when the month cannot complete
-      // yet; the items stay reviewable page by page.
-      if (
-        BigInt(review.difference ?? 0) !== 0n ||
-        Number(review.unmatchedLines ?? 0) !== 0
-      )
-        return refused(
-          `This month cannot be completed yet: difference ${bankDecimal(review.difference ?? 0, minorUnit)} ${currency}, ${String(review.unmatchedLines ?? 0)} unmatched statement ${Number(review.unmatchedLines ?? 0) === 1 ? 'line' : 'lines'}. Match or post the remaining lines first. ${shownItems(items, minorUnit, currency, shownPage)}.`,
-        );
       const typedCount = (inputs[countInput] ?? '').trim();
       const typedTotal = (inputs[totalInput] ?? '').trim();
       const found = `The month completes with ${count} outstanding ${count === '1' ? 'item' : 'items'} totalling ${total} ${currency}.`;

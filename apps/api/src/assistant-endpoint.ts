@@ -14,6 +14,7 @@
  * the model's list prices; a run never starts a model call past the cap.
  */
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
+import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -165,21 +166,10 @@ type PanelEvent = Record<string, unknown>;
  * never a claim that the set has none.
  */
 function setEffectsText(
-  set:
-    | {
-        readonly effects: readonly {
-          readonly memberIndex: number;
-          readonly title: string;
-          readonly effect: string;
-          readonly detail: string;
-        }[];
-      }
-    | undefined,
+  set: Parameters<typeof changeSetEffectsSentence>[0],
 ): string {
-  if (!set) return '';
-  return set.effects.length === 0
-    ? ' Check first: no permission, posting, stock, stage, or price and customer-access change was detected; read the whole change.'
-    : ` Check these first: ${set.effects.map((line) => `change ${String(line.memberIndex + 1)} (${line.title}): ${line.effect}: ${line.detail}`).join('; ')}.`;
+  // BATCH-247A: one sentence for "none detected", a long list shortened.
+  return changeSetEffectsSentence(set);
 }
 
 interface PendingPlan {

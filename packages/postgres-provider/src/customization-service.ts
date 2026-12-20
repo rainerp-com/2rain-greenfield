@@ -2516,6 +2516,8 @@ export class PostgresCustomizationService {
         ).package.namespace,
         chain: await this.#readPatches(context, active.chain),
         change: parsed.patch,
+        // BATCH-247A (review F2): the report says who chose.
+        chosenBy: channel === 'conversationalAi' ? 'assistant' : 'person',
       });
       if (resolved.status === 'refused')
         return Object.freeze({

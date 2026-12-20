@@ -498,7 +498,21 @@ interface Context {
   readonly forbidden: Map<string, string>;
   readonly owner: Owner;
   readonly questions: ReuseQuestion[];
+  /** BATCH-247A (review F2): who made the draft's choices, for the report. */
+  readonly chosenBy?: ReuseChooser;
 }
+
+/**
+ * BATCH-247A (review F2): who sent the sharing choices: the person drafting
+ * (Customize, an import) or the AI assistant on their behalf. The report
+ * says so; the approver decides either way.
+ */
+export type ReuseChooser = 'person' | 'assistant';
+
+const CHOSEN_BY: Readonly<Record<ReuseChooser, string>> = {
+  person: 'chosen in this draft by the person who drafted it',
+  assistant: 'chosen in this draft by the AI assistant',
+};
 
 /**
  * Resolve a change set's `reuse` choices into an ordinary change carrying
@@ -509,6 +523,7 @@ export function resolveRecordTypeReuse(input: {
   readonly namespace: string;
   readonly chain: readonly CustomizationPatch[];
   readonly change: CustomizationPatch;
+  readonly chosenBy?: ReuseChooser;
 }): ReuseResolution {
   try {
     return resolve(input);
@@ -546,6 +561,7 @@ function plan(input: {
   readonly change: CustomizationPatch;
   /** Proposal: a colliding type with no choice is planned as "use existing". */
   readonly propose?: boolean;
+  readonly chosenBy?: ReuseChooser;
 }): { readonly plans: Plan[]; readonly context: Context } {
   const { namespace: ns, chain, change } = input;
   const members = flatten(change);
@@ -574,6 +590,7 @@ function plan(input: {
     forbidden: new Map(),
     owner,
     questions: [],
+    ...(input.chosenBy && { chosenBy: input.chosenBy }),
   };
   const { questions } = context;
   const ask = (q: ReuseQuestion) => questions.push(q);
@@ -1246,6 +1263,16 @@ function planLinks(ctx: Context, p: Plan): void {
  * (owner ruling 2); a member the comparison does not understand is refused
  * by name (owner ruling 4).
  */
+/** BATCH-247A (review F1): the last existing rule of a key, the one in force. */
+function lastOfKey<T extends { readonly key: string }>(
+  rules: readonly T[],
+  key: string,
+): T | undefined {
+  for (let index = rules.length - 1; index >= 0; index -= 1)
+    if (rules[index]!.key === key) return rules[index];
+  return undefined;
+}
+
 function planRules(ctx: Context, p: Plan): void {
   const target = p.target!;
   const incoming = p.mine.label;
@@ -1283,6 +1310,17 @@ function planRules(ctx: Context, p: Plan): void {
     }
     const mine = comparable(rewriteMember(ctx, member));
     const identical = existingAll.find((e) => e.comparable === mine);
+    // BATCH-247A (review F1): only the last existing rule of a name is in
+    // force; an identical earlier one may have been changed or taken off
+    // since (an approval removed, a linked step removed). Not "already
+    // there" then: a question.
+    const inForce = identical && lastOfKey(existingAll, identical.key);
+    if (identical && inForce && inForce.comparable !== mine) {
+      ask(name, [
+        `matches an earlier ${target.label} rule ${identical.name}, but a later change to it is in force: the existing one is never changed; leave this out`,
+      ]);
+      continue;
+    }
     if (identical) {
       p.parts.push({
         part: 'rule',
@@ -1328,7 +1366,7 @@ function planRules(ctx: Context, p: Plan): void {
       name,
       outcome: 'added',
       reasons: [
-        `${ruleChange(member)} on the existing ${target.label} (the owner's choice)`,
+        `${ruleChange(member)} on the existing ${target.label} (${ctx.chosenBy ? CHOSEN_BY[ctx.chosenBy] : 'chosen in this draft'})`,
       ],
     });
   }
@@ -1392,6 +1430,7 @@ function resolve(input: {
   readonly namespace: string;
   readonly chain: readonly CustomizationPatch[];
   readonly change: CustomizationPatch;
+  readonly chosenBy?: ReuseChooser;
 }): ReuseResolution {
   const { plans, context: ctx } = plan(input);
   const { members, questions } = ctx;
