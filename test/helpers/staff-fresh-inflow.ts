@@ -602,11 +602,12 @@ export async function staffFreshInflow(
     decision.review.rows,
     [
       [
-        item,
-        f.locationId,
+        // UI-GAPS-1: the review names its records, never their ids.
+        'Seal kit (PART-AX19)',
+        'North depot (NORTH)',
         '5',
         'EA',
-        origin,
+        'Request 1',
         ...(priced ? ['CAD 4', 'complete', 'CAD 20.00', '0/1'] : []),
       ],
     ],
