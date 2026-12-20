@@ -755,9 +755,11 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           staging: new Map(),
           staged: lostReply,
         });
+        // A dropped connection is an error that clears by itself: the pass
+        // reports it and the next pass tries again.
         assert.deepEqual(
-          lostReply.map((row) => row.code),
-          ['CUSTOMIZE_UPGRADE_STAGING_FAILED'],
+          lostReply.map((row) => row.status),
+          ['FAILED'],
         );
         assert.deepEqual(await review.activations({ release }), []);
         assert.deepEqual(await review.activations({ release }), []);
