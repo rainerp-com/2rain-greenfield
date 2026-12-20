@@ -203,6 +203,7 @@ test('an owner clicks through a sale in a browser', async (t) => {
         assert.match(
           received.summary,
           /Debit inventory and credit the accrued liability/u,
+          'the receipt page did not say inventory is debited',
         );
         assertColumns(received.columns, RECEIVE_PREVIEW_COLUMNS);
         assertShownRows(
