@@ -41,7 +41,7 @@
       "claim": "Claim 2: a table a refused change staged is converged only while provably empty (and never live). The emptiness is read by the planner and again under ACCESS EXCLUSIVE before any ALTER (review F1), both through one helper. The mutant answers empty for every table; a table holding a row gets the new column.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "    `SELECT pg_relation_size($1::regclass) = 0 AS empty`,\n",
-      "replacement": "    `SELECT true AS empty`,\n",
+      "replacement": "    `SELECT $1::regclass IS NOT NULL AS empty`,\n",
       "test": {
         "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]
       },
@@ -67,6 +67,11 @@
           "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
           "name": "a release that was live once is never read as a refused change, even with a prepared generation",
           "expected": "a target the activation history shows was live is never inert"
+        },
+        {
+          "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
+          "name": "a release the history shows was swapped away from is never read as a refused change",
+          "expected": "a release a swap replaced is never inert"
         }
       ]
     },

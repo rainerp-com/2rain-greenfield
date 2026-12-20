@@ -522,9 +522,9 @@ test('an unreadable refused plan refuses nothing but a change that names what it
       `ALTER TABLE platform.release_artifact_blobs ENABLE RULE release_artifact_blobs_reject_update`,
     );
     clearRetiredStorageCache();
-    assert.deepEqual(
-      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
-      [],
+    assert.equal(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      'ACCEPTED',
       "an unreadable refused plan's own leftovers refused the live check",
     );
     // Another change goes live beside it.
