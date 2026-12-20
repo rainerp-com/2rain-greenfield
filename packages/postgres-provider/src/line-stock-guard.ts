@@ -313,7 +313,19 @@ export function lineStockHoldMoveFeedsLines(
   catalog: unknown,
   write: { readonly operationId: string; readonly entityId: string },
   patch: Readonly<Record<string, unknown>>,
+  /** The stored values the move replaces: the same value again is no change. */
+  prior: Readonly<Record<string, unknown>>,
 ): boolean {
+  const decimal = /^-?\d+(?:\.\d+)?$/u;
+  const canonical = (value: unknown) =>
+    typeof value === 'string' && decimal.test(value)
+      ? value.includes('.')
+        ? value.replace(/\.?0+$/u, '')
+        : value
+      : (value ?? null);
+  const changed = (fieldId: string) =>
+    Object.hasOwn(patch, fieldId) &&
+    canonical(patch[fieldId]) !== canonical(prior[fieldId]);
   if (!Object.keys(patch).length) return false;
   const operations =
     typeof catalog === 'object' &&
@@ -353,8 +365,7 @@ export function lineStockHoldMoveFeedsLines(
             held.has(field.fieldId) &&
             termHeaderReads(field.expression).some(
               (read) =>
-                read.relationId === binding.host.lines &&
-                Object.hasOwn(patch, read.fieldId),
+                read.relationId === binding.host.lines && changed(read.fieldId),
             ),
         ),
     );

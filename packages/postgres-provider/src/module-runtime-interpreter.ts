@@ -7037,6 +7037,7 @@ async function prepareMutationOnClient(
           entityId: entity.entityId,
         },
         input.patch,
+        prior.values,
       )
     )
       throw failure(

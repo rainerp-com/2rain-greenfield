@@ -1,0 +1,525 @@
+// postgres-suite: postgres-153 (estimate 900 s)
+/**
+ * HOLD-WRITERS-1 on PostgreSQL (review of batch 246, findings H1, M1 to M3,
+ * L1, L2): every way a record moves meets its stock hold as the by-hand
+ * press does. One repair order an owner built in Customize holds parts at
+ * "Parts used" (asks for Units) and at "Quick parts"; its lines need
+ * "Per unit" x the order's Units; a line can be dropped (asks for Per
+ * unit); a Dispatch starts and stops the job through linked steps.
+ * Industry names are test cases only (rule 17).
+ *
+ * Claims with an expected-red control (test/evidence/HOLD-WRITERS-1.
+ * expected-red.json): the customer decision door's own re-read refuses a
+ * move the hold names (H1); a hold move that sets what the lines' quantities
+ * read is refused before anything is held (M2); a line's move that changes
+ * the held quantity meets the hold (M3).
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
+import { ent, fld, op, rel } from '../helpers/line-stock-fixture.js';
+import { MANAGER, prepareLineStockWorld } from '../helpers/line-stock-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+
+const NS = 'northstar.app';
+const RESERVATION = `${NS}:entity.reservation`;
+const rf = (name: string) => `${NS}:field.reservation_${name}`;
+const move = (local: string) => op(`repair_order_action_${local}`);
+const UNITS = fld('repair_order_units');
+const PER_UNIT = fld('repair_order_lines_per_unit');
+const NEEDED = fld('repair_order_lines_needed');
+const STATE = `${NS}:derived_state_field.machine.custom_repair_order`;
+const FEEDS =
+  /LINE_STOCK_HOLD_REFUSED: This move sets a value the lines' quantities read, so stock cannot be held on it; set the value before this move\./u;
+
+const refusal = (result: unknown) => {
+  const r = result as {
+    outcome?: string;
+    error?: { code?: string; message?: string };
+    code?: string;
+    message?: string;
+  };
+  return `${r.error?.code ?? r.code ?? r.outcome}: ${r.error?.message ?? r.message ?? ''}`;
+};
+const rejected = async (promise: Promise<unknown>) => {
+  try {
+    return refusal(await promise);
+  } catch (error) {
+    const e = error as {
+      code?: string;
+      message?: string;
+      details?: { reason?: string; engineCode?: string; message?: string };
+    };
+    // A linked step's refusal names its reason, B's code and B's sentence.
+    return e.details?.reason
+      ? `${String(e.code)}: ${e.details.reason} ${String(e.details.engineCode)}: ${String(e.details.message)}`
+      : `${String(e.code)}: ${String(e.message)}`;
+  }
+};
+
+/** Shipped after the repair order, before "Lines take stock". */
+const before = [
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addField',
+        entity: ent('repair_order'),
+        field: { label: 'Units', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addField',
+        entity: ent('repair_order_lines'),
+        field: { label: 'Per unit', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addField',
+        entity: ent('repair_order_lines'),
+        field: { label: 'Needed', type: 'decimal', scale: 2 },
+      },
+    ],
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: ent('repair_order_lines'),
+    value: {
+      kind: 'derived',
+      fieldId: NEEDED,
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: PER_UNIT },
+        right: {
+          kind: 'path',
+          relationIds: [rel('repair_order_lines_parent')],
+          fieldId: UNITS,
+        },
+      },
+    },
+  },
+  // The approval declares the argument; taking it off keeps the argument.
+  {
+    kind: 'requireApproval',
+    entity: ent('repair_order'),
+    action: 'Parts used',
+    argumentFields: [UNITS],
+  },
+  {
+    kind: 'requireApproval',
+    entity: ent('repair_order'),
+    action: 'Parts used',
+    required: false,
+  },
+  // After the approval is off: two moves on one edge share it.
+  {
+    kind: 'extendLifecycle',
+    entity: ent('repair_order'),
+    states: [],
+    transitions: [{ label: 'Quick parts', from: 'Open', to: 'Parts used' }],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ent('repair_order_lines'),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Dropped', role: 'blocked' }],
+    transitions: [{ label: 'Drop', from: 'Open', to: 'Dropped' }],
+  },
+  {
+    kind: 'requireApproval',
+    entity: ent('repair_order_lines'),
+    action: 'Drop',
+    argumentFields: [PER_UNIT],
+  },
+  {
+    kind: 'requireApproval',
+    entity: ent('repair_order_lines'),
+    action: 'Drop',
+    required: false,
+  },
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Dispatch',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLink',
+        entity: ent('dispatch'),
+        label: 'Job',
+        target: ent('repair_order'),
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: ent('dispatch'),
+        initial: 'Open',
+        states: [
+          { label: 'Open' },
+          { label: 'Started', role: 'inProgress' },
+          { label: 'Stopped', role: 'blocked' },
+        ],
+        transitions: [
+          { label: 'Start', from: 'Open', to: 'Started' },
+          { label: 'Stop', from: 'Started', to: 'Stopped' },
+        ],
+      },
+    ],
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: ent('dispatch'),
+    action: 'Start',
+    link: rel('dispatch_job'),
+    operation: move('quick_parts'),
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: ent('dispatch'),
+    action: 'Stop',
+    link: rel('dispatch_job'),
+    operation: move('reopen'),
+  },
+];
+
+test(
+  'HOLD-WRITERS-1: the decision door, a hold move with values, a line move and a linked move each meet the stock hold',
+  { timeout: 1_800_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'hold-writers',
+      async ({ connection, pool }) => {
+        const w = await prepareLineStockWorld(
+          connection,
+          pool,
+          'hold-writers',
+          {
+            before,
+            hold: {
+              on: [move('parts_used'), move('quick_parts')],
+              releaseOn: [move('cancel'), move('invoice'), move('reopen')],
+            },
+            member: { quantity: NEEDED },
+          },
+        );
+        // Progress on the console: subtests report only when the test ends.
+        const step = (name: string, body: () => Promise<void>) =>
+          t.test(name, async () => {
+            console.log(`hold-writers: ${name}`);
+            await body();
+          });
+        try {
+          const option = (state: string) =>
+            `${NS}:option.reservation_state_${state}`;
+          const holds = async (recordId: string) =>
+            (
+              await pool.query<{ state: string; quantity: string }>(
+                `SELECT r.${w.column(RESERVATION, rf('state'))} AS state,
+                        trim_scale(r.${w.column(RESERVATION, rf('quantity'))})::text AS quantity
+                   FROM ${w.table(RESERVATION)} r
+                  WHERE r.${w.column(RESERVATION, rf('held_for_record'))} = $1
+                  ORDER BY r.${w.column(RESERVATION, rf('number'))}, r.revision`,
+                [recordId],
+              )
+            ).rows;
+          const live = async (recordId: string) =>
+            (await holds(recordId))
+              .filter((h) => h.state === option('active'))
+              .map((h) => h.quantity);
+          const read = (recordId: string) =>
+            w.world.read('custom_repair_order', recordId);
+
+          /** A repair order taking from the van; one stocked line. */
+          const job = async (name: string, units: string, perUnit: string) => {
+            const recordId = randomUUID();
+            w.succeeded(
+              await w.world.invoke('custom_repair_order_create', {
+                recordId,
+                legalEntityId: COMPANY,
+                values: {
+                  [fld('repair_order_name')]: name,
+                  [UNITS]: units,
+                },
+                relations: { [rel('repair_order_take_from')]: w.van },
+              }),
+            );
+            const lineId = randomUUID();
+            w.succeeded(
+              await w.world.invoke('custom_repair_order_lines_create', {
+                recordId: lineId,
+                legalEntityId: COMPANY,
+                values: {
+                  [fld('repair_order_lines_line_number')]: '1',
+                  [fld('repair_order_lines_description')]: 'Hose',
+                  [PER_UNIT]: perUnit,
+                },
+                relations: {
+                  [rel('repair_order_lines_parent')]: recordId,
+                  [rel('repair_order_lines_item')]: w.item,
+                },
+              }),
+            );
+            return { recordId, lineId };
+          };
+          const press = async (
+            recordId: string,
+            local: string,
+            args?: Record<string, string>,
+          ) =>
+            w.world.invoke(`custom_repair_order_action_${local}`, {
+              recordId,
+              expectedRevision: (await read(recordId)).revision,
+              ...(args ? { arguments: args } : {}),
+            });
+
+          await step(
+            'H1: the decision door’s own re-read refuses a move the hold names, and keeps an ordinary one',
+            async () => {
+              const edge = async (operationId: string) =>
+                Number(
+                  (
+                    await pool.query<{ n: string }>(
+                      `SELECT count(*) AS n
+                         FROM platform.active_release_pointers p,
+                              platform.contact_decision_edge(
+                                platform.document_app(p.tenant_id, p.environment_id),
+                                $1, $2)`,
+                      [ent('repair_order'), operationId],
+                    )
+                  ).rows[0]?.n,
+                );
+              assert.equal(
+                await edge(move('quick_parts')),
+                0,
+                'the decision door would place a hold it never places',
+              );
+              assert.equal(
+                await edge(move('cancel')),
+                0,
+                'the decision door would make a release it never makes',
+              );
+              assert.equal(await edge(move('done')), 1);
+            },
+          );
+
+          await step(
+            'M1 cannot happen through Customize: a calculation may not read the record’s step',
+            async () => {
+              const drafted = await w.opened.service.draft(
+                {
+                  kind: 'saveLogicBlock',
+                  block: {
+                    logicBlockId: 'units-at-step',
+                    label: 'Units at a step',
+                    description: 'Sets four units whatever the step.',
+                    inputs: [{ key: 'step', label: 'Step', type: 'text' }],
+                    outputs: [
+                      { key: 'units', label: 'Units', type: 'integer' },
+                    ],
+                    body: 'return { units: 4 };',
+                    examples: [
+                      {
+                        label: 'Any step',
+                        input: { step: 'x' },
+                        output: { units: 4 },
+                      },
+                    ],
+                    uses: [
+                      {
+                        entityId: ent('repair_order'),
+                        inputs: [{ port: 'step', fieldId: STATE }],
+                        sets: [
+                          { port: 'units', fieldId: UNITS, when: 'always' },
+                        ],
+                        guards: [],
+                      },
+                    ],
+                  },
+                } as never,
+                'visualBuilder',
+              );
+              assert.notEqual(drafted.status, 'drafted');
+            },
+          );
+
+          await step(
+            'M2: a hold move that sets the value the lines’ quantities read is refused by name, nothing held, nothing stored',
+            async () => {
+              // Branch A: nothing needed before the move, 6 after.
+              const empty = await job('JOB-A', '0', '2');
+              assert.match(
+                await rejected(
+                  press(empty.recordId, 'parts_used', { [UNITS]: '3' }),
+                ),
+                FEEDS,
+                'the hold move held the lines before their quantities',
+              );
+              assert.deepEqual(await live(empty.recordId), []);
+              assert.equal((await read(empty.recordId)).revision, 1);
+              // Branch B: 2 needed before the move, 6 after.
+              const some = await job('JOB-B', '1', '2');
+              assert.match(
+                await rejected(
+                  press(some.recordId, 'parts_used', { [UNITS]: '3' }),
+                ),
+                FEEDS,
+              );
+              assert.deepEqual(await live(some.recordId), []);
+              // The same move without a new value holds what is stored.
+              w.succeeded(
+                await press(some.recordId, 'parts_used', { [UNITS]: '1' }),
+              );
+              assert.deepEqual(await live(some.recordId), ['2']);
+              w.succeeded(await press(some.recordId, 'reopen'));
+              assert.deepEqual(await live(some.recordId), []);
+            },
+          );
+
+          await step(
+            'M3: a line’s own move that changes the held quantity meets the hold, and a waiting slip',
+            async () => {
+              const held = await job('JOB-C', '1', '2');
+              w.succeeded(await press(held.recordId, 'quick_parts'));
+              assert.deepEqual(await live(held.recordId), ['2']);
+              const line = await w.world.read(
+                'custom_repair_order_lines',
+                held.lineId,
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_action_drop', {
+                    recordId: held.lineId,
+                    expectedRevision: line.revision,
+                    arguments: { [PER_UNIT]: '0' },
+                  }),
+                ),
+                /LINE_STOCK_HOLD_REFUSED: Parts are held for this record\. Release the hold before changing the lines\./u,
+                'a line move changed the held quantity under the hold',
+              );
+              assert.deepEqual(await live(held.recordId), ['2']);
+              w.succeeded(await press(held.recordId, 'reopen'));
+              // Nothing held, a slip waiting: the line move waits for it.
+              const waiting = await job('JOB-D', '1', '1');
+              w.succeeded(await w.take(waiting.recordId));
+              const waitingLine = await w.world.read(
+                'custom_repair_order_lines',
+                waiting.lineId,
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_action_drop', {
+                    recordId: waiting.lineId,
+                    expectedRevision: waitingLine.revision,
+                    arguments: { [PER_UNIT]: '0' },
+                  }),
+                ),
+                /LINE_STOCK_SLIP_WAITING: Parts slip .+ is waiting\. Take or discard it before changing the lines\./u,
+              );
+            },
+          );
+
+          await step(
+            'L1, L2: a linked step holds, releases once, waits for a slip and refuses a short hold as its rule',
+            async () => {
+              const dispatch = async (jobId: string) => {
+                const recordId = randomUUID();
+                w.succeeded(
+                  await w.world.invoke('custom_dispatch_create', {
+                    recordId,
+                    legalEntityId: COMPANY,
+                    values: { [fld('dispatch_name')]: 'D' },
+                    relations: { [rel('dispatch_job')]: jobId },
+                  }),
+                );
+                return recordId;
+              };
+              const linked = (recordId: string, verb: 'start' | 'stop') =>
+                w.app.runtime.entry.run(MANAGER, async (view) => {
+                  const operationId = op(`dispatch_action_${verb}`);
+                  const prepared =
+                    (await w.app.runtime.operationGateway.prepareMoveReview(
+                      view,
+                      w.app.runtime.operationMediation.issueInvocation(
+                        view,
+                        'UI',
+                      ),
+                      operationId,
+                      recordId,
+                      COMPANY,
+                    )) as { input?: unknown; grant?: string };
+                  return w.app.runtime.operationGateway.invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId,
+                      input: (prepared.input ?? null) as never,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant: prepared.grant ?? null,
+                    },
+                    w.app.runtime.operationMediation.issueInvocation(
+                      view,
+                      'UI',
+                    ),
+                  );
+                });
+              const dispatchState = async (recordId: string) =>
+                (await w.world.read('custom_dispatch', recordId)).values[
+                  `${NS}:derived_state_field.machine.custom_dispatch`
+                ];
+
+              const one = await job('JOB-E', '1', '3');
+              const d1 = await dispatch(one.recordId);
+              w.succeeded(await linked(d1, 'start'));
+              assert.deepEqual(await live(one.recordId), ['3']);
+              w.succeeded(await linked(d1, 'stop'));
+              assert.deepEqual(await live(one.recordId), []);
+              assert.deepEqual(
+                (await holds(one.recordId)).map((h) => h.state),
+                [option('released')],
+              );
+
+              // A waiting slip on the job rolls the dispatch back.
+              const two = await job('JOB-F', '1', '1');
+              const d2 = await dispatch(two.recordId);
+              w.succeeded(await linked(d2, 'start'));
+              w.succeeded(await w.take(two.recordId));
+              assert.match(
+                await rejected(linked(d2, 'stop')),
+                /^MODULE_LINKED_STEP_REFUSED: rule LINE_STOCK_SLIP_WAITING: Parts slip .+ is waiting\. Take or discard it/u,
+              );
+              assert.equal(
+                await dispatchState(d2),
+                `${NS}:state.custom_dispatch_started`,
+              );
+              assert.deepEqual(await live(two.recordId), ['1']);
+
+              // More than is free: the step's rule, with the sentence.
+              const big = await job('JOB-G', '1', '500');
+              const d3 = await dispatch(big.recordId);
+              assert.match(
+                await rejected(linked(d3, 'start')),
+                /^MODULE_LINKED_STEP_REFUSED: rule LINE_STOCK_HOLD_REFUSED: Only .+ is free at this location/u,
+                'a linked hold move short of stock was not the step’s rule',
+              );
+              assert.equal(
+                await dispatchState(d3),
+                `${NS}:state.custom_dispatch_open`,
+              );
+            },
+          );
+        } finally {
+          await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

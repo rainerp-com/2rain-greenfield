@@ -418,10 +418,10 @@ export function refusalForMoveCode(
     case 'MODULE_MUTATION_PRECONDITION_FAILED':
     case 'MODULE_OPERATION_PRECONDITION_REFUSED':
       return 'stale';
-    case 'MODULE_TRANSITION_GUARD_REFUSED':
-    case 'LINE_STOCK_SLIP_WAITING':
     // HOLD-WRITERS-1 (review L1): a linked hold move with stock short (or a
     // hold rule) refuses as the step's rule, with its sentence.
+    case 'MODULE_TRANSITION_GUARD_REFUSED':
+    case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
       return 'rule';

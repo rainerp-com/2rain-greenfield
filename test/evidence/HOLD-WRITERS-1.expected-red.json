@@ -8,7 +8,9 @@
       "file": "packages/compiler/src/documents.ts",
       "original": "    if (staffOnly === 'stock') return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
       "replacement": "    if (staffOnly === 'stock' && Date.now() < 0)\n      return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
-      "test": { "files": ["test/unit/hold-writers.test.ts"] },
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/hold-writers.test.ts",
@@ -23,7 +25,9 @@
       "file": "packages/compiler/src/documents.ts",
       "original": "    if (staffOnly === 'calculation')\n",
       "replacement": "    if (staffOnly === 'calculation' && Date.now() < 0)\n",
-      "test": { "files": ["test/unit/hold-writers.test.ts"] },
+      "test": {
+        "files": ["test/unit/hold-writers.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/hold-writers.test.ts",
@@ -38,12 +42,65 @@
       "file": "packages/customization/src/move-kind.ts",
       "original": "        (shownTicked === undefined ||\n",
       "replacement": "        (true ||\n",
-      "test": { "files": ["test/unit/move-kind.test.ts"] },
+      "test": {
+        "files": ["test/unit/move-kind.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/move-kind.test.ts",
           "name": "review L3: a form opened before another change marked a move leaves that move alone",
           "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-stock-sql",
+      "claim": "The customer decision door's own re-read of the released edge (platform.contact_decision_edge, 0203) refuses a move that a \"Lines take stock\" binding of the record type names, so a release that slipped past compile still cannot hold or release stock through a customer's decision. The mutant drops the clause group; the door would make the hold move and the release move.",
+      "file": "db/migrations/0203_customer_decision_stock_moves.sql",
+      "original": "o WHERE o->>'lifecycle'='active' AND o #>> '{lineStock,host,entity}'=entity\n",
+      "replacement": "o WHERE false AND o #>> '{lineStock,host,entity}'=entity\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "H1: the decision door’s own re-read refuses a move the hold names, and keeps an ordinary one",
+          "expected": "the decision door would place a hold it never places"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-hold-move-feeds-lines",
+      "claim": "A move that holds stock never holds the lines before the value their quantities read is set: a hold move that changes such a header value is refused by name, before anything is held or stored. The mutant lets it through; the move holds nothing (the lines needed none before it) and the record stands in its holding step with nothing held.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "                read.relationId === binding.host.lines && changed(read.fieldId),\n",
+      "replacement": "                read.relationId === binding.host.lines &&\n                changed(read.fieldId) &&\n                Date.now() < 0,\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "M2: a hold move that sets the value the lines’ quantities read is refused by name, nothing held, nothing stored",
+          "expected": "the hold move held the lines before their quantities"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-line-move-meets-hold",
+      "claim": "A line's own move that changes the quantity a stock hold holds by (through its arguments or a formula reading them) meets the live hold and the waiting slip exactly as a line edit does. The mutant skips the check; the line's quantity drops to 0 while its stock stays held.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (lineStockLineFieldsWritten(catalog, entity.entityId, input.patch)) {\n",
+      "replacement": "    if (\n      lineStockLineFieldsWritten(catalog, entity.entityId, input.patch) &&\n      Date.now() < 0\n    ) {\n",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "M3: a line’s own move that changes the held quantity meets the hold, and a waiting slip",
+          "expected": "a line move changed the held quantity under the hold"
         }
       ]
     }
