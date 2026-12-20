@@ -15,7 +15,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "an abandoned item of the same shape keeps its identity",
-          "expected": "Expected values to be deeply equal"
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -37,7 +37,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "when every number is taken the owner is asked for another name",
-          "expected": "Expected values to be deeply equal"
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -71,7 +71,7 @@
         {
           "file": "test/unit/label-key.test.ts",
           "name": "a column the live release holds is never re-keyed",
-          "expected": "Expected values to be deeply equal"
+          "expected": "strictly deep-equal"
         }
       ]
     },
