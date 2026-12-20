@@ -218,7 +218,10 @@ test(
             async () => {
               const ticketField = (local: string) =>
                 `${ns}field.custom_job_ticket_${local}`;
-              const tried = (operation: string, body: object) =>
+              const tried = (
+                operation: string,
+                body: Parameters<typeof world.invoke>[1],
+              ) =>
                 world.invoke(operation, body).then(
                   (r) =>
                     r.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(r),
