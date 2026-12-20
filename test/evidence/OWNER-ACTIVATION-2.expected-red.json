@@ -114,7 +114,7 @@
       "name": "publisher-activates-author-approved",
       "claim": "The publishing service's worker entry itself refuses an approval by the change's own author, independent of the worker's discovery filter.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "    if (found.rows[0]!.self_approved !== false)\n      throw new CustomizationServiceRefusal(\n        'CUSTOMIZE_NOT_APPROVED',\n        'this change was approved by its own author',\n      );\n",
+      "original": "    if (\n      found.rows[0]!.self_approved !== false &&\n      found.rows[0]!.sole_owner !== true\n    )\n      throw new CustomizationServiceRefusal(\n        'CUSTOMIZE_NOT_APPROVED',\n        'this change was approved by its own author',\n      );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],

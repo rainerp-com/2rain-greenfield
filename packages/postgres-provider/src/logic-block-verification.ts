@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   canonicalize,
   logicBlockCycleProblems,
+  logicBlockStateInputProblems,
   logicBlockTargetProblems,
   logicBlockTotalProblems,
   logicBlockUseFieldProblem,
@@ -189,6 +190,7 @@ export function logicBlockUseIssues(
       if (problem) issues.push(`“${block.label}”: ${problem}.`);
     }
     issues.push(...logicBlockTargetProblems(operations, block, fieldOf));
+    issues.push(...logicBlockStateInputProblems(operations, block, fieldOf));
   }
   // Review N1: no calculation reads a value the platform calculates from a
   // field a calculation on the same record type sets.

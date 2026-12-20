@@ -153,6 +153,7 @@ type StaffBannerNotice =
   | Awaited<ReturnType<typeof activationGiveUps>>[number]
   | Awaited<ReturnType<typeof activationWaits>>[number]
   | Awaited<ReturnType<typeof upgradeStagingRefusals>>[number]
+  | Awaited<ReturnType<typeof ownApprovedChanges>>[number]
   | {
       readonly reason: string;
       readonly failures: number;
@@ -210,6 +211,42 @@ export async function activationGiveUps(
     failures,
     attempt,
     change,
+  }));
+}
+
+/**
+ * SOLE-OWNER-APPROVAL-1 (ruling 5, owner question 3): the most recent changes
+ * approved by their own author as the sole owner, shown on every drafting
+ * screen to everybody who may open it (the approval row's immutable record).
+ */
+export async function ownApprovedChanges(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+): Promise<
+  readonly {
+    reason: string;
+    failures: number;
+    ownApproval: { label: string };
+  }[]
+> {
+  const { rows } = await client.query<{ label: string; approved: string }>(
+    `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
+            to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
+       FROM platform.release_approvals AS approval
+       JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
+       JOIN platform.customization_patches AS patch
+         ON patch.tenant_id = prep.tenant_id AND patch.environment_id = prep.environment_id
+        AND patch.patch_id = prep.staff_review_patch_id
+      WHERE approval.tenant_id = $1 AND approval.environment_id = $2
+        AND approval.staff_own_approval IS NOT NULL
+      ORDER BY approval.decided_at DESC, approval.approval_id
+      LIMIT 5`,
+    [context.tenantId, context.environmentId],
+  );
+  return rows.map(({ label, approved }) => ({
+    reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
+    failures: 0,
+    ownApproval: { label },
   }));
 }
 
@@ -472,7 +509,8 @@ export function staffFieldPreview(
         );
         if (rows.length !== 1) return null;
         // BATCH-248A: HARDEN-1's named give-ups, the waits and staging
-        // refusals, and STAFF-APPROVAL-MERGE-1's request lines share a list.
+        // refusals, STAFF-APPROVAL-MERGE-1's request lines and (BATCH-248B)
+        // SOLE-OWNER-APPROVAL-1's own-approved changes share a list.
         const givenUp: StaffBannerNotice[] = [
           ...(await activationGiveUps(client, context, view.pointer.fence)),
           ...(await activationWaits(client, context, view.pointer.fence)),
@@ -481,6 +519,7 @@ export function staffFieldPreview(
             context,
             view.release.releaseId,
           )),
+          ...(await ownApprovedChanges(client, context)),
         ];
         return {
           givenUp,

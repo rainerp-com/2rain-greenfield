@@ -262,6 +262,10 @@ export const reachabilityProducers = [
     'test/unit/linear-text.test.ts',
     'test/unit/staff-activation-failure-text.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
+    'test/unit/posted-freeze.test.ts',
+    'test/unit/sole-owner-sentences.test.ts',
+    'test/unit/ui-gaps-1.test.ts',
+    'test/unit/visible-text.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -537,6 +537,19 @@ export interface StaffReviewRequestStatus {
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly reviewerAvailable: boolean;
   /**
+   * SOLE-OWNER-APPROVAL-1: the author holds the owner seat and nobody else
+   * could approve it, so they may approve it themself (the database's one
+   * answer, `staff_sole_owner`).
+   */
+  readonly selfApprovable?: boolean;
+  /** SOLE-OWNER-APPROVAL-1: approved by its author as the sole owner. */
+  readonly ownApproved?: boolean;
+  /**
+   * SOLE-OWNER-APPROVAL-1 (ruling 3): only people re-enrolling a lost passkey
+   * keep the owner from approving it themself; what the owner can do.
+   */
+  readonly recoverySentence?: string | null;
+  /**
    * Review M3: the code of the refusal no closed code names (a `CUSTOMIZE_*`
    * code), shown as is.
    */
@@ -601,11 +614,17 @@ export function staffReviewRequestSentence(
       return 'Being prepared for review by the staff worker.';
     case 'PREPARED':
       return status.reviewerAvailable
-        ? 'Ready for a reviewer on Decisions.'
-        : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
+        ? status.recoverySentence
+          ? 'Ready for a reviewer on Decisions. ' + status.recoverySentence
+          : 'Ready for a reviewer on Decisions.'
+        : status.selfApprovable
+          ? 'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.'
+          : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
     case 'APPROVED':
       // HARDEN-1 r2 M1: the default composition starts no worker.
-      return 'Approved. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.';
+      return status.ownApproved
+        ? 'Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.'
+        : 'Approved. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.';
     case 'WITHDRAWN':
       return 'Withdrawn.' + again;
     case 'EXPIRED':
@@ -903,6 +922,14 @@ export interface PatchRecord {
 }
 
 export type PatchState = 'live' | 'approved' | 'drafted' | 'stale';
+
+/**
+ * SOLE-OWNER-APPROVAL-1 (ruling 5): a change in Customize's history that was
+ * approved by its own author as the sole owner (the approval row's record).
+ */
+export interface OwnApprovalMark {
+  readonly ownApproval?: true;
+}
 
 export interface UpgradeRecord {
   readonly compilerAcknowledgement?: AcknowledgementInput | null;
@@ -1204,11 +1231,12 @@ export interface CustomizationStatus {
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
   readonly activeChain: readonly PatchRecord[];
-  readonly patches: readonly (PatchRecord & {
-    readonly state: PatchState;
-    /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
-    readonly reuse?: readonly ReuseReport[];
-  })[];
+  readonly patches: readonly (PatchRecord &
+    OwnApprovalMark & {
+      readonly state: PatchState;
+      /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
+      readonly reuse?: readonly ReuseReport[];
+    })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
   })[];
@@ -2215,6 +2243,25 @@ export class PostgresCustomizationService {
         return result.rows;
       },
     );
+    // Ruling 5: everybody who may open Customize sees which changes were
+    // approved by their own author (the record is immutable on the row).
+    const ownApproved = new Set(
+      (
+        await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            client.query<{ patch_id: string }>(
+              `SELECT DISTINCT prep.staff_review_patch_id::text AS patch_id
+                 FROM platform.release_approvals a
+                 JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+                WHERE a.tenant_id = $1 AND a.environment_id = $2
+                  AND a.staff_own_approval IS NOT NULL AND prep.staff_review_patch_id IS NOT NULL`,
+              [context.tenantId, context.environmentId],
+            ),
+        )
+      ).rows.map((row) => row.patch_id),
+    );
     const ambiguous = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -2300,6 +2347,9 @@ export class PostgresCustomizationService {
               ...record,
               state: recordState,
               ...(reuse && { reuse }),
+              ...(ownApproved.has(record.patchId)
+                ? { ownApproval: true as const }
+                : {}),
             });
           }),
         ),
@@ -3933,7 +3983,10 @@ export class PostgresCustomizationService {
           status: StaffReviewRequestStatus['status'];
           refusal_code: StaffReviewRefusalCode | null;
           reviewer_available: boolean;
+          self_approvable: boolean;
+          own_approved: boolean;
           refusal_detail: string | null;
+          recovery_sentence: string | null;
         }>(client, actor, 'staff_review_request_status', [patchId]),
     ).catch(() => null);
     const row = rows?.[0];
@@ -3942,7 +3995,10 @@ export class PostgresCustomizationService {
           status: row.status,
           refusalCode: row.refusal_code,
           reviewerAvailable: row.reviewer_available,
+          selfApprovable: row.self_approvable === true,
+          ownApproved: row.own_approved === true,
           refusalDetail: row.refusal_detail,
+          recoverySentence: row.recovery_sentence,
         }
       : null;
   }
@@ -3979,7 +4035,10 @@ export class PostgresCustomizationService {
               status: StaffReviewRequestStatus['status'];
               refusal_code: StaffReviewRefusalCode | null;
               reviewer_available: boolean;
+              self_approvable: boolean;
+              own_approved: boolean;
               refusal_detail: string | null;
+              recovery_sentence: string | null;
             }>(client, actor, 'staff_review_request_status', [row.patch_id])) ??
             [];
           if (!found) continue;
@@ -3987,7 +4046,10 @@ export class PostgresCustomizationService {
             status: found.status,
             refusalCode: found.refusal_code,
             reviewerAvailable: found.reviewer_available,
+            selfApprovable: found.self_approvable === true,
+            ownApproved: found.own_approved === true,
             refusalDetail: found.refusal_detail,
+            recoverySentence: found.recovery_sentence,
           };
           lines.push({
             patchId: row.patch_id,
@@ -5289,11 +5351,17 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       context,
       async (client) =>
-        client.query<{ patch: MintedUuid; self_approved: boolean }>(
+        client.query<{
+          patch: MintedUuid;
+          self_approved: boolean;
+          sole_owner: boolean;
+        }>(
           `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
                   (a.approving_human_id = a.initiating_human_id
                    OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
-                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved,
+                  (a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL
+                   AND prep.staff_review_patch_id IS NOT NULL) AS sole_owner
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
              LEFT JOIN platform.customization_patches patch
@@ -5318,7 +5386,12 @@ export class PostgresCustomizationService {
     // HARDEN-1: nor an upgrade's own author, which can differ from the
     // candidate release's maker (an upgrade reuses a release already staged
     // for its root, whoever staged it).
-    if (found.rows[0]!.self_approved !== false)
+    // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
+    // owner's own approval of their design (self_approved stays true).
+    if (
+      found.rows[0]!.self_approved !== false &&
+      found.rows[0]!.sole_owner !== true
+    )
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_NOT_APPROVED',
         'this change was approved by its own author',

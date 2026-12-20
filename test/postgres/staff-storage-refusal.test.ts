@@ -368,7 +368,9 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
 // STAFF-APPROVAL-MERGE-1 (review r2 R4), one press on a fixture configured as
 // `staff erp` is by default (STAFF_ERP_DRAFTING=no-storage). Before the fix
 // the field screen offered "Send for review" after a save, and the press
-// ended in the generic error page ("Your app could not be opened just now").
+// ended in an error page without the sentence (measured: 403 "Access denied",
+// as the record says; the r2 read expected the generic "could not be opened"
+// page, which this test also refuses).
 // Now the button is not offered for a change that adds storage (the sentence
 // stands in its place), and an old or forged press reads the same sentence on
 // the normal page. Nothing is sent either way.

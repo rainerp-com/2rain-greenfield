@@ -1,5 +1,6 @@
 // postgres-suite: postgres-88 (estimate 450 s)
 import assert from 'node:assert/strict';
+import { decodeEntities } from '../helpers/visible-text.js';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -2218,10 +2219,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         const field = /name="([^"]+)"/u.exec(input[0])?.[1];
         const value = /value="([^"]*)"/u.exec(input[0])?.[1];
         if (field !== undefined && value !== undefined)
-          fields.set(
-            field,
-            value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
-          );
+          fields.set(field, decodeEntities(value));
       }
       assert.equal(fields.get('recordId'), parts.bill);
       assert.equal(fields.get('expectedRevision'), '2');

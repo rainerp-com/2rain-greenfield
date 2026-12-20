@@ -12,9 +12,21 @@ export function withoutTrailing(text: string, character: string): string {
   return text.slice(0, end);
 }
 
-/** `text.replaceAll(/^c+|c+$/gu, '')` for one ASCII character `c`. */
-export function withoutEdges(text: string, character: string): string {
+/** `text.replace(/^c+/u, '')` for one ASCII character `c`. */
+export function withoutLeading(text: string, character: string): string {
   let start = 0;
   while (start < text.length && text[start] === character) start += 1;
-  return withoutTrailing(text.slice(start), character);
+  return text.slice(start);
+}
+
+/**
+ * `text.replaceAll(/^a+|b+$/gu, '')` for ASCII characters `a` and `b`
+ * (CODE-SCAN-CLEAN-1: `a` and `b` may differ, as in `(` and `)`).
+ */
+export function withoutEdges(
+  text: string,
+  character: string,
+  last: string = character,
+): string {
+  return withoutTrailing(withoutLeading(text, character), last);
 }

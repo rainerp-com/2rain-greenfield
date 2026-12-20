@@ -58,6 +58,52 @@ export function postedAmountRules(
   catalog: readonly unknown[],
   entityId: string,
 ): readonly PostedAmountRule[] {
+  const rules = [...declaredRules(catalog, entityId)];
+  const add = (rule: PostedAmountRule) => {
+    if (!rules.some((known) => sameRule(known, rule)))
+      rules.push(Object.freeze(rule));
+  };
+  // POSTED-FREEZE-1 (ruling 3): the records a posted document's FROZEN
+  // stored total reads (its lines, or the records linked to it) follow the
+  // document, so a write that would change that total is refused at the
+  // write itself, before the refresh. A total nothing posts or bills adds
+  // no rule.
+  const frozen = frozenValueIds(catalog);
+  for (const op of catalog) {
+    if (!isRecord(op) || !isRecord(op.effect) || !isRecord(op.inputContract))
+      continue;
+    const header = isRecord(op.effect.entity) ? op.effect.entity.targetId : '';
+    const derived = op.inputContract.derivedFields;
+    if (typeof header !== 'string' || !Array.isArray(derived)) continue;
+    for (const field of derived) {
+      if (!isRecord(field) || !frozen.has(String(field.fieldId))) continue;
+      for (const total of Array.isArray(field.totals) ? field.totals : [])
+        if (
+          isRecord(total) &&
+          total.lineEntityId === entityId &&
+          total.source !== 'timeEntries' &&
+          typeof total.relationId === 'string'
+        )
+          for (const own of declaredRules(catalog, header).filter(
+            (rule) => rule.relationId === null,
+          ))
+            add({ ...own, relationId: total.relationId });
+    }
+  }
+  return rules;
+}
+
+const sameRule = (left: PostedAmountRule, right: PostedAmountRule) =>
+  left.relationId === right.relationId &&
+  left.stateFieldId === right.stateFieldId &&
+  left.posted === right.posted &&
+  left.draft === right.draft;
+
+/** The rules the posting and open-item declarations state themselves. */
+function declaredRules(
+  catalog: readonly unknown[],
+  entityId: string,
+): readonly PostedAmountRule[] {
   const rules: PostedAmountRule[] = [];
   const add = (rule: PostedAmountRule) => {
     if (
@@ -108,4 +154,230 @@ export function isPostedState(rule: PostedAmountRule, state: unknown): boolean {
   if (typeof state !== 'string') return false;
   if (rule.posted !== undefined) return state === rule.posted;
   return rule.draft !== undefined && state !== rule.draft;
+}
+
+/**
+ * POSTED-FREEZE-1 (orchestrator ruling 1): what a calculation reads and
+ * sets on one record type, in the shape the pinned calculation definition
+ * carries (`logicBlocks[].uses[]`).
+ */
+export interface FrozenValueCalculation {
+  readonly entityId: string;
+  readonly inputs: readonly { readonly fieldId: string }[];
+  readonly sets: readonly { readonly fieldId: string }[];
+}
+
+/**
+ * POSTED-FREEZE-1 (rulings 1 and 2): every value a posting, an open item or
+ * its tax was computed from, derived ONCE from the published declarations
+ * (no list of field names, no per-type code). Once the record (or the
+ * document its line belongs to) is posted or issued under
+ * `postedAmountRules`, a write that changes one of these is refused on every
+ * route.
+ *
+ * Seeds: EVERY field and link reference the posting and open-item
+ * declarations make (`postingFieldReferences`), walked from the parsed
+ * binding itself, so a reference a later schema adds is frozen unless it is
+ * classified free in `POSTING_REFERENCE_CLASS` (review R1: a line's account
+ * role, its recognition dates, the stock-line flag and quantity were missed
+ * by a hand-written list). The unit test fails on a schema key that is not
+ * classified.
+ * Closed over what computes a frozen value: a stored formula's every
+ * operand (its expression, pricing inputs, totals with their filters and
+ * windows: every field ID it names), and a calculation's inputs when it
+ * sets a frozen value. Field and link IDs are unique across record types, so
+ * one set serves every record type.
+ */
+export function frozenValueIds(
+  catalog: readonly unknown[],
+  calculations: readonly FrozenValueCalculation[] = [],
+): ReadonlySet<string> {
+  const frozen = new Set<string>();
+  const formulas: { readonly fieldId: string; readonly reads: Set<string> }[] =
+    [];
+  for (const op of catalog) {
+    if (!isRecord(op)) continue;
+    if (op.documentPosting !== undefined)
+      for (const reference of postingFieldReferences(
+        DocumentPostingBinding.parse(op.documentPosting),
+      ))
+        if (reference.class === 'frozen') frozen.add(reference.id);
+    if ('openItem' in op && op.openItem !== undefined)
+      for (const reference of postingFieldReferences(
+        OpenItemOperationBinding.parse(op.openItem),
+      ))
+        if (reference.class === 'frozen') frozen.add(reference.id);
+    const contract = isRecord(op.inputContract) ? op.inputContract : null;
+    if (contract && Array.isArray(contract.derivedFields))
+      for (const field of contract.derivedFields)
+        if (isRecord(field) && typeof field.fieldId === 'string') {
+          const reads = new Set<string>();
+          namedFieldIds(field, reads, true);
+          formulas.push({ fieldId: field.fieldId, reads });
+        }
+  }
+  const closures: [readonly string[], readonly string[]][] = [
+    ...formulas.map((formula): [string[], string[]] => [
+      [formula.fieldId],
+      [...formula.reads],
+    ]),
+    ...calculations.map((use): [string[], string[]] => [
+      use.sets.map((set) => set.fieldId),
+      use.inputs.map((input) => input.fieldId),
+    ]),
+  ];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [targets, reads] of closures)
+      if (targets.some((id) => frozen.has(id)))
+        for (const id of reads)
+          if (!frozen.has(id)) {
+            frozen.add(id);
+            grew = true;
+          }
+  }
+  return frozen;
+}
+
+/**
+ * Every field and link ID a compiled formula names: `fieldId`, any key
+ * ending in `FieldId`, `relationId` and `relationIds` (a value read through
+ * a header link is that header's value). The top-level `fieldId` is the
+ * formula's own target, not an operand.
+ */
+function namedFieldIds(value: unknown, out: Set<string>, top = false): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) namedFieldIds(entry, out);
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const [key, entry] of Object.entries(value)) {
+    if (top && key === 'fieldId') continue;
+    if (
+      typeof entry === 'string' &&
+      (key === 'fieldId' || key.endsWith('FieldId') || key === 'relationId')
+    )
+      out.add(entry);
+    else if (key === 'relationIds' && Array.isArray(entry)) {
+      for (const id of entry) if (typeof id === 'string') out.add(id);
+    } else namedFieldIds(entry, out);
+  }
+}
+
+/**
+ * POSTED-FREEZE-1 fix (review R1, orchestrator ruling 1): how each key of a
+ * posting or open-item declaration that holds an ID is treated. `frozen`: a
+ * field or link of the document or its lines that the issue, the posting or
+ * the recognition schedule reads. `free`: a field reference the core alone
+ * moves, or one nothing posts (named, so leaving it editable is a decision).
+ * `structural`: not a record field at all (a record type, an operation, a
+ * state, a ledger role, a number sequence, a rule's own ID). A key missing
+ * here is treated as frozen at runtime and fails the unit test.
+ * `roles` and `options` are maps: each of their values takes the map's class.
+ */
+export const POSTING_REFERENCE_CLASS: Readonly<
+  Record<string, 'frozen' | 'free' | 'structural'>
+> = Object.freeze({
+  // Open item: the document's figures, number, currency and counterparty.
+  currencyFieldId: 'frozen',
+  numberFieldId: 'frozen',
+  subtotalFieldId: 'frozen',
+  totalFieldId: 'frozen',
+  appliedFieldId: 'frozen',
+  balanceFieldId: 'frozen',
+  counterpartyRelationId: 'frozen',
+  amountFieldId: 'frozen',
+  relationId: 'frozen',
+  documentDateFieldId: 'frozen',
+  // Its posting rule's line reads (0083, 0102, 0155, 0198).
+  lineRoleFieldId: 'frozen',
+  stockLineFieldId: 'frozen',
+  itemFieldId: 'frozen',
+  quantityFieldId: 'frozen',
+  receiptLink: 'frozen',
+  costObjectLink: 'frozen',
+  startFieldId: 'frozen',
+  endFieldId: 'frozen',
+  periodsFieldId: 'frozen',
+  creditsRelationId: 'frozen',
+  // Its tax block.
+  taxPointFieldId: 'frozen',
+  taxTotalFieldId: 'frozen',
+  lineTaxCodeFieldId: 'frozen',
+  lineExemptionReasonFieldId: 'frozen',
+  lineExemptComponentsFieldId: 'frozen',
+  // Application ends (no posted rule of their own; frozen for completeness).
+  sourceRelationId: 'frozen',
+  targetRelationId: 'frozen',
+  // Document posting: its roles, options, line link, cost and dimensions.
+  roles: 'frozen',
+  options: 'frozen',
+  relation: 'frozen',
+  // Moved only by the cores (issue, settle, void, post), never a figure.
+  stateFieldId: 'free',
+  field: 'free',
+  // Carry-in only: a due date and the old system's gross, never posted.
+  dueDateFieldId: 'free',
+  legacyGrossFieldId: 'free',
+  // Not record fields.
+  entityId: 'structural',
+  entity: 'structural',
+  engine: 'structural',
+  id: 'structural',
+  from: 'structural',
+  to: 'structural',
+  draft: 'structural',
+  open: 'structural',
+  partiallySettled: 'structural',
+  settled: 'structural',
+  void: 'structural',
+  sequenceId: 'structural',
+  defaultRoleId: 'structural',
+  allowedRoleIds: 'structural',
+  issueOperation: 'structural',
+  applyOperationId: 'structural',
+  receiptIssue: 'structural',
+  receiptRead: 'structural',
+  invoiceRead: 'structural',
+});
+
+const DECLARED_ID =
+  /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
+const MAP_KEYS = new Set(['roles', 'options']);
+
+/**
+ * Every ID a parsed posting or open-item binding holds, with the class of
+ * the key that holds it (an unclassified key counts as frozen).
+ */
+export function postingFieldReferences(binding: unknown): readonly {
+  readonly key: string;
+  readonly id: string;
+  readonly class: 'frozen' | 'free' | 'structural';
+}[] {
+  const out: {
+    key: string;
+    id: string;
+    class: 'frozen' | 'free' | 'structural';
+  }[] = [];
+  const visit = (value: unknown, key: string, inMap: boolean): void => {
+    if (typeof value === 'string') {
+      if (DECLARED_ID.test(value))
+        out.push({
+          key,
+          id: value,
+          class: POSTING_REFERENCE_CLASS[key] ?? 'frozen',
+        });
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, key, false);
+      return;
+    }
+    if (!isRecord(value)) return;
+    for (const [name, entry] of Object.entries(value))
+      visit(entry, inMap ? key : name, !inMap && MAP_KEYS.has(name));
+  };
+  visit(binding, '', false);
+  return out;
 }

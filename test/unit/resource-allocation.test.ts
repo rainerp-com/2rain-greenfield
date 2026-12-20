@@ -8,6 +8,7 @@
  * test/postgres/resource-allocation-part-*.test.ts.
  */
 import assert from 'node:assert/strict';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -724,10 +725,7 @@ const htmlOf = async (response: Promise<unknown>) => {
 test('the form says the current plan in the same sentences, fills it in and states the one-day and hand-over limits', async () => {
   const empty = formOf(await htmlOf(planScreen(planBase, []).overview()));
   for (const note of RESOURCE_PLAN_FORM_NOTES)
-    assert.ok(
-      empty.includes(note.replace("'", '&#39;')) || empty.includes(note),
-      note,
-    );
+    assert.ok(empty.includes(escapeHtml(note)), note);
   assert.match(
     empty,
     /not even roles with every permission, until you grant it by name/u,

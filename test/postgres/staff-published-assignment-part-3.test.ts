@@ -20,6 +20,7 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { planningSessionFor } from '../helpers/staff-planning-session.js';
 import { inviteReviewer } from '../helpers/staff-passkey-review.js';
+import { anotherApprover } from '../helpers/staff-other-approver.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { field } from '../helpers/staff-preview-client.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
@@ -248,6 +249,15 @@ test('a signed-in owner composes a two-permission role, another person approves 
           'the reviewer is not shown the exact permissions',
         );
 
+        // SOLE-OWNER-APPROVAL-1: while nobody else could approve it, the
+        // seated owner may approve their own role (the invited reviewer holds
+        // no eligibility yet); once another person could, they may not.
+        const alone = (await f.identity.review(
+          { kind: 'customize', company: null, targets: [preparation] },
+          ownerIdentity.value,
+        )) as { terms: { targets: { ownApproval?: { reason: string } }[] } };
+        assert.equal(alone.terms.targets[0]!.ownApproval?.reason, 'sole-owner');
+        await anotherApprover(pool, { tenantId, environmentId });
         // The owner cannot approve their own role, even with approver
         // eligibility (OWNER-SEAT-1: the install step already licensed the
         // owner, so no operator setup is needed here; batch 245).

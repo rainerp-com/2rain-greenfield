@@ -35,6 +35,8 @@ interface ReleaseDecision {
   maker: string;
   preparation: MintedUuid;
   upgrade: MintedUuid | null;
+  /** SOLE-OWNER-APPROVAL-1: present only when the terms reader allowed it. */
+  ownApproval?: { reason: 'sole-owner'; approvers: number };
 }
 type ReviewedDecision =
   | { verifierAction: 'complete' }
@@ -202,6 +204,9 @@ export async function applyStaffDecision(
           approvalId: randomUUID() as MintedUuid,
           activationAttemptId: randomUUID() as MintedUuid,
           ...(target.upgrade ? { customizationUpgradeId: target.upgrade } : {}),
+          ...(target.ownApproval?.reason === 'sole-owner'
+            ? { ownApproval: true as const }
+            : {}),
         });
         attempts.push(created.attempt.activationAttemptId);
       }
@@ -340,7 +345,8 @@ export const WAIT_NOT_RECORDED =
  * OWNER-ACTIVATION-1/2: one worker tick that makes independently approved staff
  * designs live without anyone holding an attempt id. Discovery runs on the
  * verifier login and reads only attempts whose own approval came from a staff
- * proof by a person other than the author, that name a change, that are still
+ * proof by a person other than the author (or, SOLE-OWNER-APPROVAL-1, a sole
+ * owner's own design the database recorded as such), that name a change, that are still
  * current (unexpired, at the live fence) unless their swap already committed,
  * with no terminal outcome, no finished verification and no recorded give-up.
  * A committed swap whose verification was cut is finished by the kernel on the
@@ -388,7 +394,12 @@ export async function runApprovedActivations(
               AND pointer.pointer_id = approval.expected_pointer_id
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
-              AND approval.approving_human_id <> approval.initiating_human_id
+              -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, as
+              -- the database recorded it when the approval was stored.
+              AND (approval.approving_human_id <> approval.initiating_human_id
+                OR (approval.staff_own_approval IS NOT NULL
+                    AND approval.customization_upgrade_id IS NULL
+                    AND prep.staff_review_patch_id IS NOT NULL))
               AND (prep.staff_review_patch_id IS NOT NULL
                 OR (approval.customization_upgrade_id IS NOT NULL
                     -- OWNER-ACTIVATION-3: a committed switch is always
