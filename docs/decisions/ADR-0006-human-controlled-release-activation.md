@@ -97,8 +97,10 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0206):
 - **Its condition.** At the moment of the decision the author holds this
   tenant's owner seat and no other active person could approve that design.
   "Could approve" is the registered `customize` authority itself, asked for
-  every other active staff account of the tenant and environment; an invited
-  person who has not enrolled, or a suspended or removed one, does not count.
+  every other active staff account of the tenant and environment, and for
+  every person re-enrolling a lost passkey (they still count as the second
+  person; the owner may remove them or wait); an invited person who has never
+  enrolled, or a suspended or removed one, does not count.
   One database function (`staff_sole_owner`) answers it for the Decisions
   page, the signing and the verifier. The verifier asks again in the
   transaction that records the approval, after the shared release-approval
@@ -117,10 +119,30 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0206):
   Nobody else has checked it. To have a second person check changes, name a
   reviewer." and the button reads "Approve my own change".
 - **Recorded for ever.** The signed terms carry `ownApproval` (reason
-  `sole-owner`, the number of people who could approve: 1, who drafted it) and
+  `sole-owner`, the number of people who could approve: 1, who drafted it,
+  and every person who could approve and was removed, deactivated or sent to
+  recovery in the last 30 days, with who did it and when) and
   the release approval row carries `staff_own_approval`, written only by the
   `zzz_staff_own_approval` trigger, which refuses any other own approval. The
   author's request history on the drafting screen says so ("Approved by you,
-  its author: ... nobody else checked it"); `self_approved` still means what
-  it says.
+  its author: ... nobody else checked it"), the Decisions review names those
+  departures, and Customize's change history marks the change "approved by
+  its own author; nobody else checked it" for everybody who may open
+  Customize; `self_approved` still means what it says.
+- **No wait (owner, 2026-12-20).** An owner can remove the only other approver
+  and approve their own design at once; that is recorded, named on the own
+  approval, and not blocked. A waiting time, if ever wanted, is one constant
+  beside `staff_approver_departures`, the one place that answers who stopped
+  counting and when.
+- **Not asked again at go-live.** The worker makes an approved design live
+  from the stored approval; it does not re-ask whether the owner is still
+  alone. The decision is the approval: the rule is asked when the owner
+  approves, again in the verifier's transaction and by the row trigger, all
+  under the approver lock. An appointment or removal in between voids stored
+  approvals through the approver policy version; an enrolment or
+  reinstatement of an already eligible person in between does not, so that
+  design goes live self-approved although a second person could by then have
+  approved it. The window is one worker pass, the approval was valid when
+  given and is recorded as such, and re-asking at go-live would let a later
+  arrival silently cancel a decision already taken; accepted.
 - **Follow-up, not built:** platform upgrades for a tenant with one person.

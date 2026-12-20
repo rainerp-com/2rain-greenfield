@@ -537,6 +537,11 @@ export interface StaffReviewRequestStatus {
   /** SOLE-OWNER-APPROVAL-1: approved by its author as the sole owner. */
   readonly ownApproved?: boolean;
   /**
+   * SOLE-OWNER-APPROVAL-1 (ruling 3): only people re-enrolling a lost passkey
+   * keep the owner from approving it themself; what the owner can do.
+   */
+  readonly recoverySentence?: string | null;
+  /**
    * Review M3: the code of the refusal no closed code names (a `CUSTOMIZE_*`
    * code), shown as is.
    */
@@ -601,7 +606,9 @@ export function staffReviewRequestSentence(
       return 'Being prepared for review by the staff worker.';
     case 'PREPARED':
       return status.reviewerAvailable
-        ? 'Ready for a reviewer on Decisions.'
+        ? status.recoverySentence
+          ? 'Ready for a reviewer on Decisions. ' + status.recoverySentence
+          : 'Ready for a reviewer on Decisions.'
         : status.selfApprovable
           ? 'Ready on Decisions. You are the only person who can approve changes, so you can approve this yourself; to have a second person check changes, name a reviewer.'
           : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
@@ -890,6 +897,14 @@ export interface PatchRecord {
 }
 
 export type PatchState = 'live' | 'approved' | 'drafted' | 'stale';
+
+/**
+ * SOLE-OWNER-APPROVAL-1 (ruling 5): a change in Customize's history that was
+ * approved by its own author as the sole owner (the approval row's record).
+ */
+export interface OwnApprovalMark {
+  readonly ownApproval?: true;
+}
 
 export interface UpgradeRecord {
   readonly compilerAcknowledgement?: AcknowledgementInput | null;
@@ -1191,7 +1206,8 @@ export interface CustomizationStatus {
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
   readonly activeChain: readonly PatchRecord[];
-  readonly patches: readonly (PatchRecord & { readonly state: PatchState })[];
+  readonly patches: readonly (PatchRecord &
+    OwnApprovalMark & { readonly state: PatchState })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
   })[];
@@ -2198,6 +2214,25 @@ export class PostgresCustomizationService {
         return result.rows;
       },
     );
+    // Ruling 5: everybody who may open Customize sees which changes were
+    // approved by their own author (the record is immutable on the row).
+    const ownApproved = new Set(
+      (
+        await withTrustedRequestTransaction(
+          this.connection.runtimePool,
+          context,
+          (client) =>
+            client.query<{ patch_id: string }>(
+              `SELECT DISTINCT prep.staff_review_patch_id::text AS patch_id
+                 FROM platform.release_approvals a
+                 JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
+                WHERE a.tenant_id = $1 AND a.environment_id = $2
+                  AND a.staff_own_approval IS NOT NULL AND prep.staff_review_patch_id IS NOT NULL`,
+              [context.tenantId, context.environmentId],
+            ),
+        )
+      ).rows.map((row) => row.patch_id),
+    );
     const ambiguous = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
@@ -2265,7 +2300,13 @@ export class PostgresCustomizationService {
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
         (await this.#patches(context)).map((record) =>
-          Object.freeze({ ...record, state: state(record) }),
+          Object.freeze({
+            ...record,
+            state: state(record),
+            ...(ownApproved.has(record.patchId)
+              ? { ownApproval: true as const }
+              : {}),
+          }),
         ),
       ),
     });
@@ -3737,6 +3778,7 @@ export class PostgresCustomizationService {
           self_approvable: boolean;
           own_approved: boolean;
           refusal_detail: string | null;
+          recovery_sentence: string | null;
         }>(client, actor, 'staff_review_request_status', [patchId]),
     ).catch(() => null);
     const row = rows?.[0];
@@ -3748,6 +3790,7 @@ export class PostgresCustomizationService {
           selfApprovable: row.self_approvable === true,
           ownApproved: row.own_approved === true,
           refusalDetail: row.refusal_detail,
+          recoverySentence: row.recovery_sentence,
         }
       : null;
   }
@@ -3787,6 +3830,7 @@ export class PostgresCustomizationService {
               self_approvable: boolean;
               own_approved: boolean;
               refusal_detail: string | null;
+              recovery_sentence: string | null;
             }>(client, actor, 'staff_review_request_status', [row.patch_id])) ??
             [];
           if (!found) continue;
@@ -3797,6 +3841,7 @@ export class PostgresCustomizationService {
             selfApprovable: found.self_approvable === true,
             ownApproved: found.own_approved === true,
             refusalDetail: found.refusal_detail,
+            recoverySentence: found.recovery_sentence,
           };
           lines.push({
             patchId: row.patch_id,

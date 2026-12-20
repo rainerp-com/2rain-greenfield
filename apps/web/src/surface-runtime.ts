@@ -513,6 +513,14 @@ export interface SurfaceRuntimeGateways {
             /** Review M2: an open request carries a Withdraw button. */
             readonly patchId?: string;
           };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says by whom and when).
+           */
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly author: string;
+          };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -555,6 +563,14 @@ export interface SurfaceRuntimeGateways {
             readonly status: string;
             /** Review M2: an open request carries a Withdraw button. */
             readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says by whom and when).
+           */
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly author: string;
           };
         }[];
         fieldType?: StaffLineValueType;

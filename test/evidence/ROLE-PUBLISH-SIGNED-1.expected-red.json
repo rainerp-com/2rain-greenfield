@@ -23,9 +23,9 @@
     {
       "name": "role-self-approval-accepted",
       "claim": "The owner who composed a role cannot review or approve it, even holding approver eligibility; a different person must approve.",
-      "file": "db/migrations/0092_staff_decision_kinds.sql",
-      "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;\n",
-      "replacement": "",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
+      "original": "  IF item->>'maker'=p::text OR EXISTS (SELECT FROM jsonb_array_elements(NULLIF(item->'patches','null')) patch\n    WHERE patch->>'author'=p::text) THEN\n",
+      "replacement": "  IF false THEN\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment.test.ts"],
         "namePattern": "composes a two-permission role"

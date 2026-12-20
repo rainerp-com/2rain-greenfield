@@ -28,31 +28,98 @@
 --     approvers there were, who drafted it), and the release approval row
 --     carries it in `staff_own_approval`, set only by the trigger below.
 
--- How many people other than p could approve this design now: active accounts
--- of (t,e) that pass the registered `customize` authority for this target.
-CREATE FUNCTION north_star_internal.staff_design_approvers(t uuid,e uuid,p uuid,target uuid)
-RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
-DECLARE registration platform.staff_decision_kinds; candidate uuid; counted integer := 0; BEGIN
-  SELECT * INTO STRICT registration FROM platform.staff_decision_kinds WHERE kind='customize';
-  -- Every other account row, whatever its status, so an enrolment, suspension
-  -- or reactivation in flight is waited for and then read as committed.
-  PERFORM 1 FROM platform.staff_accounts WHERE (tenant_id,environment_id)=(t,e)
-    AND principal_id IS DISTINCT FROM p ORDER BY principal_id FOR SHARE;
-  FOR candidate IN SELECT a.principal_id FROM platform.staff_accounts a
-      WHERE (a.tenant_id,a.environment_id)=(t,e) AND a.principal_id IS DISTINCT FROM p AND a.status='active'
+-- The people other than p who could approve this design now: accounts of
+-- (t,e) that pass the registered `customize` authority for this target and
+-- are active, or are re-enrolling a lost passkey (ruling 3, owner question 2,
+-- safe default: a person in recovery still counts as the second person; the
+-- owner's way forward is to remove them or to wait until they enrol again).
+-- Invited people who never enrolled, and suspended or removed people, do not
+-- count. Only the authority's own refusal ('decision authority refused')
+-- means "cannot approve"; any other error is raised (review L2).
+CREATE FUNCTION north_star_internal.staff_design_approver_rows(t uuid,e uuid,p uuid,target uuid)
+RETURNS TABLE (principal_id uuid,display_name text,recovering boolean)
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE registration platform.staff_decision_kinds; candidate record; BEGIN
+  SELECT * INTO STRICT registration FROM platform.staff_decision_kinds k WHERE k.kind='customize';
+  -- Every other account row, whatever its status, so an enrolment, suspension,
+  -- recovery or reactivation in flight is waited for and then read as committed.
+  PERFORM 1 FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(t,e)
+    AND a.principal_id IS DISTINCT FROM p ORDER BY a.principal_id FOR SHARE;
+  FOR candidate IN SELECT a.principal_id AS person,a.display_name AS name,a.status<>'active' AS in_recovery
+      FROM platform.staff_accounts a
+      WHERE (a.tenant_id,a.environment_id)=(t,e) AND a.principal_id IS DISTINCT FROM p
+        AND (a.status='active' OR (a.status='pending' AND (
+          EXISTS (SELECT FROM platform.staff_invitations i
+            WHERE (i.tenant_id,i.environment_id,i.principal_id)=(t,e,a.principal_id)
+              AND i.kind='recover' AND i.retired_at IS NULL)
+          OR EXISTS (SELECT FROM platform.staff_credentials c
+            WHERE (c.tenant_id,c.environment_id,c.principal_id)=(t,e,a.principal_id)))))
       ORDER BY a.principal_id LOOP BEGIN
-      PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,candidate,NULL,'approve',
+      PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,candidate.person,NULL,'approve',
         CASE WHEN target IS NULL THEN '{}'::uuid[] ELSE ARRAY[target] END);
-      counted := counted + 1;
-    EXCEPTION WHEN raise_exception THEN NULL; END; END LOOP;
-  RETURN counted; END $$;
+      principal_id := candidate.person; display_name := candidate.name; recovering := candidate.in_recovery;
+      RETURN NEXT;
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM IS DISTINCT FROM 'decision authority refused' THEN RAISE; END IF; END; END LOOP;
+  RETURN; END $$;
 
--- The one answer to "may p approve their own design now": NULL, or the reason
--- and the number of people who could approve it (p alone). p must pass the
--- same authority first (which takes the shared authority lock and the policy
--- epoch before anything is counted), hold this tenant's owner seat, be a
--- person (never an AI employee or a workflow's automation principal) and be
--- the only one who could approve it.
+-- How many people other than p could approve this design now.
+CREATE FUNCTION north_star_internal.staff_design_approvers(t uuid,e uuid,p uuid,target uuid)
+RETURNS integer LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
+  SELECT count(*)::integer FROM north_star_internal.staff_design_approver_rows(t,e,p,target)
+$$;
+
+-- Ruling 4 (review M1, owner question 1): no wait and no new block, but the
+-- own approval names, event by event, every person who could approve and
+-- stopped counting in the last 30 days: removed as approver or as design
+-- reviewer (the eligibility event; its id is the removal decision's proof),
+-- deactivated or
+-- sent to recovery (the sign-in audit), with who did it and when. Revoking a
+-- company role cannot remove an all-companies membership (company required),
+-- so it is not a way. THE ONE PLACE: if the business owner asks for a waiting
+-- time, it is one constant here and one line in staff_sole_owner:
+--   OR EXISTS (SELECT FROM jsonb_array_elements(departures) d
+--     WHERE (d->>'at')::timestamptz > clock_timestamp() - <wait>)
+CREATE FUNCTION north_star_internal.staff_departure_window() RETURNS interval
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT interval '30 days' $$;
+CREATE FUNCTION north_star_internal.staff_approver_departures(t uuid,e uuid,p uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH since AS (SELECT clock_timestamp() - north_star_internal.staff_departure_window() AS at),
+  gone AS (
+    SELECT x.principal_id AS person,x.changed_by AS actor,x.changed_at AS at,
+      CASE proof.decision_kind WHEN 'approver' THEN 'removed as approver'
+        WHEN 'reviewer' THEN 'removed as design reviewer' ELSE 'approver eligibility removed' END AS how
+      FROM platform.release_approver_eligibility_events x CROSS JOIN since
+      LEFT JOIN platform.staff_decision_proofs proof ON proof.proof_id=x.authority_event_id AND proof.tenant_id=t
+     WHERE x.tenant_id=t AND NOT x.eligible AND x.changed_at>=since.at AND x.principal_id IS DISTINCT FROM p
+       AND coalesce((SELECT y.eligible FROM platform.release_approver_eligibility_events y
+         WHERE y.tenant_id=t AND y.principal_id=x.principal_id AND y.policy_version<x.policy_version
+         ORDER BY y.policy_version DESC LIMIT 1),false)
+       AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,x.principal_id))
+    UNION ALL
+    SELECT au.subject_id,au.actor_id,au.occurred_at,
+      CASE au.event_type WHEN 'deactivate' THEN 'deactivated' ELSE 'sent to recovery' END
+      FROM platform.staff_authentication_audit au CROSS JOIN since
+     WHERE (au.tenant_id,au.environment_id)=(t,e) AND au.event_type IN ('deactivate','recover')
+       AND au.occurred_at>=since.at AND au.subject_id IS DISTINCT FROM p
+       AND coalesce((SELECT y.eligible FROM platform.release_approver_eligibility_events y
+         WHERE y.tenant_id=t AND y.principal_id=au.subject_id AND y.changed_at<=au.occurred_at
+         ORDER BY y.policy_version DESC LIMIT 1),false))
+  SELECT coalesce(jsonb_agg(jsonb_build_object('person',l.person,'name',who.display_name,'how',l.how,
+      'by',l.actor,'byName',actor.display_name,
+      'at',to_char(l.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) ORDER BY l.at DESC,l.person,l.how),'[]'::jsonb)
+    FROM gone l
+    LEFT JOIN platform.staff_accounts who ON (who.tenant_id,who.environment_id,who.principal_id)=(t,e,l.person)
+    LEFT JOIN platform.staff_accounts actor ON (actor.tenant_id,actor.environment_id,actor.principal_id)=(t,e,l.actor)
+$$;
+
+-- The one answer to "may p approve their own design now": NULL, or the reason,
+-- the number of people who could approve it (p alone) and the departures
+-- above. p must pass the same authority first (which takes the shared
+-- authority lock and the policy epoch before anything is counted), hold this
+-- tenant's owner seat, be a person (never an AI employee or a workflow's
+-- automation principal) and be the only one who could approve it. Written the
+-- closed way (review L1): anything but a definite yes refuses.
 CREATE FUNCTION north_star_internal.staff_sole_owner(t uuid,e uuid,p uuid,target uuid)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE registration platform.staff_decision_kinds; BEGIN
@@ -61,10 +128,23 @@ DECLARE registration platform.staff_decision_kinds; BEGIN
     PERFORM north_star_internal.staff_check_kind_authority(registration,t,e,p,NULL,'approve',
       CASE WHEN target IS NULL THEN '{}'::uuid[] ELSE ARRAY[target] END);
   EXCEPTION WHEN raise_exception THEN RETURN NULL; END;
-  IF NOT platform.staff_has_role(t,e,p,'staff-owner') OR platform.is_ai_employee(t,e,p)
-    OR EXISTS (SELECT FROM platform.workflow_definitions WHERE tenant_id=t AND automation_principal_id=p)
-    OR north_star_internal.staff_design_approvers(t,e,p,target) <> 0 THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('reason','sole-owner','approvers',1); END $$;
+  IF (platform.staff_has_role(t,e,p,'staff-owner') AND NOT platform.is_ai_employee(t,e,p)
+    AND NOT EXISTS (SELECT FROM platform.workflow_definitions WHERE tenant_id=t AND automation_principal_id=p)
+    AND north_star_internal.staff_design_approvers(t,e,p,target) = 0) IS NOT TRUE THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('reason','sole-owner','approvers',1,
+    'departures',north_star_internal.staff_approver_departures(t,e,p)); END $$;
+
+-- Ruling 3: when everyone who keeps the owner from approving their own
+-- design is re-enrolling a lost passkey, the sentence that says so and what
+-- the owner can do; NULL otherwise.
+CREATE FUNCTION north_star_internal.staff_recovery_sentence(t uuid,e uuid,p uuid,target uuid)
+RETURNS text LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
+  SELECT CASE WHEN bool_and(recovering) THEN string_agg(display_name,', ' ORDER BY display_name)
+    ||CASE WHEN count(*)=1 THEN ' is' ELSE ' are' END
+    ||' re-enrolling a lost passkey and still counts as a person who can approve changes, so you cannot approve your own change. '
+    ||'Wait until they have enrolled again and they can approve it, or remove them as an approver on Decisions.' END
+    FROM north_star_internal.staff_design_approver_rows(t,e,p,target)
+$$;
 
 -- 0092's terms reader with the one exception. Everything else is unchanged:
 -- a platform release, an upgrade (patches replayed onto a new platform base),
@@ -91,7 +171,8 @@ DECLARE item jsonb; granted jsonb; BEGIN
             ||'Nobody else has checked it. To have a second person check changes, name a reviewer.')); END IF;
       IF platform.staff_has_role(t,e,p,'staff-owner')
         AND north_star_internal.staff_design_approvers(t,e,p,target) > 0 THEN
-        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide'; END IF; END IF;
+        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',
+          HINT=coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),''); END IF; END IF;
     RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   RETURN item; END $$;
 
@@ -126,9 +207,14 @@ DECLARE granted jsonb; maker uuid; BEGIN
     OR north_star_internal.staff_sole_owner(NEW.tenant_id,NEW.environment_id,NEW.approving_human_id,NEW.preparation_id) IS NULL
     THEN RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   NEW.staff_own_approval := jsonb_build_object('reason',granted->>'reason','approvers',(granted->>'approvers')::integer,
-    'draftedBy',granted->>'draftedBy','author',NEW.approving_human_id,'proof',NEW.staff_proof_id);
+    'draftedBy',granted->>'draftedBy','departures',coalesce(granted->'departures','[]'::jsonb),
+    'author',NEW.approving_human_id,'proof',NEW.staff_proof_id);
   RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_design_approvers(uuid,uuid,uuid,uuid),
+  north_star_internal.staff_design_approver_rows(uuid,uuid,uuid,uuid),
+  north_star_internal.staff_departure_window(),
+  north_star_internal.staff_approver_departures(uuid,uuid,uuid),
+  north_star_internal.staff_recovery_sentence(uuid,uuid,uuid,uuid),
   north_star_internal.staff_sole_owner(uuid,uuid,uuid,uuid),
   north_star_internal.staff_own_approval() FROM PUBLIC;
 CREATE TRIGGER zzz_staff_own_approval BEFORE INSERT ON platform.release_approvals
@@ -214,13 +300,14 @@ DECLARE proof platform.staff_decision_proofs; s platform.staff_sessions; identit
 
 -- 0204's status read, answering rule 7 with the same function: whether
 -- another person could approve this request's design now, whether its author
--- may approve it themself, and whether it was approved as their own. The
--- return type grows by two columns, so the function is re-created with its
+-- may approve it themself, whether it was approved as their own, and (ruling
+-- 3) the sentence when only people re-enrolling keep the owner from it. The
+-- return type grows by three columns, so the function is re-created with its
 -- 0204 grant, unchanged. Everything else is 0204's body.
 DROP FUNCTION platform.staff_review_request_status(uuid,uuid,bytea,uuid);
 CREATE FUNCTION platform.staff_review_request_status(t uuid,e uuid,handle bytea,requested uuid)
 RETURNS TABLE (status text,refusal_code text,requested_at timestamptz,reviewer_available boolean,refusal_detail text,
-  self_approvable boolean,own_approved boolean)
+  self_approvable boolean,own_approved boolean,recovery_sentence text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE s platform.staff_sessions; BEGIN
   s := north_star_internal.staff_review_session(t,e,handle,false);
@@ -239,7 +326,10 @@ DECLARE s platform.staff_sessions; BEGIN
     -- The release history: this request's design was approved as the sole
     -- owner's own (the approval row's record, rule 6).
     EXISTS (SELECT FROM platform.release_approvals a
-      WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,r.preparation_id) AND a.staff_own_approval IS NOT NULL)
+      WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,r.preparation_id) AND a.staff_own_approval IS NOT NULL),
+    -- Ruling 3: the owner is kept from approving it only by people re-enrolling.
+    CASE WHEN platform.staff_has_role(t,e,s.principal_id,'staff-owner')
+      THEN north_star_internal.staff_recovery_sentence(t,e,s.principal_id,r.preparation_id) END
   FROM platform.staff_customize_review_requests r
   WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
   ORDER BY r.requested_at DESC,r.request_id LIMIT 1; END $$;

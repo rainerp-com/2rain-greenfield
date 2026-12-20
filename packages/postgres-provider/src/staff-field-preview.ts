@@ -161,6 +161,50 @@ export async function activationGiveUps(
 }
 
 /**
+ * SOLE-OWNER-APPROVAL-1 (ruling 5, owner question 3): the most recent changes
+ * approved by their own author as the sole owner, shown on every drafting
+ * screen to everybody who may open it (the approval row's immutable record).
+ */
+export async function ownApprovedChanges(
+  client: Pick<PoolClient, 'query'>,
+  context: ReturnType<typeof trustedContextForRequestRuntimeView>,
+): Promise<
+  readonly {
+    reason: string;
+    failures: number;
+    ownApproval: { label: string; author: string };
+  }[]
+> {
+  const { rows } = await client.query<{
+    label: string;
+    author: string;
+    approved: string;
+  }>(
+    `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
+            coalesce(account.display_name, 'its author') AS author,
+            to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
+       FROM platform.release_approvals AS approval
+       JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
+       JOIN platform.customization_patches AS patch
+         ON patch.tenant_id = prep.tenant_id AND patch.environment_id = prep.environment_id
+        AND patch.patch_id = prep.staff_review_patch_id
+       LEFT JOIN platform.staff_accounts AS account
+         ON account.tenant_id = approval.tenant_id AND account.environment_id = approval.environment_id
+        AND account.principal_id = approval.approving_human_id
+      WHERE approval.tenant_id = $1 AND approval.environment_id = $2
+        AND approval.staff_own_approval IS NOT NULL
+      ORDER BY approval.decided_at DESC, approval.approval_id
+      LIMIT 5`,
+    [context.tenantId, context.environmentId],
+  );
+  return rows.map(({ label, author, approved }) => ({
+    reason: `approved by ${author}, its own author, on ${approved}; nobody else checked it`,
+    failures: 0,
+    ownApproval: { label, author },
+  }));
+}
+
+/**
  * OWNER-ACTIVATION-3: approved changes the staff worker keeps retrying for a
  * reason that does not clear by itself (a refused login, an unreachable
  * database, a committed switch not yet confirmed), with the plain reason, until
@@ -425,6 +469,7 @@ export function staffFieldPreview(
               context,
               view.release.releaseId,
             )),
+            ...(await ownApprovedChanges(client, context)),
           ],
           definition: rows[0]!.desired_state,
           policyEpoch: snapshot.policyVersion,

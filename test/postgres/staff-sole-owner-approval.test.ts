@@ -1,4 +1,4 @@
-// postgres-suite: postgres-156 (estimate 420 s)
+// postgres-suite: postgres-160 (estimate 480 s)
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -44,6 +44,13 @@ const SENTENCE =
   'You are the only person who can approve changes, so you are approving your own change. Nobody else has checked it. To have a second person check changes, name a reviewer.';
 
 type Session = Awaited<ReturnType<typeof planningSession>>;
+
+/** The own approval without its departures list (checked on its own). */
+const withoutDepartures = (own: unknown) => {
+  if (own === null || typeof own !== 'object') return own;
+  const { departures: _departures, ...rest } = own as Record<string, unknown>;
+  return rest;
+};
 
 /** A refusal as the page tells it apart: the message, then any detail. */
 const refusal = (error: Error & { detail?: string }) =>
@@ -152,7 +159,15 @@ test('a sole owner may approve their own design only while nobody else could; ev
               reviewed as {
                 terms: { targets: { ownApproval?: unknown }[] };
               }
-            ).terms.targets[0]!.ownApproval ?? 'offered without own approval',
+            ).terms.targets[0]!.ownApproval
+              ? withoutDepartures(
+                  (
+                    reviewed as {
+                      terms: { targets: { ownApproval?: unknown }[] };
+                    }
+                  ).terms.targets[0]!.ownApproval,
+                )
+              : 'offered without own approval',
           (error: Error & { detail?: string }) => refusal(error),
         );
       /** The press: the signing re-reads the terms under the approver lock. */
@@ -267,7 +282,9 @@ test('a sole owner may approve their own design only while nobody else could; ev
           )
           .then(
             ({ rows }) =>
-              rows[0]!.item?.ownApproval ?? 'offered without own approval',
+              rows[0]!.item?.ownApproval
+                ? withoutDepartures(rows[0]!.item.ownApproval)
+                : 'offered without own approval',
             (error: Error & { detail?: string }) => refusal(error),
           );
 
@@ -512,7 +529,8 @@ test('a sole owner may approve their own design only while nobody else could; ev
              VALUES($1,$2,gen_random_uuid(),'{"reason":"sole-owner","approvers":1}')`,
             [tenantId, environmentId],
           ),
-          /permission denied|violates|null value/u,
+          /permission denied/u,
+          'the runtime login inserted an approval row',
         );
       } finally {
         await runtime.end();
@@ -626,6 +644,176 @@ test('a sole owner may approve their own design only while nobody else could; ev
         );
       }
 
+      // 10b. Ruling 3 (owner question 2, safe default): a person who could
+      // approve and is re-enrolling a lost passkey still counts; the owner is
+      // told to wait or to remove them. A person invited and never enrolled
+      // still does not count (step 2).
+      const recovering = await person('pending');
+      await eligibility(recovering, true);
+      await pool.query(
+        `INSERT INTO platform.staff_invitations(tenant_id,environment_id,principal_id,token_digest,kind,issuer_id,expires_at)
+         VALUES($1,$2,$3,$4,'recover',$5,now()+interval '1 day')`,
+        [tenantId, environmentId, recovering, randomBytes(32), owner],
+      );
+      const recoveryRefusal = await targetAs(pool, owner);
+      assert.equal(
+        recoveryRefusal,
+        WAITS,
+        'a person re-enrolling a lost passkey did not count as the second person',
+      );
+      const hint = await pool
+        .query(
+          `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4)`,
+          [tenantId, environmentId, owner, preparation],
+        )
+        .then(
+          () => null,
+          (error: Error & { hint?: string }) => error.hint ?? null,
+        );
+      assert.equal(
+        hint,
+        'Second person is re-enrolling a lost passkey and still counts as a person who can approve changes, so you cannot approve your own change. Wait until they have enrolled again and they can approve it, or remove them as an approver on Decisions.',
+        'the refusal does not say to wait or remove the person in recovery',
+      );
+      // The owner removes them: alone again.
+      await eligibility(recovering, false);
+      assert.deepEqual(await targetAs(pool, owner), offered, 'removed');
+
+      // Ruling 4 (owner question 1): no wait, but the own approval names
+      // everyone who could approve and stopped counting in the last 30
+      // days, with who did it and when, for each of the four ways.
+      const departures = (client: pg.PoolClient | pg.Pool) =>
+        client
+          .query<{ item: { ownApproval?: { departures?: unknown } } | null }>(
+            `SELECT north_star_internal.staff_release_target($1,$2,$3,NULL,'customize','approve',$4) AS item`,
+            [tenantId, environmentId, owner, preparation],
+          )
+          .then(
+            ({ rows }) =>
+              (rows[0]!.item?.ownApproval?.departures ?? []) as {
+                person: string;
+                how: string;
+                by: string;
+                byName: string;
+                at: string;
+              }[],
+          );
+      const ownerName = (
+        await pool.query<{ name: string }>(
+          'SELECT display_name AS name FROM platform.staff_accounts WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+          [tenantId, environmentId, owner],
+        )
+      ).rows[0]!.name;
+      const named = (
+        list: Awaited<ReturnType<typeof departures>>,
+        principal: string,
+      ) =>
+        list
+          .filter((row) => row.person === principal)
+          .map((row) => [row.how, row.by, row.byName, /Z$/u.test(row.at)])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      // Removed as approver or as design reviewer: the eligibility event
+      // whose id is the removal decision's proof.
+      for (const [kind, how] of [
+        ['approver', 'removed as approver'],
+        ['reviewer', 'removed as design reviewer'],
+      ] as const)
+        assert.deepEqual(
+          await rolledBack(async (client) => {
+            // Triggers on (the eligibility event takes its policy version
+            // from one); the removal's proof row is written past them.
+            await client.query('SET LOCAL session_replication_role = origin');
+            const gone = await person('active');
+            await client.query(
+              'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+              [tenantId, gone, owner, randomUUID()],
+            );
+            const removal = randomUUID();
+            await client.query('SET LOCAL session_replication_role = replica');
+            await client.query(
+              `INSERT INTO platform.staff_decision_proofs
+               SELECT (jsonb_populate_record(NULL::platform.staff_decision_proofs, to_jsonb(p) || $2::jsonb)).*
+                 FROM platform.staff_decision_proofs p WHERE p.proof_id=$1`,
+              [
+                late,
+                JSON.stringify({
+                  proof_id: removal,
+                  decision_kind: kind,
+                  outcome: 'remove',
+                  target_ids: [gone],
+                }),
+              ],
+            );
+            await client.query('SET LOCAL session_replication_role = origin');
+            await client.query(
+              'SELECT platform.set_release_approver_eligibility($1,$2,false,$3,$4)',
+              [tenantId, gone, owner, removal],
+            );
+            return named(await departures(client), gone);
+          }),
+          [[how, owner, ownerName, true]],
+          `the own approval does not name a person ${how}`,
+        );
+      // Deactivated, or sent to recovery and then removed: the sign-in audit.
+      const audited = (
+        event: 'deactivate' | 'recover',
+        status: 'inactive' | 'pending',
+      ) =>
+        rolledBack(async (client) => {
+          await client.query('SET LOCAL session_replication_role = origin');
+          const gone = await person('active');
+          await client.query(
+            'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+            [tenantId, gone, owner, randomUUID()],
+          );
+          // Appointed two hours ago, the event an hour ago, removed now.
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(
+            "UPDATE platform.release_approver_eligibility_events SET changed_at=changed_at-interval '2 hours' WHERE tenant_id=$1 AND principal_id=$2",
+            [tenantId, gone],
+          );
+          await client.query('SET LOCAL session_replication_role = origin');
+          await client.query(
+            `INSERT INTO platform.staff_authentication_audit(tenant_id,environment_id,event_type,actor_id,subject_id,method,assurance,reason,occurred_at)
+             VALUES($1,$2,$3,$4,$5,'webauthn','user-verified-passkey','left',now()-interval '1 hour')`,
+            [tenantId, environmentId, event, owner, gone],
+          );
+          await client.query(
+            'UPDATE platform.staff_accounts SET status=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+            [tenantId, environmentId, gone, status],
+          );
+          if (event === 'recover')
+            await client.query(
+              'SELECT platform.set_release_approver_eligibility($1,$2,false,$3,$4)',
+              [tenantId, gone, owner, randomUUID()],
+            );
+          return named(await departures(client), gone);
+        });
+      assert.deepEqual(
+        await audited('deactivate', 'inactive'),
+        [['deactivated', owner, ownerName, true]],
+        'the own approval does not name a deactivated approver',
+      );
+      assert.deepEqual(
+        await audited('recover', 'pending'),
+        [
+          ['approver eligibility removed', owner, ownerName, true],
+          ['sent to recovery', owner, ownerName, true],
+        ],
+        'the own approval does not name an approver sent to recovery',
+      );
+      // Older than 30 days: no longer named.
+      assert.deepEqual(
+        await rolledBack(async (client) => {
+          await client.query(
+            "UPDATE platform.release_approver_eligibility_events SET changed_at=changed_at-interval '31 days' WHERE tenant_id=$1 AND principal_id=$2",
+            [tenantId, recovering],
+          );
+          return named(await departures(client), recovering);
+        }),
+        [],
+      );
+
       // 11. Two presses while alone: the first records the approval, for
       // ever, with its reason; the second and a replay record nothing more.
       const presses = [await press(), await press()];
@@ -641,6 +829,30 @@ test('a sole owner may approve their own design only while nobody else could; ev
       assert.ok(first, 'neither press was recorded');
       assert.equal(status(twice), 'refused');
       assert.equal((await receipt(twice))?.refusal, 'not-applied');
+      const signed = await pool.query<{
+        own: { departures: { person: string; how: string }[] };
+      }>(
+        "SELECT terms#>'{targets,0,ownApproval}' AS own FROM platform.staff_decision_proofs WHERE proof_id=$1",
+        [first],
+      );
+      const signedDepartures = signed.rows[0]!.own.departures;
+      assert.deepEqual(
+        signed.rows[0]!.own,
+        { ...offered, departures: signedDepartures },
+        'the signed reason',
+      );
+      // The people removed earlier in this test are named on the record.
+      assert.deepEqual(
+        [second, third, recovering].map((principal) =>
+          signedDepartures.some(
+            (row) =>
+              row.person === principal &&
+              row.how === 'approver eligibility removed',
+          ),
+        ),
+        [true, true, true],
+        'the signed own approval does not name the removed approvers',
+      );
       const recorded = await approvals();
       assert.deepEqual(
         recorded,
@@ -651,6 +863,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
               reason: 'sole-owner',
               approvers: 1,
               draftedBy: 'author',
+              departures: signedDepartures,
               author: owner,
               proof: first,
             },
@@ -659,11 +872,6 @@ test('a sole owner may approve their own design only while nobody else could; ev
         ],
         'the release history does not record the own approval and its reason',
       );
-      const signed = await pool.query<{ own: unknown }>(
-        "SELECT terms#>'{targets,0,ownApproval}' AS own FROM platform.staff_decision_proofs WHERE proof_id=$1",
-        [first],
-      );
-      assert.deepEqual(signed.rows[0]!.own, offered, 'the signed reason');
       assert.deepEqual(await verify(first), [], 'a replayed proof');
       assert.equal(
         await replay(verifier, r, first),
@@ -831,6 +1039,13 @@ test('a blank company with one person: draft, send, review and approve alone on 
           .getAttribute('href'),
         '/staff',
       );
+      assert.equal(
+        (
+          await page.locator('#terms [data-own-approval-help]').textContent()
+        )?.trim(),
+        'Invite the person on Staff first, then name them a reviewer here on Decisions.',
+        'the review does not say where naming a reviewer starts',
+      );
       await page
         .locator('#terms')
         .getByText('Proposed changes', { exact: true })
@@ -858,6 +1073,7 @@ test('a blank company with one person: draft, send, review and approve alone on 
             reason: 'sole-owner',
             approvers: 1,
             draftedBy: 'author',
+            departures: [],
             author: owner,
             proof,
           },
@@ -871,6 +1087,14 @@ test('a blank company with one person: draft, send, review and approve alone on 
         history.html,
         /Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it\./u,
         'the history does not say it was their own approval',
+      );
+      // Ruling 5: the drafting screens, which everybody who may open
+      // Customize sees (here the Customize overview is the Builder), name the
+      // change approved by its own author.
+      assert.match(
+        history.html,
+        /data-own-approvals><h2>Changes approved by their own author<\/h2><ul><li data-own-approval><strong>[^<]+<\/strong>: approved by [^<]+, its own author, on \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC; nobody else checked it<\/li>/u,
+        'the Customize history does not say the change was self-approved',
       );
     },
     { drafts: true, blank: true },

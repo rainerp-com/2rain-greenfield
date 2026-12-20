@@ -149,7 +149,7 @@
     {
       "name": "author-reviews-own-design",
       "claim": "The author of a submitted design, even with membership and approver eligibility, cannot open a review of it, so no self-approved attempt exists for the activation worker to pick up.",
-      "file": "db/migrations/0092_staff_decision_kinds.sql",
+      "file": "db/migrations/0206_staff_sole_owner_approval.sql",
       "original": "IF item->>'maker'=p::text OR EXISTS",
       "replacement": "IF false AND EXISTS",
       "test": {
