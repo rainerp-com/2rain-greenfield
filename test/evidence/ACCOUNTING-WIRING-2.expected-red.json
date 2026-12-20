@@ -40,7 +40,7 @@
         {
           "file": "test/unit/bank-completion-review.test.ts",
           "name": "the review names each outstanding item, 50 to a page, every page reachable",
-          "expected": "53 outstanding items (page 2 of 2, items 1 to 50)"
+          "expected": "53 outstanding items \\(page 2 of 2, items 1 to 50\\)"
         },
         {
           "file": "test/postgres/bank-reconciliation.test.ts",
