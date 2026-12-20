@@ -1051,37 +1051,35 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .sort();
   assert.deepEqual(files, [
     'packages/postgres-provider/src/inventory-posting-service.ts',
-    'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
-  // PUBLISH-SPEED-3-CLEANUP: release verification asks, inside the database,
-  // whether a probe record's last change is its archive. Only that one fixed
-  // field is compared, and only the record's type and id come back.
-  const verification = readFileSync(files[1]!, 'utf8');
-  const probe = verification.slice(
-    verification.indexOf('async #refuseLiveProbeRecords('),
-    verification.indexOf('#candidatePolicy('),
-  );
-  assert.equal(
-    verification.split('trust_business_change_documents').length,
-    probe.split('trust_business_change_documents').length,
-    'release verification reads change documents outside its probe check',
-  );
+  // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
+  // verification into verification-leftovers.ts (BATCH-249): the probe
+  // leftover check takes from a change document only whether it archives the
+  // record (one fixed containment) and the legalEntityId it sets; the raw
+  // `changes` column never comes back.
+  const verification = readFileSync(files[2]!, 'utf8');
   assert.match(
-    probe,
-    /client\.query<\{ record_type: string; record_id: string \}>/u,
-  );
-  assert.match(
-    probe,
-    /SELECT record_type, record_id FROM last\s+WHERE NOT changes @> '\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb/u,
-    'release verification returns more than a probe record’s type and id',
+    verification,
+    /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
   );
   assert.deepEqual(
-    probe.match(/\bchanges\b/gu),
-    ['changes', 'changes'],
+    verification.match(/\bd\.changes\b[^\n]*/gu),
+    ['d.changes @> ${ARCHIVES} AS archives,', 'd.changes) AS c'],
     'release verification reads a change document’s values elsewhere',
+  );
+  assert.match(
+    verification,
+    /FROM jsonb_array_elements\(d\.changes\) AS c\n\s+WHERE c->>'fieldId' = 'legalEntityId'\n\s+LIMIT 1\) AS legal_entity_id,/u,
+    'release verification returns more than a probe record’s archive flag and legal entity',
+  );
+  assert.equal(
+    verification.match(/\bchanges\b(?=\s*(?:,|FROM|$))/gmu),
+    null,
+    'release verification returns a change document’s raw changes',
   );
   const keys = new Set([
     'tenant_id',
