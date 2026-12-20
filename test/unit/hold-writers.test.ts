@@ -1,0 +1,238 @@
+/**
+ * HOLD-WRITERS-1 (review H1 of batch 246, owner ruling 1): a customer's
+ * Accept or Decline on a link is written by its own door (migration 0127),
+ * which holds no stock, checks no waiting slip and runs no calculation. So a
+ * move that a "Lines take stock" binding names, or a move of a record type
+ * with a calculation reading its step, is never offered on the link form,
+ * is refused when the link is drafted, and refuses the whole package at
+ * compile, also when the hold or calculation arrives after the link.
+ * A repair order is a test case only (rule 17).
+ *
+ * Controls (test/evidence/HOLD-WRITERS-1.expected-red.json):
+ * hold-writers-decide-stock-compile, hold-writers-decide-calculation-compile.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  CUSTOMER_DECISION_CALCULATION_REFUSAL,
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  customerDecisionStaffOnly,
+} from '../../packages/canonical-model/src/line-stock.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  compileDocuments,
+  customerDecisionRefusal,
+} from '../../packages/compiler/src/documents.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
+import {
+  NS,
+  applyChain,
+  ent,
+  hostChange,
+  lineStockMember,
+  op,
+  type Authored,
+} from '../helpers/line-stock-fixture.js';
+
+const ENTITY = ent('repair_order');
+const RECIPIENT = `${NS}:relation.custom_repair_order_approver`;
+const REVISION = `${NS}:revision.custom_repair_order_1`;
+const move = (local: string) => op(`repair_order_action_${local}`);
+const PLACE = move('parts_used');
+const CANCEL = move('cancel');
+const hold = {
+  hold: {
+    on: [PLACE],
+    releaseOn: [move('cancel'), move('invoice'), move('reopen')],
+  },
+};
+
+function applied(chain: readonly unknown[], from?: Authored): Authored {
+  const result = applyChain(chain, from);
+  assert.equal(
+    result.status,
+    'applied',
+    JSON.stringify(result.status === 'applied' ? null : result),
+  );
+  return (result as { authored: Authored }).authored;
+}
+
+/** A repair order with a recipient and a publication a link can share. */
+const shareable = () =>
+  applied([
+    hostChange(),
+    {
+      kind: 'addLink',
+      entity: ENTITY,
+      target: `${NS}:entity.party`,
+      recipientScope: 'tenantShared',
+      label: 'Approver',
+      required: false,
+    },
+    {
+      kind: 'addDocumentTemplateRevision',
+      schemaVersion: 'northstar.document-template-revision/v1',
+      templateId: `${NS}:template.custom_repair_order`,
+      revisionId: REVISION,
+      previousRevisionId: null,
+      entityId: ENTITY,
+      label: 'Repair order for decision',
+      documentKind: 'workOrder',
+      headerQueryId: `${NS}:query.custom_repair_order_get`,
+      identityFieldId: `${NS}:field.custom_repair_order_name`,
+      currencyFieldId: null,
+      format: {
+        locale: 'en-CA',
+        timeZone: 'America/Edmonton',
+        currency: 'CAD',
+        dateStyle: 'medium',
+        numberGrouping: true,
+        pageSize: 'LETTER',
+      },
+      layout: [{ kind: 'heading', text: 'Repair order' }],
+      pageNumbers: true,
+    },
+  ]);
+
+/** The patch the link form drafts, from the offers before any hold. */
+const decide = (approve: string, decline: string) =>
+  draftCustomerLink(
+    customizationTargets(
+      normalizeApplicationPackage(shareable()) as unknown as Parameters<
+        typeof customizationTargets
+      >[0],
+    ).customerLinkTargets ?? [],
+    {
+      kind: 'declareCustomerLink',
+      label: 'Repair order decision',
+      revisionId: REVISION,
+      contactRelationId: RECIPIENT,
+      maximumLifetimeHours: 8,
+      approveOperationId: approve,
+      declineOperationId: decline,
+    },
+  );
+
+type Admitted = Parameters<typeof customerDecisionRefusal>[0];
+const normalized = (authored: Authored) =>
+  normalizeApplicationPackage(authored) as unknown as Admitted;
+
+test('the link form does not offer a move the hold names, and still offers the others', () => {
+  const offered = (authored: Authored) =>
+    customizationTargets(
+      normalizeApplicationPackage(authored) as unknown as Parameters<
+        typeof customizationTargets
+      >[0],
+    )
+      .customerLinkTargets?.find((t) => t.revisionId === REVISION)
+      ?.moves?.map((m) => m.operationId)
+      .sort();
+  const before = offered(shareable());
+  assert.ok(before?.includes(PLACE) && before.includes(CANCEL));
+  const after = offered(
+    applied([lineStockMember({ noun: 'parts' }, hold)], shareable()),
+  );
+  assert.deepEqual(after, [move('done')]);
+});
+
+test('drafting a decision on a move that holds or releases stock is refused in plain words', () => {
+  const holding = applied(
+    [lineStockMember({ noun: 'parts' }, hold)],
+    shareable(),
+  );
+  const result = applyChain([decide(PLACE, CANCEL)], holding);
+  assert.equal(result.status, 'refused');
+  assert.equal(
+    (result as { message?: string }).message,
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+});
+
+test('a hold declared after the link refuses the package at compile, and the link alone compiles', () => {
+  const linked = applied([decide(PLACE, CANCEL)], shareable());
+  assert.equal(
+    customerDecisionRefusal(normalized(linked), ENTITY, [PLACE, CANCEL]),
+    null,
+  );
+  const compiledBefore = compileDocuments(normalizeApplicationPackage(linked));
+  assert.ok(
+    compiledBefore && 'payload' in compiledBefore,
+    JSON.stringify(compiledBefore),
+  );
+  const holding = applied([lineStockMember({ noun: 'parts' }, hold)], linked);
+  assert.equal(
+    customerDecisionRefusal(normalized(holding), ENTITY, [PLACE, CANCEL]),
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+  // Either move alone is enough: the release move as the decline.
+  assert.equal(
+    customerDecisionStaffOnly(normalized(holding), ENTITY, CANCEL),
+    'stock',
+  );
+  const compiled = compileDocuments(normalizeApplicationPackage(holding));
+  assert.equal(
+    (compiled as { message?: string } | null)?.message,
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+});
+
+test("a calculation that reads the record's step refuses the decision; one that does not leaves it", () => {
+  const linked = normalized(applied([decide(PLACE, CANCEL)], shareable()));
+  const machine = (
+    linked.stateMachines as unknown as {
+      entity: { targetId: string };
+      stateField: { fieldId: string };
+    }[]
+  ).find((m) => m.entity.targetId === ENTITY)!;
+  const withUse = (fieldId: string) =>
+    ({
+      ...linked,
+      logicBlocks: [
+        {
+          uses: [
+            {
+              entityId: ENTITY,
+              inputs: [{ port: 'step', fieldId }],
+              sets: [],
+              guards: [],
+            },
+          ],
+        },
+      ],
+    }) as unknown as Admitted;
+  assert.equal(
+    customerDecisionRefusal(withUse(machine.stateField.fieldId), ENTITY, [
+      PLACE,
+      CANCEL,
+    ]),
+    CUSTOMER_DECISION_CALCULATION_REFUSAL,
+  );
+  assert.equal(
+    customerDecisionRefusal(
+      withUse(`${NS}:field.custom_repair_order_name`),
+      ENTITY,
+      [PLACE, CANCEL],
+    ),
+    null,
+  );
+  // The authored package (no derived field stored) reads the same.
+  const authored = {
+    ...shareable(),
+    logicBlocks: [
+      {
+        uses: [
+          {
+            entityId: ENTITY,
+            inputs: [{ port: 'step', fieldId: machine.stateField.fieldId }],
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(
+    customerDecisionStaffOnly(authored, ENTITY, move('done')),
+    'calculation',
+  );
+});
