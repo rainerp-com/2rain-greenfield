@@ -30,7 +30,10 @@ import {
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
-import { withTimeClockIndicator } from './surface-runtime.js';
+import {
+  withTaskCookieToken,
+  withTimeClockIndicator,
+} from './surface-runtime.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -891,15 +894,18 @@ async function handleRequest(
   }
 
   const submitTask = (
-    submission: Readonly<Record<string, string>>,
+    posted: Readonly<Record<string, string>>,
     fragment: boolean,
   ) => {
+    const submission = posted;
     const submit = () =>
       entry.run({ headers: request.headers }, (view) =>
         submitSurfaceRuntimeIntent(
           view,
           url.href,
-          submission,
+          // TASKS-SURVIVE-1: Finish on a record page presents the Task's
+          // token from the cookie this person's reviewing browser holds.
+          withTaskCookieToken(view, posted, url.href, request.headers.cookie),
           gateways!,
           fragment ? 'task-fragment' : 'page',
           sameOriginRequest(request),
@@ -2005,6 +2011,18 @@ function writeHtml(
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
   response.statusCode = result.statusCode;
+  const secure =
+    (response.req?.socket as { encrypted?: boolean } | undefined)?.encrypted ===
+    true;
+  // TASKS-SURVIVE-3 (L1): behind the staff ingress a Task cookie is
+  // `__Host-` and always Secure, as the staff session cookies are.
+  for (const cookie of result.cookies ?? [])
+    response.appendHeader(
+      'set-cookie',
+      staff
+        ? `__Host-${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict; Secure`
+        : `${cookie.name}=${cookie.value}; Path=/; Max-Age=${String(cookie.maxAge)}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
+    );
   const serverTiming = serverTimings.get(response);
   if (serverTiming) response.setHeader('server-timing', serverTiming());
   if (result.location) response.setHeader('location', result.location);

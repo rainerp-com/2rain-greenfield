@@ -1,4 +1,5 @@
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
+import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -161,6 +162,13 @@ export function composeServingGateways(
      * configuration says it narrows nothing.
      */
     readonly queryPolicyNarrowing?: QueryPolicyNarrowingGateway | 'none';
+    /**
+     * TASKS-SURVIVE-2 (ruling 13): every server accepts stored (`g2.`)
+     * confirmation grants. `'issue'` (S2b, a later deploy) also writes the
+     * grants a page renders as rows; it needs the approval issuer pool.
+     * Default `'accept'`: rendered grants stay process HMAC tokens.
+     */
+    readonly confirmationGrantRows?: 'accept' | 'issue';
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -168,8 +176,16 @@ export function composeServingGateways(
   },
 ) {
   const actorIssuer = humanActorIssuer();
+  if (options.confirmationGrantRows === 'issue' && !options.approvalPool)
+    throw new Error(
+      'issuing confirmation grant rows needs the approval issuer login',
+    );
   const operationMediation = capabilityMediationAuthority(
     options.capabilityOperationExecutorFactories ?? [],
+    {
+      store: postgresConfirmationGrantStore(runtimePool, options.approvalPool),
+      issue: options.confirmationGrantRows === 'issue',
+    },
   );
   const interpreter: PostgresModuleRuntimeInterpreter =
     new PostgresModuleRuntimeInterpreter(

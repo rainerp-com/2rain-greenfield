@@ -33,6 +33,18 @@ function setting(name: string) {
   return value;
 }
 
+/**
+ * TASKS-SURVIVE-2 (ruling 13): `STAFF_CONFIRMATION_GRANTS=issue` is the second
+ * deploy, after every ERP server accepts stored grants. Unset or `accept`
+ * leaves rendered grants as process tokens; anything else stops the ERP.
+ */
+function confirmationGrantRowsSetting(value: string | undefined) {
+  if (value === undefined || value === '' || value === 'accept') return {};
+  if (value !== 'issue')
+    throw new Error('STAFF_CONFIRMATION_GRANTS must be accept or issue');
+  return { confirmationGrantRows: 'issue' as const };
+}
+
 async function main() {
   const mode = process.argv[2];
   // The old setting stops every mode that reads or supervises it, before any
@@ -163,6 +175,7 @@ async function main() {
       max: 3,
     });
     let closePublisher: (() => Promise<unknown>) | undefined;
+    let closeSweeps: (() => Promise<unknown>) | undefined;
     try {
       await assertPilotDatabase(
         verifier,
@@ -317,6 +330,17 @@ async function main() {
       const interval =
         1000 * Number(process.env.STAFF_WORKER_INTERVAL_SECONDS ?? '30');
       check(Number.isInteger(interval) && interval >= 1000);
+      // TASKS-SURVIVE-3 (M4): the retention sweeps of confirmation grants
+      // and Task journals run here, on the workflow worker login.
+      // BATCH-249B: a sweep login that cannot connect stops the sweeps with
+      // one plain line, never the activation worker.
+      const { openStaffSweepsOrNone } = await import('./staff-sweeps.js');
+      const sweeps = await openStaffSweepsOrNone(
+        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
+        (line) => process.stderr.write(line),
+      );
+      closeSweeps = sweeps.close;
       let stopping = false;
       let wake = () => {};
       for (const signal of ['SIGINT', 'SIGTERM'])
@@ -330,6 +354,7 @@ async function main() {
       let delay = interval;
       let lastPass = 0;
       while (!stopping) {
+        await sweeps.poll((line) => process.stderr.write(line));
         try {
           lastPass = Date.now();
           await pass();
@@ -372,6 +397,7 @@ async function main() {
       }
       listener?.release();
     } finally {
+      await closeSweeps?.();
       await closePublisher?.();
       await verifier.end();
     }
@@ -482,6 +508,7 @@ async function main() {
       ...(process.env.STAFF_APPROVAL_DATABASE_URL
         ? { approvalDatabaseUrl: process.env.STAFF_APPROVAL_DATABASE_URL }
         : {}),
+      ...confirmationGrantRowsSetting(process.env.STAFF_CONFIRMATION_GRANTS),
       ...(process.env.DOCUMENT_SCANNER_SOCKET ||
       process.env.DOCUMENT_SCANNER_POLICY_REVISION
         ? {

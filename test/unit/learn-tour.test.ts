@@ -201,6 +201,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
+    // STAFF-APPROVAL-MERGE-1 (batch 248): Withdraw a requested review.
+    '<button type="submit" class="secondary-action">': 1,
     '<button>': 5,
     '<button type="submit" form="${form}">': 1,
   },
@@ -210,8 +212,15 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
-    '<button class="secondary-action" name="taskStage" value="edit">': 2,
-    '<button name="taskStage" value="confirm">': 1,
+    // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
+    // an unfinished Task's Finish on its record page.
+    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    '<button name="taskStage" value="confirm">': 2,
+    '<button name="taskStage" value="finish">': 1,
+    // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
+    // and its confirmation (BATCH-249B pins them; neither is anchored).
+    '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
+    '<button name="taskStage" value="dismissConfirm">': 1,
     '<button name="taskStage" value="retry">': 2,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
@@ -231,7 +240,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // Review the selected balance and amount before the separate confirmation.
     '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
-    '<button class="primary-action" type="submit">': 2,
+    // TASKS-SURVIVE-1: Review again on an expired review.
+    '<button class="primary-action" type="submit">': 3,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="decision" value="APPROVED">': 1,

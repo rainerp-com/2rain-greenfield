@@ -255,6 +255,7 @@ const suiteDefinitions = [
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/task-dismiss-edit.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
