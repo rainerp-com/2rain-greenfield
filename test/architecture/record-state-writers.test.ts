@@ -599,3 +599,45 @@ test('every state writer says how a posting rule cannot be skipped or doubled (P
     'a state writer has no posting-rule census line',
   );
 });
+
+/**
+ * POSTING-RULES-3 (review M-2): the census is file-level, so a new caller of
+ * the shared executor inside a listed file would pass it unseen. Each caller
+ * of `executeMutationOnClient(` in the interpreter is named here with how it
+ * meets a posting rule; the linked move's run-time refusal is pinned before
+ * its write.
+ */
+const EXECUTOR_CALLERS: Readonly<Record<string, string>> = Object.freeze({
+  '#executeOperation':
+    'The press: postRuleStep after the write (post, reverse, or the edit guard).',
+  '#runLinkedMove':
+    'A linked move: linkedMoveBypassesRule refuses a ruled step before the write (and the compile refuses it first).',
+});
+
+test('every caller of the shared executor names how it meets a posting rule (POSTING-RULES-3, review M-2)', () => {
+  const source = readFileSync(
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    'utf8',
+  );
+  const calls = [...source.matchAll(/await executeMutationOnClient\(/gu)].map(
+    (match) => {
+      const before = source.slice(0, match.index);
+      const method = [
+        ...before.matchAll(/\n {2}(?:async )?(#[A-Za-z]+)\(/gu),
+      ].at(-1)?.[1];
+      return method ?? '(outside a method)';
+    },
+  );
+  assert.deepEqual(
+    calls.sort(),
+    Object.keys(EXECUTOR_CALLERS).sort(),
+    'a caller of the shared executor has no posting-rule line',
+  );
+  const linked = source.slice(source.indexOf('  async #runLinkedMove('));
+  const refusal = linked.indexOf('linkedMoveBypassesRule(');
+  const write = linked.indexOf('await executeMutationOnClient(');
+  assert.ok(
+    refusal > 0 && refusal < write,
+    'the linked move writes before its posting-rule refusal',
+  );
+});

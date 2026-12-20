@@ -1,6 +1,8 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
+  linkedMoveBypassesRule,
   PostingRuleRefusal,
+  postingRuleRefusalMessage,
   postingRuleWriteOf,
   postRuleStep,
   requirePostingRuleUnlocked,
@@ -3298,6 +3300,28 @@ export class PostgresModuleRuntimeInterpreter
       storage,
       request.definition.effect.entity.targetId,
     );
+    // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
+    // would skip a posting rule; this is its run-time backstop, so a caller
+    // added tomorrow cannot move a ruled record past the kernel unseen.
+    const linkedEffect = request.definition.effect;
+    if (
+      linkedEffect.kind === 'transitionStateEffect' &&
+      linkedMoveBypassesRule(
+        request.view.projections.query.payload,
+        entity.entityId,
+        {
+          transitionId: linkedEffect.transition.targetId,
+          fromStateId: linkedEffect.fromStateId,
+          toStateId: linkedEffect.toStateId,
+        },
+      )
+    )
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        postingRuleRefusalMessage('postingRule.linkedStep'),
+        request.definition.operationId,
+        { reason: 'postingRule.linkedStep' },
+      );
     assertOperationSystemInputStorageContract(
       request.definition,
       entity,

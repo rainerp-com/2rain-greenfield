@@ -37,12 +37,18 @@ import {
 } from '../../packages/canonical-model/src/posted-amounts.js';
 import { customerDecisionRefusal } from '../../packages/compiler/src/documents.js';
 import { linkedStepProblem } from '../../packages/compiler/src/linked-step-admission.js';
+import {
+  linkedMoveBypassesRule,
+  postingRuleRefusalMessage,
+} from '../../packages/postgres-provider/src/posting-rule-step.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   CUSTOMER,
   DEPOSIT,
   DEPOSIT_CLIENT,
+  HANDOFF,
+  depositAction,
   TRANSFER,
   TRANSFER_LINES,
   deposit,
@@ -521,6 +527,72 @@ test('a linked step never takes a ruled step or touches the posted state (POSTIN
   // Without a rule the step on Forfeit is an ordinary linked move.
   const unruled = customized([...handoffPatches, handoffStep('forfeit')]);
   assert.deepEqual(compileRule(unruled.authored, unruled.bindings), []);
+});
+
+test('the linked move refuses a ruled step at run time too (POSTING-RULES-3, review M-2)', () => {
+  // The interpreter's backstop reads the release's own query catalog and the
+  // linked move's compiled effect. A release the compiler admits (the step
+  // on Return) gives it real inputs; the other deposit moves are the ones
+  // the compile refuses beside a linked step.
+  const { authored, bindings } = customized([
+    forfeitMember,
+    ...handoffPatches,
+    handoffStep('return'),
+  ]);
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(compiled.status === 'compiled');
+  const queries = projectionPayload<{
+    postingRules: { rules: { post: { transitionId: string } }[] };
+  }>(compiled, PROJECTION_FAMILY_IDS.queryCatalog);
+  const moves = new Map(
+    (
+      parsePinnedOperationCatalog(
+        projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+      ) as readonly {
+        operationId: string;
+        effect: {
+          kind: string;
+          fromStateId: string;
+          toStateId: string;
+          transition: { targetId: string };
+        };
+      }[]
+    )
+      .filter((operation) => operation.effect.kind === 'transitionStateEffect')
+      .map((operation) => [
+        operation.operationId,
+        {
+          transitionId: operation.effect.transition.targetId,
+          fromStateId: operation.effect.fromStateId,
+          toStateId: operation.effect.toStateId,
+        },
+      ]),
+  );
+  const move = (local: string) => moves.get(depositAction(local))!;
+  for (const local of ['forfeit', 'restore', 'recheck'])
+    assert.equal(
+      linkedMoveBypassesRule(queries, DEPOSIT, move(local)),
+      true,
+      `a linked move took the deposit's ${local} past its posting rule at run time`,
+    );
+  assert.equal(linkedMoveBypassesRule(queries, DEPOSIT, move('return')), false);
+  assert.equal(
+    linkedMoveBypassesRule(queries, HANDOFF, move('forfeit')),
+    false,
+  );
+  // A catalog the compile would refuse beside this step: Return is the post.
+  const returnAsPost = structuredClone(queries);
+  returnAsPost.postingRules.rules[0]!.post.transitionId =
+    move('return').transitionId;
+  assert.equal(
+    linkedMoveBypassesRule(returnAsPost, DEPOSIT, move('return')),
+    true,
+    "a linked move took a posting rule's post step at run time",
+  );
+  assert.equal(
+    postingRuleRefusalMessage('postingRule.linkedStep'),
+    POSTING_RULE_LINKED_STEP_REFUSAL,
+  );
 });
 
 test('a type whose machine a platform engine moves never carries a rule (fourth review census)', () => {

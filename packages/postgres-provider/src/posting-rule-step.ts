@@ -64,6 +64,36 @@ export function postingRuleWriteOf(
     : null;
 }
 
+/**
+ * POSTING-RULES-3 (review M-2): the run-time backstop of the compile refusal
+ * `POSTING_RULE_LINKED_STEP_REFUSAL`. A linked move never calls the posting
+ * kernel, so it may not be a rule's post or reverse step, nor move a record
+ * into or out of a rule's posted state. Ended rules count (an ended rule's
+ * reverse still mirrors), as at compile.
+ */
+export function linkedMoveBypassesRule(
+  queryCatalog: unknown,
+  entityId: string,
+  move: {
+    readonly transitionId: string;
+    readonly fromStateId: string;
+    readonly toStateId: string;
+  },
+): boolean {
+  const rules = (
+    queryCatalog as { postingRules?: { rules?: readonly CatalogRule[] } } | null
+  )?.postingRules?.rules;
+  if (!Array.isArray(rules)) return false;
+  return rules.some(
+    (rule) =>
+      rule.sourceTypeId === entityId &&
+      (rule.post?.transitionId === move.transitionId ||
+        rule.reverse?.transitionId === move.transitionId ||
+        rule.post?.toStateId === move.fromStateId ||
+        rule.post?.toStateId === move.toStateId),
+  );
+}
+
 export class PostingRuleRefusal extends Error {
   constructor(
     readonly reason: string,
@@ -140,6 +170,8 @@ export function postingRuleRefusalMessage(
       return "This record's money is in a bank deposit. Void the deposit first, then take this step.";
     case 'fixedAsset.sourceCapitalized':
       return "This record's cost is registered as a fixed asset. Dispose of or withdraw the asset first, then take this step.";
+    case 'postingRule.linkedStep':
+      return "A linked step may not take a posting rule's post or reverse step, or move a record into or out of the rule's posted state: the posting would be skipped.";
     case 'ledger.oneEntryPerTransaction':
       return 'This step already wrote a journal entry; a posting rule cannot add a second.';
     default:
