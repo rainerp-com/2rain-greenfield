@@ -68,9 +68,11 @@ export function consumeStaffConfirmation(
 /**
  * STAFF-APPROVAL-MERGE-1 (review r2 R4): a "Send for review" the service
  * refused with a sentence written for the author (storage reviews off, the
- * review limits, already sent, unavailable or signed out). The screen shows
+ * review limits, already sent). The screen shows
  * the sentence on its normal page; nothing was sent. A stale draft keeps its
- * own page, and any other error is not a refusal and still fails.
+ * own page; an unavailable change (a tampered, foreign or replayed
+ * confirmation, a lost session or grant) keeps its rejection and the 403
+ * page, as the confirmation tests require; any other error still fails.
  */
 export interface StaffReviewNotSent {
   readonly status: 'notSent';
@@ -81,7 +83,6 @@ const NOT_SENT_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_STORAGE_REVIEWS_OFF',
   'CUSTOMIZE_REVIEW_LIMIT',
   'CUSTOMIZE_RELEASE_REVISION_CONFLICT',
-  'CUSTOMIZE_CHANGE_NOT_FOUND',
 ]);
 
 /** One mapping for the field, refund and role screens' submits. */
