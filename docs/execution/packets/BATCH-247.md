@@ -1,7 +1,7 @@
 # BATCH-247 — integration batch 247
 
 Status: BUILT (local gates green; the pull request's full CI decides)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Branch `claude/batch-247`, from `packet/BATCH-247A` (`4c841848e`), with `packet/BATCH-246` at `458a83368`, then `e1811f1bb` (records only), merged in.
 
 ## What is in it (one merge commit each)
@@ -60,7 +60,7 @@ Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release 
 ## What the merged tree's own tests named
 
 - CI's evidence downloads took two final digits each; with 164 shards a pair holds 33 or 34 files, over the limit of 32. Each digit now has its own download. The limit stays.
-- First full run (50607922749): the publish clean-up could start a group twice and archive a parent before its live child, so a supplier-bill design was refused; fixed, control `publish-speed-3-started-once`. Also the five fixed-asset capabilities classified, and the lineage volume for every order-entry fixture.
+- First full run (50607922749): the publish clean-up could start a group twice and archive a parent before its live child, so a supplier-bill design was refused; fixed, control `publish-speed-3-started-once`. Also the five fixed-asset capabilities classified, and the lineage volume for every order-entry fixture. Second full run (50611346376, cited above): every job green except shard 137, whose `billable-sources` ran out of its 1,500 s on one runner that was five times slower at every step (checkout 120 s against a median of 27 s); the same file passed on the same SHA in 8 minutes (50615023917). The head that adds this line runs in full again.
 - Counts and digests of the shipped application moved by the four fixed-asset Tasks and three permissions: combined-business-compose, compile-perf-combined, both booking-slot replay fixtures (on 246's definition this code still gives the old digests) and four AI-COVERAGE rows.
 - The census of change-document readers (G16-S2) gains release verification, with a check that it returns only a probe record's type and id.
 

@@ -1,7 +1,7 @@
 # PUBLISH-SPEED-2-DESIGN — Faster publishing, release verification unchanged (design only)
 
 Status: BUILT (design only)
-CI tier: pending quick
+CI tier: full https://github.com/arpabove/arp/actions/runs/50611346376
 Base `2ed329b85` (`origin/packet/PUBLISH-SPEED-1`). No runtime code, no migration, no permission, no Critical path edited.
 Output: [PUBLISH-SPEED-2.md](../designs/PUBLISH-SPEED-2.md) (250 lines).
 
