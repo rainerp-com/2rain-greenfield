@@ -9,12 +9,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { EventEmitter } from 'node:events';
+
+import type { Pool } from 'pg';
+
+import {
+  deadlockRetryNotice,
+  withIdempotentTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import {
   archiveGuardCouplings,
   archiveInDependencyOrder,
   cleanupPlan,
+  cleanupWorkers,
   serialCleanupPlan,
+  verificationCleanupOrder,
+  watchConnectionWaits,
+  type CleanupFacts,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 
 const rel = (sourceEntityId: string, targetEntityId: string) => ({
   sourceEntityId,
@@ -268,4 +281,253 @@ test('the open-invoice lock couples the billed line, the invoice and its lines; 
     archiveGuardCouplings(declared, { documentGenerations: 'x' }, ['a', 'b']),
     [['a', 'b']],
   );
+});
+
+// Review of 6661a99e4 (H2, M2, M3, M5, M1): the declared facts the order is
+// built from, the pool the workers are sized from, and the deadlock retry log.
+const relId = (
+  relationId: string,
+  sourceEntityId: string,
+  targetEntityId: string,
+) => ({
+  relationId,
+  sourceEntityId,
+  targetEntityId,
+});
+const facts = (over: Partial<CleanupFacts>): CleanupFacts => ({
+  entityIds: [],
+  relations: [],
+  surfacePayload: {},
+  masterEntityId: null,
+  companyEntityIds: [],
+  quantityEntries: [],
+  fixtureEntityIds: [],
+  stockHolds: [],
+  totalled: [],
+  ...over,
+});
+const sameGroup = (plan: ReturnType<typeof cleanupPlan>, ids: string[]) =>
+  new Set(ids.map((id) => plan.groupOf.get(id))).size === 1;
+
+test("H2: every quantity entry's subject, unit, conversion and owner are one group, so the unit outlives the fixture clear", () => {
+  // subject -> owner, conversion -> unit (from and to), conversion -> owner;
+  // no relation from the subject to the unit.
+  const order = verificationCleanupOrder(
+    facts({
+      entityIds: ['subject', 'unit', 'conversion', 'owner', 'other'],
+      relations: [
+        relId('r1', 'subject', 'owner'),
+        relId('r2', 'conversion', 'unit'),
+        relId('r3', 'conversion', 'owner'),
+      ],
+      quantityEntries: [['subject', 'unit', 'conversion', 'owner']],
+      fixtureEntityIds: ['subject'],
+    }),
+  );
+  assert.equal(order.serialReason, null);
+  assert.equal(order.nested, true);
+  assert.ok(
+    sameGroup(order.plan, ['subject', 'unit', 'conversion', 'owner']),
+    "a quantity entry's unit can be archived while its subject still waits for its fixture clear",
+  );
+  assert.ok(!sameGroup(order.plan, ['subject', 'other']));
+  // Two entries are one set: one worker at a time holds a second connection.
+  const two = verificationCleanupOrder(
+    facts({
+      entityIds: ['s1', 'u1', 'c1', 's2', 'u2', 'c2'],
+      quantityEntries: [
+        ['s1', 'u1', 'c1'],
+        ['s2', 'u2', 'c2'],
+      ],
+    }),
+  );
+  assert.ok(sameGroup(two.plan, ['s1', 'u1', 'c1', 's2', 'u2', 'c2']));
+});
+
+test('H2: a dependency the declared facts cannot prove uses the serial order', () => {
+  const fixture = verificationCleanupOrder(
+    facts({
+      entityIds: ['a', 'b', 'c'],
+      fixtureEntityIds: ['a'],
+    }),
+  );
+  assert.match(
+    fixture.serialReason ?? 'scheduled',
+    /a fixture on a, which no quantity entry names/u,
+  );
+  assert.equal(fixture.plan.groups.length, 1);
+  const hold = verificationCleanupOrder(
+    facts({
+      entityIds: ['host', 'line', 'x'],
+      stockHolds: [{ host: 'host', line: 'line', reservation: null }],
+    }),
+  );
+  assert.match(hold.serialReason ?? 'scheduled', /no resolvable reservation/u);
+  assert.equal(hold.plan.groups.length, 1);
+  const totals = verificationCleanupOrder(
+    facts({
+      entityIds: ['line', 'header'],
+      totalled: [{ lineEntityId: 'line', headerEntityIds: null }],
+    }),
+  );
+  assert.match(totals.serialReason ?? 'scheduled', /cannot be read/u);
+  assert.equal(
+    verificationCleanupOrder(facts({ entityIds: ['a', 'b'] }), true)
+      .serialReason,
+    'serial order requested',
+  );
+});
+
+test('H2: a stock-hold host, its line and the reservation entity are one group', () => {
+  const order = verificationCleanupOrder(
+    facts({
+      entityIds: ['host', 'line', 'reservation', 'item'],
+      relations: [relId('r1', 'line', 'host'), relId('r2', 'line', 'item')],
+      stockHolds: [{ host: 'host', line: 'line', reservation: 'reservation' }],
+    }),
+  );
+  assert.equal(order.serialReason, null);
+  assert.ok(
+    sameGroup(order.plan, ['host', 'line', 'reservation']),
+    'a hold host and its reservations can be archived at once',
+  );
+  assert.ok(!sameGroup(order.plan, ['host', 'item']));
+});
+
+test('M3: line entities that lock shared headers in their own order are one group', () => {
+  const order = verificationCleanupOrder(
+    facts({
+      entityIds: ['l1', 'l2', 'l3', 'h1', 'h2', 'h3'],
+      relations: [
+        relId('a', 'l1', 'h1'),
+        relId('b', 'l1', 'h2'),
+        relId('c', 'l2', 'h2'),
+        relId('d', 'l2', 'h1'),
+        relId('e', 'l3', 'h3'),
+      ],
+      totalled: [
+        { lineEntityId: 'l1', headerEntityIds: ['h1', 'h2'] },
+        { lineEntityId: 'l2', headerEntityIds: ['h1', 'h2'] },
+        { lineEntityId: 'l3', headerEntityIds: ['h3'] },
+      ],
+    }),
+  );
+  assert.ok(
+    sameGroup(order.plan, ['l1', 'l2']),
+    'two line entities locking the same headers can run at once',
+  );
+  assert.ok(!sameGroup(order.plan, ['l1', 'l3']));
+});
+
+test('M5: every company-owned entity is archived before the probe company', async () => {
+  const order = verificationCleanupOrder(
+    facts({
+      entityIds: ['company', 'order', 'note'],
+      masterEntityId: 'company',
+      companyEntityIds: ['order', 'note', 'company'],
+    }),
+  );
+  const archived: string[] = [];
+  await archiveInDependencyOrder(
+    [
+      { entityId: 'company', id: 'c' },
+      { entityId: 'order', id: 'o' },
+      { entityId: 'note', id: 'n' },
+    ],
+    order.plan,
+    3,
+    async (record) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      archived.push(record.entityId);
+    },
+  );
+  assert.equal(
+    archived.at(-1),
+    'company',
+    'the probe company was archived before a record of it',
+  );
+});
+
+class FakePool extends EventEmitter {
+  options: { max?: number };
+  totalCount = 0;
+  idleCount = 0;
+  waitingCount = 0;
+  constructor(max: number) {
+    super();
+    this.options = { max };
+  }
+}
+
+test('M2: the workers are sized from the free connections, keeping one free and one for the fixture clear', () => {
+  const pool = new FakePool(4);
+  assert.equal(cleanupWorkers(pool, false), 3);
+  assert.equal(cleanupWorkers(pool, true), 2);
+  pool.totalCount = 2; // both checked out
+  assert.equal(cleanupWorkers(pool, false), 1);
+  assert.equal(cleanupWorkers(pool, true), 1);
+  pool.idleCount = 2; // both idle again
+  assert.equal(cleanupWorkers(pool, true), 2);
+  assert.equal(cleanupWorkers(new FakePool(6), true), 3);
+  assert.equal(cleanupWorkers(new FakePool(1), false), 1);
+});
+
+test('M2: a connection wait ends with a named error instead of hanging', async () => {
+  const pool = new FakePool(4);
+  pool.waitingCount = 1;
+  const watch = watchConnectionWaits(pool, 60, 5);
+  // The watch's timer is unref'd (it never holds a process open); the
+  // archives in flight do in production, this timer does here.
+  const alive = setTimeout(() => undefined, 1000);
+  const started = Date.now();
+  await assert.rejects(watch.wait, (error: Error & { code?: string }) => {
+    assert.equal(error.code, 'VERIFICATION_CLEANUP_CONNECTION_WAIT');
+    return true;
+  });
+  assert.ok(Date.now() - started >= 55);
+  clearTimeout(alive);
+  watch.stop();
+  // A pool that keeps handing out connections is not a hang.
+  const busy = new FakePool(4);
+  busy.waitingCount = 1;
+  const live = watchConnectionWaits(busy, 60, 5);
+  const ticker = setInterval(() => busy.emit('acquire'), 10);
+  let rejected = false;
+  live.wait.catch(() => (rejected = true));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  clearInterval(ticker);
+  live.stop();
+  assert.equal(
+    rejected,
+    false,
+    'a pool that hands out connections was called a hang',
+  );
+  assert.equal(busy.listenerCount('acquire'), 0);
+});
+
+test('M1: a deadlock retry is told to the cleanup (it logs and counts it); a second deadlock surfaces', async () => {
+  const context = await new AuthenticatedRequestEntryAdapter(async () => ({
+    environmentId: 'a1000000-0000-4000-8000-000000000001',
+    principalId: 'aa000000-0000-4000-8000-000000000001',
+    tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  })).enter({});
+  const deadlock = () =>
+    Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  let connects = 0;
+  const pool = {
+    connect: async () => {
+      connects++;
+      throw deadlock();
+    },
+  } as unknown as Pool;
+  const told: string[] = [];
+  await assert.rejects(
+    deadlockRetryNotice.run(
+      (error) => told.push(error.message),
+      () => withIdempotentTransaction(pool, context, async () => 1),
+    ),
+    /deadlock detected/u,
+  );
+  assert.equal(connects, 2, 'one retry, no more');
+  assert.deepEqual(told, ['deadlock detected'], 'a deadlock retry was silent');
 });

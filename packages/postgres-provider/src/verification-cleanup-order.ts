@@ -13,13 +13,47 @@
  * newest first: the rule the serial cleanup always used. Ready groups run on
  * at most `workers` workers.
  *
- * Nothing is retried. On the first failure no further record is handed out,
- * the archives already in flight settle, and then the first error is thrown.
+ * The cleanup itself retries nothing. One retry happens below it: an archive
+ * runs in `withIdempotentTransaction` (request-context.ts), which reruns the
+ * whole transaction once, with the same idempotency key, when PostgreSQL
+ * picks it as a deadlock victim (40P01); a second deadlock fails the archive.
+ * Each such retry during a cleanup is written to the log (`console.warn`,
+ * code VERIFICATION_CLEANUP_DEADLOCK_RETRY) and counted in the cleanup report.
+ * On the first failure no further record is handed out, the archives already
+ * in flight settle, and then the first error is thrown.
+ *
+ * Every statement the cleanup runs, per record, and why its order is safe
+ * (review of 6661a99e4, H2; file:line at the time of writing):
+ *
+ * | statement | reads/locks beyond the record | ordered by |
+ * |---|---|---|
+ * | readability get (`#archiveProbeRecord`) | none (plain get by id) | nothing needed |
+ * | fixture-clear update (quantity-mutation.ts `resolve`, :173-226) | base unit row by code, FOR SHARE; conversion and owner rows; a 2nd pool connection (`#quantityGrant` -> current-policy.ts:228) | `quantityEntryCouplings`: subject, unit, conversion and owner of EVERY quantity entry are one group (newest first = serial); `cleanupWorkers` keeps a connection for it |
+ * | archive: live dependents, parent guards, progress floor, nothing-waiting, bookings, selection overlap, funded receipt | declared relations (packet record of 6661a99e4) | relation edges |
+ * | archive: open-invoice lock (docgen-invoiced-guard.ts) | invoice line in platform.open_item_supplied_lines | `archiveGuardCouplings` |
+ * | archive: `lockTotalledParents` (module-runtime-interpreter.ts) | header rows FOR NO KEY UPDATE, in each line entity's relation order | `totalledCouplings`: lines sharing a header with a line that locks two headers are one group |
+ * | archive: `refreshStoredTotals` (batch 246) | updates the header row | relation edge line -> header (header archived later) |
+ * | archive: `applyLineStockHold` (line-stock-hold.ts:766) | live reservation rows by `reservation_held_for_record` (a plain column) | `stockHoldCouplings`: host, line and reservation entities are one group |
+ * | archive: `lock_record_allocations` (0088) | allocation rows, one key order, wait only | relation edges (allocation names its record) |
+ * | archive: company of the record (system-input company column, not a relation) | the probe company row | `companyEdges`: every company-owned entity -> the legal-entity master |
+ * | archive: posting rules | skipped while verifying | nothing needed |
+ *
+ * A dependency the declared facts cannot prove (a fixture on an entity no
+ * quantity entry names, a stock hold whose reservation entity cannot be
+ * resolved, unreadable totalled relations) makes that release use
+ * `serialCleanupPlan`: the order before this packet.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-/** Workers the cleanup runs on: the runtime pool's maximum (4) less one. */
+/** Most workers the cleanup runs on: the runtime pool's maximum (4) less one. */
 export const VERIFICATION_CLEANUP_WORKERS = 3;
+
+/**
+ * How long a cleanup waits while the pool has waiters and hands out no
+ * connection before it fails with VERIFICATION_CLEANUP_CONNECTION_WAIT. There
+ * was no bound before (a wait could hang for ever), so this lowers none.
+ */
+export const VERIFICATION_CLEANUP_CONNECTION_WAIT_MS = 10_000;
 
 /**
  * Lowers the cleanup to one worker over one group: exactly the serial
@@ -200,11 +234,13 @@ export function archiveInDependencyOrder<
   });
   return new Promise<void>((resolve, reject) => {
     let running = 0;
+    let archived = 0;
     let failed: { readonly error: unknown } | null = null;
     const runGroup = async (group: number) => {
       for (const record of queues[group]!) {
         if (failed) return false;
         await archive(record);
+        archived++;
       }
       return true;
     };
@@ -229,6 +265,13 @@ export function archiveInDependencyOrder<
       }
       if (running > 0) return;
       if (failed) reject(failed.error);
+      else if (archived !== records.length)
+        // Every record verification created is archived exactly once.
+        reject(
+          new CleanupScheduleError(
+            `cleanup archived ${archived} of the ${records.length} records verification created`,
+          ),
+        );
       else if (finished === plan.groups.length) resolve();
       else
         reject(
@@ -297,3 +340,285 @@ export function archiveGuardCouplings(
   }
   return coupled;
 }
+
+/** The declared facts the cleanup order is built from (see the table above). */
+export interface CleanupFacts {
+  readonly entityIds: readonly string[];
+  readonly relations: readonly (CleanupRelation & {
+    readonly relationId: string;
+  })[];
+  readonly surfacePayload: unknown;
+  /** The legal-entity master (probe companies), if the release has one. */
+  readonly masterEntityId: string | null;
+  /** Entities whose rows carry a company column. */
+  readonly companyEntityIds: readonly string[];
+  /** Each quantity entry: subject, unit, conversion and (if any) owner. */
+  readonly quantityEntries: readonly (readonly string[])[];
+  /** Entities of the records a fixture-clear update will change. */
+  readonly fixtureEntityIds: readonly string[];
+  /** Each stock-holding binding: host, line and reservation (null: unresolved). */
+  readonly stockHolds: readonly {
+    readonly host: string;
+    readonly line: string;
+    readonly reservation: string | null;
+  }[];
+  /** Each line entity's totalled header entities (null: unreadable). */
+  readonly totalled: readonly {
+    readonly lineEntityId: string;
+    readonly headerEntityIds: readonly string[] | null;
+  }[];
+}
+
+export interface VerificationCleanupOrder {
+  readonly plan: CleanupPlan;
+  /** Why the serial order is used, or null for the scheduled order. */
+  readonly serialReason: string | null;
+  /** True when a fixture-clear update (a second connection) will run. */
+  readonly nested: boolean;
+}
+
+/**
+ * Every quantity entry's subject, unit, conversion and owner, all entries
+ * together, as one coupled set: the fixture-clear update reads the unit, the
+ * conversion and the owner of its subject across no relation the subject
+ * declares, and holds a second connection while it does. One set means one
+ * worker at a time runs it, newest first (the serial order).
+ */
+export function quantityEntryCouplings(
+  entries: readonly (readonly string[])[],
+): string[][] {
+  const all = [...new Set(entries.flat())].sort();
+  return all.length > 1 ? [all] : [];
+}
+
+/** A holding binding's host, line and reservation entities, one set each. */
+export function stockHoldCouplings(
+  holds: CleanupFacts['stockHolds'],
+): string[][] {
+  return holds.map((hold) =>
+    [
+      ...new Set([
+        hold.host,
+        hold.line,
+        ...(hold.reservation ? [hold.reservation] : []),
+      ]),
+    ].sort(),
+  );
+}
+
+/**
+ * Line entities that lock their totalled headers in their own relation order
+ * (`lockTotalledParents`): any line entity that locks two or more headers is
+ * coupled with every line entity sharing one of them (transitively), so two
+ * line archives never lock the same headers in opposite orders at once.
+ */
+export function totalledCouplings(
+  totalled: CleanupFacts['totalled'],
+): string[][] {
+  const lines = totalled.filter(
+    (t): t is typeof t & { headerEntityIds: readonly string[] } =>
+      t.headerEntityIds !== null,
+  );
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let root = x;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    parent.set(x, root);
+    return root;
+  };
+  const union = (a: string, b: string) => {
+    for (const x of [a, b]) if (!parent.has(x)) parent.set(x, x);
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+  };
+  for (const line of lines)
+    for (const header of line.headerEntityIds)
+      union(`line:${line.lineEntityId}`, `header:${header}`);
+  const multi = new Set(
+    lines
+      .filter((line) => new Set(line.headerEntityIds).size > 1)
+      .map((line) => find(`line:${line.lineEntityId}`)),
+  );
+  const sets = new Map<string, Set<string>>();
+  for (const line of lines) {
+    const root = find(`line:${line.lineEntityId}`);
+    if (!multi.has(root)) continue;
+    let set = sets.get(root);
+    if (!set) sets.set(root, (set = new Set()));
+    set.add(line.lineEntityId);
+  }
+  return [...sets.values()]
+    .filter((set) => set.size > 1)
+    .map((set) => [...set].sort());
+}
+
+/** Every company-owned entity before the legal-entity master (probe companies). */
+export function companyEdges(
+  masterEntityId: string | null,
+  companyEntityIds: readonly string[],
+): CleanupRelation[] {
+  if (masterEntityId === null) return [];
+  return [...new Set(companyEntityIds)]
+    .filter((entityId) => entityId !== masterEntityId)
+    .sort()
+    .map((sourceEntityId) => ({
+      sourceEntityId,
+      targetEntityId: masterEntityId,
+    }));
+}
+
+/**
+ * The cleanup order for one release: the scheduled order over every declared
+ * fact, or the serial order when asked to or when a dependency cannot be
+ * proven from declared facts.
+ */
+export function verificationCleanupOrder(
+  facts: CleanupFacts,
+  serial = false,
+): VerificationCleanupOrder {
+  const nested = facts.fixtureEntityIds.length > 0;
+  const serialOrder = (serialReason: string) =>
+    Object.freeze({
+      plan: serialCleanupPlan(facts.entityIds),
+      serialReason,
+      nested,
+    });
+  if (serial) return serialOrder('serial order requested');
+  const quantity = new Set(facts.quantityEntries.flat());
+  const unproven = facts.fixtureEntityIds.find(
+    (entityId) => !quantity.has(entityId),
+  );
+  if (unproven !== undefined)
+    return serialOrder(
+      `a fixture on ${unproven}, which no quantity entry names`,
+    );
+  const unresolved = facts.stockHolds.find((hold) => hold.reservation === null);
+  if (unresolved)
+    return serialOrder(
+      `the stock hold of ${unresolved.host} has no resolvable reservation entity`,
+    );
+  const unread = facts.totalled.find((t) => t.headerEntityIds === null);
+  if (unread)
+    return serialOrder(
+      `the totalled relations of ${unread.lineEntityId} cannot be read`,
+    );
+  return Object.freeze({
+    plan: cleanupPlan(
+      facts.entityIds,
+      [
+        ...facts.relations,
+        ...companyEdges(facts.masterEntityId, facts.companyEntityIds),
+      ],
+      [
+        ...archiveGuardCouplings(
+          facts.relations,
+          facts.surfacePayload,
+          facts.entityIds,
+        ),
+        ...quantityEntryCouplings(facts.quantityEntries),
+        ...stockHoldCouplings(facts.stockHolds),
+        ...totalledCouplings(facts.totalled),
+      ],
+    ),
+    serialReason: null,
+    nested,
+  });
+}
+
+/** The pool facts the cleanup sizes itself from (a `pg.Pool`). */
+export interface CleanupPool {
+  readonly options: { readonly max?: number | undefined };
+  readonly totalCount: number;
+  readonly idleCount: number;
+  readonly waitingCount: number;
+  on(event: 'acquire', listener: () => void): unknown;
+  off(event: 'acquire', listener: () => void): unknown;
+}
+
+/**
+ * Workers sized from the pool so the cleanup never needs more connections
+ * than are free when it starts: one connection is left free, one more is kept
+ * for the fixture-clear update's second connection when one will run (all
+ * quantity entities are one group, so at most one worker needs it at a time),
+ * and the result is between 1 and VERIFICATION_CLEANUP_WORKERS.
+ */
+export function cleanupWorkers(pool: CleanupPool, nested: boolean): number {
+  const max = pool.options.max ?? 10;
+  const free = max - (pool.totalCount - pool.idleCount);
+  return Math.max(
+    1,
+    Math.min(VERIFICATION_CLEANUP_WORKERS, free - 1 - (nested ? 1 : 0)),
+  );
+}
+
+export class CleanupConnectionWaitError extends Error {
+  readonly code = 'VERIFICATION_CLEANUP_CONNECTION_WAIT';
+}
+
+/**
+ * Turns a connection wait into a named error: while the pool has waiters and
+ * hands out no connection for `limitMs`, `wait` rejects with
+ * VERIFICATION_CLEANUP_CONNECTION_WAIT. Race each archive against it.
+ */
+export function watchConnectionWaits(
+  pool: CleanupPool,
+  limitMs = VERIFICATION_CLEANUP_CONNECTION_WAIT_MS,
+  pollMs = Math.min(250, limitMs),
+): { readonly wait: Promise<never>; stop(): void } {
+  let since: number | null = null;
+  let fail!: (error: Error) => void;
+  const wait = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  // A rejection nobody raced against is not an unhandled one.
+  wait.catch(() => undefined);
+  const acquired = () => {
+    since = null;
+  };
+  pool.on('acquire', acquired);
+  const timer = setInterval(() => {
+    if (pool.waitingCount === 0) {
+      since = null;
+      return;
+    }
+    const now = Date.now();
+    since ??= now;
+    if (now - since < limitMs) return;
+    stop();
+    fail(
+      new CleanupConnectionWaitError(
+        `release verification cleanup waited ${limitMs} ms for a database connection (${pool.waitingCount} waiting, pool of ${pool.options.max ?? 10})`,
+      ),
+    );
+  }, pollMs);
+  timer.unref();
+  const stop = () => {
+    clearInterval(timer);
+    pool.off('acquire', acquired);
+  };
+  return { wait, stop };
+}
+
+/** What one cleanup did; pushed into `cleanupReports` when a test listens. */
+export interface CleanupReport {
+  readonly serialReason: string | null;
+  readonly groups: number;
+  readonly workers: number;
+  readonly created: number;
+  readonly archived: number;
+  readonly fixtureClears: number;
+  readonly maxInFlight: number;
+  readonly deadlockRetries: number;
+}
+
+/** Collects cleanup reports (the PostgreSQL proof listens; production does not). */
+export const cleanupReports = new AsyncLocalStorage<CleanupReport[]>();
+
+/**
+ * Called before each archive; a throw fails that archive. It can only add a
+ * failure (the H1 proof makes one cleanup fail), never skip or widen.
+ */
+export const verificationCleanupFault = new AsyncLocalStorage<
+  (archivedSoFar: number) => void
+>();
