@@ -261,6 +261,7 @@ export const reachabilityProducers = [
     'test/unit/visible-text.test.ts',
     'test/unit/posted-freeze.test.ts',
     'test/unit/ui-gaps-1.test.ts',
+    'test/unit/task-dismiss-edit.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
