@@ -47,6 +47,7 @@ import {
   looksLikeCancellation,
 } from './apply/move-meaning.js';
 import { lineFillSentences } from './line-fill.js';
+import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -1676,6 +1677,8 @@ export function renderReleaseDiff(input: {
 
   lines.push(...linkedStepSentences(from, to));
   lines.push(...moveMeaningSentences(from, to));
+  // HOLD-EDIT-1: a changed stock setting, move by move.
+  lines.push(...lineStockChangeSentences(from, to));
 
   for (const change of added('fieldDefinition')) {
     const field = to.fields.find((entry) => entry.fieldId === change.subjectId);

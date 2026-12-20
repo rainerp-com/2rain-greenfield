@@ -393,7 +393,7 @@ test('the kind change refuses what the hold rules refuse, in plain words', () =>
   // Marking Pause as cancelling releases there; Resume then reaches Parts
   // used holding nothing, and nothing has been changed.
   // Review M3: a sentence of its own, naming the move that would have to
-  // hold and saying that an existing hold cannot be changed yet.
+  // hold (HOLD-EDIT-1: and that the same change can say so).
   assert.equal(
     refusal([meaning('Pause', true)], a),
     MOVE_KIND_SENTENCES.cannotMarkYet(
@@ -410,7 +410,9 @@ test('the kind change refuses what the hold rules refuse, in plain words', () =>
       ['Parts used', 'Pause', 'Resume'],
       ['Resume'],
     ),
-    /Resume would have to hold stock for that, and the moves an existing hold names cannot be changed yet, so Pause cannot be marked as cancelling for now; leave it unmarked\./u,
+    // HOLD-EDIT-1: the advice is now one the owner can follow in the same
+    // change (what each move does to held stock).
+    /Resume would have to hold stock for that: say so in the same change \(what each move does to held stock\), or leave Pause unmarked\./u,
   );
   assert.doesNotMatch(
     String(refusal([meaning('Pause', true)], a)),

@@ -36,6 +36,10 @@ import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
 import {
+  lineStockEditTargets,
+  type LineStockEditTarget,
+} from './line-stock-edit-draft.js';
+import {
   ratePlanBindingTargets,
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
@@ -174,6 +178,8 @@ export interface CustomizationTargets {
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
   readonly moveKinds?: readonly MoveKindTarget[];
+  /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
+  readonly lineStockEdits?: readonly LineStockEditTarget[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -1551,6 +1557,7 @@ function structureOffers(definition: unknown): {
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   lineStock?: readonly LineStockTarget[];
+  lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
@@ -1577,6 +1584,11 @@ function formOffers(definition: unknown): {
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
   const moveKinds = safe('move meaning', () => moveKindTargets(definition), []);
+  const lineStockEdits = safe(
+    'line stock edit',
+    () => lineStockEditTargets(definition),
+    [],
+  );
   const ratePlanBindings = safe(
     'rate plan binding',
     () => ratePlanBindingTargets(definition),
@@ -1608,6 +1620,7 @@ function formOffers(definition: unknown): {
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
+    ...(lineStockEdits.length ? { lineStockEdits } : {}),
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),

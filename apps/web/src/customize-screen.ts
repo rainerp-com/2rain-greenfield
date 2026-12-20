@@ -34,6 +34,14 @@ import {
 } from '../../../packages/customization/src/move-kind.js';
 import { MOVE_KIND_SENTENCES } from '../../../packages/customization/src/apply/move-meaning.js';
 import {
+  LINE_STOCK_ROLE_WORDS,
+  draftLineStockEdit,
+  lineStockEditSentences,
+  type LineStockEditChoice,
+  type LineStockEditTarget,
+} from '../../../packages/customization/src/line-stock-edit-draft.js';
+import { HOLD_EDIT_SENTENCES } from '../../../packages/customization/src/apply/line-stock-edit.js';
+import {
   draftRatePlanBinding,
   type RatePlanBindingTargets,
 } from '../../../packages/customization/src/billing-binding-draft.js';
@@ -199,6 +207,7 @@ interface CustomizationTargets {
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly moveKinds?: ServiceTargets['moveKinds'];
+  readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
@@ -787,6 +796,20 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
               member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
+        if (submission.kind === 'editLineStock') {
+          const targets = (await loadTargets()).lineStockEdits ?? [];
+          const choice = lineStockEditSubmission(submission);
+          const member = draftLineStockEdit(targets, choice);
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="How stock is held preview">${lineStockEditSentences(
+              targets.find((t) => t.lines === choice.lines)!,
+              member.stock,
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
@@ -1460,6 +1483,7 @@ function overviewGroups(
         guardMoveForms(targets) +
         lineFillForm(targets) +
         lineStockForms(targets.lineStock ?? []) +
+        lineStockEditForms(targets.lineStockEdits ?? []) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -4366,6 +4390,105 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
         `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p>${lineStockTakeInChoices(t)}${lineStockHoldChoices(t)}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
+}
+
+/**
+ * HOLD-EDIT-1: "How <record> holds stock", one form per lines table that
+ * takes stock: for each move, whether it holds, releases or leaves held
+ * stock (today's answer chosen), the steps where Take works and, with an
+ * approval, what may run before it. Each answer as shown is posted too, so
+ * a form opened before another change only sends what the owner changed.
+ */
+export function lineStockEditForms(
+  targets: readonly LineStockEditTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const roles = ['holds', 'releases', 'leaves'] as const;
+      const moveRows = t.moves
+        .map((m) => {
+          const fixed = m.cancels
+            ? ' (it cancels the record, so it always releases)'
+            : m.ends
+              ? ' (it ends the record, so it must release)'
+              : '';
+          const choices = roles
+            .filter(
+              (r) =>
+                !(r === 'holds' && (m.toStart || m.ends || m.cancels)) &&
+                !(r !== 'releases' && m.cancels),
+            )
+            .map(
+              (r) =>
+                `<label><input type="radio" name="does:${escapeHtml(m.label)}" value="${r}"${m.does === r ? ' checked' : ''}> ${escapeHtml(LINE_STOCK_ROLE_WORDS[r])}</label>`,
+            )
+            .join('');
+          return `<fieldset><legend>${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)})${escapeHtml(fixed)}</legend><input type="hidden" name="shown:${escapeHtml(m.label)}" value="${m.does}">${choices}</fieldset>`;
+        })
+        .join('');
+      const steps = t.states
+        .map(
+          (st) =>
+            `<label><input type="checkbox" name="take_in:${escapeHtml(st.label)}" value="1"${st.take ? ' checked' : ''}> ${escapeHtml(st.approved ? `${st.label} (after approval)` : st.label)}</label>`,
+        )
+        .join('');
+      const early = t.approval
+        ? `<fieldset><legend>Allowed before the approval</legend><input type="hidden" name="before_shown" value="1">${t.states
+            .filter((st) => !st.approved)
+            .map(
+              (st) =>
+                `<label><input type="checkbox" name="take_early:${escapeHtml(st.label)}" value="1"${t.beforeApproval.take.includes(st.label) ? ' checked' : ''}> Take at ${escapeHtml(st.label)}</label>`,
+            )
+            .join('')}${t.moves
+            .filter((m) => !m.toStart && !m.ends && !m.cancels && !m.approved)
+            .map(
+              (m) =>
+                `<label><input type="checkbox" name="hold_early:${escapeHtml(m.label)}" value="1"${t.beforeApproval.hold.includes(m.label) ? ' checked' : ''}> The hold on ${escapeHtml(m.label)}</label>`,
+            )
+            .join('')}</fieldset>`
+        : '';
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** A submitted "How <record> holds stock" form, by label. */
+export function lineStockEditSubmission(
+  form: CustomizeScreenSubmission,
+): LineStockEditChoice {
+  const pick = (prefix: string) =>
+    Object.fromEntries(
+      Object.keys(form)
+        .filter(
+          (key) =>
+            key.startsWith(prefix) &&
+            ['holds', 'releases', 'leaves'].includes(String(form[key])),
+        )
+        .map((key) => [
+          key.slice(prefix.length),
+          String(form[key]) as 'holds' | 'releases' | 'leaves',
+        ]),
+    );
+  const ticked = (prefix: string) =>
+    Object.keys(form)
+      .filter(
+        (key) =>
+          key.startsWith(prefix) && ['1', 'on'].includes(String(form[key])),
+      )
+      .map((key) => key.slice(prefix.length));
+  const takeIn = ticked('take_in:');
+  return {
+    lines: String(form.lines ?? ''),
+    moves: pick('does:'),
+    shown: pick('shown:'),
+    ...(takeIn.length && { takeIn }),
+    ...(form.before_shown === '1' && {
+      beforeApproval: {
+        take: ticked('take_early:'),
+        hold: ticked('hold_early:'),
+      },
+    }),
+  };
 }
 
 /**

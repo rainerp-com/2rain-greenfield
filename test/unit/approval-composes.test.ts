@@ -112,9 +112,47 @@ const compiled = (chain: readonly unknown[]) => {
       wallClockLimitMilliseconds: 120_000,
     },
   });
+  // HOLD-EDIT-1: an apply refusal is its own answer, never 'compiled'.
   return result.status === 'rejected'
     ? JSON.stringify(result.diagnostics)
-    : 'compiled';
+    : result.status === 'compiled'
+      ? 'compiled'
+      : `refused: ${JSON.stringify(result)}`;
+};
+/** Compile a hand-built authored definition as the base, with no change. */
+const compiledFrom = (authored: Authored) => {
+  const result = compileCustomizationCandidate({
+    acknowledgement: readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      'northstar.app:package.application',
+    ),
+    base: authored,
+    chain: [],
+    parent: tip,
+    sandbox: {
+      kind: 'processIsolatedCompile',
+      heapLimitBytes: 2 * 1024 * 1024 * 1024,
+      wallClockLimitMilliseconds: 120_000,
+    },
+  });
+  return result.status === 'rejected'
+    ? JSON.stringify(result.diagnostics)
+    : result.status;
+};
+/**
+ * HOLD-EDIT-1: `change` applied after `declared` with the binding as it was
+ * declared (not derived again), as anything but apply could write it.
+ */
+const staleCandidate = (declared: readonly unknown[], change: unknown) => {
+  const a = applied(declared);
+  const take = takeOf(a);
+  const binding = take.lineStock;
+  delete (take as Row).lineStock;
+  const result = applyChain([change], a);
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+  const b = (result as { authored: Authored }).authored;
+  takeOf(b).lineStock = binding;
+  return b;
 };
 
 /** A customer return an owner builds: staff approve it, then it is received. */
@@ -137,7 +175,10 @@ const customerReturn = {
       kind: 'addLineTable',
       entity: ent('customer_return'),
       label: 'Lines',
-      fields: [{ label: 'Quantity', type: 'decimal', scale: 3 }],
+      fields: [
+        { label: 'Description', type: 'text' },
+        { label: 'Quantity', type: 'decimal', scale: 3 },
+      ],
     },
     {
       kind: 'addLink',
@@ -352,15 +393,22 @@ test('defect 1 scenario C: a later change that opens a way around the approval, 
     lineStockMember({ noun: 'parts' }, TAKE_IN),
   ];
   assert.equal(compiled(declared), 'compiled');
-  // A later move from Open into Done, with no approval.
-  assert.match(compiled([...declared, CLOSE]), /lineStock\.approval/u);
+  // A later move from Open into Done, with no approval. HOLD-EDIT-1: apply
+  // derives the binding again and refuses the change in plain words; a
+  // binding not derived again still fails compile.
+  assert.equal(
+    refusal([...declared, CLOSE]),
+    code +
+      LINE_STOCK_SENTENCES.takeBeforeApproval('Done', 'Close without parts'),
+  );
+  assert.match(compiledFrom(staleCandidate(declared, CLOSE)), /lineStock\.approval/u);
   // The approval taken off later.
   assert.match(
     compiled([...declared, { ...APPROVE, required: false }]),
     /lineStock\.approval/u,
   );
-  // The declaration check alone, on the applied candidate.
-  const a = applied([...declared, CLOSE]);
+  // The declaration check alone, on the stale candidate.
+  const a = staleCandidate(declared, CLOSE);
   assert.equal(
     lineStockDeclarationProblem(a, guardableMachineIds(a as never))?.reason,
     'lineStock.approval',
@@ -597,17 +645,23 @@ test('rule B(i): a Reopen out of a released step into a take step must hold; ref
   assert.deepEqual(holdOf(a).placeMoves, [move('parts_used'), move('restart')]);
   assert.deepEqual(holdOf(a).releaseMoves, releaseOn);
   clean(a);
-  // A later lifecycle change that opens such a way fails compile with
-  // lineStock.hold until line stock is declared again.
+  // A later lifecycle change that opens such a way: HOLD-EDIT-1, apply
+  // refuses it naming the way (the owner can say in the same change that
+  // Restart holds); a binding not derived again fails compile with
+  // lineStock.hold.
+  const heldAtPartsUsed = [
+    hostChange(),
+    lineStockMember(
+      { noun: 'parts' },
+      { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn } },
+    ),
+  ];
+  assert.equal(
+    refusal([...heldAtPartsUsed, restart]),
+    unheld('Parts used', ['Cancel', 'Restart']),
+  );
   assert.match(
-    compiled([
-      hostChange(),
-      lineStockMember(
-        { noun: 'parts' },
-        { ...TAKE_IN, hold: { on: [move('parts_used')], releaseOn } },
-      ),
-      restart,
-    ]),
+    compiledFrom(staleCandidate(heldAtPartsUsed, restart)),
     /lineStock\.hold/u,
   );
   // The declaration check alone, on a binding whose Restart hold is dropped.
