@@ -94,6 +94,8 @@ import {
   RequestRuntimeViewIntegrityError,
   assertRequestRuntimeView,
   authorizeCurrentPolicy,
+  type InvocationDecisionRead,
+  withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
@@ -2043,6 +2045,19 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
+    // BATCH-249G: the decisions before this invocation's door share one live
+    // read taken after it began; the door ends it (`decisionRead.door()`).
+    return withInvocationDecisionRead(view, (decisionRead) =>
+      this.#invoke(view, requestInput, invocation, decisionRead),
+    );
+  }
+
+  async #invoke(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    decisionRead: InvocationDecisionRead,
+  ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     let operationId = attemptedOperationId(requestInput);
     let policyDecision: 'ALLOW' | 'DENY' = 'DENY';
@@ -2366,6 +2381,7 @@ export class SemanticOperationGateway {
         definition.effect.kind !== 'createRecordEffect' &&
         this.executor?.executeWithRecordCompany
       ) {
+        decisionRead.door();
         return await this.executor.executeWithRecordCompany(
           Object.freeze({
             ...commonExecution,
@@ -2523,6 +2539,7 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
             ...commonExecution,
@@ -2542,6 +2559,7 @@ export class SemanticOperationGateway {
       if (!this.executor) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      decisionRead.door();
       return await this.executor.execute(
         Object.freeze({
           ...commonExecution,

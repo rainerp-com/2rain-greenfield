@@ -454,6 +454,11 @@ function currentReadSnapshot(pool: Pool): ReadSnapshot | undefined {
   return snapshot?.pool === pool ? snapshot : undefined;
 }
 
+/** Whether `withTrustedRequestRead` on `pool` would join a page's snapshot here. */
+export function readSnapshotAcceptsReads(pool: Pool): boolean {
+  return currentReadSnapshot(pool)?.acceptsReads === true;
+}
+
 const SNAPSHOT_POLICY_VERSION_SQL = `SELECT COALESCE(
            (SELECT policy_version::text
               FROM platform.current_policy_epochs
