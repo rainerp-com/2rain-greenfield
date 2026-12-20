@@ -20,7 +20,9 @@ company scope on those roles using the existing policy grants before serving bus
 
 Provide each process its own `STAFF_TLS_CERT_FILE` and `STAFF_TLS_KEY_FILE` for its hostname.
 Configure PostgreSQL client authentication separately for each service login. Give the ERP
-process only `STAFF_RUNTIME_DATABASE_URL` as `north_star_runtime`. When the identity host uses a
+process `STAFF_RUNTIME_DATABASE_URL` as `north_star_runtime` and `STAFF_APPROVAL_DATABASE_URL` as
+`north_star_approval_issuer` (without it, no invoice, stock, journal or booking can be confirmed),
+and no other login. When the identity host uses a
 private CA, set the ERP’s `STAFF_IDENTITY_CA_FILE` to the trusted CA certificate. Give the identity
 process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
@@ -45,6 +47,56 @@ channels. Record the reason and delivery reference. The replacement keeps the sa
 For sole-owner recovery, the installer verifies the saved contact, supplies the same contact,
 `STAFF_OWNER_PRINCIPAL`, `STAFF_RECOVERY_REASON` and a new invitation file, then runs
 `corepack pnpm --filter @north-star/api staff recover-owner`.
+
+## Confirmation pages, Tasks, restarts and more than one ERP server
+
+**Confirmation pages** (Archive, Issue, Receive stock, a payment review and the like) are bound to
+the ERP process that drew it while `STAFF_CONFIRMATION_GRANTS` is unset, which is the default and
+stays the default. Turn it on in exactly two deploys, never one:
+
+1. Deploy this version to every ERP server and the staff worker with the setting unset. Each ERP
+   server then accepts the stored pages of the next deploy; nothing is stored yet. Wait until no
+   server runs an older version.
+2. Set `STAFF_CONFIRMATION_GRANTS=issue` on every ERP server (it needs
+   `STAFF_APPROVAL_DATABASE_URL`; the ERP refuses to start without it) and redeploy.
+
+From then on a page drawn on one server is confirmed on any other and after a restart, for 60
+minutes, by the same person in the same sign-in: signing out, the 30-minute idle rule or another
+sign-in expires it (**This review has expired**; **Review again** keeps what was typed). A review
+that cannot be kept (the person's 500 open reviews, too much entered, the database not answering)
+says **Save unavailable** and keeps what was typed. Rolling back past this version refuses each
+open stored page once; the person reviews again.
+
+**Tasks.** A Task with more than one step, once confirmed, writes its plan, request keys, the
+reviewed record and lines and each step's input to the database before the step runs. If the ERP
+process dies or is replaced mid-Task, the record page shows **Unfinished task** to everyone who may
+open the record (who started it, when, which steps are done), and the person who started it
+presses **Finish** on any server: the remaining steps run with the values that were confirmed,
+each once; a step whose record changed since is refused in plain words. Finish needs the same
+person, signed in (a new sign-in of the same person is fine; a signed-out or idle session is not),
+in the browser that confirmed it (an HttpOnly `__Host-` cookie, 7 days). No new Task of that kind
+starts on that record until it is finished or dismissed. **Dismiss** (the starter, or anyone who
+may edit the record) shows what was done and what never will be, undoes nothing, writes an audit
+line and erases the typed values. A Task refused before any step committed, and a one-step Task,
+leave nothing behind. Tasks need no setting.
+
+**Retention.** The staff worker (`staff worker`, part of `staff services`) sweeps both, on the
+`north_star_workflow_worker` login: stored pages a day after they expire, Task journals that never
+started after an hour and journals whose first step provably never committed after 7 days. A
+journal with a step that committed, or whose outcome is unknown, is never swept: only Finish or
+Dismiss ends it. Give the login its own credential with `STAFF_WORKFLOW_WORKER_DATABASE_URL`;
+without it the worker derives it from the publishing URL with no password (trust authentication
+only). The ERP processes never receive it. Sweep counts and failures are written to standard
+error as `STAFF_SWEEP` and `STAFF_SWEEP_FAILED`; a failing sweep never stops an activation pass.
+
+**Backups.** Reviewed values of stored pages and the typed values of confirmed, unfinished Tasks
+are written to the database. WAL archives, base backups and replicas keep them until their own
+retention ends, also after the sweep, Finish or Dismiss erased them.
+
+**Sticky routing** is still needed for what stays in one process: a Task opened but not yet
+confirmed (after a restart the person reopens the record and starts it again), board moves,
+unsaved document-editor drafts, assistant conversations and "more" links and list cursors. A
+restart loses them regardless. With the setting unset, confirmation pages also need it.
 
 ## Approvals and activation
 

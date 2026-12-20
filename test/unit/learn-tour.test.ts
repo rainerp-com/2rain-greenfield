@@ -207,8 +207,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button" data-task-open>': 1,
     '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
     '<button name="taskStage" value="requestApproval">': 1,
-    '<button class="secondary-action" name="taskStage" value="edit">': 2,
-    '<button name="taskStage" value="confirm">': 1,
+    // TASKS-SURVIVE-1: the refused-journal review keeps Edit and Confirm;
+    // an unfinished Task's Finish on its record page.
+    '<button class="secondary-action" name="taskStage" value="edit">': 3,
+    '<button name="taskStage" value="confirm">': 2,
+    '<button name="taskStage" value="finish">': 1,
     '<button name="taskStage" value="retry">': 2,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
     '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
@@ -228,7 +231,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // Review the selected balance and amount before the separate confirmation.
     '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
-    '<button class="primary-action" type="submit">': 2,
+    // TASKS-SURVIVE-1: Review again on an expired review.
+    '<button class="primary-action" type="submit">': 3,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="decision" value="APPROVED">': 1,

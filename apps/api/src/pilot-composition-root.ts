@@ -14,6 +14,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
+import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -59,6 +60,8 @@ export async function createPilotApplication(options: {
   >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
+  /** TASKS-SURVIVE-2: `'issue'` (needs the approval login) writes rendered grants as rows. */
+  confirmationGrantRows?: 'accept' | 'issue';
   /**
    * STAFF-DRAFTS-1: draft capability only, on this listener's own runtime
    * login (`openStaffDraftingService`). The ERP listener has no release
@@ -85,7 +88,8 @@ export async function createPilotApplication(options: {
     new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
   );
   const approvalPool = options.approvalDatabaseUrl
-    ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
+    ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
+      new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 })
     : undefined;
   const scanner =
     options.scanner &&
@@ -116,6 +120,7 @@ export async function createPilotApplication(options: {
       documents,
       recordTemplates,
       recordApprovals,
+      viewer,
     } = composeServingGateways(
       pool,
       evidence,
@@ -124,6 +129,9 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.confirmationGrantRows
+          ? { confirmationGrantRows: options.confirmationGrantRows }
+          : {}),
         ...(options.queryPolicyNarrowing !== undefined
           ? { queryPolicyNarrowing: options.queryPolicyNarrowing }
           : {}),
@@ -228,6 +236,11 @@ export async function createPilotApplication(options: {
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
         ),
+        // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
+        // signed-in person too; the journal runs on the ERP's own login.
+        taskJournal: createTaskJournal(pool),
+        // The starter's name on an unfinished Task (and the viewer value).
+        viewer: viewer as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

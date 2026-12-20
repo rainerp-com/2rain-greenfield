@@ -2938,7 +2938,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
   // Staff draft saving distinguishes the first save from reuse.
   // Sending a saved field to a separate reviewer has its own receipt.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 67);
+  // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 68);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

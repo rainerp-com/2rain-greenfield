@@ -86,6 +86,7 @@ import {
   allowedStates,
   type CompositionData,
   type TaskInputReviewGateway,
+  type TaskJournalGateway,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -302,6 +303,9 @@ export function withStaffSession(
 }
 
 /** Fixture-only shell furniture, never installed by the production composition. */
+/** TASKS-SURVIVE-1: Finish on a record page presents the Task cookie's token. */
+export { withTaskCookieToken } from './surface-composition.js';
+
 export function withLocalDemoIdentity(
   response: SurfaceRuntimeResponse,
   actors:
@@ -349,6 +353,12 @@ export interface SurfaceRuntimeResponse {
     readonly contentType: 'text/csv; charset=utf-8';
     readonly fileName: string;
   };
+  /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
+  readonly cookies?: readonly {
+    readonly name: string;
+    readonly value: string;
+    readonly maxAge: number;
+  }[];
 }
 
 type FieldDraftOutcome =
@@ -598,6 +608,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordApprovals?: RecordApprovalGateway;
   /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
   readonly taskInputReview?: TaskInputReviewGateway;
+  /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
+  readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -3541,10 +3553,13 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        fill.id,
-        preview.input,
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          fill.id,
+          preview.input,
+        ),
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -3734,6 +3749,21 @@ async function submitSurfaceRuntimeIntentInContext(
     };
     const step: { render?: () => ReturnType<typeof renderStep> } = {};
     const deferred = Object.freeze({ html: '', statusCode: 0 });
+    const effects = {
+      cookies: new Map<string, { value: string; maxAge: number }>(),
+    };
+    const withCookies = (
+      response: SurfaceRuntimeResponse,
+    ): SurfaceRuntimeResponse =>
+      effects.cookies.size
+        ? {
+            ...response,
+            cookies: [...effects.cookies].map(([name, cookie]) => ({
+              name,
+              ...cookie,
+            })),
+          }
+        : response;
     const base = selection.selected.composition;
     const taskSurface = popup?.task
       ? {
@@ -3758,10 +3788,11 @@ async function submitSurfaceRuntimeIntentInContext(
         step.render = () => renderStep(html, data, statusCode, outcome);
         return deferred;
       },
+      effects,
     );
-    if (answered !== deferred || !step.render) return answered;
+    if (answered !== deferred || !step.render) return withCookies(answered);
     await loadPostedQueueCounts(view, selection, binding, requestUrl, gateways);
-    return step.render();
+    return withCookies(await step.render());
   }
   if (selection.selected.documentEditor && submission.draftSession) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -4228,13 +4259,25 @@ async function submitSurfaceRuntimeIntentInContext(
       return showMoveReview(undefined, moveArguments);
     }
     try {
+      // TASKS-SURVIVE-2: a stored (`g2.`) grant is read before its input.
+      await gateways.operationMediation.resolveConfirmationGrant(
+        view,
+        submission.confirmationGrant,
+      );
       input = gateways.operationMediation.reviewedInput(
         view,
         operation.operationId,
         submission.recordId ?? '',
         submission.confirmationGrant,
       );
-    } catch {
+    } catch (error) {
+      if (reviewExpired(error))
+        return renderReviewExpired(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+        );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
   } else {
@@ -4278,10 +4321,13 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueOrdinaryGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        operation.operationId,
-        input,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operation.operationId,
+          input,
+        ),
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -4291,7 +4337,16 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
       );
     } catch {
-      return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+      // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
+      // stored grant's cap, size or the database): said as such, with what
+      // was typed kept for Review again -- never "confirmation required".
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        'unsaved',
+      );
     }
   }
 
@@ -4430,6 +4485,19 @@ async function submitSurfaceRuntimeIntentInContext(
         statusCode: 422,
         html: `<main role="alert" data-plain-refusal><h1>${ledgerRefusalSentence(error) ? 'Not posted' : `${escapeHtml(operation.label)}: not done`}</h1><p>${escapeHtml(plainSentence)}</p></main>`,
       };
+    // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
+    // restart, says so and offers a fresh review with what was typed.
+    if (
+      reviewExpired(error) &&
+      typeof submission.confirmationGrant === 'string' &&
+      !boardOperation
+    )
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+      );
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -6755,6 +6823,7 @@ async function submitPayment(
     if (confirm) {
       // The signed line ID is also the retry key. Let the gateway recover an
       // accepted result even when that application has settled the payment.
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       gateways.operationMediation.assertConfirmationGrant(
         view,
         route.definition,
@@ -6804,11 +6873,15 @@ async function submitPayment(
       !paymentAmountFits(amount, available, selected.balance, source.scale)
     )
       return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -6944,6 +7017,7 @@ async function submitUnapply(
       'applied',
     );
     if (confirm) {
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       const releaseKey = gateways.operationMediation.assertConfirmationGrant(
         view,
         unapply.definition,
@@ -6988,11 +7062,15 @@ async function submitUnapply(
     if (!rows) return denied();
     const line = rows.find((row) => row.recordId === applicationId);
     if (!line) return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -7218,6 +7296,47 @@ function renderConfirmationTransition(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
+  });
+}
+
+/**
+ * TASKS-SURVIVE-1 S0: the grant on the page is not one this server can read
+ * (its envelope or signature): it was drawn by a server that has restarted
+ * since, or by another server. Nothing was written. A grant this server
+ * issued whose claims no longer match keeps the stale-confirmation answer.
+ */
+function reviewExpired(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === 'SemanticOperationConfirmationGrantError'
+  );
+}
+
+/** The expired-review answer: a Review again form carrying every typed value. */
+function renderReviewExpired(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  /** `unsaved`: the review was never kept (review 2 item 6). */
+  reason: 'expired' | 'unsaved' = 'expired',
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = `${requestLocation.pathname}${requestLocation.search}`;
+  const preserved = Object.entries(submission)
+    .filter(([key]) => key !== 'confirmationGrant' && key !== 'confirmed')
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const ref =
+    reason === 'unsaved'
+      ? ({ code: 'OPERATION_UNAVAILABLE' } as const)
+      : ({ code: 'OPERATION_REVIEW_EXPIRED' } as const);
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${reason}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><div role="alert" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}</div><form method="post" action="${escapeHtml(action)}">${preserved}<button class="primary-action" type="submit">Review again</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: reason === 'unsaved' ? 503 : 409,
   });
 }
 
@@ -9273,14 +9392,17 @@ async function bookingSetTask(
               groupId: s.groupId,
               members,
             });
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        d.op.operationId,
-        {
-          recordId,
-          expectedRevision: owner.revision,
-          arguments: args as RuntimeViewContract.ImmutableJsonValue,
-        },
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          d.op.operationId,
+          {
+            recordId,
+            expectedRevision: owner.revision,
+            arguments: args as RuntimeViewContract.ImmutableJsonValue,
+          },
+        ),
       );
       const agreed =
         'calendar' in args

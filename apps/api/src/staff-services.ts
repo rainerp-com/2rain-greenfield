@@ -29,6 +29,8 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
     'STAFF_WORKER_RUNTIME_DATABASE_URL',
     'STAFF_MATERIALIZER_DATABASE_URL',
     'STAFF_MODULE_RUNTIME_DATABASE_URL',
+    // TASKS-SURVIVE-3: the retention sweeps' login (north_star_workflow_worker).
+    'STAFF_WORKFLOW_WORKER_DATABASE_URL',
   ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
