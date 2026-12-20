@@ -665,10 +665,30 @@ test(
             [recordId],
           )
         ).rows[0]!.state;
+      const slipOf = (
+        await f.pool.query<{ relation: string; name: string }>(
+          `SELECT (SELECT r #>> '{relationColumn,physicalName}' FROM jsonb_array_elements(storage->'relations') r
+                    WHERE r->>'relationId'=$3) AS relation,
+                  (SELECT c->>'physicalName' FROM jsonb_array_elements(ent->'columns') c
+                    WHERE c->>'canonicalFieldId'=$4) AS name
+             FROM platform.document_storage($1,$2) storage, jsonb_array_elements(storage->'entities') ent
+            WHERE ent->>'entityId'=$5`,
+          [
+            tenantId,
+            environmentId,
+            rel('repair_order_lines_stock_slip_repair_order'),
+            field('repair_order_lines_stock_slip_name'),
+            ent('repair_order_lines_stock_slip'),
+          ],
+        )
+      ).rows[0]!;
+      // This record's slips only.
       const slip = async () =>
         (
-          await f.pool.query<{ id: string; state: string }>(
-            `SELECT record_id::text AS id, "${slipTable.state}" AS state FROM north_star_module."${slipTable.tab}"`,
+          await f.pool.query<{ id: string; name: string; state: string }>(
+            `SELECT record_id::text AS id, "${slipOf.name}" AS name, "${slipTable.state}" AS state
+               FROM north_star_module."${slipTable.tab}" WHERE "${slipOf.relation}"=$1 ORDER BY 2`,
+            [recordId],
           )
         ).rows;
       const readied = await slip();
@@ -775,10 +795,7 @@ test(
         }),
       );
       assert.ok(access.events.some((e) => e.event === 'refuse'));
-      const slipName = String(
-        (await f.world.read('custom_repair_order_lines_stock_slip', waiting.id))
-          .values[field('repair_order_lines_stock_slip_name')],
-      );
+      const slipName = waiting.name;
       assert.deepEqual(access.notices, [
         customerDecisionHeldBySlip(
           'Approve repair',
