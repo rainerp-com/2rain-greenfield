@@ -468,7 +468,46 @@ export function ownerClicks(page: Page, origin: string) {
         main.getByRole('combobox', { name: label, exact: true }),
         'search box "' + label + '"',
       );
+      // The editor answers each search of the box and drops (aborts) a
+      // search a newer one replaces. A person clicks into the box, sees the
+      // first list, types, and waits for the list to answer what was typed
+      // before picking; so does this, so no search is ever cut short (an
+      // aborted request fails the journey, ruling 8b).
+      const answered = () =>
+        box.evaluate((element) => {
+          const field = element.closest('[data-reference-field]');
+          return {
+            seq: Number(
+              field
+                ?.querySelector('[data-reference-lookup]')
+                ?.getAttribute('data-reference-seq') ?? 0,
+            ),
+            busy: field?.getAttribute('aria-busy') === 'true',
+          };
+        });
+      const idle = async (after: number) => {
+        let steady = -1;
+        await until(
+          async () => {
+            const now = await answered();
+            const quiet =
+              now.seq > after &&
+              !now.busy &&
+              inflight.size === 0 &&
+              loads >= pending();
+            const done = quiet && steady === scripted;
+            steady = quiet ? scripted : -1;
+            if (!done) await page.waitForTimeout(150);
+            return done;
+          },
+          'the search box "' + label + '" did not answer',
+        );
+      };
+      await box.click();
+      await idle(-1);
+      const shown = (await answered()).seq;
       await box.fill(search);
+      await idle(shown);
       // Only the open result list of this box is visible.
       const offered = page.getByRole('option', { name: option, exact: true });
       await offered.waitFor({ state: 'visible', timeout: 10_000 });
