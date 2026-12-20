@@ -1,7 +1,7 @@
 # CALCULATIONS-JOINT-1 — one branch for SANDBOXED-LOGIC-2 and UNIVERSAL-CALCULATIONS-2, with their joint defects fixed
 
 Status: BUILT (gates green; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/CALCULATIONS-JOINT-1`: UNIVERSAL-CALCULATIONS-2 `7924fe0dd` (UC) merged with SANDBOXED-LOGIC-2 `089fc852c` (SL) at `943a70fee`, then `origin/claude/fix-245` `b8c587ad3` at `31d59c529` (it brings COVERAGE-RECURSION-1, which closed round 1's STOP). No migration, no permission or grant change. Shards 140-147, reader rungs 134-135. MRI below is `module-runtime-interpreter.ts`.
 
 Invariant: after any committed write on any route, no stored derived value is stale or wrong, and a posted record's frozen amounts do not change.

@@ -1,7 +1,7 @@
 # SECRET-SCAN-PARTS-1 — The growing half of the secret scan runs as four parts, each commit in one
 
 Status: BUILT (lane gates below; full CI rides the orchestrator's batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/SECRET-SCAN-PARTS-1` from `d772dd70d`. No §4 Critical path; `.github/` changed, so a read is owed before queueing. No migration, no stop taken.
 
 ## Claims

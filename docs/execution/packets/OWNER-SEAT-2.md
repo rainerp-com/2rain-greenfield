@@ -1,7 +1,7 @@
 # OWNER-SEAT-2 — The owner names a second full approver, who approves a platform upgrade without an operator
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 GitHub Actions unavailable (billing lock): sandbox PostgreSQL 16 is the only evidence. Branch `packet/OWNER-SEAT-2` from `claude/batch-245` at `ff09e226c`. Migration `0200_staff_second_approver` (provisional number). Tier: Critical (identity, release approval). No new permission or grant; stops taken: none.
 
 ## Start (what exists, what is missing, the slice)
