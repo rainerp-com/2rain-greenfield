@@ -84,7 +84,7 @@
     {
       "name": "publish-speed-3-left-live-refused",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "claim": "Probe rows an earlier, failed attempt left live are found and refused by name (VERIFICATION_PROBE_RECORDS_LEFT_LIVE), never admitted by a second approval (review H1).",
+      "claim": "Probe rows an earlier, failed attempt left live are found and refused by name (VERIFICATION_PROBE_RECORDS_LEFT_LIVE) before any scenario runs, never admitted by a second approval (review H1). On the proof's application the leftovers also make a scenario fail without the check; the control kills the by-name refusal.",
       "original": "    await this.#refuseLiveProbeRecords(context, command);\n",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
         {
           "file": "test/postgres/verification-cleanup-order.test.ts",
           "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
-          "expected": "a second approval admitted a release whose cleanup failed"
+          "expected": "a second approval was not refused by name for the probe rows left live"
         }
       ]
     },

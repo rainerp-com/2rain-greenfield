@@ -341,10 +341,12 @@ test(
             /"status":"approved"/u,
             'a second approval admitted a release whose cleanup failed, with its probe rows live',
           );
+          // Refused by name, before any scenario runs. (Without that check
+          // the leftover rows here also make a scenario fail, by chance.)
           assert.match(
             retried,
-            /VERIFICATION_PROBE_RECORDS_LEFT_LIVE|left probe records live/u,
-            retried,
+            /left probe records live/u,
+            `a second approval was not refused by name for the probe rows left live: ${retried.slice(0, 300)}`,
           );
           // No evidence was written for it.
           const evidence = await database.pool.query<{ n: number }>(
