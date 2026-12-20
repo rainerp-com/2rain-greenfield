@@ -20,13 +20,21 @@ import {
   lineStockEditSubmission,
 } from '../../apps/web/src/customize-screen.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
-import { lineStockDeclarationProblem } from '../../packages/canonical-model/src/line-stock.js';
+import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  LINE_STOCK_IN_FLIGHT,
+  lineStockDeclarationProblem,
+} from '../../packages/canonical-model/src/line-stock.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
 import { LINE_STOCK_SENTENCES } from '../../packages/customization/src/apply/line-stock.js';
-import { HOLD_EDIT_SENTENCES } from '../../packages/customization/src/apply/line-stock-edit.js';
+import {
+  HOLD_EDIT_SENTENCES,
+  redeclareLineStock,
+} from '../../packages/customization/src/apply/line-stock-edit.js';
 import {
   MOVE_KIND_SENTENCES,
+  derivedHold,
   rederiveHoldsForMeanings,
 } from '../../packages/customization/src/apply/move-meaning.js';
 import {
@@ -190,7 +198,17 @@ test('an edit derives the binding a fresh declaration with the same answers deri
       },
     }),
   ]);
-  assert.deepEqual(hostOf(b), hostOf(fresh));
+  // Review H2: the edit also remembers where records may stand that a new
+  // record never reaches: one reopened under the old rule stands at Open
+  // still holding. Everything else is what a fresh declaration derives.
+  const { inFlight, ...held } = holdOf(b);
+  assert.deepEqual({ ...hostOf(b), hold: held }, hostOf(fresh));
+  assert.deepEqual(inFlight, {
+    held: [state('done'), state('open'), PARTS_USED],
+    unheld: [state('cancelled'), state('invoiced'), state('open')],
+    declined: [],
+  });
+  assert.equal(Object.hasOwn(holdOf(fresh), 'inFlight'), false);
   clean(b);
   assert.equal(
     compiled([
@@ -207,20 +225,35 @@ test('a hold is never dropped by default: a move not named keeps what it does', 
   const b = applied([edit([{ action: 'Done', does: 'releases' }])], a);
   assert.deepEqual(holdOf(b).placeMoves, [move('parts_used')]);
   assert.deepEqual(holdOf(b).releaseMoves, [...ENDS, move('done')]);
-  // Dropping it is a choice the owner names, and the card says so.
-  const c = applied([edit([{ action: 'Parts used', does: 'leaves' }])], a);
-  assert.equal(Object.hasOwn(hostOf(c), 'hold'), false);
-  clean(c);
-  assert.ok(
-    card(a, c).includes(
-      'Parts used: holds stock → leaves held stock as it is.',
-    ),
+  // Review H1 (owner ruling 2): leaving the hold with no hold move is
+  // refused by name, in apply, in compile and on the form: records may hold
+  // stock under it, and no move would release it again (HOLD-REMOVE, a
+  // later packet, keeps releasing old holds).
+  const dropAll = edit([{ action: 'Parts used', does: 'leaves' }]);
+  assert.equal(
+    refusal([dropAll], a),
+    HOLD_EDIT_SENTENCES.holdRemoved('Repair order'),
   );
+  assert.match(
+    compiled([hostChange(), stock(), dropAll]),
+    /no move would ever release it again/u,
+  );
+  const [target] = lineStockEditTargets(a);
+  assert.throws(
+    () =>
+      draftLineStockEdit([target!], {
+        lines: LINES,
+        moves: { 'Parts used': 'leaves' },
+      }),
+    { message: HOLD_EDIT_SENTENCES.holdRemoved('Repair order') },
+  );
+  assert.equal(Object.hasOwn(hostOf(a), 'hold'), true);
 });
 
-test('with Take at every step no rule refuses a dropped hold, and an edit naming other moves still keeps it', () => {
-  // Take at every step (no take steps): no rule refuses a dropped hold, so
-  // only the move-by-move edit keeps it.
+test('with Take at every step no rule B refuses a dropped hold, and an edit naming other moves still keeps it', () => {
+  // Take at every step (no take steps): rule B refuses no dropped hold;
+  // the move-by-move edit keeps it, and leaving it with no hold move is
+  // refused by its own rule (review H1).
   const everywhere = applied([
     hostChange(),
     lineStockMember(
@@ -233,6 +266,10 @@ test('with Take at every step no rule refuses a dropped hold, and an edit naming
     everywhere,
   );
   assert.deepEqual(hostOf(kept).hold, hostOf(everywhere).hold);
+  assert.equal(
+    refusal([edit([{ action: 'Parts used', does: 'leaves' }])], everywhere),
+    HOLD_EDIT_SENTENCES.holdRemoved('Repair order'),
+  );
 });
 
 test('a move and its answer travel in one change; without the answer the change is refused in plain words', () => {
@@ -379,11 +416,45 @@ test('every attribute the edit does not derive is kept, and dropping one is refu
     'cancels';
   assert.equal(rederiveHoldsForMeanings(c, ORDER), null);
   assert.equal(holdOf(c).futureFact, 'kept');
-  // Dropping the hold would drop futureFact with it: refused, by name.
+  // Dropping the hold is refused first by its own rule (review H1) ...
   assert.equal(
     refusal([edit([{ action: 'Parts used', does: 'leaves' }])], a),
-    HOLD_EDIT_SENTENCES.lost('Repair order', 'hold.futureFact'),
+    HOLD_EDIT_SENTENCES.holdRemoved('Repair order'),
   );
+  // ... and the path that still drops a derived group, the approval names
+  // when the lifecycle no longer has an approval, refuses losing an
+  // attribute it carries, by name (a stale binding written by hand: no
+  // change takes an approval off today).
+  const d = applied([
+    hostChange(),
+    { kind: 'requireApproval', entity: ORDER, action: 'Parts used' },
+    stock(),
+  ]);
+  (hostOf(d).beforeApproval as Row).futureNote = 'kept';
+  for (const t of rows(d, 'stateMachines').find(
+    (m) => (m.entity as Row).targetId === ORDER,
+  )!.transitions as Row[])
+    delete t.approval;
+  const lostResult = redeclareLineStock(
+    d,
+    structuredClone(d),
+    ORDER,
+    undefined,
+  );
+  assert.deepEqual(
+    lostResult && {
+      status: lostResult.status,
+      message: (lostResult as { message?: string }).message,
+    },
+    {
+      status: 'refused',
+      message: HOLD_EDIT_SENTENCES.lost(
+        'Repair order',
+        'beforeApproval.futureNote',
+      ),
+    },
+  );
+  assert.equal((hostOf(d).beforeApproval as Row).futureNote, 'kept');
 });
 
 test('with an approval, a new hold before it must be named, in the same change', () => {
@@ -549,5 +620,408 @@ test('Customize and the AI drafter: the form drafts the same extendLifecycle mem
         shown: { ...shown, Reopen: 'releases' },
       }),
     /Change what a move does to held stock/u,
+  );
+});
+
+// ---- review fixes (HOLD-EDIT-1 review, owner rulings 2 to 7)
+
+/** Open -> Submit -> Requested -> Start -> Parts used; Parts used and Start hold. */
+const REQUESTED = extend(
+  [{ label: 'Requested', role: 'inProgress' }],
+  [
+    { label: 'Submit', from: 'Open', to: 'Requested' },
+    { label: 'Start', from: 'Requested', to: 'Parts used' },
+  ],
+);
+const requestedDeclared = () => [
+  hostChange(),
+  REQUESTED,
+  stock({
+    hold: { on: [move('parts_used'), move('start')], releaseOn: ENDS },
+  }),
+];
+
+test('review H2: "Submit holds, Start leaves" sent as two members of one draft is refused as the single change is, and compile agrees', () => {
+  const declared = requestedDeclared();
+  const a = applied(declared);
+  const submitHolds = edit([{ action: 'Submit', does: 'holds' }]);
+  const startLeaves = edit([{ action: 'Start', does: 'leaves' }]);
+  const sentence = HOLD_EDIT_SENTENCES.inFlight(
+    'Repair order',
+    'Requested',
+    'Parts used',
+    ['Start'],
+  );
+  // One draft, two members: no record moved between them.
+  assert.equal(refusal([submitHolds, startLeaves], a), sentence);
+  assert.match(
+    compiled([...declared, submitHolds, startLeaves]),
+    /already at Requested may hold nothing there/u,
+  );
+  // The first member alone is accepted, and the binding remembers that a
+  // record may stand at Requested holding nothing.
+  const b = applied([submitHolds], a);
+  assert.deepEqual(holdOf(b).inFlight, {
+    held: [state('done'), state('open'), PARTS_USED, state('requested')],
+    unheld: [
+      state('cancelled'),
+      state('invoiced'),
+      state('open'),
+      state('requested'),
+    ],
+    declined: [],
+  });
+  clean(b);
+  assert.equal(compiled([...declared, submitHolds]), 'compiled');
+});
+
+test('review H2: the same two changes published one after the other are refused at the second, by apply and by compile', () => {
+  const a = applied(requestedDeclared());
+  const b = applied([edit([{ action: 'Submit', does: 'holds' }])], a);
+  // The second publish starts from the first's binding, which remembers.
+  assert.equal(
+    refusal([edit([{ action: 'Start', does: 'leaves' }])], b),
+    HOLD_EDIT_SENTENCES.inFlight('Repair order', 'Requested', 'Parts used', [
+      'Start',
+    ]),
+  );
+  // A binding written by hand with Start no longer holding, its facts
+  // derived again but its memory kept, fails compile and load.
+  const c = structuredClone(b);
+  const machine = rows(c, 'stateMachines').find(
+    (m) => (m.entity as Row).targetId === ORDER,
+  )!;
+  const host = hostOf(c);
+  host.hold = {
+    ...derivedHold(
+      machine,
+      rows(c, 'operations'),
+      [move('parts_used'), move('submit')],
+      (holdOf(b).releaseMoves as string[]).slice(),
+      [PARTS_USED],
+    ),
+    inFlight: holdOf(b).inFlight,
+  };
+  const problem = lineStockDeclarationProblem(
+    c,
+    guardableMachineIds(c as never),
+  );
+  assert.equal(problem?.reason, LINE_STOCK_IN_FLIGHT);
+  // Without the memory the same hand-written binding compiles: the memory
+  // is what carries the record at Requested across the publish.
+  delete (host.hold as Row).inFlight;
+  clean(c);
+});
+
+test('review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold', () => {
+  const declared = [
+    hostChange(),
+    REQUESTED,
+    { kind: 'requireApproval', entity: ORDER, action: 'Start' },
+    { kind: 'requireApproval', entity: ORDER, action: 'Parts used' },
+    stock({
+      hold: { on: [move('parts_used'), move('submit')], releaseOn: ENDS },
+      beforeApproval: { hold: [move('submit')] },
+    }),
+  ];
+  const a = applied(declared);
+  // A record whose Start request was declined at Requested holds nothing.
+  assert.ok((holdOf(a).waitingStates as string[]).includes(state('requested')));
+  // Rush reaches a new take step, Rushed, without an approval (a step of
+  // its own: an edge with an approved move must be approved too).
+  const rush = (moves: readonly Row[] = []) =>
+    extend(
+      [{ label: 'Rushed', role: 'inProgress' }],
+      [
+        { label: 'Rush', from: 'Requested', to: 'Rushed' },
+        { label: 'Finish', from: 'Rushed', to: 'Done' },
+      ],
+      {
+        stock: {
+          lines: LINES,
+          ...(moves.length && { moves }),
+          takeIn: ['Parts used', 'Rushed'],
+          beforeApproval: {
+            take: ['Rushed'],
+            hold: moves.length ? ['Submit', 'Rush'] : ['Submit'],
+          },
+        },
+      },
+    );
+  // A new record reaches Requested holding, so for it Rush is sound; the
+  // declined record would take at Rushed with nothing held.
+  assert.equal(
+    refusal([rush()], a),
+    HOLD_EDIT_SENTENCES.inFlight('Repair order', 'Requested', 'Rushed', [
+      'Rush',
+    ]),
+  );
+  // Rush holding is accepted, and the binding remembers the declined step.
+  const held = rush([{ action: 'Rush', does: 'holds' }]);
+  const b = applied([held], a);
+  assert.ok(
+    ((holdOf(b).inFlight as Row).declined as string[]).includes(
+      state('requested'),
+    ),
+  );
+  clean(b);
+  assert.equal(compiled([...declared, held]), 'compiled');
+});
+
+test('review M2 (owner ruling 4): the first hold on a record type with records open is allowed, and the card says records already past it take without a hold', () => {
+  const declared = [hostChange(), stock({ hold: undefined })];
+  const a = applied(declared);
+  assert.equal(Object.hasOwn(hostOf(a), 'hold'), false);
+  const first = edit([
+    { action: 'Parts used', does: 'holds' },
+    { action: 'Cancel', does: 'releases' },
+    { action: 'Invoice', does: 'releases' },
+  ]);
+  const b = applied([first], a);
+  assert.deepEqual(holdOf(b).placeMoves, [move('parts_used')]);
+  assert.equal(Object.hasOwn(holdOf(b), 'inFlight'), false);
+  clean(b);
+  assert.equal(compiled([...declared, first]), 'compiled');
+  const sentence = HOLD_EDIT_SENTENCES.firstHold('Repair order', [
+    'Parts used',
+  ]);
+  assert.ok(card(a, b).includes(sentence), card(a, b));
+  const [target] = lineStockEditTargets(a);
+  const member = draftLineStockEdit([target!], {
+    lines: LINES,
+    moves: { 'Parts used': 'holds', Cancel: 'releases', Invoice: 'releases' },
+  });
+  assert.ok(lineStockEditSentences(target!, member.stock).includes(sentence));
+});
+
+test('review L1 (owner ruling 7): a first hold that leaves a way to Take with nothing held for a new record is refused by rule B(i) alone', () => {
+  // No hold before, so there is no in-flight check: rule B(i) is the only
+  // guard. Start holds, but the Parts used move from Open reaches the take
+  // step without passing it.
+  const a = applied([hostChange(), REQUESTED, stock({ hold: undefined })]);
+  const result = applyChain(
+    [
+      edit([
+        { action: 'Start', does: 'holds' },
+        { action: 'Cancel', does: 'releases' },
+        { action: 'Invoice', does: 'releases' },
+      ]),
+    ],
+    a,
+  );
+  assert.equal(
+    result.status === 'refused' ? result.message : result.status,
+    LINE_STOCK_SENTENCES.holdUnheldTake('Parts used', ['Parts used']),
+  );
+});
+
+test('review M4 (HOLD-WRITERS-1, owner ruling 6): an edit that makes a customer-decided move hold or release stock is refused with the sentence compile gives', () => {
+  const a = applied([
+    hostChange(),
+    PAUSE,
+    lineStockMember(
+      { noun: 'parts' },
+      { hold: { on: [move('parts_used')], releaseOn: ENDS } },
+    ),
+  ]);
+  // A customer decides Pause (approve) and Resume (decline).
+  a.customerLinks = [
+    {
+      entityId: ORDER,
+      purpose: {
+        kind: 'decide',
+        approveOperationId: move('pause'),
+        declineOperationId: move('resume'),
+      },
+    },
+  ];
+  assert.equal(
+    refusal([edit([{ action: 'Resume', does: 'holds' }])], a),
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+  assert.equal(
+    refusal([edit([{ action: 'Pause', does: 'releases' }])], a),
+    CUSTOMER_DECISION_STOCK_REFUSAL,
+  );
+  // A move no decision makes is changed as before.
+  applied([edit([{ action: 'Done', does: 'releases' }])], a);
+});
+
+test('review L4: a cancelling move named as leaving held stock is refused in plain words', () => {
+  const a = applied([hostChange(), PAUSE, stock()]);
+  const b = applied(
+    [
+      extend([], [], {
+        meanings: [{ action: 'Cancel', cancels: true }],
+      }),
+    ],
+    a,
+  );
+  assert.equal(
+    refusal([edit([{ action: 'Cancel', does: 'leaves' }])], b),
+    HOLD_EDIT_SENTENCES.cancelsReleases('Cancel'),
+  );
+});
+
+test('review M1 (owner ruling 5): a stale form never reverts another change: what was shown is posted, an untouched answer is not sent, a changed one is refused', () => {
+  const declared = [hostChange(), stock()];
+  const a = applied(declared);
+  const [opened] = lineStockEditTargets(a);
+  // Someone else adds Done as a take step after the form was opened.
+  const b = applied(
+    [
+      extend([], [], {
+        stock: { lines: LINES, takeIn: ['Parts used', 'Done'] },
+      }),
+    ],
+    a,
+  );
+  const [now] = lineStockEditTargets(b);
+  const html = lineStockEditForms([opened!]);
+  assert.match(html, /name="take_shown" value="1"/u);
+  assert.match(html, /name="shown_take:Parts used" value="1"/u);
+  const shown = Object.fromEntries(opened!.moves.map((m) => [m.label, m.does]));
+  const form = (more: Record<string, string>) =>
+    lineStockEditSubmission({
+      kind: 'editLineStock',
+      lines: LINES,
+      take_shown: '1',
+      'shown_take:Parts used': '1',
+      ...Object.fromEntries(
+        opened!.moves.map((m) => [`does:${m.label}`, m.does]),
+      ),
+      ...Object.fromEntries(
+        opened!.moves.map((m) => [`shown:${m.label}`, m.does]),
+      ),
+      ...more,
+    });
+  // Ana changes only Reopen: the take steps she did not touch are not sent.
+  const member = draftLineStockEdit(
+    [now!],
+    form({ 'take_in:Parts used': '1', 'does:Reopen': 'releases' }),
+  );
+  assert.deepEqual(member, edit([{ action: 'Reopen', does: 'releases' }]));
+  // Ana changes the take steps too: refused, someone changed them.
+  assert.throws(
+    () =>
+      draftLineStockEdit(
+        [now!],
+        form({ 'take_in:Parts used': '1', 'take_in:Invoiced': '1' }),
+      ),
+    /someone changed this since you opened it: the steps where Take works/iu,
+  );
+  // A move someone else changed since is refused too, not overwritten.
+  const c = applied([edit([{ action: 'Reopen', does: 'releases' }])], a);
+  const [moved] = lineStockEditTargets(c);
+  assert.throws(
+    () =>
+      draftLineStockEdit(
+        [moved!],
+        form({ 'take_in:Parts used': '1', 'does:Reopen': 'holds' }),
+      ),
+    /someone changed this since you opened it: what Reopen does/iu,
+  );
+  void shown;
+  // Review L7: unticking every step is refused, not dropped.
+  assert.throws(() => draftLineStockEdit([opened!], form({})), {
+    message: HOLD_EDIT_SENTENCES.takeEverywhere,
+  });
+});
+
+test('review M1: approval names post what was shown; a stale set is refused, an untouched one is not sent', () => {
+  const declared = [
+    hostChange(),
+    { kind: 'requireApproval', entity: ORDER, action: 'Parts used' },
+    stock(),
+  ];
+  const a = applied(declared);
+  const [opened] = lineStockEditTargets(a);
+  const choice = {
+    lines: LINES,
+    moves: { Reopen: 'releases' as const },
+    beforeApproval: { take: [], hold: [] },
+    shownBeforeApproval: { take: [], hold: ['Quote'] },
+  };
+  assert.throws(
+    () =>
+      draftLineStockEdit([opened!], {
+        ...choice,
+        beforeApproval: { take: ['Open'], hold: [] },
+      }),
+    /someone changed this since you opened it: what is allowed before the approval/iu,
+  );
+  const member = draftLineStockEdit([opened!], {
+    ...choice,
+    beforeApproval: { take: [], hold: ['Quote'] },
+  });
+  assert.equal(Object.hasOwn(member.stock, 'beforeApproval'), false);
+});
+
+test('review L2, L3, L6: the card speaks of moves only with a hold, says "every step", and keeps steps and moves apart', () => {
+  // L2: a new action on a type that holds nothing says nothing about holds.
+  const plain = applied([
+    hostChange(),
+    lineStockMember(
+      { noun: 'parts' },
+      { take: { when: 'button', inStates: [PARTS_USED] } },
+    ),
+  ]);
+  const paused = applied([PAUSE], plain);
+  assert.equal(card(plain, paused).includes('leaves held stock'), false);
+  // L3: Take everywhere before reads "every step".
+  const everywhere = applied([
+    hostChange(),
+    lineStockMember(
+      { noun: 'parts' },
+      { hold: { on: [move('parts_used')], releaseOn: ENDS } },
+    ),
+  ]);
+  const limited = applied(
+    [extend([], [], { stock: { lines: LINES, takeIn: ['Parts used'] } })],
+    everywhere,
+  );
+  assert.ok(
+    card(everywhere, limited).includes(
+      'Take works at: every step → Parts used.',
+    ),
+    card(everywhere, limited),
+  );
+  // L6: the step Parts used and the move Parts used share a label; moving
+  // the early answer from one to the other is said, both halves.
+  const declared = [
+    hostChange(),
+    { kind: 'requireApproval', entity: ORDER, action: 'Parts used' },
+    extend([], [{ label: 'Fast', from: 'Open', to: 'Parts used' }]),
+    stock({
+      hold: { on: [move('parts_used'), move('fast')], releaseOn: ENDS },
+      beforeApproval: { take: [PARTS_USED], hold: [move('fast')] },
+    }),
+  ];
+  const a = applied(declared);
+  const text = card(
+    a,
+    applied(
+      [
+        extend([], [], {
+          stock: {
+            lines: LINES,
+            beforeApproval: { take: ['Parts used'], hold: ['Fast'] },
+          },
+        }),
+      ],
+      a,
+    ),
+  );
+  void text;
+  const [target] = lineStockEditTargets(a);
+  assert.deepEqual(
+    lineStockEditSentences(target!, {
+      lines: LINES,
+      beforeApproval: { take: [], hold: ['Fast', 'Parts used'] },
+    }).slice(1, 3),
+    [
+      'Take before the approval at: Parts used → no step.',
+      'Holds before the approval on: Fast → Fast, Parts used.',
+    ],
   );
 });

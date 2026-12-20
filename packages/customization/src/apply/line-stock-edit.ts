@@ -27,11 +27,17 @@
  * an edit that would remove one is refused by name (`lostStockAttribute`).
  */
 import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  LINE_STOCK_DECLINED_PREFIX,
+  customerDecisionStaffOnly,
   lineStockApprovalGate,
   lineStockCancellingMoves,
   lineStockEndingMoves,
+  lineStockInFlightOf,
   lineStockLeaveMoves,
   lineStockReachableSteps,
+  lineStockRuleCOf,
+  lineStockStepsOf,
   lineStockUnheldTakePath,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
@@ -76,6 +82,27 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     `Say what ${action} does to held stock only once in one change.`,
   releaseWithoutHold:
     'A move can release held stock only when another move holds it. Choose a move that holds stock too.',
+  /**
+   * Review H1 (owner ruling 2): with no hold move left, no move of a record
+   * that holds stock today would ever release it.
+   */
+  holdRemoved: (record: string) =>
+    `A ${record} may hold stock now, and with no move that holds stock no move would ever release it again. Removing the hold from a record type is not available yet: keep at least one move that holds stock.`,
+  /** Review L4: a cancelling move always releases. */
+  cancelsReleases: (action: string) =>
+    `${action} cancels the record, so it always releases held stock; it cannot leave held stock as it is.`,
+  /**
+   * Review M2 (owner ruling 4): the first hold on a record type with
+   * records already open.
+   */
+  firstHold: (record: string, moves: readonly string[]) =>
+    `${record} records already past ${moves.join(', ')} hold nothing: they take stock without a hold until they pass ${moves.length === 1 ? 'it' : 'one of them'} again.`,
+  /** Review M1 (owner ruling 5): a form opened before another change. */
+  stale: (what: string) =>
+    `Someone changed this since you opened it: ${what}. Open the form again to see the change, then choose.`,
+  /** Review L7: follow-up (ii), Take everywhere again, is not built. */
+  takeEverywhere:
+    'Keep at least one step ticked where Take works; making Take work at every step again is not available yet.',
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
   /**
@@ -89,7 +116,7 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     step: string,
     way: readonly string[],
   ) =>
-    `A ${record} already at ${start} may hold nothing there under the rule in force today, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is.`,
+    `A ${record} already at ${start} may hold nothing there under the rule in force today or an earlier one, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is.`,
   /** The card: what publishing does to records in flight. */
   inFlightCard:
     'Nothing is held or released when this change is published: a record keeps what it holds until its next move, and that move follows the new rule. A request waiting for an approval follows the rule in force when it is decided: an approval asked for or given before the publish no longer lets its move run, so the move is approved again and then follows the new rule.',
@@ -121,6 +148,7 @@ const DERIVED_HOLD = [
   'waitingStates',
   'approvedMoves',
   'declineMoves',
+  'inFlight',
 ] as const;
 const DERIVED_TAKE_IN = ['field', 'states', 'leaveMoves'] as const;
 const DERIVED_BEFORE = ['takeStates', 'holdMoves'] as const;
@@ -242,11 +270,30 @@ export function redeclareLineStock(
       .map((st) => ({ id: String(st.stateId), label: String(st.label) }))
       .find((st) => slug(st.label) === slug(step))?.id;
   const cancelling = lineStockCancellingMoves(machine, operations);
+  // A move's label in a way: a declined request reads "<move> declined".
+  const wayLabel = (m: string) =>
+    m.startsWith(LINE_STOCK_DECLINED_PREFIX)
+      ? `${label(m.slice(LINE_STOCK_DECLINED_PREFIX.length))} declined`
+      : label(m);
+  const decided = (
+    authored.customerLinks ? list(authored, 'customerLinks') : []
+  ).filter(
+    (l) => l.entityId === entityId && (l.purpose as Json)?.kind === 'decide',
+  );
   const written: { binding: Json; host: Json }[] = [];
   for (const binding of bindings) {
     const host = (binding.lineStock as Json).host as Json;
     const edit = stock?.lines === host.lines ? stock : undefined;
     const oldHold = isObject(host.hold) ? host.hold : undefined;
+    // The hold as it stood before this member (a meaning said in the same
+    // member may already have rewritten `host.hold`).
+    const beforeHost = (
+      (
+        beforeOperations.find((o) => o.operationId === binding.operationId)
+          ?.lineStock as Json | undefined
+      )?.host as Json | undefined
+    )?.hold;
+    const priorHold = isObject(beforeHost) ? beforeHost : oldHold;
     let place = [...((oldHold?.placeMoves as string[] | undefined) ?? [])];
     let release = [...((oldHold?.releaseMoves as string[] | undefined) ?? [])];
     // The owner's answer, move by move; whatever is not named keeps what
@@ -261,10 +308,16 @@ export function redeclareLineStock(
       release = release.filter((x) => x !== m);
       if (does === 'holds') place.push(m);
       if (does === 'releases') release.push(m);
+      if (does === 'leaves' && cancelling.includes(m) && oldHold)
+        return invalid(HOLD_EDIT_SENTENCES.cancelsReleases(label(m)));
     }
     const holds = place.length > 0;
     if (!holds && edit?.moves?.some((m) => m.does === 'releases'))
       return invalid(HOLD_EDIT_SENTENCES.releaseWithoutHold);
+    // Review H1 (owner ruling 2): a hold is not removed while records may
+    // hold stock under it (HOLD-REMOVE, a later packet, keeps releasing).
+    if (oldHold && !holds)
+      return invalid(HOLD_EDIT_SENTENCES.holdRemoved(recordLabel));
     // MOVE-KIND-1: a move that cancels the record releases; it cannot hold.
     if (holds) release = releasesWithCancels(machine, operations, release);
     const both = place.find((m) => cancelling.includes(m));
@@ -349,6 +402,7 @@ export function redeclareLineStock(
       recordLabel,
     );
     if (early) return invalid(early);
+    let inFlightStarts: ReturnType<typeof lineStockReachableSteps> | undefined;
     if (holds) {
       // Rule B(i): no way reaches a take step holding nothing, for a new
       // record ...
@@ -366,14 +420,20 @@ export function redeclareLineStock(
             unheld.moves.map(label),
           ),
         );
-      // ... nor for a record already standing where the old rule let it.
-      if (oldHold && beforeMachine) {
+      // ... nor for a record already standing where the rule in force, or
+      // an earlier one, let it (review H2): the steps a record reaches under
+      // the rule before this member, with rule C, and the steps the binding
+      // remembers from every earlier change.
+      if (priorHold && beforeMachine) {
         const standing = lineStockReachableSteps(
           beforeMachine,
           beforeOperations,
-          (oldHold.placeMoves as string[] | undefined) ?? [],
-          (oldHold.releaseMoves as string[] | undefined) ?? [],
+          (priorHold.placeMoves as string[] | undefined) ?? [],
+          (priorHold.releaseMoves as string[] | undefined) ?? [],
+          lineStockStepsOf(priorHold.inFlight),
+          lineStockRuleCOf(priorHold),
         );
+        inFlightStarts = standing;
         const flight = lineStockUnheldTakePath(
           machine,
           operations,
@@ -381,6 +441,9 @@ export function redeclareLineStock(
           release,
           take,
           standing,
+          lineStockRuleCOf(
+            derivedHold(machine, operations, place, release, take),
+          ),
         );
         if (flight)
           return invalid(
@@ -388,7 +451,7 @@ export function redeclareLineStock(
               recordLabel,
               stateLabel(flight.start.state),
               stateLabel(flight.state),
-              flight.moves.map(label),
+              flight.moves.map(wayLabel),
             ),
           );
       }
@@ -414,12 +477,39 @@ export function redeclareLineStock(
           next.reopenMoves as string[],
         ),
       };
-    if (holds)
+    if (holds) {
+      const derived = derivedHold(machine, operations, place, release, take);
+      // Review H2: remember where records may stand, when that is more than
+      // a new record reaches (absent otherwise, so the bytes stay).
+      const ruleC = lineStockRuleCOf(derived);
+      const all = inFlightStarts
+        ? lineStockReachableSteps(
+            machine,
+            operations,
+            place,
+            release,
+            inFlightStarts,
+            ruleC,
+          )
+        : [];
+      const fresh = lineStockReachableSteps(
+        machine,
+        operations,
+        place,
+        release,
+        undefined,
+        ruleC,
+      );
+      const key = (st: { state: string; held: boolean; declined?: boolean }) =>
+        `${st.held ? 1 : st.declined ? 2 : 0} ${st.state}`;
+      const freshKeys = new Set(fresh.map(key));
+      const remembered = all.some((st) => !freshKeys.has(key(st)));
       next.hold = {
         ...without(oldHold, DERIVED_HOLD),
-        ...derivedHold(machine, operations, place, release, take),
+        ...derived,
+        ...(remembered && { inFlight: lineStockInFlightOf(all) }),
       };
-    else delete next.hold;
+    } else delete next.hold;
     if (gate.approval)
       next.beforeApproval = {
         ...without(stored, DERIVED_BEFORE),
@@ -429,6 +519,24 @@ export function redeclareLineStock(
     else delete next.beforeApproval;
     const lost = lostStockAttribute(host, next);
     if (lost) return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));
+    // Review M4 (HOLD-WRITERS-1, owner ruling 6): a customer decision may
+    // not make a move this binding now names; the same predicate and
+    // sentence as compile and the link form.
+    for (const link of decided) {
+      const purpose = link.purpose as Json;
+      for (const operationId of [
+        purpose.approveOperationId,
+        purpose.declineOperationId,
+      ])
+        if (
+          customerDecisionStaffOnly(
+            { operations: [{ lineStock: { host: next } }] },
+            entityId,
+            String(operationId),
+          ) === 'stock'
+        )
+          return invalid(CUSTOMER_DECISION_STOCK_REFUSAL);
+    }
     written.push({ binding, host: next });
   }
   for (const { binding, host } of written)

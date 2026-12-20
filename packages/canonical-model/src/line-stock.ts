@@ -38,6 +38,13 @@ export const LINE_STOCK_HOLD_OPERATION_READER = 136;
  * take states while a slip waits.
  */
 export const LINE_STOCK_TAKE_IN_OPERATION_READER = 137;
+/**
+ * HOLD-EDIT-1 (review H2, owner ruling 3): a runtime below this rung parses
+ * the binding strictly and would refuse every move of a record whose hold
+ * remembers where records may stand (`hold.inFlight`), so a release that
+ * writes it is refused below the rung.
+ */
+export const LINE_STOCK_HOLD_HISTORY_OPERATION_READER = 139;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -103,6 +110,28 @@ export const LineStockBinding = z.strictObject({
         waitingStates: z.array(id).max(64).optional(),
         approvedMoves: z.array(id).max(64).optional(),
         declineMoves: z.array(id).max(64).optional(),
+        /**
+         * HOLD-EDIT-1 (review H2, owner ruling 3): where a record of this
+         * type may stand today, accumulated over every change to the hold
+         * since it was declared: the steps where one may still hold
+         * (`held`), hold nothing (`unheld`), or hold nothing because a
+         * declined approval released its hold, so an approved move holds
+         * again (`declined`). Absent means exactly the steps a new record
+         * reaches under the rule in force (a hold never changed, or changed
+         * without leaving anyone behind), so a binding without history keeps
+         * its bytes. Written only by a change to the hold, never by the
+         * owner, the form or the AI drafter. Compile and load require it to
+         * contain every step a new record reaches and to differ from them,
+         * and check rule B(i) again from every step it names
+         * (`lineStockInFlightProblem`).
+         */
+        inFlight: z
+          .strictObject({
+            held: z.array(id).max(64),
+            unheld: z.array(id).max(64),
+            declined: z.array(id).max(64),
+          })
+          .optional(),
       })
       .optional(),
     /**
@@ -270,9 +299,43 @@ export function lineStockEndingMoves(
   ].sort();
 }
 
-/** One step of the walk: the state, whether the record holds there. */
-type HoldStep = { readonly state: string; readonly held: boolean };
-const stepKey = (s: HoldStep) => `${s.held ? 1 : 0}\u001f${s.state}`;
+/**
+ * One step of the walk: the state, whether the record holds there, and
+ * (rule C) whether it holds nothing because a declined approval released
+ * its own hold, so an approved move holds again.
+ */
+type HoldStep = {
+  readonly state: string;
+  readonly held: boolean;
+  readonly declined?: boolean;
+};
+const stepKey = (s: HoldStep) =>
+  `${s.held ? 1 : s.declined ? 2 : 0}\u001f${s.state}`;
+
+/**
+ * HOLD-EDIT-1 (review H2): rule C as the run time applies it, for the walk.
+ * At a waiting step a declined request for a decline move releases the
+ * record's live hold; an approved move then holds again for it.
+ */
+export interface LineStockRuleC {
+  readonly waitingStates: readonly string[];
+  readonly approvedMoves: readonly string[];
+  readonly declineMoves: readonly string[];
+}
+
+/** The rule C facts a stored hold carries (absent lists read as none). */
+export function lineStockRuleCOf(hold: unknown): LineStockRuleC {
+  const at = (key: string) =>
+    record(hold) && Array.isArray(hold[key]) ? (hold[key] as string[]) : [];
+  return {
+    waitingStates: at('waitingStates'),
+    approvedMoves: at('approvedMoves'),
+    declineMoves: at('declineMoves'),
+  };
+}
+
+/** A walk step's way in names a declined request with this prefix. */
+export const LINE_STOCK_DECLINED_PREFIX = 'declined:';
 
 /**
  * Rule B: every (state, held) pair a record can reach over the active moves,
@@ -291,6 +354,8 @@ function holdWalk(
    * holding nothing (a new record).
    */
   starts?: readonly HoldStep[],
+  /** HOLD-EDIT-1 (review H2): follow a declined approval too. */
+  ruleC?: LineStockRuleC,
 ): Map<string, { step: HoldStep; by: string | null; from: string | null }> {
   const seen = new Map<
     string,
@@ -308,16 +373,36 @@ function holdWalk(
   }
   while (queue.length) {
     const at = queue.shift()!;
+    if (ruleC && at.held && ruleC.waitingStates.includes(at.state)) {
+      const declined = moves.find(
+        (m) => m.from === at.state && ruleC.declineMoves.includes(m.id),
+      );
+      const next: HoldStep = { state: at.state, held: false, declined: true };
+      if (declined && !seen.has(stepKey(next))) {
+        seen.set(stepKey(next), {
+          step: next,
+          by: `${LINE_STOCK_DECLINED_PREFIX}${declined.id}`,
+          from: stepKey(at),
+        });
+        queue.push(next);
+      }
+    }
     for (const m of moves) {
       if (m.from !== at.state || m.to === undefined) continue;
-      const next: HoldStep = {
-        state: m.to,
-        held: placeMoves.includes(m.id)
-          ? true
-          : releaseMoves.includes(m.id)
-            ? false
-            : at.held,
-      };
+      const held = placeMoves.includes(m.id)
+        ? true
+        : releaseMoves.includes(m.id)
+          ? false
+          : at.declined === true && ruleC?.approvedMoves.includes(m.id) === true
+            ? true
+            : at.held;
+      const next: HoldStep =
+        !held &&
+        at.declined === true &&
+        !releaseMoves.includes(m.id) &&
+        ruleC !== undefined
+          ? { state: m.to, held, declined: true }
+          : { state: m.to, held };
       if (seen.has(stepKey(next))) continue;
       seen.set(stepKey(next), { step: next, by: m.id, from: stepKey(at) });
       queue.push(next);
@@ -363,12 +448,25 @@ export function lineStockUnheldTakePath(
    * also names the step the way starts from.
    */
   starts?: readonly LineStockStep[],
+  /**
+   * HOLD-EDIT-1 (review H2): follow a declined approval (rule C) too; a
+   * declined step in the answer's way is named with
+   * `LINE_STOCK_DECLINED_PREFIX`.
+   */
+  ruleC?: LineStockRuleC,
 ): {
   readonly state: string;
   readonly moves: readonly string[];
   readonly start: LineStockStep;
 } | null {
-  const walk = holdWalk(machine, operations, placeMoves, releaseMoves, starts);
+  const walk = holdWalk(
+    machine,
+    operations,
+    placeMoves,
+    releaseMoves,
+    starts,
+    ruleC,
+  );
   for (const [key, entry] of walk) {
     if (entry.step.held || !takeStates.includes(entry.step.state)) continue;
     const moves: string[] = [];
@@ -394,10 +492,129 @@ export function lineStockReachableSteps(
   operations: readonly Record<string, unknown>[],
   placeMoves: readonly string[],
   releaseMoves: readonly string[],
+  /** HOLD-EDIT-1 (review H2): also from these pairs, and with rule C. */
+  starts?: readonly LineStockStep[],
+  ruleC?: LineStockRuleC,
 ): LineStockStep[] {
+  const initial = record(machine) ? target(machine.initialState) : undefined;
   return [
-    ...holdWalk(machine, operations, placeMoves, releaseMoves).values(),
+    ...holdWalk(
+      machine,
+      operations,
+      placeMoves,
+      releaseMoves,
+      starts && initial !== undefined
+        ? [{ state: initial, held: false }, ...starts]
+        : starts,
+      ruleC,
+    ).values(),
   ].map(({ step }) => step);
+}
+
+/** HOLD-EDIT-1 (review H2): steps as the binding stores them, sorted. */
+export function lineStockInFlightOf(steps: readonly LineStockStep[]): {
+  held: string[];
+  unheld: string[];
+  declined: string[];
+} {
+  const of = (keep: (s: LineStockStep) => boolean) =>
+    [...new Set(steps.filter(keep).map((s) => s.state))].sort();
+  return {
+    held: of((s) => s.held),
+    unheld: of((s) => !s.held && s.declined !== true),
+    declined: of((s) => !s.held && s.declined === true),
+  };
+}
+
+/** HOLD-EDIT-1 (review H2): the stored steps as walk pairs. */
+export function lineStockStepsOf(inFlight: unknown): LineStockStep[] {
+  const at = (key: string) =>
+    record(inFlight) && Array.isArray(inFlight[key])
+      ? (inFlight[key] as string[])
+      : [];
+  return [
+    ...at('held').map((state) => ({ state, held: true })),
+    ...at('unheld').map((state) => ({ state, held: false })),
+    ...at('declined').map((state) => ({ state, held: false, declined: true })),
+  ];
+}
+
+/**
+ * HOLD-EDIT-1 (review H2, owner ruling 3): the check compile and load run
+ * on `hold.inFlight`: every step it names is a step of the lifecycle; each
+ * list is sorted without repeats; it contains every step a new record
+ * reaches under the rule in force (with rule C) and names at least one
+ * more (absent otherwise); and from none of them can a record reach a take
+ * step holding nothing (rule B(i) again). A reason code, or null.
+ */
+export const LINE_STOCK_IN_FLIGHT = 'lineStock.holdInFlight';
+export function lineStockInFlightProblem(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  hold: unknown,
+  takeStates: readonly string[],
+): string | null {
+  if (!record(hold) || hold.inFlight === undefined) return null;
+  const placeMoves = Array.isArray(hold.placeMoves)
+    ? (hold.placeMoves as string[])
+    : [];
+  const releaseMoves = Array.isArray(hold.releaseMoves)
+    ? (hold.releaseMoves as string[])
+    : [];
+  const stored = hold.inFlight;
+  const known = new Set(
+    rows(machine, 'states').map((st) => String(st.stateId)),
+  );
+  const lists = record(stored)
+    ? [stored.held, stored.unheld, stored.declined]
+    : [];
+  if (
+    lists.length !== 3 ||
+    lists.some(
+      (l) =>
+        !Array.isArray(l) ||
+        l.some((st) => !known.has(String(st))) ||
+        JSON.stringify(l) !== JSON.stringify([...new Set(l)].sort()),
+    )
+  )
+    return LINE_STOCK_IN_FLIGHT;
+  const ruleC = lineStockRuleCOf(hold);
+  const steps = lineStockStepsOf(stored);
+  const has = new Set(steps.map(stepKey));
+  const fresh = lineStockReachableSteps(
+    machine,
+    operations,
+    placeMoves,
+    releaseMoves,
+    undefined,
+    ruleC,
+  );
+  if (
+    fresh.some((st) => !has.has(stepKey(st))) ||
+    has.size === new Set(fresh.map(stepKey)).size ||
+    lineStockUnheldTakePath(
+      machine,
+      operations,
+      placeMoves,
+      releaseMoves,
+      takeStates,
+      steps,
+      ruleC,
+    ) !== null
+  )
+    return LINE_STOCK_IN_FLIGHT;
+  return null;
+}
+
+/** HOLD-EDIT-1 (review H2): a binding of `value` remembers in-flight steps. */
+export function hasLineStockHoldHistory(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      record(lineStock.host.hold) &&
+      Object.hasOwn(lineStock.host.hold, 'inFlight'),
+  );
 }
 
 /**
@@ -585,6 +802,72 @@ export function hasLineStockHold(value: unknown): boolean {
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'hold'),
   );
+}
+
+/**
+ * HOLD-WRITERS-1 (review H1, owner ruling 1): why a move of `entityId` is
+ * pressed by staff only, or null. A customer's decision on a link is written
+ * by its own door (migration 0127), which neither holds nor releases stock,
+ * checks no waiting slip and runs no calculation, so it may not make a move
+ * that a "Lines take stock" binding of this record type names (it places,
+ * releases or re-holds the hold, leaves the take steps or reopens the
+ * record), nor one on a record type with a calculation that reads its step.
+ * Lenient: a malformed binding is refused by its own checks. Compile, apply,
+ * the Customize link form and the door's SQL re-read (migration 0203) agree.
+ */
+export const CUSTOMER_DECISION_STOCK_REFUSAL =
+  'A move that holds or releases stock, or that waits for a parts slip, is pressed by staff; a customer decision cannot make it.';
+export const CUSTOMER_DECISION_CALCULATION_REFUSAL =
+  "A move on a record type with a calculation that reads the record's step is pressed by staff; a customer decision cannot make it.";
+export function customerDecisionStaffOnly(
+  value: unknown,
+  entityId: string,
+  operationId: string,
+): 'stock' | 'calculation' | null {
+  for (const operation of rows(value, 'operations')) {
+    if (
+      (operation.lifecycle ?? 'active') !== 'active' ||
+      !record(operation.lineStock)
+    )
+      continue;
+    const host = operation.lineStock.host;
+    if (!record(host) || host.entity !== entityId) continue;
+    const named = (group: unknown, keys: readonly string[]) =>
+      record(group) &&
+      keys.some(
+        (key) =>
+          Array.isArray(group[key]) &&
+          (group[key] as unknown[]).includes(operationId),
+      );
+    if (
+      named(host, ['reopenMoves']) ||
+      named(host.hold, ['placeMoves', 'releaseMoves', 'approvedMoves']) ||
+      named(host.takeIn, ['leaveMoves'])
+    )
+      return 'stock';
+  }
+  // The authored package carries neither lifecycle nor the derived field.
+  const machine = rows(value, 'stateMachines').find(
+    (m) =>
+      (m.lifecycle ?? 'active') === 'active' && target(m.entity) === entityId,
+  );
+  const stateFieldId = record(machine?.stateField)
+    ? machine.stateField.fieldId
+    : typeof machine?.machineId === 'string'
+      ? machine.machineId.replace(':', ':derived_state_field.')
+      : undefined;
+  if (
+    typeof stateFieldId === 'string' &&
+    rows(value, 'logicBlocks').some((block) =>
+      rows(block, 'uses').some(
+        (use) =>
+          use.entityId === entityId &&
+          rows(use, 'inputs').some((input) => input.fieldId === stateFieldId),
+      ),
+    )
+  )
+    return 'calculation';
+  return null;
 }
 
 export function hasLineStockTakeIn(value: unknown): boolean {
@@ -1074,6 +1357,13 @@ export function lineStockDeclarationProblem(
         )
       )
         return fail('lineStock.hold');
+      const inFlight = lineStockInFlightProblem(
+        machine,
+        operations,
+        b.host.hold,
+        takeStates,
+      );
+      if (inFlight) return fail(inFlight);
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

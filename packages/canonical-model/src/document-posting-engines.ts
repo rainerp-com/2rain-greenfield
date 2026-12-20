@@ -29,10 +29,12 @@ import {
 import {
   hasLineStock,
   hasLineStockHold,
+  hasLineStockHoldHistory,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
+  LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -206,6 +208,9 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_OPERATION_READER);
   if (hasLineStockTakeIn(revision))
     declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
+  // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
+  if (hasLineStockHoldHistory(revision))
+    declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.

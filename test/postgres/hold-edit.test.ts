@@ -14,7 +14,10 @@
  * the Parts used move from Open also reaches it; Done (needs an approval)
  * -> Done. Before the change Parts used and Start hold, Cancel and Invoice
  * release, Submit and Done leave held stock as it is. The change: Submit
- * holds and Done releases.
+ * holds and Done releases. A second change, Start leaving held stock, is
+ * then refused (review H2): the record still at Requested would reach Parts
+ * used with nothing held, and the published binding remembers it may stand
+ * there.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -285,6 +288,35 @@ test(
               assert.deepEqual(await holds(early.recordId), ['1']);
               for (const r of [waiting, held, pending, finished, early])
                 assert.deepEqual(await released(r.recordId), []);
+            },
+          );
+
+          await t.test(
+            'review H2: a second publish that would let the record still at Requested take with nothing held is refused, naming it',
+            async () => {
+              // After the first publish Submit holds, so a new record
+              // reaches Requested holding; the record that passed Submit
+              // before it still stands there holding nothing, and the
+              // published binding remembers that.
+              const refused = await w.opened.service.draft(
+                {
+                  kind: 'extendLifecycle',
+                  entity: ent('repair_order'),
+                  states: [],
+                  transitions: [],
+                  stock: {
+                    lines: rel('repair_order_lines_parent'),
+                    moves: [{ action: 'Start', does: 'leaves' }],
+                  },
+                },
+                'visualBuilder',
+              );
+              assert.notEqual(refused.status, 'drafted');
+              assert.match(
+                JSON.stringify(refused),
+                /A Repair order already at Requested may hold nothing there under the rule in force today or an earlier one/u,
+              );
+              assert.deepEqual(await holds(waiting.recordId), []);
             },
           );
 

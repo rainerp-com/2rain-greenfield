@@ -192,6 +192,17 @@ export interface LineStockEditChoice {
    * change is left alone, even if another change has changed it since.
    */
   readonly shown?: Readonly<Record<string, LineStockMoveRole>>;
+  /**
+   * Review M1 (owner ruling 5): the take steps and the approval names shown
+   * when the form was opened. An answer the owner did not change is not
+   * sent; one the owner changed while someone else changed it too is
+   * refused.
+   */
+  readonly shownTakeIn?: readonly string[];
+  readonly shownBeforeApproval?: {
+    readonly take: readonly string[];
+    readonly hold: readonly string[];
+  };
 }
 
 /**
@@ -217,36 +228,70 @@ export function draftLineStockEdit(
   ].find((st) => !target.states.some((s) => s.label === st));
   if (badStep !== undefined)
     throw new Error(HOLD_EDIT_SENTENCES.noState(badStep));
-  const moves = target.moves
-    .filter((m) => {
-      const now = choice.moves[m.label];
-      return (
-        now !== undefined &&
-        now !== m.does &&
-        // A cancelling move always releases; its answer is fixed.
-        !m.cancels &&
-        (choice.shown === undefined || choice.shown[m.label] !== now)
-      );
-    })
-    .map((m) => ({ action: m.label, does: choice.moves[m.label]! }));
+  const stale = (what: string) => new Error(HOLD_EDIT_SENTENCES.stale(what));
+  const moves: { action: string; does: LineStockMoveRole }[] = [];
+  for (const m of target.moves) {
+    const now = choice.moves[m.label];
+    const shown = choice.shown?.[m.label];
+    // A cancelling move always releases; its answer is fixed. A move the
+    // owner did not change is left alone.
+    if (now === undefined || now === m.does || m.cancels) continue;
+    if (choice.shown !== undefined && shown === now) continue;
+    if (shown !== undefined && shown !== m.does)
+      throw stale(`what ${m.label} does to held stock`);
+    moves.push({ action: m.label, does: now });
+  }
+  // Review H1 (owner ruling 2): the hold stays while records may hold.
+  const holdsNow = target.moves.some((m) => m.does === 'holds');
+  const holdsAfter = target.moves.some(
+    (m) =>
+      (moves.find((x) => x.action === m.label)?.does ?? m.does) === 'holds',
+  );
+  if (holdsNow && !holdsAfter)
+    throw new Error(HOLD_EDIT_SENTENCES.holdRemoved(target.label));
   const takeNow = target.states.filter((s) => s.take).map((s) => s.label);
-  const takeIn =
-    choice.takeIn !== undefined &&
-    choice.takeIn.length > 0 &&
-    !sameSet(choice.takeIn, takeNow)
-      ? [...choice.takeIn]
-      : undefined;
-  const before =
-    choice.beforeApproval !== undefined &&
-    !(
-      sameSet(choice.beforeApproval.take, target.beforeApproval.take) &&
-      sameSet(choice.beforeApproval.hold, target.beforeApproval.hold)
-    )
-      ? {
+  let takeIn: string[] | undefined;
+  if (choice.takeIn !== undefined || choice.shownTakeIn !== undefined) {
+    const submitted = choice.takeIn ?? [];
+    const changed =
+      choice.shownTakeIn === undefined
+        ? !sameSet(submitted, takeNow)
+        : !sameSet(submitted, choice.shownTakeIn);
+    if (changed) {
+      if (
+        choice.shownTakeIn !== undefined &&
+        !sameSet(choice.shownTakeIn, takeNow)
+      )
+        throw stale('the steps where Take works');
+      // Review L7: unticking every step is not dropped without a word.
+      if (!submitted.length)
+        throw new Error(HOLD_EDIT_SENTENCES.takeEverywhere);
+      if (!sameSet(submitted, takeNow)) takeIn = [...submitted];
+    }
+  }
+  let before: { take: string[]; hold: string[] } | undefined;
+  if (choice.beforeApproval !== undefined) {
+    const same = (
+      a: { readonly take: readonly string[]; readonly hold: readonly string[] },
+      b: { readonly take: readonly string[]; readonly hold: readonly string[] },
+    ) => sameSet(a.take, b.take) && sameSet(a.hold, b.hold);
+    const changed = !same(
+      choice.beforeApproval,
+      choice.shownBeforeApproval ?? target.beforeApproval,
+    );
+    if (changed) {
+      if (
+        choice.shownBeforeApproval !== undefined &&
+        !same(choice.shownBeforeApproval, target.beforeApproval)
+      )
+        throw stale('what is allowed before the approval');
+      if (!same(choice.beforeApproval, target.beforeApproval))
+        before = {
           take: [...choice.beforeApproval.take],
           hold: [...choice.beforeApproval.hold],
-        }
-      : undefined;
+        };
+    }
+  }
   if (!moves.length && !takeIn && !before)
     throw new Error(
       'Change what a move does to held stock, or the steps where Take works.',
@@ -279,6 +324,33 @@ export function lineStockMoveSentence(
     : `${move}: ${LINE_STOCK_ROLE_WORDS[before]} → ${LINE_STOCK_ROLE_WORDS[after]}.`;
 }
 
+/** Review L3: the take steps, before and after; none means every step. */
+function takeSentence(was: readonly string[], now: readonly string[]): string {
+  const words = (l: readonly string[]) => l.join(', ') || 'every step';
+  return `Take works at: ${words(was)} → ${words(now)}.`;
+}
+
+/**
+ * Review L6: the steps and the hold moves allowed before the approval are
+ * compared and said apart, so a step and a move with one label never hide
+ * a change.
+ */
+function beforeApprovalSentences(
+  was: { readonly take: readonly string[]; readonly hold: readonly string[] },
+  now: { readonly take: readonly string[]; readonly hold: readonly string[] },
+): string[] {
+  const out: string[] = [];
+  if (!sameSet(was.take, now.take))
+    out.push(
+      `Take before the approval at: ${was.take.join(', ') || 'no step'} → ${now.take.join(', ') || 'no step'}.`,
+    );
+  if (!sameSet(was.hold, now.hold))
+    out.push(
+      `Holds before the approval on: ${was.hold.join(', ') || 'no move'} → ${now.hold.join(', ') || 'no move'}.`,
+    );
+  return out;
+}
+
 /** The plain sentences for a drafted stock change, before and after. */
 export function lineStockEditSentences(
   target: LineStockEditTarget,
@@ -296,15 +368,21 @@ export function lineStockEditSentences(
   ];
   if (stock.takeIn)
     lines.push(
-      `Take works at: ${target.states
-        .filter((s) => s.take)
-        .map((s) => s.label)
-        .join(', ')} → ${stock.takeIn.join(', ')}.`,
+      takeSentence(
+        target.states.filter((s) => s.take).map((s) => s.label),
+        stock.takeIn,
+      ),
     );
   if (stock.beforeApproval)
     lines.push(
-      `Allowed before the approval: ${[...target.beforeApproval.take, ...target.beforeApproval.hold].join(', ') || 'nothing'} → ${[...stock.beforeApproval.take, ...stock.beforeApproval.hold].join(', ') || 'nothing'}.`,
+      ...beforeApprovalSentences(target.beforeApproval, stock.beforeApproval),
     );
+  const holdsNow = target.moves.filter((m) => m.does === 'holds');
+  const holding = (stock.moves ?? [])
+    .filter((m) => m.does === 'holds')
+    .map((m) => m.action);
+  if (!holdsNow.length && holding.length)
+    lines.push(HOLD_EDIT_SENTENCES.firstHold(target.label, holding));
   lines.push(HOLD_EDIT_SENTENCES.inFlightCard);
   return lines;
 }
@@ -331,30 +409,37 @@ export function lineStockChangeSentences(from: unknown, to: unknown): string[] {
     });
     const takeWas = was.states.filter((s) => s.take).map((s) => s.label);
     const takeNow = target.states.filter((s) => s.take).map((s) => s.label);
-    const namesWas = [...was.beforeApproval.take, ...was.beforeApproval.hold];
-    const namesNow = [
-      ...target.beforeApproval.take,
-      ...target.beforeApproval.hold,
-    ];
     const takeChanged = !sameSet(takeWas, takeNow);
-    const namesChanged = !sameSet(namesWas, namesNow);
-    if (!changed.length && !takeChanged && !namesChanged) continue;
+    const names = beforeApprovalSentences(
+      was.beforeApproval,
+      target.beforeApproval,
+    );
+    // Review L2: what moves do to held stock is said only when a hold is
+    // there before or after.
+    const heldWas = was.moves.filter((m) => m.does === 'holds');
+    const heldNow = target.moves.filter((m) => m.does === 'holds');
+    const moves = heldWas.length || heldNow.length ? changed : [];
+    if (!moves.length && !takeChanged && !names.length) continue;
     out.push(
       `How the ${target.label} holds stock for its ${target.linesLabel}, move by move:`,
-      ...changed.map(({ m, prior }) =>
+      ...moves.map(({ m, prior }) =>
         lineStockMoveSentence(m.label, prior, m.does),
       ),
     );
-    if (takeChanged)
-      out.push(`Take works at: ${takeWas.join(', ')} → ${takeNow.join(', ')}.`);
-    if (namesChanged)
-      out.push(
-        `Allowed before the approval: ${namesWas.join(', ') || 'nothing'} → ${namesNow.join(', ') || 'nothing'}.`,
-      );
-    const leaving = changed
+    if (takeChanged) out.push(takeSentence(takeWas, takeNow));
+    out.push(...names);
+    const leaving = moves
       .filter(({ m, prior }) => prior === undefined && m.does === 'leaves')
       .map(({ m }) => m.label);
     if (leaving.length) out.push(HOLD_EDIT_SENTENCES.leavesByDefault(leaving));
+    // Review M2 (owner ruling 4): the first hold on a live record type.
+    if (!heldWas.length && heldNow.length)
+      out.push(
+        HOLD_EDIT_SENTENCES.firstHold(
+          target.label,
+          heldNow.map((m) => m.label),
+        ),
+      );
     out.push(HOLD_EDIT_SENTENCES.inFlightCard);
   }
   return out;

@@ -4791,14 +4791,28 @@ export function lineStockEditForms(
           return `<fieldset><legend>${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)})${escapeHtml(fixed)}</legend><input type="hidden" name="shown:${escapeHtml(m.label)}" value="${m.does}">${choices}</fieldset>`;
         })
         .join('');
-      const steps = t.states
-        .map(
-          (st) =>
-            `<label><input type="checkbox" name="take_in:${escapeHtml(st.label)}" value="1"${st.take ? ' checked' : ''}> ${escapeHtml(st.approved ? `${st.label} (after approval)` : st.label)}</label>`,
-        )
-        .join('');
+      // Review M1: what was shown is posted too, so an answer the owner did
+      // not change is not sent, and a stale one is refused.
+      const shownBox = (name: string, value: string) =>
+        `<input type="hidden" name="${name}:${escapeHtml(value)}" value="1">`;
+      const steps =
+        '<input type="hidden" name="take_shown" value="1">' +
+        t.states
+          .filter((st) => st.take)
+          .map((st) => shownBox('shown_take', st.label))
+          .join('') +
+        t.states
+          .map(
+            (st) =>
+              `<label><input type="checkbox" name="take_in:${escapeHtml(st.label)}" value="1"${st.take ? ' checked' : ''}> ${escapeHtml(st.approved ? `${st.label} (after approval)` : st.label)}</label>`,
+          )
+          .join('');
       const early = t.approval
-        ? `<fieldset><legend>Allowed before the approval</legend><input type="hidden" name="before_shown" value="1">${t.states
+        ? `<fieldset><legend>Allowed before the approval</legend><input type="hidden" name="before_shown" value="1">${t.beforeApproval.take
+            .map((label) => shownBox('shown_take_early', label))
+            .join('')}${t.beforeApproval.hold
+            .map((label) => shownBox('shown_hold_early', label))
+            .join('')}${t.states
             .filter((st) => !st.approved)
             .map(
               (st) =>
@@ -4842,15 +4856,21 @@ export function lineStockEditSubmission(
       )
       .map((key) => key.slice(prefix.length));
   const takeIn = ticked('take_in:');
+  const takeShown = form.take_shown === '1';
   return {
     lines: String(form.lines ?? ''),
     moves: pick('does:'),
     shown: pick('shown:'),
-    ...(takeIn.length && { takeIn }),
+    ...((takeIn.length || takeShown) && { takeIn }),
+    ...(takeShown && { shownTakeIn: ticked('shown_take:') }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),
         hold: ticked('hold_early:'),
+      },
+      shownBeforeApproval: {
+        take: ticked('shown_take_early:'),
+        hold: ticked('shown_hold_early:'),
       },
     }),
   };
