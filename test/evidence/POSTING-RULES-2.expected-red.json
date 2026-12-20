@@ -16,7 +16,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
-          "expected": "the model admitted a linked step on forfeit (rule first)"
+          "expected": "the model admitted a linked step on forfeit \\(rule first\\)"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/unit/posting-rule.test.ts",
           "name": "a linked step never takes a ruled step or touches the posted state (POSTING-RULES-2, review H1)",
-          "expected": "the linked-step check admitted a step on forfeit (rule first)"
+          "expected": "the linked\\-step check admitted a step on forfeit \\(rule first\\)"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a deposited cash sale was cancelled (H2 scenario A)"
+          "expected": "a deposited cash sale was cancelled \\(H2 scenario A\\)"
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed cash sale is offered as a receipt (H2 scenario B)"
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed cash sale is offered as a receipt (H2 scenario B)"
+          "expected": "a reversed cash sale is offered as a receipt \\(H2 scenario B\\)"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a reversed purchase was registered as an asset (H2 scenario C)"
+          "expected": "a reversed purchase was registered as an asset \\(H2 scenario C\\)"
         }
       ]
     },
@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a capitalized purchase was cancelled (H2 scenario C)"
+          "expected": "a capitalized purchase was cancelled \\(H2 scenario C\\)"
         }
       ]
     },
@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/posting-rule-mirror-guards.test.ts",
           "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
-          "expected": "a line move rewrote the stored total an ended rule read (review M1)"
+          "expected": "a line move rewrote the stored total an ended rule read \\(review M1\\)"
         }
       ]
     },
@@ -214,7 +214,7 @@
         {
           "file": "test/postgres/posted-freeze.test.ts",
           "name": "an issued document keeps every value it was issued from on a line move and a calculation, and refuses an approval of its line edits; an unbilled value stays editable; a line change refreshes a header total whose edits need approval",
-          "expected": "POSTED-FREEZE-1 M-b: a revised calculation showed two versions on an issued line"
+          "expected": "POSTED\\-FREEZE\\-1 M\\-b: a revised calculation showed two versions on an issued line"
         }
       ]
     }
