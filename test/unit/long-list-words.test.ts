@@ -18,14 +18,15 @@ const options = [
   label,
   optionId: 'northstar.app:option.' + label.toLowerCase().replace(' ', '_'),
 }));
+const typeField = {
+  fieldId: 'type',
+  kind: 'enumFieldType' as const,
+  required: false,
+  options,
+};
 const surface = {
   fields: [
-    {
-      fieldId: 'type',
-      kind: 'enumFieldType' as const,
-      required: false,
-      options,
-    },
+    typeField,
     { fieldId: 'name', kind: 'textFieldType' as const, required: false },
   ],
 };
@@ -74,7 +75,7 @@ test('the words of exactly one option become that option; anything else is kept'
       {
         fields: [
           {
-            ...surface.fields[0]!,
+            ...typeField,
             options: [...options, { label: 'Store', optionId: 'x:option.b' }],
           },
         ],
