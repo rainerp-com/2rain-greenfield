@@ -3485,10 +3485,45 @@ function htmlTable(caption: string, head: string[], rows: string[][]) {
 // job's whole margin. Stock issued and time recorded never carry the link yet.
 export function profitabilityCoverage(
   sources: AvailableProfitAndLoss['sources'],
+  partsNotIncluded = 0,
 ): string {
-  return sources?.includes('document')
-    ? 'Margin counts journals and the invoice or bill lines that name this record. Stock issued and time recorded are not in it.'
-    : 'Margin counts manual journals only. Invoices, bills, stock issued and time recorded for this record are not in it.';
+  // COST-OBJECT-SOURCES-1: say what the margin counts, and what it does not.
+  const counted = [
+    'journals',
+    ...(sources?.includes('document')
+      ? ['the invoice or bill lines that name this record']
+      : []),
+    ...(sources?.includes('stock')
+      ? ['the cost of parts taken from stock for it']
+      : []),
+  ];
+  const missing = [
+    ...(sources?.includes('document') ? [] : ['invoices', 'bills']),
+    ...(sources?.includes('stock') ? [] : ['parts taken from stock']),
+    'time recorded',
+  ];
+  const list = (items: string[]) =>
+    items.length > 1
+      ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1)
+      : items[0]!;
+  const parts =
+    partsNotIncluded > 0
+      ? ' ' +
+        String(partsNotIncluded) +
+        (partsNotIncluded === 1 ? ' part line' : ' part lines') +
+        ' taken from stock for this record ' +
+        (partsNotIncluded === 1 ? 'has' : 'have') +
+        ' no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.'
+      : '';
+  return (
+    (counted.length === 1
+      ? 'Margin counts manual journals only. '
+      : 'Margin counts ' + list(counted) + '. ') +
+    'Not in it: ' +
+    list(missing) +
+    ' for this record (time is not posted to the ledger).' +
+    parts
+  );
 }
 
 // JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
@@ -3497,16 +3532,42 @@ export function renderRecordProfitability(
   report: AvailableProfitAndLoss,
 ): string {
   const { totals, accounts, postings } = report;
+  // COST-OBJECT-SOURCES-1: nothing posted, but parts were taken for the
+  // record without a cost here: say so instead of an empty panel.
+  if (!totals?.length && (report.partsNotIncluded ?? 0) > 0)
+    return (
+      '<p class="profitability-coverage">' +
+      escapeHtml(
+        profitabilityCoverage(report.sources, report.partsNotIncluded),
+      ) +
+      '</p>'
+    );
   if (!totals?.length || !accounts || !postings) return '';
+  const sourced = postings.every((p) => p.source !== undefined);
   return (
     '<p class="profitability-coverage">' +
-    escapeHtml(profitabilityCoverage(report.sources)) +
+    escapeHtml(profitabilityCoverage(report.sources, report.partsNotIncluded)) +
     '</p>' +
-    htmlTable(
-      'Margin',
-      ['Currency', 'Revenue', 'Cost', 'Margin'],
-      totals.map((t) => [t.currency, t.revenue, t.cost, t.margin]),
-    ) +
+    // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
+    // cost (0203); the older read keeps its four columns.
+    (totals.every((t) => t.parts !== undefined && t.otherCost !== undefined)
+      ? htmlTable(
+          'Margin',
+          ['Currency', 'Revenue', 'Parts', 'Other cost', 'Cost', 'Margin'],
+          totals.map((t) => [
+            t.currency,
+            t.revenue,
+            t.parts!,
+            t.otherCost!,
+            t.cost,
+            t.margin,
+          ]),
+        )
+      : htmlTable(
+          'Margin',
+          ['Currency', 'Revenue', 'Cost', 'Margin'],
+          totals.map((t) => [t.currency, t.revenue, t.cost, t.margin]),
+        )) +
     htmlTable(
       'Revenue and cost by account',
       ['Type', 'Account group', 'Account', 'Currency', 'Amount'],
@@ -3520,9 +3581,26 @@ export function renderRecordProfitability(
     ) +
     htmlTable(
       'Postings',
-      ['Entry', 'Date', 'Account', 'Currency', 'Debit', 'Credit'],
+      [
+        'Entry',
+        ...(sourced ? ['From'] : []),
+        'Date',
+        'Account',
+        'Currency',
+        'Debit',
+        'Credit',
+      ],
       postings.map((p) => [
         p.entryNumber + ' line ' + String(p.line),
+        ...(sourced
+          ? [
+              p.source === 'stock'
+                ? 'Stock taken'
+                : p.source === 'document'
+                  ? 'Invoice or bill'
+                  : 'Journal',
+            ]
+          : []),
         p.day,
         p.accountCode,
         p.currency,

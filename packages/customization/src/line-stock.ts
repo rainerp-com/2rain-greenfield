@@ -150,6 +150,10 @@ export const DeclareLineStockSchema = z.strictObject({
   putBackOn: z.array(id).default([]),
   /** withCost = movingAverage (slice 3); quantityOnly = no money. */
   costing: z.enum(['withCost', 'quantityOnly']),
+  /** COST-OBJECT-SOURCES-1: record each take's cost of sales against the
+   * record it is taken for (`record`). Needs withCost and the record type
+   * marked as a cost object. */
+  costObjectLink: z.literal('record').optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineStockIdsSchema.optional(),
 });

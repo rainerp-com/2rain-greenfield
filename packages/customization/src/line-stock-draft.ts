@@ -100,6 +100,9 @@ export interface LineStockTarget {
   readonly states: readonly (LineStockChoice & {
     readonly approved: boolean;
   })[];
+  /** COST-OBJECT-SOURCES-1: the record type is a cost object, so a take
+   * with cost can record its cost of sales on the record. */
+  readonly recordsCost: boolean;
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -134,6 +137,7 @@ export const LineStockDraft = z.strictObject({
       hold: z.array(id).max(64).optional(),
     })
     .optional(),
+  costObjectLink: z.literal('record').optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -271,6 +275,9 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       })),
       approval: gate.approval,
       states,
+      recordsCost: rows(source, 'costObjects').some(
+        (c) => c.entityId === recordType,
+      ),
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -340,6 +347,9 @@ function lineStockMember(
       },
     }),
     costing: choice.costing ?? 'quantityOnly',
+    ...(choice.costObjectLink !== undefined && {
+      costObjectLink: choice.costObjectLink,
+    }),
   } as DeclareLineStock;
 }
 
@@ -442,6 +452,13 @@ export function draftLineStock(
     throw new Error(
       'Allow a hold before the approval only on moves that hold stock.',
     );
+  if (
+    choice.costObjectLink !== undefined &&
+    (!target.recordsCost || choice.costing !== 'withCost')
+  )
+    throw new Error(
+      `Record part costs on each ${target.label} only when it is a cost object and stock is taken with cost.`,
+    );
   return lineStockMember(target, choice);
 }
 
@@ -481,8 +498,9 @@ export function lineStockTakeInSentence(
 export function lineStockSentence(
   target: LineStockTarget,
   costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
+  recordsCost = false,
 ): string {
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}`;
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
 }
 
 /**

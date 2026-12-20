@@ -81,6 +81,10 @@ export const DocumentPostingBinding = z.union([
     bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
     effect: z.literal('issue'),
     costing: z.enum(['quantityOnly', 'movingAverage']),
+    /** COST-OBJECT-SOURCES-1: the issue's own record link (its `costObject`
+     * role), to a declared cost-object type. When present, the stock
+     * journal's cost-of-sales line stores that record; a return mirrors it. */
+    costObjectLink: id.optional(),
   }),
   documentPosting.omit({ lines: true }).extend({
     bindingVersion: z.literal(STOCK_VALUED_BINDING_VERSION),
