@@ -395,7 +395,9 @@ test('an independently approved owner design goes live through the activation wo
       const [unswapped] = await review.activations({ failures: new Map() });
       assert.match(
         JSON.stringify(unswapped),
-        /"status":"FAILED","reason":"active_release_pointer_exact_swap is not enabled","failures":1/u,
+        // HARDEN-1: the stored reason is the fixed sentence; the cause is in
+        // the worker log's redacted detail.
+        /"status":"FAILED","reason":"An internal check stopped the switch\. The details are in the staff worker log; contact support\.","detail":"active_release_pointer_exact_swap is not enabled name=Error at=[^"]+","failures":1/u,
         'disabled swap trigger went live',
       );
       await untouched();
