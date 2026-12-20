@@ -5269,7 +5269,9 @@ export function assertSalesVerificationCoverage(
     parseCompiledApplication(compiledApplication).application.compiled,
   );
   for (const [local, count] of Object.entries({
-    reservation: 14,
+    // CUSTOM-RESERVATION-SOURCE-1: the held-for record and line, each a
+    // search exclusion.
+    reservation: 16,
     reservation_balance: 10,
     // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
     // then the tax code and two charges with codes and frozen rates;
