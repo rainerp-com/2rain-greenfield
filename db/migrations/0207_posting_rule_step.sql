@@ -30,6 +30,11 @@
 --    ordinal advances with every entry the rule writes for the document, so
 --    a changed posting is never taken for a replay of an earlier one, and a
 --    raced duplicate collides (review D2).
+-- 4. posting_rule_last_entry and posting_rule_holds (BATCH-249C): "held" is
+--    defined once (the rule's last entry for the record is a post); the kernel
+--    reads it, and the module role gets a boolean answer only (EXECUTE on
+--    posting_rule_holds, nothing else), so the freeze holds a record under an
+--    ended rule only while the rule really holds it.
 --
 -- Owner rulings (taken by the orchestrator, 2026-12-18): (1) no
 -- system-controlled role (the writer still refuses control accounts for
@@ -295,6 +300,31 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entry)
 $$;
 
+-- BATCH-249C: what a rule holds for a record, defined once. The rule's last
+-- entry for the record, by ordinal; the record is held while that entry is a
+-- post (an un-mirrored entry). The kernel below reads it, and so does
+-- posting_rule_holds, the module role's only window onto it.
+CREATE FUNCTION north_star_internal.posting_rule_last_entry(company uuid, entity text, record uuid, rule text)
+RETURNS platform.ledger_entries LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT x.* FROM platform.ledger_entries x
+    WHERE (x.tenant_id, x.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+      AND x.company_id = company
+      AND (x.source_type_id, x.record_id, x.rule_id) = (entity, record, rule)
+      AND x.entry_kind = 'posting' AND x.reason_code IN ('postingRule.post','postingRule.reverse')
+    ORDER BY x.source_line_set_version DESC LIMIT 1
+$$;
+
+-- BATCH-249C (POSTING-RULES-3 M-3 ruling): does the rule hold the record?
+-- Only a boolean, for the shared mutation preparation's freeze under an ended
+-- rule (the module role cannot read the journal). Scope: the trusted tenant
+-- and environment and the named company key the read, so a record of another
+-- tenant, environment or company answers false, never an error.
+CREATE FUNCTION north_star_internal.posting_rule_holds(company uuid, entity text, record uuid, rule text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code
+    = 'postingRule.post', false)
+$$;
+
 CREATE FUNCTION north_star_internal.posting_rule_key(parts text[], lines_text text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT encode(sha256(convert_to(array_to_string(parts || encode(sha256(convert_to(lines_text, 'UTF8')), 'hex'), E'\n'), 'UTF8')), 'hex')
@@ -366,11 +396,7 @@ DECLARE
   IF doc.company IS NULL OR doc.state IS DISTINCT FROM rule#>>ARRAY[step,'toStateId'] THEN
     RAISE EXCEPTION 'postingRule.recordChanged'; END IF; END IF;
   -- What the rule holds for the document: its last entry, by ordinal.
-  SELECT * INTO held FROM platform.ledger_entries x
-    WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id, x.rule_id) =
-          (t, e, doc.company, entity, record, rule->>'ruleId')
-      AND x.entry_kind = 'posting' AND x.reason_code IN ('postingRule.post','postingRule.reverse')
-    ORDER BY x.source_line_set_version DESC LIMIT 1;
+  held := north_star_internal.posting_rule_last_entry(doc.company, entity, record, rule->>'ruleId');
   ordinal := coalesce(held.source_line_set_version, 0) + 1;
   IF step = 'edit' THEN
     -- Orchestrator ruling 2: nothing to guard unless the rule holds an
@@ -529,4 +555,7 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jso
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_entry_text(uuid,boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.posting_rule_key(text[],text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.posting_rule_step(uuid,text,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.posting_rule_last_entry(uuid,text,uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.posting_rule_holds(uuid,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.posting_rule_holds(uuid,text,uuid,text) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.posting_rule_step(uuid,text,text,uuid) TO north_star_runtime;

@@ -23,10 +23,10 @@
  *   (scenario C);
  * - beside them, a linked step on a ruled type's unruled move (Return) runs
  *   and posts nothing, and the forfeit rule posts once (review H1);
- * - a Job ticket whose ENDED rule reads a stored total of its lines, once it
- *   has taken its post step, refuses a line edit that would rewrite the
- *   total until its reverse step (review M1: the platform's one frozen-value
- *   derivation knows posting rules).
+ * - a Job ticket whose ENDED rule reads a stored total of its lines takes
+ *   its post step, posts nothing and is not held: a line edit rewrites the
+ *   total (BATCH-249C, the M-3 ruling: an ended rule holds only a record it
+ *   really posted, proved in posting-rule-customize-form).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -628,7 +628,7 @@ async function proof(
     'a rule mirror was registered as an asset',
   );
 
-  // M1: an ended rule's posted ticket keeps the stored Total it was read at.
+  // M1 (narrowed by BATCH-249C): an ended rule holds only what it really posted.
   const ticket = await created('job_ticket', {
     name: 'Ticket',
     currency: 'CAD',
@@ -680,24 +680,21 @@ async function proof(
     );
     return result;
   };
-  const frozenAdjust = await adjust('15');
-  assert.match(
-    frozenAdjust,
-    /This record is posted\. Take its reverse step before changing it\./u,
-    `a line move rewrote the stored total an ended rule read (review M1): ${frozenAdjust}`,
-  );
-  assert.equal(await total(), '30.00');
+  // BATCH-249C (POSTING-RULES-3 M-3 ruling): the ticket took the step after
+  // its rule ended and posted nothing, so nothing holds it: the line move
+  // goes through and the stored total follows. (A record that really posted
+  // under a rule ended later stays held: posting-rule-customize-form.)
+  const freeAdjust = await adjust('15');
   assert.equal(
-    (await world.read('custom_job_ticket_lines', ticketLines[0]!)).values[
-      field('job_ticket_lines_amount')
-    ],
-    '10.00',
+    freeAdjust,
+    'succeeded',
+    `a ticket that took its step after its rule ended stayed held: ${freeAdjust}`,
   );
-  // The reverse step lifts the hold: then the move goes through.
+  assert.equal(await total(), '35.00');
+  // Its reverse step has nothing to reverse.
   revisions.set(ticket, (await ticketRow()).revision);
   assert.equal(await stepOf('job_ticket', 'undo', ticket), 'succeeded');
-  assert.equal(await adjust('15'), 'succeeded');
-  assert.equal(await total(), '35.00');
+  assert.equal((await entriesOf(ticket)).length, 0);
 
   // Every balance of the company, from the lines and from the projection.
   const balances = Object.fromEntries(

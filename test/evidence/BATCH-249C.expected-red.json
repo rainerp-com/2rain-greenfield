@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BATCH-249C",
+  "entries": [
+    {
+      "name": "prh-answer-forced-true",
+      "claim": "Wrong amount (M-3 ruling): an ended rule does not hold a record whose posting was reversed before the rule ended (posting_rule_holds answers from the kernel's own held entry).",
+      "file": "db/migrations/0207_posting_rule_step.sql",
+      "original": "  SELECT coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "replacement": "  SELECT true OR coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a record whose posting was reversed before its rule ended stayed held"
+        }
+      ]
+    },
+    {
+      "name": "prh-answer-forced-false",
+      "claim": "Wrong amount (M-3 ruling): a record that really posted under a rule ended later stays held; its stored formula is not recalculated.",
+      "file": "db/migrations/0207_posting_rule_step.sql",
+      "original": "  SELECT coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "replacement": "  SELECT false AND coalesce((north_star_internal.posting_rule_last_entry(company, entity, record, rule)).reason_code",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "a stored formula of a record that really posted under an ended rule was recalculated"
+        }
+      ]
+    },
+    {
+      "name": "prh-company-guard-removed",
+      "claim": "Crossed company boundary: posting_rule_holds asked about a record under another company answers false (the company keys the kernel's held read).",
+      "file": "db/migrations/0207_posting_rule_step.sql",
+      "original": "      AND x.company_id = company",
+      "replacement": "      AND true",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "another company's record answered that its rule holds it"
+        }
+      ]
+    },
+    {
+      "name": "prh-tenant-guard-removed",
+      "claim": "Crossed tenant boundary: posting_rule_holds under another trusted tenant answers false.",
+      "file": "db/migrations/0207_posting_rule_step.sql",
+      "original": "    WHERE (x.tenant_id, x.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())",
+      "replacement": "    WHERE true",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "another tenant's record answered that its rule holds it"
+        }
+      ]
+    },
+    {
+      "name": "prh-active-rule-asks-kernel",
+      "claim": "Wrong amount: an active rule still holds a record in its posted state that posted nothing (only an ended rule asks the kernel).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (rule.postingRule !== true || rule.retired !== true) return true;",
+      "replacement": "  if (rule.postingRule !== true) return true;",
+      "test": {
+        "files": ["test/postgres/posting-rule-customize-form.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
+          "expected": "an active rule did not hold a record that posted nothing"
+        }
+      ]
+    }
+  ]
+}

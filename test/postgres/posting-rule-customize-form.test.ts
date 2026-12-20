@@ -308,6 +308,62 @@ test(
                 [tenant, environment, recordId],
               )
             ).rows.map((row) => [row.reason, row.lines]);
+          // BATCH-249C: more deposits of the same type, each with its own
+          // revision, steps, edits and journal.
+          const another = async (kept: string) => {
+            const id = randomUUID();
+            const made = await world.invoke('custom_deposit_create', {
+              recordId: id,
+              legalEntityId: COMPANY,
+              values: {
+                [field('name')]: `Deposit ${kept}`,
+                [field('currency')]: 'CAD',
+                [field('received_on')]: '2026-12-11',
+                [field('amount')]: '400',
+                [field('kept')]: kept,
+              },
+              relations: {},
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            let own = 1;
+            const result = async (operation: string, body: object) => {
+              const answer = await world
+                .invoke(operation, {
+                  recordId: id,
+                  expectedRevision: own,
+                  ...body,
+                })
+                .then(
+                  (r) =>
+                    r.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(r),
+                  (error: unknown) =>
+                    `${String((error as { code?: string }).code ?? '')} ${String((error as Error).message)}`,
+                );
+              if (answer === 'succeeded') own += 1;
+              return answer;
+            };
+            return {
+              id,
+              step: (action: string) =>
+                result(`custom_deposit_action_${action}`, {}),
+              edit: (patch: Record<string, string>) =>
+                result('custom_deposit_update', { patch }),
+              journal: async () =>
+                (
+                  await pool.query<{ reason: string }>(
+                    `SELECT reason_code AS reason FROM platform.ledger_entries
+                      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) ORDER BY entry_number`,
+                    [tenant, environment, id],
+                  )
+                ).rows.map((row) => row.reason),
+              returned: async () =>
+                String(
+                  (await world.read('custom_deposit', id)).values[
+                    field('returned')
+                  ],
+                ),
+            };
+          };
           const posted = [
             [
               'postingRule.post',
@@ -341,6 +397,25 @@ test(
             await edit({ [field('amount')]: '500' }),
             /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\. \(Its posting rule keeps its stored formulas as they were when it posted\.\)/u,
             'a stored formula of a posted record was recalculated',
+          );
+
+          // BATCH-249C: under the active rule, B posts and is reversed; Z
+          // takes the step with nothing to post and is held by the active
+          // rule all the same.
+          const reversedFirst = await another('150');
+          assert.equal(await reversedFirst.step('forfeit'), 'succeeded');
+          assert.equal(await reversedFirst.step('restore'), 'succeeded');
+          assert.deepEqual(await reversedFirst.journal(), [
+            'postingRule.post',
+            'postingRule.reverse',
+          ]);
+          const zero = await another('0');
+          assert.equal(await zero.step('forfeit'), 'succeeded');
+          assert.deepEqual(await zero.journal(), [], 'a zero amount posted');
+          assert.match(
+            await zero.edit({ [field('kept')]: '5' }),
+            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\./u,
+            'an active rule did not hold a record that posted nothing',
           );
 
           // The owner ends the rule from the same place; the record that
@@ -388,6 +463,110 @@ test(
             'a stored formula of a record that really posted under an ended rule was recalculated',
           );
           assert.deepEqual(await journal(), posted);
+
+          // BATCH-249C (M-3 ruling, narrowed): an ended rule holds only a
+          // record whose posting is not reversed. B posted and was reversed
+          // before the rule ended; its post step now posts nothing.
+          assert.equal(await reversedFirst.step('forfeit'), 'succeeded');
+          assert.deepEqual(await reversedFirst.journal(), [
+            'postingRule.post',
+            'postingRule.reverse',
+          ]);
+          assert.equal(
+            await reversedFirst.edit({ [field('kept')]: '90' }),
+            'succeeded',
+            'a record whose posting was reversed before its rule ended stayed held',
+          );
+          assert.equal(
+            await reversedFirst.edit({ [field('amount')]: '500' }),
+            'succeeded',
+          );
+          assert.equal(await reversedFirst.returned(), '410.00');
+          // Z posted nothing: no longer held once the rule ended.
+          assert.equal(
+            await zero.edit({ [field('kept')]: '5' }),
+            'succeeded',
+            'a record that posted nothing stayed held after its rule ended',
+          );
+          // D takes the step after the rule ended: nothing posts, nothing holds.
+          const afterEnd = await another('150');
+          assert.equal(await afterEnd.step('forfeit'), 'succeeded');
+          assert.deepEqual(await afterEnd.journal(), []);
+          assert.equal(
+            await afterEnd.edit({ [field('amount')]: '450' }),
+            'succeeded',
+            'a record that took the step after its rule ended was held',
+          );
+          assert.equal(await afterEnd.returned(), '300.00');
+
+          // The module role's one window: a boolean, scoped by the trusted
+          // tenant and environment and the named company.
+          const ruleId = (
+            await pool.query<{ rule: string }>(
+              'SELECT DISTINCT rule_id AS rule FROM platform.ledger_entries WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)',
+              [tenant, environment, recordId],
+            )
+          ).rows[0]!.rule;
+          const holds = async (
+            company: string,
+            record: string,
+            scope: readonly [string, string] = [tenant, environment],
+          ) => {
+            const db = await pool.connect();
+            try {
+              await db.query('BEGIN');
+              await db.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [...scope],
+              );
+              await db.query('SET LOCAL ROLE north_star_module_runtime');
+              const answer = await db.query<{ holds: boolean | null }>(
+                'SELECT north_star_internal.posting_rule_holds($1,$2,$3,$4) AS holds',
+                [company, DEPOSIT, record, ruleId],
+              );
+              return answer.rows[0]!.holds;
+            } finally {
+              await db.query('ROLLBACK');
+              db.release();
+            }
+          };
+          assert.equal(await holds(COMPANY, recordId), true);
+          assert.equal(await holds(COMPANY, reversedFirst.id), false);
+          assert.equal(await holds(COMPANY, zero.id), false);
+          assert.equal(
+            await holds(randomUUID(), recordId),
+            false,
+            "another company's record answered that its rule holds it",
+          );
+          assert.equal(
+            await holds(COMPANY, recordId, [randomUUID(), environment]),
+            false,
+            "another tenant's record answered that its rule holds it",
+          );
+          const privileges = (
+            await pool.query<{ role: string; may: boolean }>(
+              `SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS may
+                 FROM unnest(ARRAY['north_star_module_runtime','north_star_runtime','public']) r`,
+              ['north_star_internal.posting_rule_holds(uuid,text,uuid,text)'],
+            )
+          ).rows.map((row) => [row.role, row.may]);
+          assert.deepEqual(privileges, [
+            ['north_star_module_runtime', true],
+            ['north_star_runtime', false],
+            ['public', false],
+          ]);
+          assert.equal(
+            (
+              await pool.query<{ may: boolean }>(
+                `SELECT has_function_privilege('north_star_module_runtime', $1, 'EXECUTE') AS may`,
+                [
+                  'north_star_internal.posting_rule_last_entry(uuid,text,uuid,text)',
+                ],
+              )
+            ).rows[0]!.may,
+            false,
+            'the module role may read what a rule holds, not only whether',
+          );
           await take('restore');
           assert.deepEqual(await journal(), [
             [

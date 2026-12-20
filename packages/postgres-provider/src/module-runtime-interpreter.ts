@@ -5584,7 +5584,11 @@ async function postedRuleOf(
 ): Promise<PostedAmountRule | undefined> {
   for (const rule of rules) {
     if (rule.relationId === null) {
-      if (prior && isPostedState(rule, prior.values[rule.stateFieldId]))
+      if (
+        prior &&
+        isPostedState(rule, prior.values[rule.stateFieldId]) &&
+        (await endedRuleHolds(client, rule, entity, prior.recordId, null))
+      )
         return rule;
       continue;
     }
@@ -5652,11 +5656,46 @@ async function postedRuleOf(
     const row = found.rows[0];
     if (
       row &&
-      isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId])
+      isPostedState(rule, rawRecord(document, row).values[rule.stateFieldId]) &&
+      (await endedRuleHolds(client, rule, document, documentId, company))
     )
       return rule;
   }
   return undefined;
+}
+
+/**
+ * BATCH-249C (POSTING-RULES-3 M-3 ruling): an ended posting rule holds a
+ * record standing in its posted state only while the kernel says the rule
+ * holds an un-mirrored entry for it (`posting_rule_holds`, the kernel's own
+ * definition of held, a boolean and nothing else). A record that took the
+ * step after the rule ended, or whose posting was reversed, is not held; a
+ * record that really posted stays held until its reverse step. Every other
+ * rule answers true here without a round trip.
+ */
+async function endedRuleHolds(
+  client: PoolClient,
+  rule: PostedAmountRule,
+  document: StorageEntity,
+  recordId: string,
+  company: string | null,
+): Promise<boolean> {
+  if (rule.postingRule !== true || rule.retired !== true) return true;
+  if (rule.ruleId === undefined || !document.legalEntity) return false;
+  // The stored row's company when the caller has not read it (the header).
+  const found = await client.query<QueryResultRow>(
+    company === null
+      ? `SELECT north_star_internal.posting_rule_holds(${quoted(document.legalEntity.column)}, $2, $1, $3) AS holds
+           FROM north_star_module.${quoted(document.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(document.recordIdentity.column)} = $1`
+      : 'SELECT north_star_internal.posting_rule_holds($4::uuid, $2, $1::uuid, $3) AS holds',
+    company === null
+      ? [recordId, document.entityId, rule.ruleId]
+      : [recordId, document.entityId, rule.ruleId, company],
+  );
+  return found.rows[0]?.holds === true;
 }
 
 /**

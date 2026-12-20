@@ -40,6 +40,14 @@ export interface PostedAmountRule {
   readonly draft?: string;
   /** POSTING-RULES-2: posted by an owner's posting rule (its reverse step unlocks). */
   readonly postingRule?: true;
+  /** BATCH-249C: the posting rule's ID (the kernel's key for what it holds). */
+  readonly ruleId?: string;
+  /**
+   * BATCH-249C (POSTING-RULES-3 M-3 ruling): the rule is ended. It holds a
+   * record in its posted state only while the kernel says the rule still
+   * holds an un-mirrored entry for it (`posting_rule_holds`).
+   */
+  readonly retired?: true;
 }
 
 /**
@@ -131,7 +139,9 @@ const sameRule = (left: PostedAmountRule, right: PostedAmountRule) =>
   left.stateFieldId === right.stateFieldId &&
   left.posted === right.posted &&
   left.draft === right.draft &&
-  left.postingRule === right.postingRule;
+  left.postingRule === right.postingRule &&
+  left.ruleId === right.ruleId &&
+  left.retired === right.retired;
 
 /** The rules the posting and open-item declarations state themselves. */
 function declaredRules(
@@ -144,8 +154,9 @@ function declaredRules(
     if (!rules.some((known) => sameRule(known, rule)))
       rules.push(Object.freeze(rule));
   };
-  // POSTING-RULES-2 (review M1): an owner's posting rule, active or ended,
-  // holds its type from the post step's to-state until the reverse step.
+  // POSTING-RULES-2 (review M1): an owner's posting rule holds its type from
+  // the post step's to-state until the reverse step; an ended one only while
+  // it really holds an entry for the record (BATCH-249C, `retired`).
   for (const rule of postingRules) {
     if (!isRecord(rule) || !isRecord(rule.post)) continue;
     const posted = rule.post.toStateId;
@@ -157,16 +168,17 @@ function declaredRules(
       stateFieldId === ''
     )
       continue;
-    if (rule.sourceTypeId === entityId)
-      add({ relationId: null, stateFieldId, posted, postingRule: true });
+    const held = {
+      stateFieldId,
+      posted,
+      postingRule: true as const,
+      ...(typeof rule.ruleId === 'string' ? { ruleId: rule.ruleId } : {}),
+      ...(rule.retired === true ? { retired: true as const } : {}),
+    };
+    if (rule.sourceTypeId === entityId) add({ relationId: null, ...held });
     const lines = isRecord(rule.lines) ? rule.lines : null;
     if (lines?.entityId === entityId && typeof lines.relationId === 'string')
-      add({
-        relationId: lines.relationId,
-        stateFieldId,
-        posted,
-        postingRule: true,
-      });
+      add({ relationId: lines.relationId, ...held });
   }
   for (const op of catalog) {
     if (!isRecord(op)) continue;

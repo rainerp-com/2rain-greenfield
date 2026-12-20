@@ -833,6 +833,15 @@ test('a posting rule is in the one derivation of frozen values, active or ended 
     'the lines a ruled total reads do not follow their document',
   );
   assert.deepEqual(ruled(JOB_TICKET_LINES, []), []);
+  // BATCH-249C: an ended rule's hold names its rule and is marked ended, so
+  // the freeze asks the kernel whether the rule still holds the record.
+  assert.deepEqual(
+    postedAmountRules(catalog, JOB_TICKET, rules)
+      .filter((r) => r.posted === posted)
+      .map((r) => [r.ruleId, r.retired]),
+    [[ticketRule?.ruleId, true]],
+    'an ended rule holds every record in its posted state',
+  );
 });
 
 test('the drafter keeps its posting-rule sentences (POSTING-RULES-2, review M3)', () => {
