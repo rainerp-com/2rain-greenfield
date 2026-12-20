@@ -89,6 +89,11 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "review M4: a composed role that may add an owner-built record but not view it is asked for the view",
           "expected": "a role that may add but not view was made without asking for the view"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "review F1: a role recorded with add but no view replays on every later draft, its fix and the upgrade; a new one is still asked",
+          "expected": "a role drafted now with add but no view was not asked for the view"
         }
       ]
     },
