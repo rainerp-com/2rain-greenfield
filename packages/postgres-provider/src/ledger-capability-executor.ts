@@ -10,7 +10,7 @@ import { parseBankStatementCsvText } from '../../canonical-model/src/bank-statem
 import {
   FIXED_ASSET_ARGUMENTS,
   FIXED_ASSET_CAPABILITY_IDS,
-} from '../../domain/src/bookkeeping/fixed-assets.js';
+} from '../../canonical-model/src/fixed-asset-capabilities.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,

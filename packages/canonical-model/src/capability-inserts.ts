@@ -198,6 +198,23 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'unknown',
       MODULE_WIDE,
     ),
+    'northstar.ledger:capability.fixed_assets': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_fixed_asset_accounts': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_fixed_asset_register': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_fixed_asset_run': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_fixed_asset_dispose': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
     [stockRoutes.transfer.capability]: one('unknown', MODULE_WIDE),
     [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
     'northstar.openitem:capability.open_item_issue': one(

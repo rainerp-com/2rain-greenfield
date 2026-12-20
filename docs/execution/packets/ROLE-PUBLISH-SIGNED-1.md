@@ -1,7 +1,7 @@
 # ROLE-PUBLISH-SIGNED-1 — the signed-in owner composes a staff role as an ordinary reviewed Customize change
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Tier: Critical (permissions). Branch `packet/ROLE-PUBLISH-SIGNED-1` from `claude/batch-239` 357561176. Migration **0184** (renumber at integration: 0184 is taken on trunk; five manifest entries here and two in BUILDER-REVIEW-1 name the file). Not touched: release-activation.ts, release-verification-service.ts, trust/**. No permission or grant added or widened.
 
 ## Claims

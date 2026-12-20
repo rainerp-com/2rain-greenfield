@@ -3,7 +3,7 @@ import {
   FIXED_ASSET_CAPABILITY_IDS,
   FIXED_ASSET_STEPS,
   type FixedAssetStep,
-} from '../../domain/src/bookkeeping/fixed-assets.js';
+} from '../../canonical-model/src/fixed-asset-capabilities.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,

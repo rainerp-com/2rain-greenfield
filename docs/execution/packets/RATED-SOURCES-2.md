@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/RATED-SOURCES-2` from `origin/packet/RATED-SOURCES-1` `82c2775c1` (accepted, merging as it stands; nothing pushed there). Critical (money): drafts invoice amounts. No migration, no grant or permission change.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Stops taken: none. Not attempted (orchestrator): the bindRatePlan collapse (its own design-first packet). No new rung: the widened collect price shape rides rung 116, landing in the same batch.
 Merged: nothing beyond the base. Other topics' files touched, minimally: `apply/billing-binding.ts` (one refusal, below), `line-totals-schema.ts` (an added collect-only term type; `NumberTerm` unchanged).
 

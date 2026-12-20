@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/MOVE-KIND-1` from `packet/APPROVAL-COMPOSES-1` `b56548171`. No migration, permission, grant, reader rung or runtime change. Critical: none (kernel, activation, posting untouched); shard 112 taken (provisional).
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** A transition has `label`, `fromState`, `toState`, optional `approval`/`linkedSteps` (`canonical-model/src/schemas.ts` `transitionDefinition`); nothing says what a move means. `terminal` = "no move leaves"; a state `role` is a colour. The hold reads only owner-declared `placeMoves`/`releaseMoves` (`line-stock.ts`, rule A), so an undeclared Cancel whose step had a Reopen kept its hold, and a declined Cancel request released when Reopen led to a take step (APPROVAL-COMPOSES-1 follow-up iii; ruling 2 withdrawn for want of a stored fact).

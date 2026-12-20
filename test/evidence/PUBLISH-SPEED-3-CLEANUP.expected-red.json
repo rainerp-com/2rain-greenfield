@@ -252,6 +252,23 @@
           "expected": "a deadlock retry was silent"
         }
       ]
+    },
+    {
+      "name": "publish-speed-3-started-once",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "An entity type without probe records never starts a later group twice, so no parent is archived while a child is still live (batch 247: publishing a supplier bill was refused).",
+      "original": "    if (plan.predecessors[group] !== 0) return;\n",
+      "replacement": "    if (waiting[group] !== 0) return;\n",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "entity types without probe records never start a later group early or twice",
+          "expected": "the supplier-bill shape: b#2 was archived twice"
+        }
+      ]
     }
   ]
 }

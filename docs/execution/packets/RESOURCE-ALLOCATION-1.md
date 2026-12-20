@@ -1,7 +1,7 @@
 # RESOURCE-ALLOCATION-1 — one allocation block for every owner-built resource
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 **Exists (evidence).** Bookable resource and roles (`booking-slot.ts`), one engine and one row set
 (`platform.booking_commitments`, `booking_apply` 0141), status blocks and skill matching (`booking-rules.ts`),
