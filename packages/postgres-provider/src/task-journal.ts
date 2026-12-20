@@ -68,6 +68,12 @@ export interface TaskJournalStatus {
    * still be running a step: no Dismiss (the database refuses it too).
    */
   readonly running: boolean;
+  /**
+   * BATCH-249E: the next step's own door refused it, for certain (its plain
+   * sentence; null otherwise). Neither running nor uncertain: Dismiss is
+   * offered at once and a new Task on the record is not blocked.
+   */
+  readonly refusedReason: string | null;
 }
 
 /** What a Dismiss wrote to the audit line, by step label. */
@@ -183,15 +189,17 @@ export function createTaskJournal(pool: Pool) {
       token: string,
       run: number,
       input: ImmutableJsonValue,
+      attempt: string,
     ): Promise<ImmutableJsonValue> {
       const stored = await write<ImmutableJsonValue>(
         view,
-        'SELECT platform.task_journal_step($1,$2,$3,$4::jsonb) AS value',
+        'SELECT platform.task_journal_step($1,$2,$3,$4::jsonb,$5::uuid) AS value',
         (context) => [
           token,
           staffSessionHandleParameter(context),
           run,
           JSON.stringify(input),
+          attempt,
         ],
       );
       if (stored === undefined) throw new TaskJournalRefusal('refused');
@@ -237,6 +245,34 @@ export function createTaskJournal(pool: Pool) {
           run,
           produced === null ? null : JSON.stringify(produced),
         ],
+      );
+    },
+    /**
+     * BATCH-249E: the door of the step `attempt` wrote refused it. The
+     * database records it only when the refusal is certain (that attempt is
+     * the last writer, the step's door writes its receipt with its business
+     * write, and no receipt under its key exists); false otherwise, and the
+     * journal stays unknown.
+     */
+    async refused(
+      view: RequestRuntimeView,
+      token: string,
+      run: number,
+      attempt: string,
+      reason: string,
+    ): Promise<boolean> {
+      return (
+        (await write<boolean>(
+          view,
+          'SELECT platform.task_journal_refused($1,$2,$3,$4::uuid,$5) AS value',
+          (context) => [
+            token,
+            staffSessionHandleParameter(context),
+            run,
+            attempt,
+            reason,
+          ],
+        )) === true
       );
     },
     async close(view: RequestRuntimeView, token: string): Promise<void> {
@@ -296,6 +332,7 @@ export function createTaskJournal(pool: Pool) {
               uncertain: boolean;
               started: boolean;
               running: boolean;
+              refused_reason: string | null;
             }>('SELECT * FROM platform.task_journal_on_record($1)', [recordId])
           ).rows,
       );
@@ -314,6 +351,7 @@ export function createTaskJournal(pool: Pool) {
         uncertain: row.uncertain,
         started: row.started,
         running: row.running,
+        refusedReason: row.refused_reason,
       }));
     },
   });

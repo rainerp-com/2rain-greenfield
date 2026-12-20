@@ -33,8 +33,8 @@
       "name": "tasks-survive-step-input-written-first",
       "claim": "Every step's exact input is in the journal before the step runs; a step run without it is refused progress, so no write runs that a later Finish could not account for.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "        if (current.journaled) {\n          input = (await gateways.taskJournal!.step(",
-      "replacement": "        if (current.journaled && current.next < 0) {\n          input = (await gateways.taskJournal!.step(",
+      "original": "        if (current.journaled) {\n          current.attempt = randomUUID();\n          input = (await gateways.taskJournal!.step(",
+      "replacement": "        if (current.journaled && current.next < 0) {\n          current.attempt = randomUUID();\n          input = (await gateways.taskJournal!.step(",
       "test": {
         "files": ["test/postgres/tasks-survive-today.test.ts"]
       },

@@ -1553,9 +1553,15 @@ test(
                   !`${error.detail ?? ''}`.includes(marker),
               );
               await assert.rejects(
+                // BATCH-249E: the step write names its attempt (a fifth
+                // argument), so a refusal is recorded only by that attempt.
                 inContext(
-                  'SELECT platform.task_journal_step($1,NULL,0,$2::jsonb)',
-                  ['u'.repeat(43), JSON.stringify({ typed: marker })],
+                  'SELECT platform.task_journal_step($1,NULL,0,$2::jsonb,$3::uuid)',
+                  [
+                    'u'.repeat(43),
+                    JSON.stringify({ typed: marker }),
+                    '00000000-0000-4000-8000-000000000249',
+                  ],
                 ),
                 (error: Error) => error.message === 'taskJournal.refused',
               );
