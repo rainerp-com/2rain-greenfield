@@ -1,7 +1,7 @@
 # OWNER-JOURNEYS-2 — Both from-blank journeys run on the owner's own reviewer and the deployed staff worker
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Base `b8c587ad3` (origin/claude/fix-245). Branch `packet/OWNER-JOURNEYS-2`. Test and helper files only: no production code, no migration, no permission or grant added or widened, no Critical file.
 
 ## Debts -> the product path that replaces them

@@ -1,7 +1,7 @@
 # BANK-RECONCILIATION-1 — Bank deposits and bank reconciliation on the ledger
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Merge: only after owner approves the rulings below
 Branch `packet/BANK-RECONCILIATION-1` from `claude/batch-240` at `3071170a5`; second fix lane on review `176bce8c7` (REVISE). Migration 0184 (number also claimed by DEFERRED-REVENUE-1: renumber at integration; `CREATE OR REPLACE ledger_grant_immutable` must be merged by hand with any other replacement). Writer `ledger_write_entry` not edited. Stops: none.
 

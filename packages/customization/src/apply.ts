@@ -1,5 +1,6 @@
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
+import { changeMemberTitle } from './change-member.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
 import { declareBookingRule } from './apply/booking-rule.js';
 import { retiredBookingClasses } from './booking-class.js';
@@ -169,22 +170,41 @@ export function applyCustomizationPatches(
   checkLinksOnLastChange = false,
   recheckHeaderReads: typeof headerReadsStatus = headerReadsStatus,
   applier?: ChainApplier,
+  /**
+   * PUBLISH-SET-1: called with the authored package after each member of the
+   * LAST change when it is a change set, for the set's member sections. The
+   * whole chain is applied from the base then (no resume), so every member
+   * runs.
+   */
+  onLastSetMember?: (memberIndex: number, authored: Readonly<Json>) => void,
 ): CustomizationApplication {
   const decisions = chainDecisions(patches, origins);
-  const resumed = applier?.[resumeFrom](
-    base,
-    patches,
-    origins,
-    checkLinksOnLastChange,
-    recheckHeaderReads,
-    decisions,
-  );
+  const resumed = onLastSetMember
+    ? undefined
+    : applier?.[resumeFrom](
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+        decisions,
+      );
   const authored = resumed?.authored ?? (structuredClone(base) as Json);
   const previous: SingleCustomizationPatch[] = resumed?.previous ?? [];
   if (applier && !resumed) applier.work.fullReplays += 1;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
+    // SHARED-RECORD-TYPE-1: a "use an existing record type" choice is
+    // resolved into ordinary members before drafting; never applied as is.
+    if (change.kind === 'changeSet' && change.reuse)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED' as const,
+        message:
+          'Resolve the "use an existing record type" choice before applying this change set.',
+        patchIndex: index,
+      });
     if (
       checkLinksOnLastChange &&
       index === patches.length - 1 &&
@@ -212,6 +232,7 @@ export function applyCustomizationPatches(
             code: 'CUSTOMIZE_LAYOUT_CONFLICT',
             message: 'The recorded layout authoring parent is missing.',
             patchIndex: index,
+            ...memberOf(change, memberIndex),
           };
       }
       const decision = decisions[index]![memberIndex]!;
@@ -228,8 +249,19 @@ export function applyCustomizationPatches(
         decision.identityOnly,
         members.slice(0, memberIndex),
       );
-      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
+      if (outcome)
+        return Object.freeze({
+          ...outcome,
+          patchIndex: index,
+          ...memberOf(change, memberIndex),
+        });
       previous.push(effectivePatch);
+      if (
+        onLastSetMember &&
+        change.kind === 'changeSet' &&
+        index === patches.length - 1
+      )
+        onLastSetMember(memberIndex, authored);
     }
   }
   applier?.[keep](
@@ -271,6 +303,21 @@ export function applyCustomizationPatches(
     permissionBindings: customPermissionBindings(authored),
     status: 'applied' as const,
   });
+}
+
+/**
+ * PUBLISH-SET-1: a refusal inside a change set names the member, by its
+ * index in the set and its plain title; a single change names none.
+ */
+function memberOf(
+  change: CustomizationPatch,
+  position: number,
+): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  if (change.kind !== 'changeSet') return {};
+  return {
+    memberIndex: position,
+    memberTitle: changeMemberTitle(change.patches[position]!),
+  };
 }
 
 /** The evaluator binding every tenant-declared permission needs to compile. */

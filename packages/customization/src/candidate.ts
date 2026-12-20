@@ -33,6 +33,10 @@ import {
   type ChainApplier,
   type CustomizationRefusal,
 } from './apply.js';
+import {
+  changeSetPreviewBuilder,
+  type ChangeSetPreview,
+} from './change-set-preview.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import {
   renderReleaseDiff,
@@ -52,6 +56,8 @@ export interface CompiledCustomization {
 export interface CustomizationCandidate extends CompiledCustomization {
   readonly diff: ReleaseDiffEnvelope;
   readonly rendered: RenderedReleaseDiff;
+  /** PUBLISH-SET-1: the member sections, when the last change is a set. */
+  readonly changeSet?: ChangeSetPreview;
   readonly status: 'compiled';
 }
 
@@ -65,7 +71,7 @@ export type CustomizationCandidateResult =
   | CustomizationCandidate
   | ReplayFailure
   | CustomizationCompileFailure
-  | (CustomizationRefusal & { readonly patchIndex: number })
+  | CustomizationRefusal
   | (UnsupportedCustomization & { readonly patchIndex: number });
 
 /**
@@ -124,7 +130,22 @@ export function compileCustomizationCandidate(input: {
    * request. Upgrade replays never use it.
    */
   readonly applier?: ChainApplier;
+  /**
+   * PUBLISH-SET-1: when the last change is a set, also build its member
+   * sections (a draft's preview). The chain is then replayed from the base.
+   */
+  readonly changeSetPreview?: boolean;
 }): CustomizationCandidateResult {
+  const last = input.chain.at(-1);
+  const preview =
+    input.changeSetPreview && !input.upgradeReplay && last?.kind === 'changeSet'
+      ? changeSetPreviewBuilder(
+          last.patches,
+          parseNormalizedApplicationPackageJson(
+            input.parent.normalizedDefinitionBytes,
+          ),
+        )
+      : undefined;
   const applied = input.upgradeReplay
     ? replayCustomizationPatches(
         input.base,
@@ -139,6 +160,7 @@ export function compileCustomizationCandidate(input: {
         !input.historical,
         undefined,
         input.applier,
+        preview?.add,
       );
   if (applied.status !== 'applied') return applied;
   let normalizedDefinitionBytes: Uint8Array;
@@ -207,7 +229,9 @@ export function compileCustomizationCandidate(input: {
     });
   }
   const diff = diffCompiledReleases(input.parent.compiled, result);
+  const changeSet = preview?.finish();
   return Object.freeze({
+    ...(changeSet && { changeSet }),
     compiled: result,
     diff,
     normalizedDefinitionBytes,

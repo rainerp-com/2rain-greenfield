@@ -1,7 +1,7 @@
 # COVERAGE-RECURSION-1 — a finite, exact language-coverage walk for recursive definitions
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 Branch `packet/COVERAGE-RECURSION-1` from `preserved/batch-243-with-uc1` (`42d9468a0`). No migration, no permission or grant change, no runtime code.
 
 ## Inventory (what existed, what was missing, the slice)

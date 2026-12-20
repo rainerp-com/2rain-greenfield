@@ -548,6 +548,97 @@ export function hasLineStockHold(value: unknown): boolean {
   );
 }
 
+/**
+ * HOLD-WRITERS-1 (review H1, owner ruling 1): why a move of `entityId` is
+ * pressed by staff only, or null. A customer's decision on a link is written
+ * by its own door (migration 0127), which neither holds nor releases stock,
+ * checks no waiting slip and runs no calculation, so it may not make a move
+ * that a "Lines take stock" binding of this record type names (it places,
+ * releases or re-holds the hold, leaves the take steps or reopens the
+ * record), nor one on a record type with a calculation that reads its step.
+ * Lenient: a malformed binding is refused by its own checks. Compile, apply,
+ * the Customize link form and the door's SQL re-read (migration 0205) agree.
+ */
+export const CUSTOMER_DECISION_STOCK_REFUSAL =
+  'A move that holds or releases stock, or that waits for a parts slip, is pressed by staff; a customer decision cannot make it.';
+export const CUSTOMER_DECISION_CALCULATION_REFUSAL =
+  "A move on a record type with a calculation that reads the record's step is pressed by staff; a customer decision cannot make it.";
+export function customerDecisionStaffOnly(
+  value: unknown,
+  entityId: string,
+  operationId: string,
+): 'stock' | 'calculation' | null {
+  for (const operation of rows(value, 'operations')) {
+    if (
+      (operation.lifecycle ?? 'active') !== 'active' ||
+      !record(operation.lineStock)
+    )
+      continue;
+    const host = operation.lineStock.host;
+    if (!record(host) || host.entity !== entityId) continue;
+    const named = (group: unknown, keys: readonly string[]) =>
+      record(group) &&
+      keys.some(
+        (key) =>
+          Array.isArray(group[key]) &&
+          (group[key] as unknown[]).includes(operationId),
+      );
+    if (
+      named(host, ['reopenMoves']) ||
+      named(host.hold, ['placeMoves', 'releaseMoves', 'approvedMoves']) ||
+      // HOLD-WRITERS-1 fix (review B1): a slip is readied only in a take
+      // step and every staff move out of one refuses while it waits, so a
+      // leave move counts only when it starts in a take step. A record that
+      // stands outside the take steps with a slip waiting (take steps that
+      // changed under it) is refused by the door itself (migration 0203,
+      // platform.contact_decision_slip_waits).
+      (named(host.takeIn, ['leaveMoves']) &&
+        record(host.takeIn) &&
+        Array.isArray(host.takeIn.states) &&
+        host.takeIn.states.includes(fromStateOf(value, operationId)))
+    )
+      return 'stock';
+  }
+  // The authored package carries neither lifecycle nor the derived field.
+  const machine = rows(value, 'stateMachines').find(
+    (m) =>
+      (m.lifecycle ?? 'active') === 'active' && target(m.entity) === entityId,
+  );
+  const stateFieldId = record(machine?.stateField)
+    ? machine.stateField.fieldId
+    : typeof machine?.machineId === 'string'
+      ? machine.machineId.replace(':', ':derived_state_field.')
+      : undefined;
+  if (
+    typeof stateFieldId === 'string' &&
+    rows(value, 'logicBlocks').some((block) =>
+      rows(block, 'uses').some(
+        (use) =>
+          use.entityId === entityId &&
+          rows(use, 'inputs').some((input) => input.fieldId === stateFieldId),
+      ),
+    )
+  )
+    return 'calculation';
+  return null;
+}
+
+/** The state a move of the package starts in, or undefined. */
+function fromStateOf(value: unknown, operationId: string): string | undefined {
+  const operation = rows(value, 'operations').find(
+    (o) => o.operationId === operationId,
+  );
+  const effect = record(operation?.effect) ? operation.effect : {};
+  const transitionId = target(effect.transition);
+  for (const machine of rows(value, 'stateMachines')) {
+    const found = rows(machine, 'transitions').find(
+      (t) => t.transitionId === transitionId,
+    );
+    if (found) return target(found.fromState);
+  }
+  return undefined;
+}
+
 export function hasLineStockTakeIn(value: unknown): boolean {
   return rows(value, 'operations').some(
     ({ lineStock }) =>

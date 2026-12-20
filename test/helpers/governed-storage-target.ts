@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
-import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 interface ReleaseArtifacts {
   readonly releaseManifest: {
@@ -72,6 +71,10 @@ export async function governedProjection<T>(familyId: string): Promise<{
 }
 
 async function governedHead(): Promise<ReleaseArtifacts> {
+  // Loaded when used: Playwright loads this helper as CommonJS, and a static
+  // import there is a require that cannot map `.js` to the TypeScript source.
+  const { readCompiledRelease } =
+    await import('../../apps/web/scripts/compiled-release-files.js');
   const release = readCompiledRelease(
     resolve(__dirname, '../../apps/web/release/app.compiled'),
   ) as { application?: ReleaseArtifacts; applications?: ReleaseArtifacts[] };

@@ -51,14 +51,18 @@ export function bookkeepingIntercompanyActions(
     label: string,
     description: string,
     orderKey: number,
-    inputs: readonly (readonly [argument: string, label: string])[],
+    inputs: readonly (readonly [
+      argument: string,
+      label: string,
+      optional?: true,
+    ])[],
   ) => ({
     actionId: id('action', `bookkeeping_intercompany_${name}`),
     label,
     description,
     orderKey,
     conditions: [],
-    inputs: inputs.map(([argument, inputLabel], index) => ({
+    inputs: inputs.map(([argument, inputLabel, optional], index) => ({
       inputId: id(
         'input',
         `bookkeeping_intercompany_${name}_${snake(argument)}`,
@@ -66,7 +70,7 @@ export function bookkeepingIntercompanyActions(
       label: inputLabel,
       orderKey: (index + 1) * 10,
       type: 'text',
-      required: true,
+      required: optional !== true,
     })),
     steps: [
       {
@@ -107,7 +111,7 @@ export function bookkeepingIntercompanyActions(
     task(
       'post',
       'Post intercompany step',
-      'Books one amount in this company and the partner together, or neither: we debit what the partner owes us and credit our account; the partner debits its account and credits what it owes us. Type the preview code.',
+      'Books one amount in this company and the partner together, or neither: we debit what the partner owes us and credit our account; the partner debits its account and credits what it owes us. Review fills the preview code.',
       80,
       [
         ['counterpartyCode', 'Partner company code'],
@@ -116,7 +120,13 @@ export function bookkeepingIntercompanyActions(
         ['date', 'Date (YYYY-MM-DD)'],
         ['fromAccountCode', 'This company: account to credit (code)'],
         ['toAccountCode', 'Partner company: account to debit (code)'],
-        ['previewDigest', 'Preview code'],
+        // ACCOUNTING-WIRING-2: the review step shows the four lines and
+        // fills this from the preview read; left empty it is not typed blind.
+        [
+          'previewDigest',
+          'Preview code (leave empty; the review fills it)',
+          true,
+        ],
       ],
     ),
     task(

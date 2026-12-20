@@ -171,7 +171,7 @@
     {
       "name": "fa-source-void-guard",
       "claim": "The source entry of an asset not yet disposed cannot be voided, so a registered cost keeps standing (S2c, ruling 3).",
-      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
       "original": "RAISE EXCEPTION 'fixedAsset.sourceCapitalized'; END IF; END LOOP;",
       "replacement": "NULL; END IF; END LOOP;",
       "test": {
@@ -188,7 +188,7 @@
     {
       "name": "fa-accumulated-not-cost",
       "claim": "A debit on an accumulated-depreciation account is never registered as an asset's cost (S2b, ruling 1).",
-      "file": "db/migrations/0191_fixed_asset_register.sql",
+      "file": "db/migrations/0206_fixed_asset_gateway.sql",
       "original": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset'], NULL);",
       "replacement": "PERFORM north_star_internal.fixed_asset_account(company, src.account_id, ARRAY['northstar.ledger:role.fixed_asset','northstar.ledger:role.accumulated_depreciation'], NULL);",
       "test": {

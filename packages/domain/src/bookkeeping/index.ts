@@ -45,3 +45,7 @@ export {
   LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
   LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
 } from './recognition.js';
+export {
+  bookkeepingFixedAssetActions,
+  bookkeepingFixedAssetIds,
+} from './fixed-assets.js';

@@ -1,3 +1,4 @@
+import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import {
   MAXIMUM_LINE_RELATIONS,
@@ -118,7 +119,7 @@ export function checkCreateTimeLinks(
   const headers = new Set(existingLineHeaders);
   const newTypes = new Set<string>();
   const newLabels = new Set<string>();
-  for (const member of members) {
+  for (const [memberIndex, member] of members.entries()) {
     if (member.kind === 'addRecordType') newLabels.add(member.label);
     if (member.kind === 'addLineTable') {
       newTypes.add(
@@ -138,8 +139,14 @@ export function checkCreateTimeLinks(
           member.entity,
       )
     ) {
-      if (!laterTypes.has(member.entity)) return addLinkLaterRefusal();
-      if (member.required) return requiredLinkLaterRefusal();
+      // PUBLISH-SET-1 review M4: the refusal names the link member.
+      const named =
+        change.kind === 'changeSet'
+          ? { memberIndex, memberTitle: changeMemberTitle(member) }
+          : {};
+      if (!laterTypes.has(member.entity))
+        return { ...addLinkLaterRefusal(), ...named };
+      if (member.required) return { ...requiredLinkLaterRefusal(), ...named };
     }
   }
   return null;

@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/INVENTORY-FOR-CUSTOM-APPS-2` cut from `packet/INVENTORY-FOR-CUSTOM-APPS-1` at `c4b2423f2` (accepted on re-review). No migration, permission, grant, reservation or stock-account change. Record-claim head `a6625e145` is the final code head; only this record's docs commit follows it.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50594610357
 
 ## What the owner hit first, and what changed
 A priced receipt from the "Lines can be entered in any unit" checkbox drafted "Entered unit cost" at 18 places, so the line value was compared at 18 places and one case of 12 at 10.00 (0.833333333333333333 each, 12 x that = 9.999999999999999996) refused `UNIT_COST_NOT_EXACT`. Only prices that divide evenly saved.

@@ -49,6 +49,11 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  proposeRecordTypeReuse,
+  resolveRecordTypeReuse,
+  reuseReportText,
+  type ReuseProposal,
+  type ReuseReport,
   matchesCustomerCreditRefund,
   matchesLinkedDocument,
   preparePatchForRecording,
@@ -73,11 +78,13 @@ import {
   type DraftCheckResult,
   type DraftingModel,
   type CustomizationTargets,
+  type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
+  memberWhere,
   CONSENT_REVISION_UNREAD,
   draftConsentChange,
   draftSignatureSlot,
@@ -542,11 +549,21 @@ export type DraftOutcome =
       readonly renderedDiff: string;
       readonly revisionId: MintedUuid;
       readonly reused: boolean;
+      /**
+       * PUBLISH-SET-1: a change set's member sections and the effects listed
+       * first. The approval still binds `renderedDiff` (the whole set).
+       */
+      readonly changeSet?: ChangeSetPreview;
+      /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
+      readonly reuse?: readonly ReuseReport[];
       readonly status: 'drafted';
     }
   | {
       readonly code?: string;
       readonly issues?: readonly string[];
+      /** PUBLISH-SET-1: the refused member of a change set and its title. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly replayDiagnostics?: ReplayDiagnostics;
       readonly report?: UpgradeReport;
       readonly message: string;
@@ -763,7 +780,11 @@ export interface CustomizationStatus {
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
   readonly activeChain: readonly PatchRecord[];
-  readonly patches: readonly (PatchRecord & { readonly state: PatchState })[];
+  readonly patches: readonly (PatchRecord & {
+    readonly state: PatchState;
+    /** SHARED-RECORD-TYPE-1: a drafted sharing change's stored report. */
+    readonly reuse?: readonly ReuseReport[];
+  })[];
   readonly upgrades: readonly (UpgradeRecord & {
     readonly state: PatchState;
   })[];
@@ -1729,8 +1750,27 @@ export class PostgresCustomizationService {
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
-        (await this.#patches(context)).map((record) =>
-          Object.freeze({ ...record, state: state(record) }),
+        await Promise.all(
+          (await this.#patches(context)).map(async (record) => {
+            const recordState = state(record);
+            // SHARED-RECORD-TYPE-1: a drafted sharing change carries its
+            // stored report wherever Approve is offered.
+            const reuse =
+              recordState === 'drafted' && record.kind === 'changeSet'
+                ? await this.#readPatches(context, [record]).then(
+                    ([patch]) =>
+                      patch?.kind === 'changeSet'
+                        ? patch.reuseReport
+                        : undefined,
+                    () => undefined,
+                  )
+                : undefined;
+            return Object.freeze({
+              ...record,
+              state: recordState,
+              ...(reuse && { reuse }),
+            });
+          }),
         ),
       ),
     });
@@ -2435,10 +2475,11 @@ export class PostgresCustomizationService {
     actor?: TrustedRequestContext,
     preview?: StaffPreviewBase,
   ): Promise<DraftOutcome> {
-    const parsed = parseCustomizationPatch(input);
+    let parsed = parseCustomizationPatch(input);
     if (parsed.status === 'invalid') {
       return Object.freeze({
         issues: parsed.issues,
+        ...memberNamed(parsed),
         message: 'the change is not well formed',
         status: 'invalid' as const,
       });
@@ -2447,6 +2488,7 @@ export class PostgresCustomizationService {
       return Object.freeze({
         message: parsed.message,
         missingCapability: parsed.missingCapability,
+        ...memberNamed(parsed),
         status: 'unsupported' as const,
       });
     }
@@ -2458,6 +2500,49 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
+    // choice is resolved against the active chain into ordinary members
+    // before anything else sees the change; the draft records only those,
+    // with the resolution's report (owner ruling 3). A report is made here
+    // and nowhere else: one sent with a change is refused.
+    let reuse: readonly ReuseReport[] | undefined;
+    if (parsed.patch.kind === 'changeSet' && parsed.patch.reuseReport)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_REUSE_CHOICE_NEEDED',
+        message:
+          'A sharing report is made by the sharing check, never sent with a change: send the reuse choice instead.',
+      });
+    if (parsed.patch.kind === 'changeSet' && parsed.patch.reuse) {
+      const resolved = resolveRecordTypeReuse({
+        namespace: parseNormalizedApplicationPackageJson(
+          this.#tip.normalizedDefinitionBytes,
+        ).package.namespace,
+        chain: await this.#readPatches(context, active.chain),
+        change: parsed.patch,
+        // BATCH-247A (review F2): the report says who chose.
+        chosenBy: channel === 'conversationalAi' ? 'assistant' : 'person',
+      });
+      if (resolved.status === 'refused')
+        return Object.freeze({
+          status: 'refused' as const,
+          code: resolved.code,
+          message: resolved.message,
+          issues: resolved.questions.map(
+            (q) =>
+              `${q.incoming} / ${q.part} ${q.name}: ${q.reasons.join('; ')}`,
+          ),
+        });
+      const again = parseCustomizationPatch(resolved.change);
+      if (again.status !== 'parsed')
+        return Object.freeze({
+          status: 'invalid' as const,
+          issues: again.status === 'invalid' ? again.issues : [again.message],
+          message: 'the resolved change is not well formed',
+        });
+      parsed = again;
+      reuse = resolved.report;
+    }
     let change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
@@ -2468,6 +2553,12 @@ export class PostgresCustomizationService {
         status: 'invalid',
         message: 'The server binds the posting target.',
         issues: ['shape is a recorded choice.'],
+        ...memberWhere(
+          change,
+          (m) =>
+            m.kind === 'declareOpenItemPosting' &&
+            (m as { shape?: unknown }).shape !== undefined,
+        ),
       };
     // BILLING-BINDINGS 1a (R16): binding IDs are the server's to assign.
     const billingIds = authoredBindingIdsProblem(change);
@@ -2476,6 +2567,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+        ...memberWhere(change, (m) => authoredBindingIdsProblem(m) !== null),
       };
     // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
     const stockIds = authoredLineStockIdsProblem(change);
@@ -2484,6 +2576,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_STOCK_INVALID',
         message: stockIds,
+        ...memberWhere(change, (m) => authoredLineStockIdsProblem(m) !== null),
       };
     // BOM-1: a fill's ID is the server's to assign.
     const fillIds = authoredLineFillIdsProblem(change);
@@ -2492,6 +2585,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillIds,
+        ...memberWhere(change, (m) => authoredLineFillIdsProblem(m) !== null),
       };
     // X5-DOCGEN: a button's IDs are the server's to assign.
     const generationIds = authoredGenerationIdsProblem(change);
@@ -2500,6 +2594,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
         message: generationIds,
+        ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -2597,6 +2692,9 @@ export class PostgresCustomizationService {
         reproduced.candidate.normalizedDefinitionBytes,
       ),
     );
+    // PUBLISH-SET-1: a set too large to record is refused before compiling.
+    const tooLarge = oversizedChange(provisional);
+    if (tooLarge) return tooLarge;
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), provisional],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -2610,6 +2708,9 @@ export class PostgresCustomizationService {
         this.#tip.compiled.releaseRoot,
         false,
       ),
+      undefined,
+      undefined,
+      true,
     );
     if (compiled.status !== 'compiled') return compiled;
     const { steps } = compiled;
@@ -2637,6 +2738,11 @@ export class PostgresCustomizationService {
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
+        ...memberWhere(
+          provisional,
+          (m) =>
+            pinCompiledPostings(m as CustomizationPatch, normalized) === null,
+        ),
         status: 'refused',
         code: 'CUSTOMIZE_POSTING_CONFLICT',
         message:
@@ -2666,6 +2772,8 @@ export class PostgresCustomizationService {
       }
     }
     const payload = new TextEncoder().encode(canonicalize(patch));
+    const pinnedTooLarge = oversizedChange(patch, payload.length);
+    if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
@@ -2845,7 +2953,10 @@ export class PostgresCustomizationService {
       };
     });
     if (recorded.status === 'refused') return recorded;
-    const rendered = withWorkflowReview(step.rendered.text, workflowReview);
+    const rendered = withReuseReport(
+      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+      reuse,
+    );
     return Object.freeze({
       canonicalDiffDigest: step.diff.canonicalDiffDigest,
       patchId: recorded.patchId,
@@ -2862,7 +2973,32 @@ export class PostgresCustomizationService {
       }),
       revisionId: recorded.revisionId,
       reused: recorded.reused,
+      ...(step.changeSet && { changeSet: step.changeSet }),
+      ...(reuse && { reuse }),
       status: 'drafted' as const,
+    });
+  }
+
+  /**
+   * SHARED-RECORD-TYPE-1: what "use the existing record type" would do for
+   * each record type an incoming set adds that already exists, before the
+   * owner chooses: the parts that map or are added and the questions only
+   * the owner can answer. Nothing is recorded.
+   */
+  async proposeRecordTypeReuse(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<readonly ReuseProposal[]> {
+    const parsed = parseCustomizationPatch(input);
+    if (parsed.status !== 'parsed') return [];
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    return proposeRecordTypeReuse({
+      namespace: parseNormalizedApplicationPackageJson(
+        this.#tip.normalizedDefinitionBytes,
+      ).package.namespace,
+      chain: await this.#readPatches(context, active.chain),
+      change: parsed.patch,
     });
   }
 
@@ -2929,6 +3065,44 @@ export class PostgresCustomizationService {
       labels,
       new Set(Object.keys(unattended)),
     );
+  }
+
+  /**
+   * A drafted change set shown again (after a reload, from the status list,
+   * to a second approver): every effect and member section, the stored
+   * sharing report if it has one (SHARED-RECORD-TYPE-1, owner rulings 1 and
+   * 3), and the same reviewed text the approval is bound to.
+   */
+  async reviewChange(patchId: string, actor?: TrustedRequestContext) {
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const record = await this.#patch(context, patchId);
+    if (record.parentRevisionId !== active.revisionId)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_DRAFT_STALE',
+        'This draft is out of date.',
+      );
+    const [patch] = await this.#readPatches(context, [record]);
+    // BATCH-247A: the member sections too (PUBLISH-SET-1), so this route
+    // shows what the draft page showed; the bound text is unchanged.
+    const { parent, candidate, changeSet } = await this.#reproduce(
+      context,
+      active,
+      record,
+      patch?.kind === 'changeSet',
+    );
+    const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
+    const binding = withReuseReport(
+      releaseDiffBinding(parent, candidate).renderedText,
+      reuse,
+    );
+    return {
+      status: 'drafted' as const,
+      patchId,
+      renderedDiff: binding.renderedText,
+      ...(changeSet && { changeSet }),
+      ...(reuse && { reuse }),
+    };
   }
 
   async reviewWorkflow(patchId: string, actor?: TrustedRequestContext) {
@@ -3494,6 +3668,16 @@ export class PostgresCustomizationService {
           useIssues.join(' '),
         );
       let binding = releaseDiffBinding(parent, candidate);
+      // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
+      // part of the reviewed text this approval is bound to.
+      if ('kind' in record && record.kind === 'changeSet') {
+        const [patch] = await this.#readPatches(context, [record]);
+        if (patch?.kind === 'changeSet' && patch.reuseReport)
+          binding = {
+            ...binding,
+            ...withReuseReport(binding.renderedText, patch.reuseReport),
+          };
+      }
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
         if (patch?.kind !== 'saveWorkflow')
@@ -4159,9 +4343,16 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     state: ReleaseState,
     extra?: PatchRecord,
+    /**
+     * BATCH-247A (PUBLISH-SET-1 x SHARED-RECORD-TYPE-1): also build the
+     * last change set's member sections, so a reloaded draft shows what the
+     * draft page showed.
+     */
+    changeSetPreview = false,
   ): Promise<{
     readonly candidate: ParsedRelease;
     readonly parent: ParsedRelease;
+    readonly changeSet?: ChangeSetPreview;
   }> {
     const base = await this.#loadRelease(context, state.baseReleaseId);
     const chain = [...state.chain, ...(extra ? [extra] : [])];
@@ -4221,14 +4412,21 @@ export class PostgresCustomizationService {
         return { parent: reproduced.candidate, candidate: parent };
     }
     if (chain.length === 0) return { parent, candidate: parent };
+    const patches = await this.#readPatches(context, chain);
+    const origins = await this.#origins(
+      context,
+      chain,
+      base.compiled.releaseRoot,
+      false,
+    );
     const compiled = await this.#compile(
-      await this.#readPatches(context, chain),
+      patches,
       base,
       parent,
       offset,
       false,
       chain.slice(offset).map((record) => record.compilerAcknowledgement),
-      await this.#origins(context, chain, base.compiled.releaseRoot, false),
+      origins,
       undefined,
       // ADR-0047 §5: each recorded link reproduces under the profile its own
       // release was compiled at, not today's adopted one.
@@ -4247,7 +4445,40 @@ export class PostgresCustomizationService {
     const releases = compiled.steps.map((step) =>
       parseSerializedRelease(step.release),
     );
-    return { candidate: releases.at(-1)!, parent: releases.at(-2) ?? parent };
+    const previous = releases.at(-2) ?? parent;
+    if (!changeSetPreview)
+      return { candidate: releases.at(-1)!, parent: previous };
+    // BATCH-247 (247A review L1): the sections belong to the last change
+    // only, so only that step compiles with the flag, as a draft does. The
+    // flag is part of the step cache key: the steps before it stay cached.
+    const last = chain.slice(-1);
+    const sections = await this.#compile(
+      patches,
+      base,
+      previous,
+      chain.length - 1,
+      false,
+      last.map((record) => record.compilerAcknowledgement),
+      origins,
+      undefined,
+      await this.#recordedProfiles(
+        context,
+        last.map((record) => record.resultingReleaseId),
+      ),
+      true,
+    );
+    if (sections.status !== 'compiled')
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+        sections.message,
+      );
+    this.#assertReproduced(last, sections.steps);
+    const changeSet = sections.steps.at(-1)?.changeSet;
+    return {
+      candidate: releases.at(-1)!,
+      parent: previous,
+      ...(changeSet && { changeSet }),
+    };
   }
 
   /** Read the immutable package and artifacts for an exact, scoped release. */
@@ -4553,6 +4784,8 @@ export class PostgresCustomizationService {
     origins?: readonly ReplayOrigin[],
     activeRoleKeys?: readonly string[],
     stepProfiles?: readonly CompilerSemanticProfileVersion[],
+    /** PUBLISH-SET-1: a draft's change-set member sections. */
+    changeSetPreview = false,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -4584,6 +4817,7 @@ export class PostgresCustomizationService {
         tip: serializeRelease(parent),
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
+        ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
       },
       this.#steps,
       this.options.sandbox,
@@ -4597,6 +4831,7 @@ export class PostgresCustomizationService {
       ...(response.missingCapability
         ? { missingCapability: response.missingCapability }
         : {}),
+      ...memberNamed(response),
       ...(response.diagnostics
         ? {
             issues: response.diagnostics.map((diagnostic) =>
@@ -4992,6 +5227,49 @@ const PATCH_SELECT = `SELECT patch.compiler_acknowledgement, patch.base_release_
    AND release.environment_id = patch.environment_id
    AND release.release_id = patch.resulting_release_id`;
 
+/** The 64 KiB row limit on a recorded patch (migration 0121). */
+const MAX_RECORDED_PATCH_BYTES = 65_536;
+
+/**
+ * PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
+ * 64 KiB (migration 0121). Refused in words, never by the row check.
+ */
+function oversizedChange(
+  patch: CustomizationPatch,
+  bytes = new TextEncoder().encode(canonicalize(patch)).length,
+): {
+  readonly status: 'refused';
+  readonly code: string;
+  readonly message: string;
+} | null {
+  if (bytes <= MAX_RECORDED_PATCH_BYTES) return null;
+  // BATCH-247A (SHARED-RECORD-TYPE-1 x PUBLISH-SET-1): a resolved sharing
+  // change records its report inside the same payload; say so.
+  const sharing = patch.kind === 'changeSet' && patch.reuseReport !== undefined;
+  return {
+    status: 'refused' as const,
+    code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
+    message: sharing
+      ? `This sharing change, with its sharing report, is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Share fewer record types at once, or split the set in two and publish them one after the other.`
+      : `This change is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
+  };
+}
+
+/** PUBLISH-SET-1: the member of a set a refusal names, when it names one. */
+function memberNamed(outcome: {
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
+}): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  return outcome.memberIndex === undefined
+    ? {}
+    : {
+        memberIndex: outcome.memberIndex,
+        ...(outcome.memberTitle !== undefined && {
+          memberTitle: outcome.memberTitle,
+        }),
+      };
+}
+
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
   if (patch.kind === 'addRatePlanVersion')
@@ -5021,7 +5299,9 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
     case 'addMetricCard':
       return patch.label;
     case 'changeSet':
-      return `${patch.patches.length} changes together`;
+      return patch.reuseReport
+        ? `Shares ${patch.reuseReport.map((r) => `${r.incoming} as ${r.label}`).join(', ')}: ${String(patch.patches.length)} changes`
+        : `${patch.patches.length} changes together`;
     case 'narrowPermission':
     case 'unNarrowPermission':
       return patch.roleKey;
@@ -5172,6 +5452,12 @@ export function classifyDraftOutcome(
     ...(outcome.code
       ? [`${outcome.code}: ${outcome.message}`]
       : [outcome.message]),
+    // PUBLISH-SET-1 review M4: the member to repair, by number and title.
+    ...(outcome.memberIndex === undefined
+      ? []
+      : [
+          `member: change ${String(outcome.memberIndex + 1)} of the set (patches[${String(outcome.memberIndex)}]${outcome.memberTitle ? `, ${outcome.memberTitle}` : ''}) was refused`,
+        ]),
     // What to change (AI-RELY-1 slice 1, the W02/T08 lesson): a repairable
     // refusal carries the platform rule it broke, not only its code.
     ...(repairableRefusal
@@ -5190,6 +5476,13 @@ export function classifyDraftOutcome(
   return repairable
     ? { status: 'repair', diagnostics, value: outcome }
     : { status: 'final', value: outcome };
+}
+
+function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
+  const renderedText = report?.length
+    ? [diff, reuseReportText(report)].join('\n\n')
+    : diff;
+  return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
 }
 
 function withWorkflowReview(
