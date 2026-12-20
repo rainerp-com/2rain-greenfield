@@ -42,8 +42,8 @@
       "name": "decisions-row-names-design",
       "file": "apps/api/src/staff-identity.ts",
       "claim": "A pending design's row on Decisions names its record type and what changes, the same words as the owner's request line on Customize, never the cut diff text: were Decisions to keep the database's diff label, the second approver finds no row by those words and the clicked second-approver journey fails before anyone approves.",
-      "original": "          if (title) row.label = title;",
-      "replacement": "          if (title && row.kind === 'none') row.label = title;",
+      "original": "    if (title) row.label = title;",
+      "replacement": "    if (title && row.kind === 'none') row.label = title;",
       "test": {
         "files": ["test/postgres/owner-clicks-second-approver.test.ts"],
         "namePattern": "with a second approver chosen by name"

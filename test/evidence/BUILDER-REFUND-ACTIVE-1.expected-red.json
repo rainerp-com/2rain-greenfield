@@ -24,8 +24,8 @@
       "name": "refund-active-request-snapshot",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
       "claim": "Read the active release only inside the request's read snapshot, never in a separate transaction.",
-      "original": "if (!snapshot) return null;\n        const { rows }",
-      "replacement": "const { rows }",
+      "original": "if (!snapshot) return null;\n        return staffPageDefinition(client, context, view);",
+      "replacement": "return staffPageDefinition(client, context, view);",
       "test": {
         "files": ["test/postgres/staff-refund-preview.test.ts"],
         "namePattern": "staff refund preview reads the active release"

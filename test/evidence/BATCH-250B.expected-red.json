@@ -21,6 +21,24 @@
       ]
     },
     {
+      "name": "builder-author-grant-pinned",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "The Customize page's fallback read during a release switch still requires a live environment author (BATCH-250B F4; a wider grant otherwise): were the pinned read to drop the author check, a person without the author grant is shown the Builder and the staff field preview test fails.",
+      "original": "            AND release.release_id = $3 AND release.content_hash = $4\n            AND EXISTS (SELECT FROM platform.customization_permission_roles())`",
+      "replacement": "            AND release.release_id = $3 AND release.content_hash = $4\n            AND TRUE`",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff field preview requires a live environment author and a readable record and leaves no stored changes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff field preview requires a live environment author and a readable record and leaves no stored changes",
+          "expected": "non-author opened the preview"
+        }
+      ]
+    },
+    {
       "name": "fragment-error-not-hidden",
       "file": "apps/web/src/app-server.ts",
       "claim": "A fragment request whose handling throws is answered as a server error (500, with the header that makes the page repeat itself whole), never as a 200 that hides it (OWNER-JOURNEYS-4 P1): were the catch to answer 200, the integration test fails.",
