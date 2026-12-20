@@ -365,6 +365,14 @@ test('the owner names a second approver, who approves a platform upgrade the own
           'decision requires a separate approver',
           'the owner may approve their own design',
         );
+        // BATCH-248B: since SOLE-OWNER-APPROVAL-1 the journey to here spends
+        // the identity server's per-address allowance (30 requests a window;
+        // every browser here shares one address), so fifteen minutes pass
+        // first, as before the upgrade below. The allowance is unchanged.
+        await pool.query(
+          "UPDATE platform.staff_attempts SET window_start=window_start-interval '15 minutes' WHERE tenant_id=$1 AND environment_id=$2",
+          [tenantId, environmentId],
+        );
         const { proof: designApproval } = await confirm(
           approverPage,
           r.identityOrigin,
