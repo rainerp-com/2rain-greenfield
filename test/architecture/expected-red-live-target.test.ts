@@ -811,18 +811,20 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 1374;
+const CLASSIFIED = 1377;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 6 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
+ * round 1): 7 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
  * 3 INSERT seed rows, 1 ALTER
- * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * FUNCTION, 1 ALTER ROLE, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
  * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0204 issuer log parameters; nothing later resets them)
+  'confirmation-grant-runtime-login-issues', // GRANT (0204 confirmation_grant_issue to the approval issuer only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
