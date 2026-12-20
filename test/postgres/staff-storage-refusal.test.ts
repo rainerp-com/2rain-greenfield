@@ -5,7 +5,7 @@ import test from 'node:test';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { openStaffDraftingService } from '../../apps/api/src/staff-drafting.js';
-import { digest } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import {
   openStaffPublisher,
   readStaffRelease,
@@ -22,7 +22,8 @@ import { staffRequestEntry } from '../../packages/postgres-provider/src/request-
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { ownerSession } from '../helpers/staff-preview-client.js';
+import { previewPaths } from '../helpers/staff-builder-preview.js';
+import { ownerSession, transport } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
 
@@ -351,5 +352,87 @@ test('a storage change refused before staging leaves nothing behind; an upgrade 
       }
     },
     { drafts: true },
+  );
+});
+
+// STAFF-APPROVAL-MERGE-1 (review r2 R4), one press on a fixture configured as
+// `staff erp` is by default (STAFF_ERP_DRAFTING=no-storage). Before the fix
+// the field screen offered "Send for review" after a save, and the press
+// ended in the generic error page ("Your app could not be opened just now").
+// Now the button is not offered for a change that adds storage (the sentence
+// stands in its place), and an old or forged press reads the same sentence on
+// the normal page. Nothing is sent either way.
+test('with storage reviews off by default, a new field is not offered for review and an old press reads why on the normal page', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const review = f.review;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      const visit = transport(f, handle);
+      const { builder } = previewPaths(f);
+      const field = (html: string, name: string) => {
+        const value = new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(
+          html,
+        )?.[1];
+        assert.ok(value, 'the page offers no ' + name);
+        return value;
+      };
+      const save = async (label: string) => {
+        const opened = await visit(builder);
+        assert.equal(opened.status, 200);
+        const form = new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field(opened.html, 'previewBase'),
+          previewLabel: label,
+        });
+        const previewed = await visit(builder, form);
+        assert.equal(previewed.status, 200);
+        form.set('previewSave', field(previewed.html, 'previewSave'));
+        const saved = await visit(builder, form);
+        assert.equal(saved.status, 200, 'the field was not saved');
+        assert.match(saved.html, /Draft saved for review/u);
+        return { form, html: saved.html };
+      };
+      const requests = async () =>
+        Number(
+          (
+            await f.pool.query<{ n: string }>(
+              'SELECT count(*) AS n FROM platform.staff_customize_review_requests',
+            )
+          ).rows[0]!.n,
+        );
+      const held = await save('Held dock note');
+      assert.doesNotMatch(
+        held.html,
+        /name="previewReview"|>Send for review</u,
+        'a change that adds storage was offered for review with storage reviews off',
+      );
+      assert.ok(
+        held.html.includes('data-review-withheld>' + STAFF_STORAGE_REVIEWS_OFF),
+        'the author was not told why the change is not offered for review',
+      );
+      // An old page (rendered before storage reviews were turned off) still
+      // carries a signed review token; its press is refused with the sentence.
+      review.offerWithheldReviews = true;
+      const old = await save('Old dock note');
+      review.offerWithheldReviews = false;
+      const press = new URLSearchParams(old.form);
+      press.delete('previewSave');
+      press.set('previewReview', field(old.html, 'previewReview'));
+      const pressed = await visit(builder, press);
+      assert.doesNotMatch(
+        pressed.html,
+        /could not be opened/u,
+        'an old Send for review press ended in the generic error page',
+      );
+      assert.equal(pressed.status, 409);
+      assert.match(pressed.html, /<h2>Not sent for review<\/h2>/u);
+      assert.ok(
+        pressed.html.includes('<p>' + STAFF_STORAGE_REVIEWS_OFF + '</p>'),
+        'the refused press did not show the storage reviews sentence',
+      );
+      assert.equal(await requests(), 0, 'a refused press sent a request');
+    },
+    { drafts: true, storageReviews: false },
   );
 });
