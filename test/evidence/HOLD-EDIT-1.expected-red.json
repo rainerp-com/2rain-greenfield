@@ -96,6 +96,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "review L2, L3, L6: the card speaks of moves only with a hold, says \"every step\", and keeps steps and moves apart",
           "expected": "Removing the hold from a record type is not available yet"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "orchestrator ruling 5: an upgrade replays the members in order over the base, so the remembered steps are derived again the same way and the second change is refused at replay too",
+          "expected": "\\+ 'replayConflict'"
         }
       ]
     },
@@ -128,6 +133,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
           "expected": "\\+ 'applied'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "orchestrator ruling 5: an upgrade replays the members in order over the base, so the remembered steps are derived again the same way and the second change is refused at replay too",
+          "expected": "to be strictly unequal to"
         }
       ]
     },
@@ -243,6 +253,11 @@
           "file": "test/unit/hold-edit.test.ts",
           "name": "review H2: a hold released by a declined approval is followed too: a new way from the waiting step to a take step must hold",
           "expected": "reading 'declined'"
+        },
+        {
+          "file": "test/unit/hold-edit.test.ts",
+          "name": "orchestrator ruling 5: an upgrade replays the members in order over the base, so the remembered steps are derived again the same way and the second change is refused at replay too",
+          "expected": "the replay remembers Requested"
         }
       ]
     },
