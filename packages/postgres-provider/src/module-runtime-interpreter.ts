@@ -1,8 +1,14 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
-import { requireNothingWaiting } from './line-stock-guard.js';
 import {
+  LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
+  lineStockHoldMoveFeedsLines,
+  lineStockLineFieldsWritten,
+  requireNothingWaiting,
+} from './line-stock-guard.js';
+import {
+  LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   lineStockHoldIdentities,
 } from './line-stock-hold.js';
@@ -3170,7 +3176,10 @@ export class PostgresModuleRuntimeInterpreter
    * slips), the pinned UPDATE with its parent guards and occurrence, and
    * selection sources. The by-hand parts that act only on a patch or a
    * create (numbers, dateTime, addresses, derived and resolved values,
-   * selection header, template lines) are not reached: the patch is empty.
+   * selection header, template lines) are not reached: B's input is empty.
+   * A calculation on B's move may still set values in the prepared patch
+   * (HOLD-WRITERS-1, review M1): the lines reading a header field it changed
+   * are re-derived and B's own totals refreshed, as after the by-hand move.
    * The stored totals of a header whose line B is are refreshed last, as
    * after the by-hand move.
    * Returns B's accepted command (its child invocation, amendment 16).
@@ -3206,6 +3215,8 @@ export class PostgresModuleRuntimeInterpreter
       request.view.projections.surface.payload,
       request.view.projections.operation.payload,
     );
+    // B's input is empty; a calculation on B's move may still add values to
+    // its prepared patch, which are re-derived below as by hand.
     if (Object.keys(parsed.patch).length > 0)
       throw failure(
         'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
@@ -3298,6 +3309,38 @@ export class PostgresModuleRuntimeInterpreter
           dated,
           parsed.recordId,
         );
+        const prepare = prepareMutationOnClient.bind(
+          null,
+          this.#quantityGrant(request.view, policyVersion),
+        );
+        // HOLD-WRITERS-1 (review M1): B asks for no values, but its prepared
+        // patch carries what a calculation set on the move. As the by-hand
+        // press does, every live line reading a header field it changed is
+        // re-derived, and then B's own totals over them, with the same
+        // changes recorded on B's change document.
+        const lineChanges = await rederiveHeaderLines(
+          client,
+          storage,
+          request,
+          prepare,
+          entity,
+          parsed.recordId,
+          preparation.input.patch,
+          verifier,
+          this.#boundWriteInvariants(storage),
+        );
+        const ownTotalChanges = lineChanges.length
+          ? await refreshOwnTotals(
+              client,
+              storage,
+              request,
+              prepare,
+              entity,
+              parsed,
+              verifier,
+              this.#boundWriteInvariants(storage),
+            )
+          : [];
         // CALCULATIONS-JOINT-1: B may be a line. Its state move refreshes
         // its header's stored formulas over a total of its lines (a total of
         // the lines in some stages), as the by-hand move does.
@@ -3305,21 +3348,21 @@ export class PostgresModuleRuntimeInterpreter
           client,
           storage,
           request,
-          prepareMutationOnClient.bind(
-            null,
-            this.#quantityGrant(request.view, policyVersion),
-          ),
+          prepare,
           entity,
           parsed,
           verifier,
           this.#boundWriteInvariants(storage),
         );
+        const ownChanges = ownTotalChanges.length
+          ? mergeFieldChanges(preparation.changes, ownTotalChanges)
+          : preparation.changes;
         return acceptedCommand(
           request,
-          totalChanges.length
+          totalChanges.length || ownTotalChanges.length || lineChanges.length
             ? {
                 ...preparation,
-                changes: [...preparation.changes, ...totalChanges],
+                changes: [...ownChanges, ...totalChanges, ...lineChanges],
               }
             : preparation,
           {
@@ -6981,6 +7024,55 @@ async function prepareMutationOnClient(
         prior.values,
         input.patch,
       );
+  }
+  if (kind === 'transitionStateEffect') {
+    const catalog = request.view.projections.operation.payload;
+    // HOLD-WRITERS-1 (review M2, owner ruling 2): a hold move may not set
+    // a value its lines' quantities read; the hold reads the lines first.
+    if (
+      lineStockHoldMoveFeedsLines(
+        catalog,
+        {
+          operationId: request.definition.operationId,
+          entityId: entity.entityId,
+        },
+        input.patch,
+      )
+    )
+      throw failure(
+        LINE_STOCK_HOLD_REFUSED,
+        LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
+        request.definition.operationId,
+      );
+    // HOLD-WRITERS-1 (review M3): a line's own move that writes what the
+    // stock binding holds by (its arguments, a calculation's values and the
+    // formulas reading them, all in this patch) is a line edit to the hold:
+    // a waiting slip and a live hold refuse it with the line edit's words.
+    if (lineStockLineFieldsWritten(catalog, entity.entityId, input.patch)) {
+      const write = {
+        operationId: request.definition.operationId,
+        effectKind: 'updateRecordEffect',
+        entityId: entity.entityId,
+        recordId: input.recordId,
+        relations: input.relations,
+        company: async () =>
+          input.editCompany ??
+          (entity.legalEntity
+            ? await readRecordCompany(client, entity, input.recordId)
+            : null),
+      };
+      const refuse = (code: string, message: string) =>
+        failure(code, message, request.definition.operationId);
+      await requireNothingWaiting(client, storage, catalog, write, refuse);
+      await applyLineStockHold(
+        client,
+        storage,
+        catalog,
+        write,
+        request.context,
+        refuse,
+      );
+    }
   }
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
   const changes =

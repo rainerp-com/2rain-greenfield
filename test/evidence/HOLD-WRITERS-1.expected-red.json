@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "packet": "HOLD-WRITERS-1",
+  "entries": [
+    {
+      "name": "hold-writers-decide-stock-compile",
+      "claim": "A customer decision never makes a move that holds or releases stock: compile refuses a decide link whose move a \"Lines take stock\" binding of the record type names, also when the hold is declared after the link. The mutant drops the stock refusal; the package with a hold on the decided Decline compiles.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (staffOnly === 'stock') return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
+      "replacement": "    if (staffOnly === 'stock' && Date.now() < 0)\n      return CUSTOMER_DECISION_STOCK_REFUSAL;\n",
+      "test": { "files": ["test/unit/hold-writers.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "a hold declared after the link refuses the package at compile, and the link alone compiles",
+          "expected": "A move that holds or releases stock"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-decide-calculation-compile",
+      "claim": "A customer decision never skips a calculation: compile refuses a decide link on a record type with a calculation that reads the record's step. The mutant drops the refusal; the decision compiles and the calculation would run only on a staff press.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (staffOnly === 'calculation')\n",
+      "replacement": "    if (staffOnly === 'calculation' && Date.now() < 0)\n",
+      "test": { "files": ["test/unit/hold-writers.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/hold-writers.test.ts",
+          "name": "a calculation that reads the record's step refuses the decision; one that does not leaves it",
+          "expected": "A move on a record type with a calculation"
+        }
+      ]
+    },
+    {
+      "name": "hold-writers-move-kind-shown-state",
+      "claim": "MOVE-KIND-1 review L3: a move-kind form opened before another change marked a move leaves that move alone; only a box the owner changed from what the form showed becomes a change. The mutant ignores what the form showed; a stale unticked box un-marks the move.",
+      "file": "packages/customization/src/move-kind.ts",
+      "original": "        (shownTicked === undefined ||\n",
+      "replacement": "        (true ||\n",
+      "test": { "files": ["test/unit/move-kind.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/move-kind.test.ts",
+          "name": "review L3: a form opened before another change marked a move leaves that move alone",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

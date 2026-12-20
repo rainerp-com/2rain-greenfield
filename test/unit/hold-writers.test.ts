@@ -26,6 +26,7 @@ import {
 } from '../../packages/compiler/src/documents.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
+import { refusalForMoveCode } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import {
   NS,
   applyChain,
@@ -235,4 +236,9 @@ test("a calculation that reads the record's step refuses the decision; one that 
     customerDecisionStaffOnly(authored, ENTITY, move('done')),
     'calculation',
   );
+});
+
+test('review L1: a linked hold move refused for stock is the step’s rule, with its sentence', () => {
+  assert.equal(refusalForMoveCode('LINE_STOCK_HOLD_REFUSED'), 'rule');
+  assert.equal(refusalForMoveCode('LINE_STOCK_SLIP_WAITING'), 'rule');
 });
