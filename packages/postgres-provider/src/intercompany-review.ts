@@ -1,10 +1,12 @@
 import type { Pool } from 'pg';
-import { LEDGER_INTERCOMPANY_POST_CAPABILITY_ID } from '../../domain/src/bookkeeping/intercompany.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { bankStepInputs, type BoundAction } from './bank-completion-review.js';
+// BATCH-247A: the generic capability constant, not the domain module's
+// (press law PRESS013: generic code imports no domain module).
+import { LEDGER_INTERCOMPANY_POST_CAPABILITY } from './ledger-capability-executor.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { TaskInputReview } from './stock-setup-review.js';
 
@@ -81,7 +83,7 @@ export function intercompanyTaskInputReview(pool: Pool) {
       const inputOf = bankStepInputs(
         view,
         action,
-        LEDGER_INTERCOMPANY_POST_CAPABILITY_ID,
+        LEDGER_INTERCOMPANY_POST_CAPABILITY,
       );
       if (!inputOf) return null;
       const codeInput = inputOf.get('previewDigest');
