@@ -121,7 +121,9 @@ test(
               job(),
             ])
               await save(
-                patches.length === 1 ? patches[0] : { kind: 'changeSet', patches },
+                patches.length === 1
+                  ? patches[0]
+                  : { kind: 'changeSet', patches },
               );
             await save({ kind: 'saveLogicBlock', block: CHARGE_BLOCK });
             // Door 2 is closed where it would open: an approval of line
@@ -145,15 +147,14 @@ test(
           }
 
           const world = worldOver(runtime, String(connection.database));
-          const [tenantId, environmentId, managerId] =
-            await runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              async (view) => [
-                view.tenantId,
-                view.environmentId,
-                view.principalId,
-              ],
-            );
+          const [tenantId, environmentId, managerId] = await runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => [
+              view.tenantId,
+              view.environmentId,
+              view.principalId,
+            ],
+          );
           const scope = [tenantId, environmentId, COMPANY];
           await pool.query(
             "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
@@ -334,10 +335,11 @@ test(
               error.subjectId === field('charge_note_lines_amount'),
             'POSTED-FREEZE-1 calculation: a calculation changed an issued line amount',
           );
-          assert.deepEqual(
-            await lineRow('charge_note', charge.line.recordId),
-            { item: 'B', quantity: '2', amount: '20' },
-          );
+          assert.deepEqual(await lineRow('charge_note', charge.line.recordId), {
+            item: 'B',
+            quantity: '2',
+            amount: '20',
+          });
           assert.deepEqual(
             await headerRow('charge_note', charge.document.recordId),
             { total: '20', balance: '20' },
@@ -352,7 +354,9 @@ test(
               environmentId: environmentId!,
               principalId: managerId!,
             })).enter({});
-          const managerView = <T>(run: Parameters<typeof runtime.entry.run>[1]) =>
+          const managerView = <T>(
+            run: Parameters<typeof runtime.entry.run>[1],
+          ) =>
             runtime.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               run,
@@ -405,15 +409,12 @@ test(
               )
             ).rows[0]?.hours as string;
           assert.equal(await hoursDone(), '2');
-          const started = await world.invoke(
-            'custom_freeze_job_action_start',
-            {
-              recordId: jobRecord.recordId,
-              expectedRevision: (
-                await world.read('custom_freeze_job', jobRecord.recordId)
-              ).revision,
-            },
-          );
+          const started = await world.invoke('custom_freeze_job_action_start', {
+            recordId: jobRecord.recordId,
+            expectedRevision: (
+              await world.read('custom_freeze_job', jobRecord.recordId)
+            ).revision,
+          });
           assert.equal(started.outcome, 'succeeded', JSON.stringify(started));
           const refreshed = await approvedChange(
             'custom_freeze_job_lines',

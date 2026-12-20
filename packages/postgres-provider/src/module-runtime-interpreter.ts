@@ -105,6 +105,7 @@ import type {
 } from '../../canonical-model/src/filtered-aggregates.js';
 import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import {
+  frozenValueIds,
   isPostedState,
   postedAmountRules,
   type PostedAmountRule,
@@ -5444,6 +5445,106 @@ async function documentIsPosted(
   return false;
 }
 
+/**
+ * POSTED-FREEZE-1 (rulings 1 and 2): once a record, or the document its line
+ * belongs to, is posted or issued (`postedAmountRules`), no value its
+ * posting or open item was computed from changes (`frozenValueIds`, derived
+ * once from the published declarations and the pinned calculations). One
+ * check, inside `prepareMutationOnClient`, so a person's edit, a line's own
+ * move and its arguments, a calculation's value, an approved change, a
+ * linked move, import, API, an AI proposal, workflow, archive and restore
+ * all meet it with their final values. A value nothing posts or bills stays
+ * as editable as before.
+ */
+async function refuseFrozenValueWrite(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  prior: RawRecord | null,
+): Promise<void> {
+  const rules = postedRulesFor(request.view, entity.entityId);
+  if (!rules.length) return;
+  const frozen = frozenValuesFor(request.view, storage);
+  const kind = request.definition.effect.kind;
+  let subject: string | undefined;
+  if (kind === 'updateRecordEffect' || kind === 'transitionStateEffect') {
+    for (const [fieldId, value] of Object.entries(input.patch))
+      if (
+        frozen.has(fieldId) &&
+        !(prior && sameStoredOperand(prior.values[fieldId] ?? null, value))
+      ) {
+        subject = fieldId;
+        break;
+      }
+    subject ??= Object.keys(input.relations).find((id) => frozen.has(id));
+    const effect = request.definition.effect as { stateFieldId?: string };
+    if (
+      !subject &&
+      kind === 'transitionStateEffect' &&
+      effect.stateFieldId &&
+      frozen.has(effect.stateFieldId)
+    )
+      subject = effect.stateFieldId;
+  } else if (
+    kind === 'createRecordEffect' ||
+    kind === 'archiveRecordEffect' ||
+    kind === 'restoreRecordEffect'
+  )
+    // A line created, archived or restored under a posted document changes
+    // the set its frozen values were computed from.
+    subject = entity.columns.find((column) =>
+      frozen.has(column.canonicalFieldId),
+    )?.canonicalFieldId;
+  if (!subject) return;
+  if (!(await documentIsPosted(client, storage, entity, input, prior, rules)))
+    return;
+  const label =
+    (
+      storage as Partial<PinnedStorageTarget>
+    ).logicBlockDefinition?.fields?.find((field) => field.fieldId === subject)
+      ?.label ?? 'This value';
+  const issued = rules.some((rule) => rule.draft !== undefined);
+  throw failure(
+    'MODULE_POSTED_VALUE_FROZEN',
+    `${label === 'This value' ? label : `“${label}”`} was ${issued ? 'issued' : 'posted'} and cannot change. To correct it, ${
+      issued
+        ? 'void it and issue it again, or issue a credit'
+        : 'post a reversing document and enter it again'
+    }.`,
+    subject,
+  );
+}
+
+/** POSTED-FREEZE-1: the frozen value IDs of the pinned release, once. */
+function frozenValuesFor(
+  view: SemanticOperationExecutionRequest['view'],
+  storage: StorageTargetPayloadV1,
+): ReadonlySet<string> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const known = frozenByCatalog.get(catalog);
+  if (known) return known;
+  const blocks =
+    (storage as Partial<PinnedStorageTarget>).logicBlockDefinition
+      ?.logicBlocks ?? [];
+  const frozen = frozenValueIds(
+    catalog,
+    blocks.flatMap((block) =>
+      (block.uses ?? []).map((use) => ({
+        entityId: use.entityId,
+        inputs: use.inputs,
+        sets: use.sets ?? [],
+      })),
+    ),
+  );
+  frozenByCatalog.set(catalog, frozen);
+  return frozen;
+}
+const frozenByCatalog = new WeakMap<object, ReadonlySet<string>>();
+
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(
   view: SemanticOperationExecutionRequest['view'],
@@ -6733,6 +6834,8 @@ async function prepareMutationOnClient(
         authorizeAggregate,
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+    // POSTED-FREEZE-1: a line created under a posted or issued document.
+    await refuseFrozenValueWrite(client, request, storage, entity, input, null);
     return {
       changes: createChanges(
         request.definition.inputContract,
@@ -6805,7 +6908,14 @@ async function prepareMutationOnClient(
     );
   // X30-APPROVAL-BLOCK (X6): a change under approval in one of its header
   // states runs only as the application of its one staged, decided change.
+  // POSTED-FREEZE-1 (ruling 3, review F1): a totals refresh is the platform
+  // keeping a stored total current after a line write the line's own guard
+  // (and its own approval) already admitted, not a person's edit of the
+  // header: it obeys neither the header's edit state nor its change
+  // approval. It obeys the freeze (`refuseFrozenValueWrite` below).
+  const refresh = input.totalsOnly === true;
   if (
+    !refresh &&
     kind === 'updateRecordEffect' &&
     'changeApproval' in request.definition &&
     request.definition.changeApproval
@@ -6840,7 +6950,12 @@ async function prepareMutationOnClient(
   }
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
-  requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  if (!refresh)
+    requirePrecondition(request.definition.precondition, prior.values, 'prior');
+  // POSTED-FREEZE-1 (ruling 1): every route reaches this point after its
+  // own values are final (a calculation's included), before anything is
+  // written.
+  await refuseFrozenValueWrite(client, request, storage, entity, input, prior);
   if (kind === 'restoreRecordEffect' && prior.archivedAt !== null) {
     await assertRestorableLineFill(client, storage, entity, input.recordId);
     // X5-DOCGEN-3 (I1, fix round finding 7): a raised record takes its line
@@ -6876,7 +6991,7 @@ async function prepareMutationOnClient(
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
-  if (kind === 'updateRecordEffect') {
+  if (kind === 'updateRecordEffect' && !refresh) {
     // Projected image, a SEPARATE obligation. Without it an update could move
     // a record INTO the guarded state -- the prior image passes, and the row
     // lands terminal by press rather than by the sanctioned writer.

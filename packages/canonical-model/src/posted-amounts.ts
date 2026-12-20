@@ -109,3 +109,140 @@ export function isPostedState(rule: PostedAmountRule, state: unknown): boolean {
   if (rule.posted !== undefined) return state === rule.posted;
   return rule.draft !== undefined && state !== rule.draft;
 }
+
+/**
+ * POSTED-FREEZE-1 (orchestrator ruling 1): what a calculation reads and
+ * sets on one record type, in the shape the pinned calculation definition
+ * carries (`logicBlocks[].uses[]`).
+ */
+export interface FrozenValueCalculation {
+  readonly entityId: string;
+  readonly inputs: readonly { readonly fieldId: string }[];
+  readonly sets: readonly { readonly fieldId: string }[];
+}
+
+/**
+ * POSTED-FREEZE-1 (rulings 1 and 2): every value a posting, an open item or
+ * its tax was computed from, derived ONCE from the published declarations
+ * (no list of field names, no per-type code). Once the record (or the
+ * document its line belongs to) is posted or issued under
+ * `postedAmountRules`, a write that changes one of these is refused on every
+ * route.
+ *
+ * Seeds:
+ * - a document posting: every field and link its roles and options name,
+ *   and its cost object and dimension links;
+ * - an open item: its currency, number, amounts (subtotal, total, applied,
+ *   balance), counterparty link, entered amount or line amount and posting
+ *   date; its tax block's date, tax point, tax total and line tax fields.
+ * Closed over what computes a frozen value: a stored formula's every
+ * operand (its expression, pricing inputs, totals with their filters and
+ * windows: every field ID it names), and a calculation's inputs when it
+ * sets a frozen value. Field and link IDs are unique across record types, so
+ * one set serves every record type.
+ */
+export function frozenValueIds(
+  catalog: readonly unknown[],
+  calculations: readonly FrozenValueCalculation[] = [],
+): ReadonlySet<string> {
+  const frozen = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.length) frozen.add(value);
+  };
+  const formulas: { readonly fieldId: string; readonly reads: Set<string> }[] =
+    [];
+  for (const op of catalog) {
+    if (!isRecord(op)) continue;
+    if (op.documentPosting !== undefined) {
+      const posting = DocumentPostingBinding.parse(op.documentPosting);
+      for (const id of Object.values(posting.roles)) add(id);
+      for (const id of Object.values(posting.options)) add(id);
+      if ('costObject' in posting) add(posting.costObject.relationId);
+      if ('dimensions' in posting)
+        for (const dimension of posting.dimensions) add(dimension.relationId);
+    }
+    if (op.openItem !== undefined) {
+      const binding = OpenItemOperationBinding.parse(op.openItem);
+      for (const item of openItemTypesOf(binding)) {
+        add(item.currencyFieldId);
+        add(item.numberFieldId);
+        add(item.subtotalFieldId);
+        add(item.totalFieldId);
+        add(item.appliedFieldId);
+        add(item.balanceFieldId);
+        add(item.counterpartyRelationId);
+        add(item.amountFieldId);
+        add(item.lines?.amountFieldId);
+        add(item.posting?.documentDateFieldId);
+      }
+      const taxes = [
+        'tax' in binding ? binding.tax : undefined,
+        'issue' in binding && 'tax' in binding.issue
+          ? binding.issue.tax
+          : undefined,
+      ];
+      for (const tax of taxes)
+        if (tax) {
+          add(tax.documentDateFieldId);
+          add(tax.taxPointFieldId);
+          add(tax.taxTotalFieldId);
+          add(tax.lineTaxCodeFieldId);
+          add(tax.lineExemptionReasonFieldId);
+          add(tax.lineExemptComponentsFieldId);
+        }
+    }
+    const contract = isRecord(op.inputContract) ? op.inputContract : null;
+    if (contract && Array.isArray(contract.derivedFields))
+      for (const field of contract.derivedFields)
+        if (isRecord(field) && typeof field.fieldId === 'string') {
+          const reads = new Set<string>();
+          namedFieldIds(field, reads, true);
+          formulas.push({ fieldId: field.fieldId, reads });
+        }
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    const close = (target: boolean, reads: Iterable<string>) => {
+      if (!target) return;
+      for (const id of reads)
+        if (!frozen.has(id)) {
+          frozen.add(id);
+          grew = true;
+        }
+    };
+    for (const formula of formulas)
+      close(frozen.has(formula.fieldId), formula.reads);
+    for (const use of calculations)
+      close(
+        use.sets.some((set) => frozen.has(set.fieldId)),
+        use.inputs.map((input) => input.fieldId),
+      );
+  }
+  return frozen;
+}
+
+/**
+ * Every field and link ID a compiled formula names: `fieldId`, any key
+ * ending in `FieldId`, `relationId` and `relationIds` (a value read through
+ * a header link is that header's value). The top-level `fieldId` is the
+ * formula's own target, not an operand.
+ */
+function namedFieldIds(value: unknown, out: Set<string>, top = false): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) namedFieldIds(entry, out);
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const [key, entry] of Object.entries(value)) {
+    if (top && key === 'fieldId') continue;
+    if (
+      typeof entry === 'string' &&
+      (key === 'fieldId' || key.endsWith('FieldId') || key === 'relationId')
+    )
+      out.add(entry);
+    else if (key === 'relationIds' && Array.isArray(entry))
+      for (const id of entry)
+        if (typeof id === 'string') out.add(id);
+        else namedFieldIds(entry, out);
+  }
+}
