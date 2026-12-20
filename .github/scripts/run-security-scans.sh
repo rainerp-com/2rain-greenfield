@@ -112,6 +112,13 @@ case "$common_git_directory/" in
   *) docker_mounts+=(--volume "$common_git_directory:$common_git_directory:ro") ;;
 esac
 
+# A clone that borrows objects from another repository needs those mounted too.
+if [[ -f $common_git_directory/objects/info/alternates ]]; then
+  while IFS= read -r alternate; do
+    docker_mounts+=(--volume "$alternate:$alternate:ro")
+  done <"$common_git_directory/objects/info/alternates"
+fi
+
 # Gitleaks v8.30.1 exits 0 when its own `git log` fails: it logs the error and
 # reports no leaks. An error line therefore fails the scan here.
 run_gitleaks() {
