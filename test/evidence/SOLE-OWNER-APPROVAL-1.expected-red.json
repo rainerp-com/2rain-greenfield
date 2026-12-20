@@ -150,8 +150,8 @@
       "name": "sole-owner-departures-named",
       "claim": "Ruling 4 (review M1): the own approval names every person who could approve and was removed, deactivated or sent to recovery in the last 30 days, with who did it and when (missing audit row).",
       "file": "db/migrations/0206_staff_sole_owner_approval.sql",
-      "original": "    'departures',north_star_internal.staff_approver_departures(t,e,p)); END $$;",
-      "replacement": "    'departures','[]'::jsonb); END $$;",
+      "original": "    'departures',north_star_internal.staff_approver_departures(t,e,p)); END",
+      "replacement": "    'departures','[]'::jsonb); END",
       "test": {
         "files": ["test/postgres/staff-sole-owner-approval.test.ts"],
         "namePattern": "sole owner may approve"
