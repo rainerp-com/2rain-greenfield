@@ -1,7 +1,7 @@
 # HOLD-WRITERS-1 — Every way a record moves meets its stock hold as the by-hand press does
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0203 (provisional, next free). No permission, grant or reader rung. Critical: `db/migrations/**`, `inventory-posting-service.ts` (one refusal sentence). Shard postgres-153 taken (provisional).
+Branch `packet/HOLD-WRITERS-1` from `claude/batch-246b` `816ec676e`. Migration 0203 (provisional, next free). No permission, grant or reader rung. Critical: `db/migrations/**`, `inventory-posting-service.ts` (one refusal sentence). Joins shard postgres-132 (240 s before; this file alone measured 995 s in the sandbox, over the 480 s budget: integration should give it its own shard, which needs a suite script and the CI matrix).
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** The by-hand press runs `requireNothingWaiting`, `applyLineStockHold`, calculations, then `rederiveHeaderLines` and `refreshOwnTotals` (`module-runtime-interpreter.ts` `#executeOperation`). The customer Decide door (`platform.contact_decide`, 0127) moves a record with its own UPDATE; its edge check (`contact_decision_edge`, twin `customerDecisionRefusal`) knew nothing of holds.
