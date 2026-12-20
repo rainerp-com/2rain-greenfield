@@ -109,7 +109,24 @@ test(
                     { label: 'Received on', type: 'date', required: true },
                     { label: 'Amount', ...money, required: true },
                     { label: 'Kept', ...money, required: true },
+                    { label: 'Returned', ...money },
                   ],
+                },
+                // A stored formula the rule does not read (review M-3).
+                {
+                  kind: 'addDerivedValue',
+                  schemaVersion: 'v6',
+                  entity: DEPOSIT,
+                  value: {
+                    kind: 'derived',
+                    fieldId: field('returned'),
+                    expression: {
+                      kind: 'arithmetic',
+                      operator: 'subtract',
+                      left: { kind: 'field', fieldId: field('amount') },
+                      right: { kind: 'field', fieldId: field('kept') },
+                    },
+                  },
                 },
                 {
                   kind: 'declareLifecycle',
@@ -291,8 +308,7 @@ test(
                 [tenant, environment, recordId],
               )
             ).rows.map((row) => [row.reason, row.lines]);
-          await take('forfeit');
-          assert.deepEqual(await journal(), [
+          const posted = [
             [
               'postingRule.post',
               [
@@ -300,7 +316,78 @@ test(
                 ['4900', 'C', '15000'],
               ],
             ],
-          ]);
+          ];
+          await take('forfeit');
+          assert.deepEqual(await journal(), posted);
+          const edit = async (patch: Record<string, string>) => {
+            const result = await world
+              .invoke('custom_deposit_update', {
+                recordId,
+                expectedRevision: revision,
+                patch,
+              })
+              .then(
+                (r) =>
+                  r.outcome === 'succeeded' ? 'succeeded' : JSON.stringify(r),
+                (error: unknown) =>
+                  `${String((error as { code?: string }).code ?? '')} ${String((error as Error).message)}`,
+              );
+            if (result === 'succeeded') revision += 1;
+            return result;
+          };
+          // Review M-3 ruling: a stored formula of a posted record stays as
+          // it posted, and the refusal speaks of the posting rule.
+          assert.match(
+            await edit({ [field('amount')]: '500' }),
+            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\. \(Its posting rule keeps its stored formulas as they were when it posted\.\)/u,
+            'a stored formula of a posted record was recalculated',
+          );
+
+          // The owner ends the rule from the same place; the record that
+          // really posted under it stays held until its reverse step.
+          const endScreen = await renderCustomizeScreen(
+            service,
+            '/?customize',
+            null,
+          );
+          const end = Array.from(
+            endScreen.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gu),
+            (m) => m[1]!,
+          ).find((form) => form.includes(`data-posting-rule-end="${DEPOSIT}"`));
+          assert.ok(end, 'the End form is offered');
+          const ended = await renderCustomizeScreen(
+            service,
+            '/?customize',
+            Object.fromEntries(
+              Array.from(
+                end.matchAll(
+                  /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                ),
+                (m) => [m[1]!, m[2]!],
+              ),
+            ),
+          );
+          assert.match(ended.html, /Deposit stops posting to the books\./u);
+          assert.match(
+            ended.html,
+            /Ends the posting rule of Deposit: “Forfeit” no longer posts\. “Restore” still reverses what it posted\./u,
+          );
+          const endId = /data-patch-id="([^"]+)"/u.exec(ended.html)![1]!;
+          await service.approve(endId);
+          assert.equal((await service.activate(endId)).status, 'activated');
+          assert.match(
+            await edit({ [field('kept')]: '90' }),
+            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\./u,
+            'a record that really posted under an ended rule was edited',
+          );
+          // Only the platform's freeze answers this one: the kernel compares
+          // what the rule posted, and Amount is not read by it.
+          assert.match(
+            await edit({ [field('amount')]: '500' }),
+            /MODULE_POSTING_RULE_REFUSED This record is posted\. Take its reverse step before changing it\. \(Its posting rule keeps its stored formulas as they were when it posted\.\)/u,
+            'a stored formula of a record that really posted under an ended rule was recalculated',
+          );
+          assert.deepEqual(await journal(), posted);
           await take('restore');
           assert.deepEqual(await journal(), [
             [
@@ -318,6 +405,8 @@ test(
               ],
             ],
           ]);
+          // Reversed, it is free again.
+          assert.equal(await edit({ [field('kept')]: '90' }), 'succeeded');
         } finally {
           await opened.close();
           await app.close();

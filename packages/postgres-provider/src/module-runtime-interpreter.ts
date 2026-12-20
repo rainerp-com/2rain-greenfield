@@ -5062,7 +5062,7 @@ async function deriveStoredDecimals(
   // UNIVERSAL-CALCULATIONS-2 (d): a posted or issued document (or a line of
   // one) never has a stored amount recalculated; a write that would change
   // one is refused by name after the write's own checks.
-  const posted = await documentIsPosted(
+  const postedBy = await postedRuleOf(
     client,
     storage,
     entity,
@@ -5070,6 +5070,7 @@ async function deriveStoredDecimals(
     prior,
     postedRulesFor(view, entity.entityId),
   );
+  const posted = postedBy !== undefined;
   // X12: the pinned order is the evaluation order; each derived value reads
   // the values before it as this write leaves them, never their prior value.
   const values: Record<string, ImmutableJsonValue> = prior
@@ -5197,6 +5198,12 @@ async function deriveStoredDecimals(
     // UNIVERSAL-CALCULATIONS-2 fix (S4): refused at once, by name, before
     // the write's own checks: the platform's rule answers, whatever guard
     // an owner (or the compiler) also put on the write.
+    if (postedBy?.postingRule)
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        POSTING_RULE_FORMULA_SENTENCE,
+        field.fieldId,
+      );
     if (posted)
       throw failure(
         'MODULE_POSTED_AMOUNT_FROZEN',
@@ -5557,6 +5564,14 @@ async function documentIsPosted(
     undefined
   );
 }
+
+/**
+ * POSTING-RULES-3 (review M-3 ruling): a stored formula of a record its
+ * posting rule holds stays as it was posted; the refusal speaks of the
+ * posting rule, not of a posted or issued document.
+ */
+const POSTING_RULE_FORMULA_SENTENCE =
+  'This record is posted. Take its reverse step before changing it. (Its posting rule keeps its stored formulas as they were when it posted.)';
 
 /** The first rule under which the record or its document is posted or issued. */
 async function postedRuleOf(
@@ -6220,7 +6235,7 @@ async function rederiveAfterLogicBlocks(
   // CALCULATIONS-JOINT-1 (M4a): a posted or issued document's stored amounts
   // are never recalculated, from a block's value either.
   const postedRules = postedRulesFor(view, entity.entityId);
-  const frozen = await documentIsPosted(
+  const frozenBy = await postedRuleOf(
     client,
     storage,
     entity,
@@ -6228,6 +6243,7 @@ async function rederiveAfterLogicBlocks(
     prior,
     postedRules,
   );
+  const frozen = frozenBy !== undefined;
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   const changed = new Set(setFieldIds);
   const classifications = new Map<string, 'PUBLIC' | 'INTERNAL'>();
@@ -6264,6 +6280,12 @@ async function rederiveAfterLogicBlocks(
       delete patch[field.fieldId];
       continue;
     }
+    if (frozenBy?.postingRule)
+      throw failure(
+        'MODULE_POSTING_RULE_REFUSED',
+        POSTING_RULE_FORMULA_SENTENCE,
+        field.fieldId,
+      );
     if (frozen)
       throw failure(
         'MODULE_POSTED_AMOUNT_FROZEN',
