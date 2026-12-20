@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "purchase-hidden-reviewer-eligibility",
-      "file": "test/helpers/staff-passkey-review.ts",
-      "claim": "An operator step the purchase journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1: the Customize author grant it named is now the install seat's, so it guards the operator's reviewer eligibility instead.)",
-      "original": "await operatorMakesReviewerEligible(f.debts, async () => {",
-      "replacement": "await operatorMakesReviewerEligible(undefined, async () => {",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "An operator step the purchase journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1 from the Customize author grant to the operator's reviewer eligibility, and by OWNER-JOURNEYS-2, which retired that eligibility, to the operator's invitation of the first owner.)",
+      "original": "        const invitation = await operatorInvitesFirstOwner(debts, () =>",
+      "replacement": "        const invitation = await operatorInvitesFirstOwner(undefined, () =>",
       "test": {
         "files": ["test/postgres/from-blank-purchase.test.ts"],
         "namePattern": "from a blank company"
@@ -23,9 +23,9 @@
     {
       "name": "sale-hidden-first-location",
       "file": "test/helpers/staff-browser-fixture.ts",
-      "claim": "A fixture step the sale journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1: the cost of sales designation it named is now the seated owner's stock setup, so it guards the seeded first location instead.)",
-      "original": "await fixtureSeedsFirstLocation(debts, async () => {",
-      "replacement": "await fixtureSeedsFirstLocation(undefined, async () => {",
+      "claim": "A fixture step the sale journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1 from the cost of sales designation to the seeded first location, and by OWNER-JOURNEYS-2, which retired that location, to the operator's install of the tenant with its company.)",
+      "original": "      const app = await operatorInstallsTenantWithCompany(debts, () =>",
+      "replacement": "      const app = await operatorInstallsTenantWithCompany(undefined, () =>",
       "test": {
         "files": ["test/postgres/from-blank-sale.test.ts"],
         "namePattern": "from a blank company"

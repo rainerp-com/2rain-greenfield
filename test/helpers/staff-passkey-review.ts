@@ -8,6 +8,7 @@ import {
   serviceAppliesReviewerDecision,
 } from './from-blank-debts.js';
 import { enroll, passkeyDevice, signIn } from './staff-browser-sign-in.js';
+import type { StaffWorkerProcess } from './staff-worker-process.js';
 import {
   applyCustomizationProofs,
   provisionDecisionMembership,
@@ -190,6 +191,154 @@ export async function inviteReviewer(
       'approved change remained pending',
     );
     return { approver, attempt, proof };
+  };
+}
+
+/** The invited person enrols and signs in in their own browser context. */
+async function enrolInvited(
+  f: BrowserStaffFixture,
+  browser: Browser,
+  owner: Page,
+  name: string,
+) {
+  const { pool, realm } = f;
+  const { tenantId, environmentId, identityOrigin: origin } = realm;
+  await owner.goto(origin + '/staff');
+  await owner.getByLabel('Staff name', { exact: true }).fill(name);
+  await owner.getByLabel('Verified recovery contact').fill('attended handoff');
+  await owner.getByRole('button', { name: 'Invite staff member' }).click();
+  const link = await owner.getByLabel('Enrollment link').inputValue();
+  const token = link.split('#invite=')[1];
+  assert.ok(token);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  await passkeyDevice(context, page);
+  await enroll(page, f, token);
+  await signIn(page, f);
+  const accounts = await pool.query<{ principal_id: UUID }>(
+    `SELECT a.principal_id FROM platform.staff_accounts a
+      JOIN platform.staff_credentials c USING(tenant_id,environment_id,principal_id)
+      WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.display_name=$3
+        AND a.status='active' AND c.revoked_at IS NULL`,
+    [tenantId, environmentId, name],
+  );
+  assert.equal(accounts.rowCount, 1);
+  return { page, principal: accounts.rows[0]!.principal_id };
+}
+
+/** The signed-in identity session of a browser page, for read-only checks. */
+async function identityHandle(page: Page, origin: string) {
+  const cookie = (await page.context().cookies(origin)).find(
+    (c) => c.name === '__Host-identity-session',
+  );
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.value);
+  return cookie.value;
+}
+
+/**
+ * OWNER-JOURNEYS-2: the reviewer as the product makes one, with no operator
+ * or service step. The signed-in owner invites a second person, who enrols
+ * and signs in on their own passkey; the owner names them design reviewer by
+ * passkey (decision kind `reviewer`); the deployment's staff worker process
+ * applies that decision. Each design is then confirmed by the reviewer in
+ * their browser, and the same worker applies the decision, prepares storage
+ * and makes the design live; the test only waits for the stored facts.
+ */
+export async function inviteNamedReviewer(
+  f: BrowserStaffFixture,
+  browser: Browser,
+  owner: Page,
+  ownerPrincipal: string,
+  worker: StaffWorkerProcess,
+): Promise<Review['approve']> {
+  const { pool, realm } = f;
+  const { tenantId, environmentId, identityOrigin: origin } = realm;
+  const { page, principal: approver } = await enrolInvited(
+    f,
+    browser,
+    owner,
+    'Design reviewer',
+  );
+  assert.notEqual(approver, ownerPrincipal, 'the reviewer is the owner');
+  const eligible = async (principal: string) =>
+    (
+      await pool.query<{ eligible: boolean | null }>(
+        `SELECT (SELECT eligible FROM platform.release_approver_eligibility_events
+                  WHERE tenant_id=$1 AND principal_id=$2
+                  ORDER BY policy_version DESC LIMIT 1) AS eligible`,
+        [tenantId, principal],
+      )
+    ).rows[0]!.eligible;
+  // Checks below read the identity service directly: every browser here
+  // shares one loopback address, and so one allowance of decision requests
+  // (30 in 15 minutes); the journey's own requests stay under it.
+  const reviewerHandle = await identityHandle(page, origin);
+  assert.equal(await eligible(approver), null, 'invited as a reviewer');
+  assert.deepEqual(
+    await f.identity.choices(reviewerHandle),
+    [],
+    'an invitation alone offered a decision',
+  );
+  // The owner names the reviewer on the identity decisions page.
+  await owner.goto(origin + '/decisions');
+  await owner
+    .locator('select[name=kind]')
+    .selectOption({ label: 'Name design reviewer · appoint' });
+  await owner.locator('textarea[name=targets]').fill(approver);
+  await owner.getByRole('button', { name: 'Review terms' }).click();
+  await owner.waitForFunction(
+    () =>
+      !(document.querySelector('button[value=decision]') as HTMLButtonElement)
+        .disabled,
+  );
+  await owner.getByRole('button', { name: 'Confirm with passkey' }).click();
+  await owner.getByText(/Confirmed\. Decision reference /u).waitFor();
+  await worker.until(
+    async () => (await eligible(approver)) === true,
+    'the staff worker did not apply the owner naming the reviewer',
+  );
+  const ownerHandle = await identityHandle(owner, origin);
+  let probed = false;
+  return async (target, author) => {
+    assert.notEqual(approver, author, 'the reviewer is the author');
+    if (!probed) {
+      // The author, eligible since install, still cannot review their own
+      // design.
+      await assert.rejects(
+        f.identity.review(
+          { kind: 'customize', company: null, targets: [target] },
+          ownerHandle,
+        ),
+        /decision requires a separate approver/u,
+        'the author reviewed their own design',
+      );
+      probed = true;
+    }
+    const { proof } = await confirm(page, origin, target);
+    const live = async () =>
+      (
+        await pool.query<{ attempt: MintedUuid }>(
+          `SELECT a.activation_attempt_id AS attempt
+             FROM platform.release_approvals a
+             JOIN platform.release_activation_verification_receipts v
+               ON v.activation_attempt_id=a.activation_attempt_id AND v.status='SWAPPED_VERIFIED'
+            WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.staff_proof_id=$3
+              AND a.preparation_id=$4 AND a.approving_human_id=$5`,
+          [tenantId, environmentId, proof, target, approver],
+        )
+      ).rows[0]?.attempt;
+    await worker.until(
+      async () => Boolean(await live()),
+      'the staff worker did not make the approved design live',
+    );
+    assert.ok(
+      !(await f.identity.choices(reviewerHandle)).some(
+        (row) => row.target === target,
+      ),
+      'approved change remained pending',
+    );
+    return { approver, attempt: (await live())!, proof, live: true };
   };
 }
 

@@ -112,7 +112,9 @@ export async function activateReviewed(
     actor.principalId,
     'the author approved their own patch',
   );
-  assert.equal((await review.activate(patch)).status, 'activated');
+  // OWNER-JOURNEYS-2: the staff worker process already made it live.
+  if (!decision.live)
+    assert.equal((await review.activate(patch)).status, 'activated');
   const published = await session.active();
   assert.equal(published.release, terms.candidate);
   return published;
