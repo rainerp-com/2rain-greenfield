@@ -15,7 +15,7 @@
         {
           "file": "test/unit/cancel-effects.test.ts",
           "name": "BATCH-249A I3: marking a move as cancelling with a stock answer in the same change still meets the booking limit",
-          "expected": "PLACEHOLDER"
+          "expected": "Choose lines of Visit that take stock; these lines do not\\."
         }
       ]
     },
@@ -32,7 +32,7 @@
         {
           "file": "test/unit/cancel-effects.test.ts",
           "name": "BATCH-249A I4: a new cancelling action into a state a booking limit names is refused at apply",
-          "expected": "PLACEHOLDER"
+          "expected": "\\+ 'applied'\\n- 'refused'"
         }
       ]
     }
