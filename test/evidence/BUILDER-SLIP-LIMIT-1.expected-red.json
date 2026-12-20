@@ -153,12 +153,12 @@
       "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
       "replacement": "p.status.quantity",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
         "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-2.test.ts",
           "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
           "expected": "the first issue must stop at the configured batch size"
         }
@@ -207,12 +207,12 @@
       "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
       "replacement": "limitedSlipQuantity(p.status.quantity, lines.rows[0]!.limit_per_slip)",
       "test": {
-        "files": ["test/postgres/staff-stock-planning.test.ts"],
+        "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
         "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-stock-planning.test.ts",
+          "file": "test/postgres/staff-stock-planning-part-2.test.ts",
           "name": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost",
           "expected": "the draft reused a limit from another line of the same product"
         }

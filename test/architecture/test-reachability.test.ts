@@ -56,6 +56,11 @@ import {
   reachabilityRunIdPath,
 } from '../helpers/reachability-run.mjs';
 import { assertUnfilteredPlaywrightRun } from '../helpers/playwright-unfiltered-reporter.js';
+import {
+  ciMatrixOrder,
+  expandPostgresShardStep,
+  readGeneralShards,
+} from '../../scripts/postgres-shards.mjs';
 
 const workflowPath = '.github/workflows/ci.yml';
 const rootScriptCiAllowlist = {
@@ -481,15 +486,14 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
     /^ {2}REACHABILITY_RUN_ID: \$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}$/mu,
   );
 
-  // Preserve the full ordered comparison. Five slow jobs move to the front.
-  const priority = new Set([
-    'postgres-79',
-    'postgres-88',
-    'postgres-89',
-    'postgres-105',
-    'postgres-34',
-  ]);
-  for (const id of priority) assert.ok(postgresShardIds.includes(id), id);
+  // CI-SPEED-1: the full ordered comparison, derived from the tags: every
+  // general shard, the longest estimate first (scripts/postgres-shards.mjs).
+  const matrixOrder = ciMatrixOrder(readGeneralShards(process.cwd()));
+  assert.deepEqual(
+    [...matrixOrder].sort((a, b) => a - b).map((n) => `postgres-${String(n)}`),
+    postgresShardIds,
+    'the tags and the producers name different general shards',
+  );
 
   for (const producer of reachabilityProducers) {
     let job = extractWorkflowJob(workflow, producer.ciJob);
@@ -501,16 +505,27 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
           ?.split(',')
           .map((entry) => entry.trim())
           .filter((entry) => entry !== ''),
-        [
-          ...priority,
-          ...postgresShardIds.filter((id) => !priority.has(id)),
-        ].map((id) => id.slice('postgres-'.length)),
-        'the PostgreSQL matrix lists exactly the general shard producers',
+        matrixOrder.map(String),
+        'the PostgreSQL matrix lists exactly the general shard producers, longest first',
       );
+      // One step runs the job's own shard, and no step runs another shard.
       assert.ok(
         job.includes(
-          `if: matrix.shard == ${shard}\n        run: ${producer.ciInvocation}\n`,
+          '      - name: Run PostgreSQL shard ${{ matrix.shard }}\n        run: corepack pnpm test:postgres:${{ matrix.shard }}\n',
         ),
+      );
+      assert.deepEqual(
+        [
+          ...job.matchAll(
+            /test:postgres:(?:\$\{\{ matrix\.shard \}\}|[^\s'"]+)/gu,
+          ),
+        ].map(([m]) => m),
+        ['test:postgres:${{ matrix.shard }}'],
+        'a PostgreSQL shard step names a fixed shard',
+      );
+      assert.equal(
+        producer.ciInvocation,
+        `corepack pnpm test:postgres:${shard}`,
       );
       job = job.replaceAll('${{ matrix.shard }}', shard);
     }
@@ -619,13 +634,10 @@ function postgresShardLayout(): Map<string, string[]> {
   return layout;
 }
 
-// RENTAL-INVOICE-JOURNEY-1 holds shard 57, X14-S3 shard 56, BILLING-BINDINGS-1A shard 58, CUSTOMIZE-LINK-LATER and BOOKING-SLOT-UI-1 shards 59 and 60, X5-DOCGEN-1 shard 61, X14-SIGN-4A1 shard 62, PARTS-FROM-STOCK-1 shard 63, BOOKING-SLOT-2 shard 64, BILLING-BINDINGS-1B2 shard 65, UNIT-DOWN-1 shard 66, LINKED-STEP-S1 shard 68, TIME-CLOCK-1 shard 69, WORK-LOG-1 shard 71, X17-S4A shard 72, X17-S4B1 shard 73, FILES-STAGING-1 shard 74, BOOKING-START-GUARD-1 shard 75, LIST-SEARCH-1 shard 70, LINK-SET-LATER-S1 shard 76, LINK-SET-LATER-S2 shard 77, SIGN-SLOT-CUSTOMIZE-S2 shard 79, LINKED-STEP-S2 shard 80, TIMELINE-VIEW-S1 shard 81, BOOKING-SLOT-UI-3 shards 83 and 84, TRAIN-10 shards 86 and 87 (85 is held for TRAIN-9); 82 was released by the SHIFTS-S1 drop (TRAIN-4). 55, 67 and 82 are gaps allocated to parallel lanes. Only a reserved number may
-// be missing; delete the entry when its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set([
-  'postgres-55',
-  'postgres-67',
-  'postgres-82',
-]);
+// CI-SPEED-1 repacked the general shards to 1..147 by hosted seconds, so no
+// number is held. A number a parallel lane holds may be listed here, and only a
+// listed number may be missing; delete the entry when its lane lands.
+const RESERVED_POSTGRES_SHARDS = new Set<string>([]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
@@ -1194,7 +1206,8 @@ test('quick CI requires both unit suites and their combined inventory covers eve
 });
 
 test('every root test/check script is CI-invoked or explicitly justified', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(
@@ -1224,7 +1237,8 @@ test('every root test/check script is CI-invoked or explicitly justified', () =>
 });
 
 test('root test aggregate includes every CI-invoked test command and reachability checks', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
   const scripts = loadScripts('package.json');
   const ciScripts = new Set(
     [...workflow.matchAll(/run:\s+corepack pnpm ([\w:-]+)/gu)].map(

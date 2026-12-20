@@ -1,4 +1,7 @@
-import { postgresSuiteFiles } from './postgres-suites.js';
+import {
+  postgresGeneralShardNumbers,
+  postgresSuiteFiles,
+} from './postgres-suites.js';
 
 export type ReachabilityRunner = 'node:test' | 'playwright';
 
@@ -322,138 +325,15 @@ export const reachabilityProducers = [
   ),
   // HOT-FILES-1: each PostgreSQL suite's files come from the
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
-  ...Array.from({ length: 53 }, (_, index) =>
+  // CI-SPEED-1: so does the set of general shards -- one producer per
+  // `postgres-<n>` any tag names, so a new shard is that tag line alone.
+  ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
-      `postgres-${String(index + 1)}`,
+      `postgres-${String(number)}`,
       'postgres',
-      `test:postgres:${String(index + 1)}`,
+      `test:postgres:${String(number)}`,
     ),
   ),
-  postgresSuiteProducer('postgres-54', 'postgres', 'test:postgres:54'),
-  // X14-S3: shard 56 (55 is allocated to a parallel lane).
-  postgresSuiteProducer('postgres-56', 'postgres', 'test:postgres:56'),
-  postgresSuiteProducer('postgres-57', 'postgres', 'test:postgres:57'),
-  // BILLING-BINDINGS-1A: shard 58 (52 was over budget).
-  postgresSuiteProducer('postgres-58', 'postgres', 'test:postgres:58'),
-  // CUSTOMIZE-LINK-LATER: shard 59 (58 is billing).
-  postgresSuiteProducer('postgres-59', 'postgres', 'test:postgres:59'),
-  // BOOKING-SLOT-UI-1: shard 60 (59 is link-later plus the slot journey).
-  postgresSuiteProducer('postgres-60', 'postgres', 'test:postgres:60'),
-  // X5-DOCGEN-1: shard 61 (60 is reserved for a parallel lane).
-  postgresSuiteProducer('postgres-61', 'postgres', 'test:postgres:61'),
-  // X14-SIGN-4A1: shard 62.
-  postgresSuiteProducer('postgres-62', 'postgres', 'test:postgres:62'),
-  // PARTS-FROM-STOCK-1: shard 63.
-  postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
-  // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
-  postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
-  // BILLING-BINDINGS-1B2: shard 65 (64 measured 491 of 480 s).
-  postgresSuiteProducer('postgres-65', 'postgres', 'test:postgres:65'),
-  postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
-  // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
-  postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
-  postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
-  // LIST-SEARCH-1: shard 70.
-  postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
-  // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
-  postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
-  postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
-  postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
-  // FILES-STAGING-1: shard 74 (two tenant installs, about 480 s).
-  postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
-  // BOOKING-START-GUARD-1: shard 75 (the 74 shard held no room).
-  postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
-  // LINK-SET-LATER-S1: shard 76.
-  postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
-  // LINK-SET-LATER-S2: shard 77.
-  postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
-  // X5-DOCGEN-2: shard 78 (docgen-bill, one tenant install, about 420 s).
-  postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
-  // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (77-78 are held by parallel lanes).
-  postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
-  // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
-  postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
-  // TIMELINE-VIEW-S1: shard 81.
-  postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
-  // BOOKING-SLOT-UI-3: shard 83.
-  postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
-  // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
-  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
-  // TRAIN-9: shard 85.
-  postgresSuiteProducer('postgres-85', 'postgres', 'test:postgres:85'),
-  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget (85 is TRAIN-9's).
-  postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
-  postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
-  postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
-  postgresSuiteProducer('postgres-89', 'postgres', 'test:postgres:89'),
-  postgresSuiteProducer('postgres-90', 'postgres', 'test:postgres:90'),
-  postgresSuiteProducer('postgres-91', 'postgres', 'test:postgres:91'),
-  postgresSuiteProducer('postgres-92', 'postgres', 'test:postgres:92'),
-  postgresSuiteProducer('postgres-93', 'postgres', 'test:postgres:93'),
-  postgresSuiteProducer('postgres-94', 'postgres', 'test:postgres:94'),
-  postgresSuiteProducer('postgres-95', 'postgres', 'test:postgres:95'),
-  postgresSuiteProducer('postgres-96', 'postgres', 'test:postgres:96'),
-  postgresSuiteProducer('postgres-97', 'postgres', 'test:postgres:97'),
-  postgresSuiteProducer('postgres-98', 'postgres', 'test:postgres:98'),
-  postgresSuiteProducer('postgres-99', 'postgres', 'test:postgres:99'),
-  postgresSuiteProducer('postgres-100', 'postgres', 'test:postgres:100'),
-  postgresSuiteProducer('postgres-101', 'postgres', 'test:postgres:101'),
-  postgresSuiteProducer('postgres-102', 'postgres', 'test:postgres:102'),
-  postgresSuiteProducer('postgres-103', 'postgres', 'test:postgres:103'),
-  postgresSuiteProducer('postgres-104', 'postgres', 'test:postgres:104'),
-  postgresSuiteProducer('postgres-105', 'postgres', 'test:postgres:105'),
-  postgresSuiteProducer('postgres-106', 'postgres', 'test:postgres:106'),
-  postgresSuiteProducer('postgres-107', 'postgres', 'test:postgres:107'),
-  postgresSuiteProducer('postgres-108', 'postgres', 'test:postgres:108'),
-  postgresSuiteProducer('postgres-109', 'postgres', 'test:postgres:109'),
-  postgresSuiteProducer('postgres-110', 'postgres', 'test:postgres:110'),
-  postgresSuiteProducer('postgres-111', 'postgres', 'test:postgres:111'),
-  postgresSuiteProducer('postgres-112', 'postgres', 'test:postgres:112'),
-  postgresSuiteProducer('postgres-113', 'postgres', 'test:postgres:113'),
-  postgresSuiteProducer('postgres-114', 'postgres', 'test:postgres:114'),
-  postgresSuiteProducer('postgres-115', 'postgres', 'test:postgres:115'),
-  postgresSuiteProducer('postgres-116', 'postgres', 'test:postgres:116'),
-  postgresSuiteProducer('postgres-117', 'postgres', 'test:postgres:117'),
-  postgresSuiteProducer('postgres-118', 'postgres', 'test:postgres:118'),
-  postgresSuiteProducer('postgres-119', 'postgres', 'test:postgres:119'),
-  postgresSuiteProducer('postgres-120', 'postgres', 'test:postgres:120'),
-  postgresSuiteProducer('postgres-121', 'postgres', 'test:postgres:121'),
-  // fix-243: one or two combined-business publishes per shard (116-118, 122-131).
-  postgresSuiteProducer('postgres-122', 'postgres', 'test:postgres:122'),
-  postgresSuiteProducer('postgres-123', 'postgres', 'test:postgres:123'),
-  postgresSuiteProducer('postgres-124', 'postgres', 'test:postgres:124'),
-  postgresSuiteProducer('postgres-125', 'postgres', 'test:postgres:125'),
-  postgresSuiteProducer('postgres-126', 'postgres', 'test:postgres:126'),
-  postgresSuiteProducer('postgres-127', 'postgres', 'test:postgres:127'),
-  postgresSuiteProducer('postgres-128', 'postgres', 'test:postgres:128'),
-  postgresSuiteProducer('postgres-129', 'postgres', 'test:postgres:129'),
-  postgresSuiteProducer('postgres-130', 'postgres', 'test:postgres:130'),
-  postgresSuiteProducer('postgres-131', 'postgres', 'test:postgres:131'),
-  // batch-244: owner-activation recovery and built-in links, after fix-243's 122-131.
-  postgresSuiteProducer('postgres-132', 'postgres', 'test:postgres:132'),
-  postgresSuiteProducer('postgres-133', 'postgres', 'test:postgres:133'),
-  postgresSuiteProducer('postgres-134', 'postgres', 'test:postgres:134'),
-  postgresSuiteProducer('postgres-135', 'postgres', 'test:postgres:135'),
-  postgresSuiteProducer('postgres-136', 'postgres', 'test:postgres:136'),
-  postgresSuiteProducer('postgres-137', 'postgres', 'test:postgres:137'),
-  postgresSuiteProducer('postgres-138', 'postgres', 'test:postgres:138'),
-  postgresSuiteProducer('postgres-139', 'postgres', 'test:postgres:139'),
-  postgresSuiteProducer('postgres-140', 'postgres', 'test:postgres:140'),
-  postgresSuiteProducer('postgres-141', 'postgres', 'test:postgres:141'),
-  postgresSuiteProducer('postgres-142', 'postgres', 'test:postgres:142'),
-  postgresSuiteProducer('postgres-143', 'postgres', 'test:postgres:143'),
-  postgresSuiteProducer('postgres-144', 'postgres', 'test:postgres:144'),
-  postgresSuiteProducer('postgres-145', 'postgres', 'test:postgres:145'),
-  postgresSuiteProducer('postgres-146', 'postgres', 'test:postgres:146'),
-  postgresSuiteProducer('postgres-147', 'postgres', 'test:postgres:147'),
-  postgresSuiteProducer('postgres-148', 'postgres', 'test:postgres:148'),
-  postgresSuiteProducer('postgres-149', 'postgres', 'test:postgres:149'),
-  postgresSuiteProducer('postgres-150', 'postgres', 'test:postgres:150'),
-  postgresSuiteProducer('postgres-151', 'postgres', 'test:postgres:151'),
-  postgresSuiteProducer('postgres-152', 'postgres', 'test:postgres:152'),
-  postgresSuiteProducer('postgres-153', 'postgres', 'test:postgres:153'),
-  postgresSuiteProducer('postgres-154', 'postgres', 'test:postgres:154'),
-  postgresSuiteProducer('postgres-155', 'postgres', 'test:postgres:155'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

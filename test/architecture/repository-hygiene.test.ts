@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { expandPostgresShardStep } from '../../scripts/postgres-shards.mjs';
 import {
+  postgresGeneralShardNumbers,
   readPostgresSuiteMembers,
   postgresSuiteFiles,
 } from '../helpers/postgres-suites.js';
@@ -565,13 +567,21 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
       `${file} (tag ${suite}) runs in ${String(ran.get(file)?.length ?? 0)} suite script(s)`,
     );
   }
-  // The general shards and the aggregates still cover every shard script.
-  for (const shard of [
-    ...Array.from({ length: 54 }, (_, index) => index + 1),
-    56,
-    57,
-    62,
-  ]) {
+  // The general shards and the aggregates still cover every shard script
+  // (CI-SPEED-1: every shard a tag names, not a hand-kept sample).
+  const shards = postgresGeneralShardNumbers();
+  assert.ok(
+    shards.length > 100,
+    `only ${String(shards.length)} general shards`,
+  );
+  assert.deepEqual(
+    Object.keys(scripts)
+      .filter((script) => /^test:postgres:\d+$/u.test(script))
+      .map((script) => Number(script.slice('test:postgres:'.length))),
+    shards,
+    'package.json runs a different set of general shards than the tags name',
+  );
+  for (const shard of shards) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -961,7 +971,8 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 });
 
 test('CI runs every scaffold gate from a frozen install', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',

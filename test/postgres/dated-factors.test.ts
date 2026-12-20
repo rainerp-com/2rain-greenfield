@@ -1,4 +1,4 @@
-// postgres-suite: postgres-76 (estimate 20 s)
+// postgres-suite: postgres-84 (estimate 14 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
