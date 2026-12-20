@@ -123,6 +123,7 @@ import {
 } from './release-reverse-transition-policy.js';
 import {
   PostgresReleaseVerificationService,
+  ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
@@ -2109,6 +2110,23 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   }
 }
 
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
+ * examples through its stored program, or the release is not admitted. Shared
+ * by the runtime's admission and, since STAFF-APPROVAL-MERGE-1, the staff
+ * worker's own (`admitReleaseVerifiedHere`).
+ */
+async function refuseReleaseFailingItsExamples(
+  release: ParsedRelease,
+): Promise<void> {
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+}
+
 export async function ensureReleaseAdmitted(
   pool: pg.Pool,
   context: TrustedRequestContext,
@@ -2121,14 +2139,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  // SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
-  // examples through its stored program, or the release is not admitted.
-  const logicIssues = await releaseLogicBlockIssues(
-    JSON.parse(
-      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
-    ) as object,
-  );
-  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+  await refuseReleaseFailingItsExamples(release);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2153,11 +2164,16 @@ export async function ensureReleaseAdmitted(
 
 /**
  * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): admission by the staff
- * worker itself. Unlike `ensureReleaseAdmitted`, an admission row that already
- * exists proves nothing (the runtime login can write one): the candidate's
- * calculations pass their examples and its verification plan is executed in
- * this call, and stored evidence must be exactly what that execution
- * produces. Only then is a missing admission registered.
+ * worker itself. Unlike `ensureReleaseAdmitted`, an admission or evidence row
+ * that already exists proves nothing (the runtime login can write both, also
+ * while the worker runs). With no stored evidence the worker executes the
+ * verification plan and, before persisting it, records the result-set digest
+ * it produced through `witness` (a store only the worker's verifier login
+ * writes); the evidence that ends up stored must carry that digest. Stored
+ * evidence the worker finds is accepted only when the worker recorded its
+ * digest earlier (its own pass, cut before it finished); otherwise the
+ * candidate is refused (`VERIFICATION_EVIDENCE_NOT_REPRODUCED`). The plan is
+ * not executed twice: a second run is not idempotent.
  */
 export async function admitReleaseVerifiedHere(
   pool: pg.Pool,
@@ -2167,25 +2183,52 @@ export async function admitReleaseVerifiedHere(
   providerErrorMappings: readonly ModuleProviderErrorMapping[],
   writeInvariants: readonly ModuleWriteInvariantProvider[],
   capabilityOperationExecutorFactories: readonly PostgresCapabilityOperationExecutorFactory[],
-  workflowVerifierPool?: pg.Pool,
+  workflowVerifierPool: pg.Pool | undefined,
+  witness: {
+    readonly read: () => Promise<string | null>;
+    readonly record: (resultSetDigest: string) => Promise<void>;
+  },
 ): Promise<void> {
-  const logicIssues = await releaseLogicBlockIssues(
-    JSON.parse(
-      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
-    ) as object,
-  );
-  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
-  await new PostgresReleaseVerificationService(
+  await refuseReleaseFailingItsExamples(release);
+  const verification = new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
     capabilityOperationExecutorFactories,
     workflowVerifierPool,
     writeInvariants,
-  ).executeSemanticCandidateAndReproduce(context, {
-    compiledRelease: release.compiled,
-    evidenceId: identity.evidenceId,
-    releaseId: identity.releaseId,
-  });
+  );
+  const notReproduced = () =>
+    new ReleaseVerificationIntegrityError(
+      'VERIFICATION_EVIDENCE_NOT_REPRODUCED',
+      'the stored verification evidence is not the evidence the staff worker produced for this candidate',
+    );
+  const existing = await verification.read(
+    context,
+    identity.evidenceId,
+    release.compiled,
+  );
+  if (existing) {
+    if (existing.resultSetDigest !== (await witness.read()))
+      throw notReproduced();
+  } else {
+    let produced: string | undefined;
+    const stored = await verification.executeSemanticCandidateAndPersist(
+      context,
+      {
+        compiledRelease: release.compiled,
+        evidenceId: identity.evidenceId,
+        releaseId: identity.releaseId,
+      },
+      async (executed) => {
+        produced = executed.resultSetDigest;
+        await witness.record(produced);
+      },
+    );
+    // Evidence written by someone else between the read above and the
+    // persist is returned without executing: it carries another digest.
+    if (produced === undefined || stored.resultSetDigest !== produced)
+      throw notReproduced();
+  }
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
   await repository.registerTenantRelease(context, {

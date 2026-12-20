@@ -20,6 +20,7 @@ export interface StaffDrafting {
   ) => Promise<DraftOutcome>;
   readonly requestStaffReview: PostgresCustomizationService['requestStaffReview'];
   readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
+  readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
 }
@@ -104,6 +105,8 @@ export async function openStaffDraftingService(
       requestStaffReview: (...args) => service.requestStaffReview(...args),
       staffReviewRequestStatus: (...args) =>
         service.staffReviewRequestStatus(...args),
+      staffReviewRequestLines: (...args) =>
+        service.staffReviewRequestLines(...args),
       withdrawStaffReview: (...args) => service.withdrawStaffReview(...args),
       staffRoleHolderLosses: (...args) =>
         service.staffRoleHolderLosses(...args),

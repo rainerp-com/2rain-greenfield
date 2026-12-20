@@ -14,16 +14,7 @@ test('a refused upgrade staging is retried with a growing wait of at most 30 min
     [1, 2, 3, 4, 5, 6, 7, 20].map((tries) =>
       upgradeStagingRetryDelay(tries, false),
     ),
-    [
-      30_000,
-      60_000,
-      120_000,
-      240_000,
-      480_000,
-      960_000,
-      1_800_000,
-      1_800_000,
-    ],
+    [30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000],
   );
   assert.equal(upgradeStagingRetryDelay(1, true), 1_800_000);
   assert.equal(upgradeStagingRetryDelay(9, true), 1_800_000);

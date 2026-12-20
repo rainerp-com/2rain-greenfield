@@ -495,6 +495,14 @@ export interface SurfaceRuntimeGateways {
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
           readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+          };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -528,6 +536,14 @@ export interface SurfaceRuntimeGateways {
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
           readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+          };
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;

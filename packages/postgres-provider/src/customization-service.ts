@@ -121,7 +121,6 @@ import {
   insertModuleReleasePreparation,
   insertReleasePreparationWithoutStorageTransition,
   approveReleaseWithoutStorageTransition,
-  prepareReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
   ensureReleaseAdmitted,
@@ -157,7 +156,6 @@ import {
 } from './module-storage-materializer.js';
 import { readGuideAudience } from './learn-guide-audience.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
-import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   authorizeReverseTransitionIfApplicable,
   ReleaseReverseTransitionRefusal,
@@ -507,6 +505,93 @@ export interface StaffReviewRequestStatus {
   readonly reviewerAvailable: boolean;
 }
 
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7; orchestrator ruling
+ * 4): one of the author's own review requests as the drafting screens show
+ * it: what the change is, where its request stands, and in plain words why.
+ */
+export interface StaffReviewRequestLine {
+  readonly patchId: string;
+  readonly label: string;
+  readonly status: StaffReviewRequestStatus['status'];
+  readonly refusalCode: StaffReviewRefusalCode | null;
+  readonly sentence: string;
+}
+
+const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
+  Record<StaffReviewRefusalCode, string>
+> = Object.freeze({
+  STALE:
+    'the application changed after you saved it, so it no longer applies as saved; preview it again',
+  GRANT_LOST: 'you no longer hold Customize author permission',
+  SESSION_ENDED: 'you signed out before it was prepared',
+  ACCOUNT_INACTIVE: 'your staff account is not active',
+  NOT_REPRODUCIBLE:
+    'the staff worker could not rebuild and verify it exactly as saved',
+  KIND_NOT_ADMITTED: 'this kind of change cannot be reviewed this way yet',
+  STORAGE_REFUSED:
+    'its storage could not be prepared (for example, a calculated value on a record type that already holds records)',
+  REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
+  ANOTHER_REVIEW_PENDING:
+    "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
+  ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
+  POSTING_CONFLICT: 'its postings no longer match the application',
+  INTERNAL:
+    'an internal check stopped it three times; the details are in the staff worker log',
+});
+
+/** The status line's sentence for one request (ruling 4). */
+export function staffReviewRequestSentence(
+  status: StaffReviewRequestStatus,
+): string {
+  const again =
+    ' Open the change again and choose Send for review to send it again on the same base, without redrafting it.';
+  switch (status.status) {
+    case 'REQUESTED':
+      return 'Sent. The staff worker prepares the review in a moment.';
+    case 'PREPARING':
+      return 'Being prepared for review by the staff worker.';
+    case 'PREPARED':
+      return status.reviewerAvailable
+        ? 'Ready for a reviewer on Decisions.'
+        : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
+    case 'APPROVED':
+      return 'Approved. The staff worker makes it live.';
+    case 'WITHDRAWN':
+      return 'Withdrawn.' + again;
+    case 'EXPIRED':
+      return 'Lapsed: nobody prepared or decided it in time.' + again;
+    case 'REFUSED':
+      return (
+        'Refused: ' +
+        STAFF_REVIEW_REFUSAL_SENTENCES[status.refusalCode ?? 'INTERNAL'] +
+        '.' +
+        again
+      );
+  }
+}
+
+/** What one saved change is, in a few words, from its stored payload. */
+function staffReviewLabel(kind: string, payload: Buffer): string {
+  let change: Record<string, unknown> = {};
+  try {
+    change = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
+  } catch {
+    // An unreadable payload is named by its kind only.
+  }
+  const named = (value: unknown) =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { label?: unknown }).label === 'string'
+      ? String((value as { label: string }).label).slice(0, 80)
+      : undefined;
+  if (kind === 'addField')
+    return 'New field ' + (named(change.field) ?? '').trim();
+  if (kind === 'saveStaffRole')
+    return 'Staff role ' + (named(change.role) ?? '').trim();
+  return 'Linked change';
+}
+
 /** One request the worker handled in a pass, as the pass reports it. */
 export interface StaffReviewRequestOutcome {
   readonly request: string;
@@ -785,6 +870,8 @@ export type UpgradeStagingMemory = Map<
     readonly retryAt?: number;
     /** Consecutive refusals at this live state. */
     readonly tries?: number;
+    /** What the owner's notice says about the next try. */
+    readonly notice?: 'soon' | 'later' | 'never';
     /**
      * M3: errors that clear by themselves, counted; the third in a row is
      * remembered like a refusal.
@@ -3537,6 +3624,60 @@ export class PostgresCustomizationService {
       : null;
   }
 
+  /**
+   * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): the author's own most
+   * recent review requests (at most five), each read through the
+   * session-bound status function, for the drafting screens' status line.
+   * Nothing about anyone else's requests is read.
+   */
+  async staffReviewRequestLines(
+    actor: TrustedRequestContext,
+  ): Promise<readonly StaffReviewRequestLine[]> {
+    if (!isStaffRequest(actor)) return [];
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      actor,
+      async (client) => {
+        const { rows } = await client.query<{
+          patch_id: string;
+          patch_kind: string;
+          payload: Buffer;
+        }>(
+          `SELECT patch_id, patch_kind, payload FROM platform.customization_patches
+            WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
+              AND channel IN ('visualBuilder','conversationalAi')
+            ORDER BY created_at DESC, patch_id LIMIT 12`,
+          [actor.tenantId, actor.environmentId, actor.principalId],
+        );
+        const lines: StaffReviewRequestLine[] = [];
+        for (const row of rows) {
+          const [found] =
+            (await callStaffReviewFunction<{
+              status: StaffReviewRequestStatus['status'];
+              refusal_code: StaffReviewRefusalCode | null;
+              reviewer_available: boolean;
+            }>(client, actor, 'staff_review_request_status', [row.patch_id])) ??
+            [];
+          if (!found) continue;
+          const status = {
+            status: found.status,
+            refusalCode: found.refusal_code,
+            reviewerAvailable: found.reviewer_available,
+          };
+          lines.push({
+            patchId: row.patch_id,
+            label: staffReviewLabel(row.patch_kind, row.payload),
+            status: status.status,
+            refusalCode: status.refusalCode,
+            sentence: staffReviewRequestSentence(status),
+          });
+          if (lines.length === 5) break;
+        }
+        return lines;
+      },
+    ).catch(() => []);
+  }
+
   /** STAFF-DRAFTS-1 (review R7): withdraw one's own undecided request. */
   async withdrawStaffReview(
     patchId: string,
@@ -3591,10 +3732,7 @@ export class PostgresCustomizationService {
     for (const orphan of await call<{
       request_id: string;
       generation_id: string;
-    }>(
-      'SELECT * FROM platform.staff_review_generations_to_release($1,$2)',
-      [],
-    ))
+    }>('SELECT * FROM platform.staff_review_generations_to_release($1,$2)', []))
       try {
         await this.#retireGeneration(orphan.generation_id);
         await call(
@@ -3693,6 +3831,35 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): the worker's record of
+   * the evidence digest it produced for a candidate, on the verifier login
+   * (`call` prepends the tenant and environment).
+   */
+  #evidenceWitness(
+    call: <R extends pg.QueryResultRow>(
+      sql: string,
+      values: readonly unknown[],
+    ) => Promise<R[]>,
+    releaseId: MintedUuid,
+  ) {
+    return {
+      read: async () =>
+        (
+          await call<{ digest: string | null }>(
+            'SELECT platform.staff_evidence_witness($1,$2,$3) AS digest',
+            [releaseId],
+          )
+        )[0]?.digest ?? null,
+      record: async (digest: string) => {
+        await call(
+          'SELECT platform.staff_record_evidence_witness($1,$2,$3,$4)',
+          [releaseId, digest],
+        );
+      },
+    };
+  }
+
+  /**
    * STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M3): prepared storage for one
    * upgrade's candidate on the live release that no preparation names (a
    * staging that failed or was cut after storage) is retired. The caller holds
@@ -3718,8 +3885,8 @@ export class PostgresCustomizationService {
         candidateReleaseId,
       ],
     );
-    for (const orphan of orphans.rows)
-      await this.#retireGeneration(orphan.generation_id);
+    for (const stale of orphans.rows)
+      await this.#retireGeneration(stale.generation_id);
   }
 
   async #prepareRequest(
@@ -3880,23 +4047,30 @@ export class PostgresCustomizationService {
             )
           ).prepared;
         } catch (error) {
-          if (error instanceof ModuleStorageMaterializationError)
+          if (error instanceof ModuleStorageMaterializationError) {
+            // The author reads the closed code; the worker log keeps why.
+            console.error('STAFF_REVIEW_STORAGE_REFUSED', {
+              request: request.request_id,
+              code: error.code,
+              error: error.message,
+            });
             return 'STORAGE_REFUSED';
+          }
           throw error;
         }
         await this.options.afterReviewStorageStaged?.();
       }
       // Review R6, closed by STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review
       // B2): until a worker has recorded that it admitted this candidate, the
-      // worker verifies it itself in this pass, whatever admission or
-      // evidence rows exist (the ERP's runtime login can write both, also
-      // while this pass runs): stored evidence must be exactly what this
-      // execution produces. The worker's own admission from a pass that was
-      // cut before it recorded the flag is reproduced and accepted.
+      // worker admits it itself in this pass, whatever admission or evidence
+      // rows exist (the ERP's runtime login can write both, also while this
+      // pass runs): stored evidence is accepted only when it carries the
+      // digest this worker recorded before persisting it, so the worker's own
+      // evidence from a pass cut before it recorded the flag is accepted.
       try {
-        await (request.admitted
-          ? ensureReleaseAdmitted
-          : admitReleaseVerifiedHere)(
+        await (
+          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere
+        )(
           pool,
           context,
           identity,
@@ -3905,12 +4079,19 @@ export class PostgresCustomizationService {
           this.options.writeInvariants,
           this.options.capabilityOperationExecutorFactories ?? [],
           full.adminPool,
+          this.#evidenceWitness(call, identity.releaseId),
         );
       } catch (error) {
         // Stored evidence that does not reproduce, or that is not even
         // readable as this candidate's evidence, is refused the same way.
-        if (error instanceof ReleaseVerificationIntegrityError)
+        if (error instanceof ReleaseVerificationIntegrityError) {
+          console.error('STAFF_REVIEW_NOT_REPRODUCIBLE', {
+            request: request.request_id,
+            code: error.code,
+            error: error.message,
+          });
           return 'NOT_REPRODUCIBLE';
+        }
         if (error instanceof LogicBlockReleaseRefusal)
           throw new CustomizationServiceRefusal(
             'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
@@ -4087,7 +4268,11 @@ export class PostgresCustomizationService {
         };
         // M2: shown on Customize too, written once per live state.
         if (held?.at !== at) {
-          options.memory?.set(upgrade.upgradeId, { at, result });
+          options.memory?.set(upgrade.upgradeId, {
+            at,
+            result,
+            notice: 'never',
+          });
           await this.#recordStagingRefusal(
             context,
             live.releaseId,
@@ -4104,7 +4289,12 @@ export class PostgresCustomizationService {
         held.result.status !== 'prepared'
       ) {
         // Still shown to the owner (a no-op unless something cleared it).
-        await this.#recordStagingRefusal(context, live.releaseId, held.result);
+        await this.#recordStagingRefusal(
+          context,
+          live.releaseId,
+          held.result,
+          held.notice,
+        );
         results.push({ ...held.result, held: true } as UpgradeStaging);
         continue;
       }
@@ -4184,17 +4374,20 @@ export class PostgresCustomizationService {
                 reason: error instanceof Error ? error.message : String(error),
               };
         const tries = (same?.tries ?? 0) + 1;
+        const notice = progress.storagePrepared ? 'later' : 'soon';
         options.memory?.set(upgrade.upgradeId, {
           at,
           result,
           tries,
-          retryAt: now() + upgradeStagingRetryDelay(tries, progress.storagePrepared),
+          notice,
+          retryAt:
+            now() + upgradeStagingRetryDelay(tries, progress.storagePrepared),
         });
         await this.#recordStagingRefusal(
           context,
           live.releaseId,
           result,
-          progress.storagePrepared ? 'later' : 'soon',
+          notice,
         );
         results.push(result);
       }
@@ -4484,6 +4677,22 @@ export class PostgresCustomizationService {
           throw new Error(
             'staging an upgrade needs the staff worker verifier login',
           );
+        const onVerifier = <R extends pg.QueryResultRow>(
+          sql: string,
+          values: readonly unknown[],
+        ) =>
+          withActivationVerifierTransaction(
+            verifier,
+            context,
+            async (client) =>
+              (
+                await client.query<R>(sql, [
+                  context.tenantId,
+                  context.environmentId,
+                  ...values,
+                ])
+              ).rows,
+          );
         const admitHere = () =>
           admitReleaseVerifiedHere(
             this.connection.runtimePool,
@@ -4494,6 +4703,7 @@ export class PostgresCustomizationService {
             this.options.writeInvariants,
             this.options.capabilityOperationExecutorFactories ?? [],
             this.#full().adminPool,
+            this.#evidenceWitness(onVerifier, identity.releaseId),
           ).catch((error: unknown) => {
             if (error instanceof LogicBlockReleaseRefusal)
               throw new CustomizationServiceRefusal(
@@ -4506,7 +4716,7 @@ export class PostgresCustomizationService {
             )
               throw new CustomizationServiceRefusal(
                 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
-                'the stored verification evidence of this upgrade is not what the staff worker reproduces',
+                'its stored verification evidence is not the evidence the staff worker produced',
               );
             throw error;
           });
@@ -4533,7 +4743,7 @@ export class PostgresCustomizationService {
               upgrade!.candidateReleaseId,
             );
             generationId = randomUUID();
-            staging.progress && (staging.progress.storagePrepared = true);
+            if (staging.progress) staging.progress.storagePrepared = true;
             prepared = (
               await this.#prepareStorage(
                 context,

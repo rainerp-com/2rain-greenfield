@@ -4,6 +4,7 @@ import { approveSubmittedField } from './staff-decision-checks.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
+  fixtureHostsStaffDraftWriter,
   fixtureSeedsFirstLocation,
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
@@ -494,11 +495,20 @@ export async function withStaffBrowser<T>(
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+          // OWNER-JOURNEYS-2: the journeys' save and submit are recorded at
+          // this one point. STAFF-APPROVAL-MERGE-1: since STAFF-DRAFTS-1 they
+          // run on the production drafting service (runtime login) and the
+          // worker's request step; the debt stays recorded until the program
+          // retires it on the merged tree (listed follow-up, not decided here).
+          const hosted = <T>(run: () => Promise<T>) =>
+            fixtureHostsStaffDraftWriter(debts, run);
           const draftStaffPreview: StaffDrafting['draftStaffPreview'] = async (
             ...args
           ) => {
             await review?.beforeWriter?.('save');
-            const result = await drafts.drafting.draftStaffPreview(...args);
+            const result = await hosted(() =>
+              drafts.drafting.draftStaffPreview(...args),
+            );
             if (result.status === 'drafted') saved ??= result;
             return result;
           };
@@ -549,9 +559,13 @@ export async function withStaffBrowser<T>(
             ...args
           ) => {
             await review?.beforeWriter?.('submit');
-            const requested = await drafts.drafting.requestStaffReview(...args);
-            await prepareRequested();
-            return requested;
+            return hosted(async () => {
+              const requested = await drafts.drafting.requestStaffReview(
+                ...args,
+              );
+              await prepareRequested();
+              return requested;
+            });
           };
           drafting = {
             ...drafts.drafting,
@@ -608,7 +622,10 @@ export async function withStaffBrowser<T>(
                       ...(options?.upgrades === false && { upgrades: false }),
                     };
                     if (options?.realm)
-                      return await runApprovedActivations(worker, options.realm);
+                      return await runApprovedActivations(
+                        worker,
+                        options.realm,
+                      );
                     const pass = await runStaffWorkerPass(worker, r);
                     options?.staged?.push(...pass.staged);
                     return pass.activations;
@@ -627,8 +644,10 @@ export async function withStaffBrowser<T>(
             runtime,
             approvals,
             saved: () => saved,
-            draft: drafts.drafting.draftStaffPreview,
-            draftByAi: drafts.drafting.draftByAi,
+            draft: (...args) =>
+              hosted(() => drafts.drafting.draftStaffPreview(...args)),
+            draftByAi: (...args) =>
+              hosted(() => drafts.drafting.draftByAi(...args)),
             drafting: drafts.drafting,
             prepareRequested,
             prepare: async (...args) => {

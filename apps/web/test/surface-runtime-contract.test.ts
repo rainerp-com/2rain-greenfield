@@ -4330,6 +4330,54 @@ test('a saved or reused field offers a separate review form only when a token is
   });
 });
 
+// STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): every drafting
+// screen's banner tells the author where each of their review requests
+// stands, escaped, apart from the owner's activation notices.
+test('the drafting banner shows the author each review request with its status sentence', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const html = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Sent. The staff worker prepares the review in a moment.',
+          failures: 0,
+          request: { label: 'New field Dock <note>', status: 'REQUESTED' },
+        },
+        {
+          reason:
+            'Refused: you no longer hold Customize author permission. Open the change again and choose Send for review to send it again on the same base, without redrafting it.',
+          failures: 0,
+          request: { label: 'Staff role Picker', status: 'REFUSED' },
+        },
+        {
+          reason: 'Lapsed: nobody prepared or decided it in time.',
+          failures: 0,
+          request: { label: 'Staff role Counter', status: 'EXPIRED' },
+        },
+      ],
+    });
+    assert.match(html, /<h2>Your review requests<\/h2>/u);
+    assert.match(
+      html,
+      /<li data-review-request="REQUESTED"><strong>New field Dock &lt;note&gt;<\/strong>: Sent\. /u,
+    );
+    assert.match(
+      html,
+      /data-review-request="REFUSED"><strong>Staff role Picker<\/strong>: Refused: you no longer hold Customize author permission\. Open the change again/u,
+    );
+    assert.match(html, /data-review-request="EXPIRED"/u);
+    assert.doesNotMatch(
+      html,
+      /did not go live/u,
+      'a review request was shown as an activation that was given up',
+    );
+  });
+});
+
 test('the Builder shows the linked record and carries its line fields through save and review', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);

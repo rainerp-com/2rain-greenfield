@@ -166,6 +166,8 @@ export async function createPilotApplication(options: {
                 key: options.rateKey,
                 write: options.drafting.draftStaffPreview,
                 submit: options.drafting.requestStaffReview,
+                // STAFF-APPROVAL-MERGE-1: the author's request status line.
+                requests: options.drafting.staffReviewRequestLines,
               }
             : undefined,
         ),

@@ -338,6 +338,14 @@ export type SurfaceDataRenderState =
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
           readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+          };
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -2569,8 +2577,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // OWNER-ACTIVATION-3: one the worker is still retrying, with why, and
       // a link to the owner's go-live setting.
       const stopped = activationGiveUps.filter(
-        (entry) => !entry.waiting && !entry.staging,
+        (entry) => !entry.waiting && !entry.staging && !entry.request,
       );
+      // STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): the author's
+      // own review requests: sent, being prepared, ready for a reviewer,
+      // refused and why, or lapsed, with how to send one again.
+      const requested = activationGiveUps.filter((entry) => entry.request);
+      const requests = requested.length
+        ? '<section class="panel" role="status" data-review-requests><h2>Your review requests</h2><ul>' +
+          requested
+            .map(
+              (entry) =>
+                `<li data-review-request="${escapeHtml(entry.request!.status)}"><strong>${escapeHtml(entry.request!.label)}</strong>: ${escapeHtml(entry.reason)}</li>`,
+            )
+            .join('') +
+          '</ul></section>'
+        : '';
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
       // OWNER-SEAT-3: a platform upgrade the staff worker could not put up
       // for a decision, with the plain reason it recorded.
@@ -2604,7 +2626,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '<p>Fix the cause, then send the change for review again.</p></section>'
         : '';
-      const notices = givenUp + stillWaiting + notReady + settings;
+      const notices = givenUp + stillWaiting + notReady + requests + settings;
       if (outcome) {
         const ref: SurfaceMessageRef =
           outcome === 'saved'

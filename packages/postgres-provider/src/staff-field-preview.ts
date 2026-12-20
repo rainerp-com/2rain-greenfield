@@ -331,6 +331,11 @@ export function staffFieldPreview(
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
     readonly submit?: StaffReviewSubmit;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (ruling 4): the author's own review requests,
+     * shown on every drafting screen (field, refund and role share it).
+     */
+    readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
   },
 ) {
   return async (
@@ -421,6 +426,14 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
+    if (target && drafts?.requests && drafts.submit)
+      source.givenUp.push(
+        ...(await drafts.requests(context)).map((line) => ({
+          reason: line.sentence,
+          failures: 0,
+          request: { label: line.label, status: line.status },
+        })),
+      );
     if (target) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,

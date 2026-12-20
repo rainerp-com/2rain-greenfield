@@ -94,7 +94,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     WHERE (p.tenant_id,p.environment_id,p.target_release_id)=(t,e,candidate) AND p.reviewed_diff IS NOT NULL
       AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests r
         WHERE (r.tenant_id,r.environment_id,r.preparation_id,r.patch_id)=(t,e,p.preparation_id,patch)
-          AND r.status IN ('PREPARED','WITHDRAWN') AND north_star_internal.staff_review_request_spent(r)))
+          AND r.status IN ('PREPARED','WITHDRAWN','EXPIRED') AND north_star_internal.staff_review_request_spent(r)))
 $$;
 
 -- The 0040 author check for a named principal. Owner-only: callable from the
@@ -164,6 +164,11 @@ DECLARE s platform.staff_sessions; k platform.customization_patches; live platfo
   IF (SELECT count(*) FROM platform.staff_customize_review_requests r WHERE r.tenant_id=t
       AND north_star_internal.staff_review_request_open(r)) >= north_star_internal.staff_review_requests_per_tenant() THEN
     RAISE EXCEPTION 'STAFF_REVIEW_TENANT_LIMIT'; END IF;
+  -- STAFF-APPROVAL-MERGE-1 (review N7): a prepared review that lapsed
+  -- undecided is closed as expired before it is sent again.
+  UPDATE platform.staff_customize_review_requests r SET status='EXPIRED',updated_at=clock_timestamp()
+    WHERE (r.tenant_id,r.environment_id,r.patch_id)=(t,e,k.patch_id) AND r.status='PREPARED'
+      AND north_star_internal.staff_review_request_spent(r);
   INSERT INTO platform.staff_customize_review_requests(tenant_id,environment_id,patch_id,principal_id,session_family_id,
     expected_pointer_id,expected_release_id,expected_fence,candidate_release_id)
     VALUES (t,e,k.patch_id,s.principal_id,s.family_id,live.pointer_id,live.release_id,live.fence,k.resulting_release_id)
@@ -432,6 +437,42 @@ DECLARE q platform.staff_customize_review_requests; k platform.customization_pat
     claim_token=NULL,updated_at=clock_timestamp() WHERE r.request_id=q.request_id;
   RETURN 'PREPARED'; END $$;
 
+-- STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): the result-set digest the
+-- staff worker produced for a candidate, recorded before it persists the
+-- evidence. The runtime login can write evidence and admission rows; it can
+-- neither read nor write this table, so stored evidence the worker finds is
+-- its own only when this digest matches it. Requested reviews and staged
+-- upgrades share it.
+CREATE TABLE platform.staff_worker_evidence_witness (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  release_id uuid NOT NULL,
+  result_set_digest text NOT NULL CHECK (result_set_digest ~ '^[0-9a-f]{64}$'),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id,environment_id,release_id),
+  FOREIGN KEY (tenant_id,environment_id,release_id) REFERENCES platform.tenant_releases
+);
+ALTER TABLE platform.staff_worker_evidence_witness ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.staff_worker_evidence_witness FROM PUBLIC,north_star_runtime,
+  north_star_identity,north_star_activation_verifier,north_star_module_runtime,north_star_module_materializer;
+-- Recorded only while no evidence exists for the release (the worker is about
+-- to persist the evidence it just produced); a later run replaces it.
+CREATE FUNCTION platform.staff_record_evidence_witness(t uuid,e uuid,release uuid,digest text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.release_verification_evidence v JOIN platform.tenant_releases r
+      ON (r.tenant_id,r.environment_id,r.verification_evidence_id)=(v.tenant_id,v.environment_id,v.verification_evidence_id)
+    WHERE (r.tenant_id,r.environment_id,r.release_id)=(t,e,release)) THEN
+    RAISE EXCEPTION 'STAFF_EVIDENCE_ALREADY_STORED'; END IF;
+  INSERT INTO platform.staff_worker_evidence_witness(tenant_id,environment_id,release_id,result_set_digest)
+    VALUES (t,e,release,digest)
+    ON CONFLICT (tenant_id,environment_id,release_id) DO UPDATE
+      SET result_set_digest=EXCLUDED.result_set_digest,recorded_at=clock_timestamp(); END $$;
+CREATE FUNCTION platform.staff_evidence_witness(t uuid,e uuid,release uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT w.result_set_digest FROM platform.staff_worker_evidence_witness w
+   WHERE (w.tenant_id,w.environment_id,w.release_id)=(t,e,release)
+$$;
+
 -- STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review I1, orchestrator ruling 3):
 -- the one way a drafted platform upgrade becomes visible to reviewers in
 -- pilot, where the runtime login holds no INSERT on preparations (above). Only
@@ -513,6 +554,8 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_review_requests_per_author(),
   north_star_internal.staff_review_request_spent(platform.staff_customize_review_requests),
   north_star_internal.staff_review_candidate_offered(uuid,uuid,uuid,uuid),
   platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb),
+  platform.staff_record_evidence_witness(uuid,uuid,uuid,text),
+  platform.staff_evidence_witness(uuid,uuid,uuid),
   north_star_internal.staff_holds_customize_author(uuid,uuid,uuid),
   north_star_internal.staff_review_session(uuid,uuid,bytea,boolean),
   platform.staff_request_customize_review(uuid,uuid,bytea,uuid,uuid,uuid,bigint),
@@ -537,7 +580,9 @@ GRANT EXECUTE ON FUNCTION platform.staff_claim_review_requests(uuid,uuid,integer
   platform.staff_review_generations_to_release(uuid,uuid),
   platform.staff_review_generation_released(uuid,uuid,uuid,uuid),
   platform.staff_insert_review_preparation(uuid,uuid,uuid,uuid,jsonb,jsonb),
-  platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb) TO north_star_activation_verifier;
+  platform.staff_insert_upgrade_preparation(uuid,uuid,uuid,jsonb,jsonb),
+  platform.staff_record_evidence_witness(uuid,uuid,uuid,text),
+  platform.staff_evidence_witness(uuid,uuid,uuid) TO north_star_activation_verifier;
 
 -- Review R1: in pilot the runtime login loses INSERT on preparations and their
 -- receipts. The latest body of the store writers is 0058's; this replaces it
@@ -673,7 +718,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     -- STAFF-APPROVAL-MERGE-1 (review N7): nor one whose request lapsed
     -- undecided (it may be sent again, which prepares a new review).
     AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests l
-      WHERE (l.tenant_id,l.environment_id,l.preparation_id)=(t,e,target) AND l.status='PREPARED'
+      WHERE (l.tenant_id,l.environment_id,l.preparation_id)=(t,e,target) AND l.status IN ('PREPARED','EXPIRED')
         AND north_star_internal.staff_review_request_spent(l))
     AND ((kind='customize')=(x.terms IS NOT NULL OR u.upgrade_id IS NOT NULL))
 $$;

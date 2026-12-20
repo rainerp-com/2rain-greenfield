@@ -708,9 +708,12 @@ test('the owner raises a design reviewer to full approver from a list; a refused
         const timingOut = {
           afterStagedStorage: async () => {
             timedOut += 1;
-            throw Object.assign(new Error('canceling statement due to statement timeout'), {
-              code: '57014',
-            });
+            throw Object.assign(
+              new Error('canceling statement due to statement timeout'),
+              {
+                code: '57014',
+              },
+            );
           },
         };
         const timeoutMemory = new Map();

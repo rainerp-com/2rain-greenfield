@@ -123,10 +123,10 @@
     },
     {
       "name": "staging-refusal-remembered",
-      "claim": "An upgrade the worker could not stage after preparing its storage is not staged again at the same live pointer: no second storage generation every pass (repeated storage preparation).",
+      "claim": "An upgrade the worker could not stage after preparing its storage is not staged again at the same live pointer until its wait has passed (30 minutes since STAFF-APPROVAL-MERGE-1): no second storage generation every pass (repeated storage preparation).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      if (held?.at === at) {",
-      "replacement": "      if (held?.at === at && false) {",
+      "original": "        held?.at === at &&\n        (held.retryAt === undefined || now() < held.retryAt) &&\n",
+      "replacement": "        held?.at === at &&\n        false &&\n",
       "test": {
         "files": ["test/postgres/staff-approver-raise.test.ts"]
       },
