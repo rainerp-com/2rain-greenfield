@@ -60,6 +60,7 @@ Reader rung 139 (CANCEL-EFFECTS-1) stays; no other packet adds one. The release 
 ## What the merged tree's own tests named
 
 - CI's evidence downloads took two final digits each; with 164 shards a pair holds 33 or 34 files, over the limit of 32. Each digit now has its own download. The limit stays.
+- First full run (50607922749): the publish clean-up could start a group twice and archive a parent before its live child, so a supplier-bill design was refused; fixed, control `publish-speed-3-started-once`. Also the five fixed-asset capabilities classified, and the lineage volume for every order-entry fixture.
 - Counts and digests of the shipped application moved by the four fixed-asset Tasks and three permissions: combined-business-compose, compile-perf-combined, both booking-slot replay fixtures (on 246's definition this code still gives the old digests) and four AI-COVERAGE rows.
 - The census of change-document readers (G16-S2) gains release verification, with a check that it returns only a probe record's type and id.
 
