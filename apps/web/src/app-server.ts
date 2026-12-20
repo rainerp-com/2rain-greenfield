@@ -30,8 +30,10 @@ import {
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
-import { withTimeClockIndicator } from './surface-runtime.js';
-import { withTaskCookieToken } from './surface-composition.js';
+import {
+  withTaskCookieToken,
+  withTimeClockIndicator,
+} from './surface-runtime.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,

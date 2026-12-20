@@ -817,7 +817,7 @@ const CLASSIFIED = 1377;
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
  * round 1): 6 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
  * 3 INSERT seed rows, 1 ALTER
- * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * FUNCTION, 1 ALTER ROLE ... SET, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
  * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
@@ -837,6 +837,7 @@ const PINNED_UNCLASSIFIED = [
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
+  'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0204 log_parameter_max_length; nothing later resets it)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)
   'tax-no-table-grant', // DO-block dynamic SQL (0072)

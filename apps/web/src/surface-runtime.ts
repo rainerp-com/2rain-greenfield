@@ -302,6 +302,9 @@ export function withStaffSession(
 }
 
 /** Fixture-only shell furniture, never installed by the production composition. */
+/** TASKS-SURVIVE-1: Finish on a record page presents the Task cookie's token. */
+export { withTaskCookieToken } from './surface-composition.js';
+
 export function withLocalDemoIdentity(
   response: SurfaceRuntimeResponse,
   actors:
