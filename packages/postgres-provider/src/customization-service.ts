@@ -2350,6 +2350,7 @@ export class PostgresCustomizationService {
               ...(ownApproved.has(record.patchId)
                 ? { ownApproval: true as const }
                 : {}),
+            });
           }),
         ),
       ),
