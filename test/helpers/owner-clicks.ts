@@ -455,14 +455,15 @@ export function ownerClicks(page: Page, origin: string) {
             readOnly: (element as HTMLInputElement).readOnly,
           }))
           .catch(() => undefined);
-        if (
+        const landed =
           box?.value === option &&
-          box.expanded === 'false' &&
           !box.busy &&
           loads >= navigations &&
-          inflight.size === 0
-        )
-          break;
+          inflight.size === 0;
+        if (landed && box.expanded === 'false') break;
+        // The editor keeps the result list open while the box has focus
+        // after a choice; a person closes it (Escape) before moving on.
+        if (landed && box.expanded === 'true') await chosen.press('Escape');
         assert.ok(
           wait < 200,
           'the editor did not keep ' +
