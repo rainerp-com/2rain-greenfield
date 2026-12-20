@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 150 s)
+// postgres-suite: postgres-135 (estimate 60 s)
 // STORAGE-RETIRE-2: an approver says No, the author changes the design and
 // sends it again. Each ordinary form of that goes live over what the refused
 // change left behind, and the check stays exact.
@@ -53,7 +53,8 @@ async function roleCheckOptions(
 ): Promise<string[]> {
   const entity = roleTarget(staged);
   const check = entity.checkConstraints!.find(
-    (candidate) => candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
+    (candidate) =>
+      candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
   )!;
   const definition = await harness.admin.query<{ definition: string }>(
     `SELECT pg_get_constraintdef(constraint_record.oid) AS definition
@@ -160,10 +161,12 @@ test('a choice option refused, then another option proposed instead, goes live',
     // is refused.
     const role = roleTarget(paused);
     const check = role.checkConstraints!.find(
-      (candidate) => candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
+      (candidate) =>
+        candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
     )!;
     const column = role.columns.find(
-      (candidate) => candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
+      (candidate) =>
+        candidate.canonicalFieldId === FIXTURE_IDS.fieldIds.childRole,
     )!.physicalName;
     const replaceCheck = async (options: readonly string[]) => {
       await harness.admin.query(
@@ -330,7 +333,10 @@ test('a release that was live once is never read as a refused change, even with 
     await goLive(harness, v1);
     assert.match(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(`surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`, 'u'),
+      new RegExp(
+        `surplus managed column [a-z0-9_]+\\.${columnOf(wide, 'notes')}`,
+        'u',
+      ),
       'a target the activation history shows was live is never inert',
     );
   });

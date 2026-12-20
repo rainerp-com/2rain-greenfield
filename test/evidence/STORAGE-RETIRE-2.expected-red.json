@@ -6,7 +6,7 @@
       "name": "abandoned-option-union-exact",
       "claim": "Claim 1, the check is no weaker: an enum-domain check is accepted wider than the accounted roots only by options a retired plan names. The mutant accepts any extra option; a hand-added option no plan names passes.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "        (option) => check.enumOptionIds.includes(option) || abandoned.has(option),\n",
+      "original": "        (option) =>\n          check.enumOptionIds.includes(option) || abandoned.has(option),\n",
       "replacement": "        () => true,\n",
       "test": {
         "files": ["test/postgres/module-storage-revise-after-refusal.test.ts"]

@@ -3886,7 +3886,8 @@ async function verifyCatalogOnClient(
       return false;
     if (
       ![...options].every(
-        (option) => check.enumOptionIds.includes(option) || abandoned.has(option),
+        (option) =>
+          check.enumOptionIds.includes(option) || abandoned.has(option),
       )
     )
       return false;
@@ -4354,7 +4355,7 @@ async function verifyCatalogOnClient(
     drift.some((entry) => entry.startsWith('surplus '))
   ) {
     drift.push(
-      `surplus objects may be left by ${retired.unreadable!.join(', ')}; an operator restores a reader for that plan, or re-baselines the lineage (ADR-0066)`,
+      `surplus objects may be left by ${retired.unreadable!.join('; ')}`,
     );
   }
   return Object.freeze({ digest, drift: Object.freeze(drift.toSorted()) });
@@ -4501,9 +4502,10 @@ async function loadRetiredStorage(
           // or payload version bump, damaged bytes) explains nothing, so its
           // leftovers stay unaccounted and are reported as surplus, but it no
           // longer aborts every other scope's check.
-          if (!(error instanceof ModuleStorageMaterializationError)) throw error;
+          if (!(error instanceof ModuleStorageMaterializationError))
+            throw error;
           unreadable.push(
-            `retired generation ${row.generation_id} cannot be read (${error.code})`,
+            `retired generation ${row.generation_id}, whose plan cannot be read (${error.code}; an operator restores a reader for it or, before the first tenant, re-baselines the lineage)`,
           );
           loaded.set(row.target_release_id, recordedRoot);
           continue;
@@ -4520,6 +4522,29 @@ async function loadRetiredStorage(
     }
   } finally {
     await setMaterializerScope(client, restoreContext);
+  }
+  // Review M1 item 4: a generation that entered an attempt and then failed
+  // may have applied in-attempt DDL (tightenings among it) to live tables, and
+  // the materializer cannot read the attempt outcome that would prove it was
+  // never live. Its leftovers stay unaccounted; they are named so the refusal
+  // says what to do.
+  const failed = await client.query<{ generation_id: string }>(
+    `SELECT generation.generation_id
+       FROM north_star_internal.module_storage_generations AS generation
+      WHERE generation.state IN ('IN_ATTEMPT', 'RECONCILING')
+        AND generation.tenant_id = $1 AND generation.environment_id = $2
+        AND NOT (generation.target_release_id = ANY($3::uuid[]))
+      ORDER BY generation.generation_number`,
+    [
+      restoreContext.tenantId,
+      restoreContext.environmentId,
+      [...accountedReleaseIds],
+    ],
+  );
+  for (const row of failed.rows) {
+    unreadable.push(
+      `generation ${row.generation_id}, which entered go-live and did not finish (an operator retries that change's go-live or, before the first tenant, re-baselines the lineage)`,
+    );
   }
   return { drift, targets, unreadable };
 }
@@ -4774,7 +4799,7 @@ type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
  *
  * A table's expected objects depend only on its own entity, the relations
  * that start or end at it, and the engine tables a few builders look up (the
- * legal-entity master, the posted-stock pair, fact and period-lock tables).
+ * legal-entity master and the posted-stock pair).
  * So the plan's additions are the objects of the merged subset (changed
  * tables, their relation neighbours and those engine tables) that the same
  * subset without the plan does not already expect with the same shape. That
@@ -4819,15 +4844,27 @@ function retiredPlanAdditions(
       for (const table of ends) if (table) subset.add(table);
     }
   }
-  for (const entity of mergedTables.values()) {
-    if (
-      entity.legalEntityMaster ||
-      entity.factStorage ||
-      entity.periodLock ||
-      isPostedStockBalanceEntity(entity) ||
-      entity.entityId.endsWith(':entity.inventory_movement')
+  // The engine tables a builder looks up for a table in the subset: the
+  // legal-entity master (company-owned and period-lock tables) and the
+  // posted-stock pair (either member). A builder missing one refuses, and the
+  // full computation runs instead.
+  const inSubset = () =>
+    [...subset].flatMap((name) => mergedTables.get(name) ?? []);
+  const stockPair = (entity: StorageEntityTarget) =>
+    isPostedStockBalanceEntity(entity) ||
+    entity.entityId.endsWith(':entity.inventory_movement');
+  if (inSubset().some(stockPair)) {
+    for (const entity of mergedTables.values())
+      if (stockPair(entity)) subset.add(entity.physicalTableName);
+  }
+  if (
+    inSubset().some(
+      (entity) =>
+        entity.legalEntity || entity.periodLock || entity.legalEntityMaster,
     )
-      subset.add(entity.physicalTableName);
+  ) {
+    for (const entity of mergedTables.values())
+      if (entity.legalEntityMaster) subset.add(entity.physicalTableName);
   }
   const pick = (
     tables: ReadonlyMap<string, StorageEntityTarget>,
@@ -4845,7 +4882,8 @@ function retiredPlanAdditions(
       relations: new Map(
         [...relations].filter(
           ([, relation]) =>
-            ids.has(relation.sourceEntityId) && ids.has(relation.targetEntityId),
+            ids.has(relation.sourceEntityId) &&
+            ids.has(relation.targetEntityId),
         ),
       ),
       tables: new Map([...tables].filter(([name]) => subset.has(name))),
@@ -8081,7 +8119,7 @@ const PLAIN_NEXT_STEP: Readonly<Record<string, string>> = Object.freeze({
   CATALOG_DRIFT:
     'Nothing was changed. The stored tables differ from every released and refused design; an operator compares them with the design, or, before the first tenant, re-baselines the lineage (ADR-0066).',
   ENUM_DOMAIN_NARROWING_REJECTED:
-    'Nothing was changed. A choice field already admits an option that no released or refused design names; an operator compares the stored check with the design before this field\'s options change.',
+    "Nothing was changed. A choice field already admits an option that no released or refused design names; an operator compares the stored check with the design before this field's options change.",
   MIGRATION_LOCK_TIMEOUT:
     'Nothing was changed. Another storage change was being prepared at the same moment; send the change again.',
   SEARCH_KEY_REBUILD_CEILING_EXCEEDED:

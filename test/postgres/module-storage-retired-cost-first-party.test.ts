@@ -1,9 +1,10 @@
-// postgres-suite: postgres-135 (estimate 420 s)
+// postgres-suite: postgres-composed
 // STORAGE-RETIRE-2 (review M2): the cost of accounting abandoned changes,
 // measured on the REAL first-party application, inside the storage lock.
 // A `prepare` holds the one storage advisory lock from its first statement to
 // its commit, so its wall time is the time the lock is held.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
@@ -86,7 +87,14 @@ test('abandoned changes on the first-party application cost each check a near-co
       ),
     );
 
+    // Abandoned changes. The first is a real preparation that is then
+    // refused; each later one is a distinct staged release whose generation
+    // rows are copied from it (state, applied elements), bound to its own
+    // manifest root. The accounting reads exactly these rows and that plan,
+    // so its cost is the same as after a real preparation; copying skips the
+    // DDL only, which keeps this file inside one PostgreSQL shard.
     let abandoned = 0;
+    let template = '';
     const abandon = async (count: number) => {
       for (let step = 0; step < count; step += 1) {
         const staged = await stage(
@@ -94,8 +102,12 @@ test('abandoned changes on the first-party application cost each check a near-co
           withExtraField(base, abandoned),
           live.compiled,
         );
-        const generation = await prepare(harness, staged);
-        if (abandoned % 2 === 0) await expire(harness, generation);
+        if (!template) {
+          template = await prepare(harness, staged);
+          await expire(harness, template);
+        } else {
+          await copyRetiredGeneration(harness, template, staged.release);
+        }
         abandoned += 1;
       }
     };
@@ -161,3 +173,46 @@ test('abandoned changes on the first-party application cost each check a near-co
     assert.ok(hundred.prepare < 10_000, JSON.stringify(hundred));
   });
 });
+
+async function copyRetiredGeneration(
+  harness: Harness,
+  template: string,
+  releaseId: string,
+): Promise<void> {
+  const generation = randomUUID();
+  await harness.admin.query(
+    `INSERT INTO north_star_internal.module_storage_generations (
+       tenant_id, environment_id, generation_id, generation_number,
+       source_release_id, source_manifest_root, target_release_id,
+       target_manifest_root, preparation_id, prepared_subset_digest,
+       remaining_plan_digest, transition_plan_digest, transition_artifact_root,
+       target_artifact_root, state, expires_at)
+     SELECT generation.tenant_id, generation.environment_id, $2,
+            (SELECT max(generation_number) + 1
+               FROM north_star_internal.module_storage_generations),
+            generation.source_release_id, generation.source_manifest_root, $3,
+            decode(release.content_hash, 'hex'), $4,
+            generation.prepared_subset_digest, generation.remaining_plan_digest,
+            generation.transition_plan_digest,
+            generation.transition_artifact_root,
+            generation.target_artifact_root, 'EXPIRED',
+            transaction_timestamp() + interval '1 hour'
+       FROM north_star_internal.module_storage_generations AS generation
+       JOIN platform.tenant_releases AS release
+         ON release.tenant_id = generation.tenant_id
+        AND release.environment_id = generation.environment_id
+        AND release.release_id = $3
+      WHERE generation.generation_id = $1`,
+    [template, generation, releaseId, randomUUID()],
+  );
+  await harness.admin.query(
+    `INSERT INTO north_star_internal.module_storage_element_applications (
+       application_id, tenant_id, environment_id, generation_id, element_id,
+       attempt_id, application_state, application_digest, detail_code)
+     SELECT gen_random_uuid(), tenant_id, environment_id, $2, element_id,
+            attempt_id, application_state, application_digest, detail_code
+       FROM north_star_internal.module_storage_element_applications
+      WHERE generation_id = $1`,
+    [template, generation],
+  );
+}

@@ -492,7 +492,10 @@ export async function goLiveThroughAttempt(
  *  commit together. Nothing else is recorded, so unless the release then goes
  *  live, the generation is exactly what a refused, lapsed or killed review
  *  leaves behind. */
-export async function prepare(harness: Harness, staged: Staged): Promise<string> {
+export async function prepare(
+  harness: Harness,
+  staged: Staged,
+): Promise<string> {
   const generationId = randomUUID();
   await harness.materializer.prepare({
     context: harness.context,
@@ -505,7 +508,10 @@ export async function prepare(harness: Harness, staged: Staged): Promise<string>
   return generationId;
 }
 
-export async function expire(harness: Harness, generationId: string): Promise<void> {
+export async function expire(
+  harness: Harness,
+  generationId: string,
+): Promise<void> {
   await harness.admin.query(
     `UPDATE north_star_internal.module_storage_generations
         SET state = 'EXPIRED' WHERE generation_id = $1`,
@@ -568,7 +574,10 @@ export async function columnType(
   ).rows[0]?.data_type;
 }
 
-export function projectionPayload<T>(compiled: CompileSuccess, familyId: string): T {
+export function projectionPayload<T>(
+  compiled: CompileSuccess,
+  familyId: string,
+): T {
   const reference = compiled.bundle.releaseManifest.projections.find(
     (entry) => entry.familyId === familyId,
   );
