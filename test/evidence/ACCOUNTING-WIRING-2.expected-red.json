@@ -95,7 +95,7 @@
     },
     {
       "name": "intercompany-binding-own-company-account",
-      "claim": "Crossed company boundary (slice 2), refused at the first of two guards: an intercompany binding resolves account codes in the designating company only; resolving in any company hands the partner company's account to the engine guard (control intercompany-binding-engine-own-company proves that guard, and the harm, on its own).",
+      "claim": "Crossed company boundary (slice 2), refused at the first of two guards: an intercompany binding resolves account codes in the designating company only; resolving in any company hands the partner company's account to the engine guard (control intercompany-binding-storage-own-company proves the harm at the last guard).",
       "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
       "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, code)\n",
       "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), code)\n    ORDER BY a.company_id <> company LIMIT 1\n",
@@ -257,11 +257,11 @@
       ]
     },
     {
-      "name": "intercompany-binding-engine-own-company",
-      "claim": "Crossed company boundary (slice 2, review L6): the engine binds only accounts of the designating company; without its company predicate a call with the partner company's accounts binds them, and company A's intercompany balance would post to company B's accounts.",
-      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
-      "original": "  IF NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id)\n      = (t, e, company, due_from) AND a.active AND a.kind_role_id = 'northstar.ledger:role.other_current_asset')\n     OR NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id)\n      = (t, e, company, due_to) AND a.active AND a.kind_role_id = 'northstar.ledger:role.other_current_liability')",
-      "replacement": "  IF NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.account_id)\n      = (t, e, due_from) AND a.active AND a.kind_role_id = 'northstar.ledger:role.other_current_asset')\n     OR NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.account_id)\n      = (t, e, due_to) AND a.active AND a.kind_role_id = 'northstar.ledger:role.other_current_liability')",
+      "name": "intercompany-binding-storage-own-company",
+      "claim": "Crossed company boundary (slice 2, review L6): another company's account cannot be bound in company A's intercompany designation. There are three guards: the code resolver (company A only, control intercompany-binding-own-company-account), the engine's company predicate, and the table's keys, which tie each designated account to the designating company. Without those keys, a row naming company B's accounts for company A is stored, so A's intercompany balances would post to B's accounts. The engine predicate is not controlled on its own: removing it leaves the keys, which refuse the row.",
+      "file": "db/migrations/0185_ledger_intercompany.sql",
+      "original": "  FOREIGN KEY (tenant_id, environment_id, company_id, due_from_account_id) REFERENCES platform.ledger_accounts,\n  FOREIGN KEY (tenant_id, environment_id, company_id, due_to_account_id) REFERENCES platform.ledger_accounts\n",
+      "replacement": "  CHECK (true)\n",
       "test": {
         "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
       },
@@ -269,7 +269,7 @@
         {
           "file": "test/postgres/ledger-intercompany-gateway.test.ts",
           "name": "another company's account cannot be bound in a designation",
-          "expected": "the engine bound another company's account"
+          "expected": "the storage bound another company's account"
         }
       ]
     },

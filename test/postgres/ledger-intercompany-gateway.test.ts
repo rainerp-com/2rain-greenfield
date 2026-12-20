@@ -316,6 +316,46 @@ test(
                   );
                 }
                 assert.match(engine, /ledger\.intercompanyAccountKind/u);
+                await client.query('ROLLBACK');
+                // The last guard, the table's own keys: a row naming company
+                // B's accounts for company A, written straight to storage
+                // (resolver and engine bypassed), is refused.
+                await client.query('BEGIN');
+                const stored = await client
+                  .query(
+                    `INSERT INTO platform.ledger_intercompany_accounts (tenant_id, environment_id, company_id,
+                       counterparty_company_id, due_from_account_id, due_to_account_id, designated_by, invocation_id)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,gen_random_uuid())`,
+                    [
+                      tenant,
+                      environment,
+                      a,
+                      b,
+                      partner.rows[0]!.id,
+                      partner.rows[1]!.id,
+                      manager,
+                    ],
+                  )
+                  .then(
+                    () => 'admitted',
+                    (error: unknown) => String((error as Error).message),
+                  );
+                const inside = await client
+                  .query<{ n: number }>(
+                    `SELECT count(*)::int AS n FROM platform.ledger_intercompany_accounts
+                      WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                    [tenant, environment, a],
+                  )
+                  .then(
+                    (r) => r.rows[0]!.n,
+                    () => 0,
+                  );
+                assert.equal(
+                  inside,
+                  0,
+                  "the storage bound another company's account",
+                );
+                assert.match(stored, /foreign key constraint/u);
               } finally {
                 await client.query('ROLLBACK').catch(() => undefined);
                 client.release();
