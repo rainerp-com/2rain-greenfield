@@ -38,7 +38,7 @@ Lock-held `prepare` (warm / cold) and live check, ms, with 0, 10 and 100 abandon
 
 - typecheck (tsc, 5120 MB) exit 0; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` OK (4545 entries, 400 manifests).
 - PostgreSQL, each file run whole on this tree: `module-storage-revise-after-refusal` 8/8, `staff-revise-after-lapse` and the race (one file then, 2/2; split afterwards for shard budgets, 210 s and 198 s measured), `module-storage-retired-generation` 4/4, `module-storage-transition` 25/25 (the schema snapshot test passes with the regenerated snapshot), `staff-storage-refusal` 2/2, `staff-review-requests` 1/1, `staff-field-preview` 5/5, `docgen-bill` 20/20, `module-storage-retired-cost-first-party` 1/1. Unit: `retired-plan-cache` 2/2, staff sentence suites 21/21.
-- Controls reproduced red and restored: `STORAGE-RETIRE-2` 13/13 (5 from the first round, three of them re-pointed or made exact; 8 new), `STORAGE-RETIRE-1` 4/4, `BUILDER-PENDING-1#builder-pending-interrupted` 1/1. X5_LINE
+- Controls reproduced red and restored: `STORAGE-RETIRE-2` 13/13 (5 from the first round, three of them re-pointed or made exact; 8 new), `STORAGE-RETIRE-1` 4/4, `BUILDER-PENDING-1#builder-pending-interrupted` 1/1. `X5-DOCGEN-2` 15/15 (its test world now requires the invoice-line Item). Architecture: record-claim fidelity 11/11; reachability, hygiene and expected-red live-target 48/49; the one failure (`matrix lock and legacy-process waits fail busy at their bounded deadline`) fails the same way on BATCH-248B `3f1ca0002` in this sandbox.
 
 ## Not verified
 
