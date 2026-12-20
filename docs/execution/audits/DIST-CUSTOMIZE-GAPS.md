@@ -103,7 +103,7 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | C04 | agreement committed value = sum of its line values | accepted, compiles | yes |
 | C04b | the same line value in MONEY on a Price quote (quantity x unit price; the Currency is fixed once saved) | accepted, compiles | yes |
 | C04c | the same, with the Currency left editable (the owner forgot to fix it) | accepted, **compile refuses** | yes |
-| C05 | the sale order says which agreement it releases against (a link on the built-in sale order) | unsupported | yes |
+| C05 | the sale order says which agreement it releases against (a link on the built-in sale order) | accepted (BUILTIN-LINKS-1) | yes |
 | C06 | Release record: an order released against an agreement (agreement link, order number, quantity, value) | accepted, compiles | yes |
 | C07 | agreement released value = sum of its releases (a total over records that link to it) | accepted, compiles | yes |
 | C07b | the same total over a MONEY field of the releases (Currency fixed once saved) | accepted, **compile refuses** | yes |
@@ -126,7 +126,7 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | P01 | purchase order: ship via, confirmed ETA, supplier acknowledged | accepted, compiles | yes |
 | P02 | staff approve a purchase order before it is released | accepted, compiles | yes |
 | P03 | Supplier agreement (blanket purchase order) with Lines and a Release record linked to the purchase order | accepted, compiles | yes |
-| P04 | the purchase order says which supplier agreement it releases against (a link on the built-in purchase order) | unsupported | yes |
+| P04 | the purchase order says which supplier agreement it releases against (a link on the built-in purchase order) | accepted (BUILTIN-LINKS-1) | yes |
 | P05 | the purchase order cost comes from the supplier agreement price | unsupported | no |
 | P06 | receiving: carrier, condition of the load, packing slip photo (fields on the goods receipt) | refused | yes |
 | P07 | receiving exception: short, damaged, wrong item (a record linked to the goods receipt) | accepted, compiles | yes |
@@ -139,7 +139,7 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | K01 | receipt for a counter sale (a document template on the built-in sale order) | invalid | yes (DRAFTER-COVERAGE-S1) |
 | K02 | take a card payment through Stripe on a counter sale or an invoice | unsupported | no |
 | K03 | a Till session record (opening float, closing count, difference) | accepted, compiles | yes |
-| K04 | the till session totals the cash payments taken in it (a link on the built-in payment) | unsupported | yes |
+| K04 | the till session totals the cash payments taken in it (a link on the built-in payment) | unsupported (the payment is not customizable; BUILTIN-LINKS-1 admits sales and purchase orders only) | yes |
 | K05 | a field on the built-in payment (card last four, terminal) | refused | yes |
 | N01 | tell the customer when an order ships, by message type (order confirmed, shipped, back ordered, invoice, statement) | unsupported | no |
 | N01b | agreement document template (what the customer sees) | accepted, compiles | yes (DRAFTER-COVERAGE-S1) |

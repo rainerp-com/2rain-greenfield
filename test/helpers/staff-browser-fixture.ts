@@ -157,7 +157,15 @@ export interface BrowserStaffFixture {
       realm?: Pick<StaffRealm, 'tenantId' | 'environmentId'>;
       failures?: ActivationWorker['failures'];
       retryLimit?: number;
+      /** A worker whose publishing service is cut at a test seam. */
+      seams?: Parameters<typeof openStaffPublisher>[4] extends infer O
+        ? O extends { seams?: infer S }
+          ? S
+          : never
+        : never;
     }) => ReturnType<typeof runApprovedActivations>;
+    /** A connection string for one login of the fixture database. */
+    databaseUrl: (user: string) => string;
     /** Test the existing storage worker on a separate materializer login. */
     materializeAttempt: (
       attempt: string,
@@ -448,18 +456,39 @@ export async function withStaffBrowser<T>(
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
           review = {
+            databaseUrl: db,
             activations: async (options) => {
-              const worker = {
-                verifier,
-                publisher: published.publisher,
-                failures: options?.failures ?? failures,
-                ...(options?.retryLimit
-                  ? { retryLimit: options.retryLimit }
-                  : {}),
-              };
-              return options?.realm
-                ? runApprovedActivations(worker, options.realm)
-                : (await runStaffWorkerPass(worker, r)).activations;
+              const cut =
+                options?.seams &&
+                (await openStaffPublisher(
+                  db('postgres'),
+                  r,
+                  verifier,
+                  {
+                    authored,
+                    compiled,
+                    acknowledgement: readUnboundPermissionAcknowledgementFor(
+                      authoredPath,
+                      authored.package.packageId,
+                    ),
+                  },
+                  { seams: options.seams },
+                ));
+              try {
+                const worker = {
+                  verifier,
+                  publisher: (cut || published).publisher,
+                  failures: options?.failures ?? failures,
+                  ...(options?.retryLimit
+                    ? { retryLimit: options.retryLimit }
+                    : {}),
+                };
+                return options?.realm
+                  ? await runApprovedActivations(worker, options.realm)
+                  : (await runStaffWorkerPass(worker, r)).activations;
+              } finally {
+                await cut?.close();
+              }
             },
             onClose: (close) => {
               cleanup.push(close);

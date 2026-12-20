@@ -97,6 +97,11 @@ import {
   type LayoutTarget,
   recordTypeEntityId,
   CONSENT_LOCALES,
+  changeKindDescriptor,
+  changeKindFormInput,
+  changeKindMembers,
+  changeKindOffers,
+  type AnyChangeKindDescriptor,
 } from '@north-star/customization';
 import {
   canReviseTemplateInForm,
@@ -221,6 +226,10 @@ interface CustomizationTargets {
   }[];
   readonly calculatedDisplayTargets?: readonly CalculatedDisplayTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+  }[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -337,6 +346,11 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import {
+  logicBlockFromForm,
+  type LogicBlockForm,
+} from '../../../packages/customization/src/logic-block-draft.js';
+import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
 /** The page shape the app server writes; the stylesheet is the runtime's own. */
@@ -409,6 +423,11 @@ export interface CustomizeScreenService {
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
+  /** SANDBOXED-LOGIC-1: run a calculation's examples; nothing is recorded. */
+  checkLogicBlock?(
+    block: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheckView>;
 }
 
 const FIELD_ROWS = 6;
@@ -608,16 +627,76 @@ export async function renderCustomizeScreen(
               'This link is no longer available. Choose a linked record with stages.',
             );
       }
+      if (url.searchParams.get('logicBlock') !== null)
+        return page('Add a calculation', logicBlockEditor() + backLink());
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
           'Divide one value by another',
           ratioForm(await loadTargets(), ratio),
         );
+      // CHANGE-KIND-SCAFFOLD-1: a descriptor kind's declarative form.
+      const declared = changeKindDescriptor(url.searchParams.get('changeKind'));
+      if (declared?.builder.fields)
+        return page(
+          declared.builder.reviewLabel(''),
+          renderChangeKindForm(
+            declared,
+            (await loadTargets()) as ServiceTargets,
+            Number(url.searchParams.get('offer') ?? 0),
+          ),
+        );
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
       case 'draft':
+        // SANDBOXED-LOGIC-1: a calculation; "Run examples" records nothing.
+        if (submission.kind === 'saveLogicBlock') {
+          const member = logicBlockFromForm(submission);
+          if (typeof member === 'string')
+            return page(
+              'Add a calculation',
+              logicBlockEditor(submission, undefined, member) + backLink(),
+            );
+          if (submission.intent === 'check') {
+            if (!service.checkLogicBlock)
+              return failure('Running examples is not set up here.');
+            return page(
+              'Add a calculation',
+              logicBlockEditor(
+                submission,
+                await service.checkLogicBlock(member.block, actor),
+              ) + backLink(),
+            );
+          }
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+          );
+        }
+        {
+          // CHANGE-KIND-SCAFFOLD-1: a declarative form submits the drafter
+          // input; the kind's own conversion (the AI drafter's) makes the patch.
+          const declared = changeKindDescriptor(submission.kind);
+          if (declared?.builder.fields) {
+            const targets = (await loadTargets()) as ServiceTargets;
+            const members = changeKindMembers(
+              declared,
+              changeKindSubmission(declared, targets, submission),
+              targets,
+            );
+            return drafted(
+              await service.draft(
+                (members.length === 1
+                  ? members[0]
+                  : {
+                      kind: 'changeSet',
+                      patches: members,
+                    }) as CustomizationPatch,
+                'visualBuilder',
+              ),
+            );
+          }
+        }
         // TIME-CLOCK §5.4: the time block, drafted with the recommended
         // rules when the release has none (added at draft, A3).
         if (submission.kind === 'addTimeEntries') {
@@ -771,7 +850,10 @@ export async function renderCustomizeScreen(
           return drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
-              lineStockSentence(targets.find((t) => t.lines === member.lines)!),
+              lineStockSentence(
+                targets.find((t) => t.lines === member.lines)!,
+                member.costing,
+              ),
             )}</p></section>`,
           );
         }
@@ -1435,6 +1517,7 @@ function overviewGroups(
         metricPicker(targets),
         calculatedDisplaySelector(targets),
         ratioSelector(targets),
+        logicBlockSelector(),
         structureSelector(targets),
       ].join(''),
     },
@@ -1649,7 +1732,11 @@ function postingForms(targets: CustomizationTargets): string {
         t.lined && t.roleIds.length > 1
           ? `<label><input type="checkbox" name="lineChoosesAccount"> Each line chooses its role</label><fieldset><legend>Additional roles available to lines</legend>${t.roleIds.map((id) => `<label><input type="checkbox" name="role:${escapeHtml(id)}">${escapeHtml(postingRoleLabel(id))}</label>`).join('')}</fieldset>`
           : '';
-      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}<button class="primary-action">Review posting rule</button></fieldset></form>`;
+      // JOB-PROFITABILITY-2: record each line against the job it links to.
+      const links = t.costObjectLinks?.length
+        ? `<label>Record each line against<select name="costObjectLink"><option value="">Nothing</option>${t.costObjectLinks.map((l) => `<option value="${escapeHtml(l.relationId)}">${escapeHtml(l.label)}</option>`).join('')}</select></label>`
+        : '';
+      return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
 }
@@ -2018,6 +2105,11 @@ function ratioTargets(targets: CustomizationTargets) {
   });
 }
 
+/** SANDBOXED-LOGIC-1: the way into the calculation form. */
+function logicBlockSelector(): string {
+  return '<form method="get" data-customize-form="logicBlockPicker"><fieldset class="panel"><legend>Add a calculation</legend><p>A rule the settings do not cover, such as weekend rates, a minimum rental length or a customer discount, written as code with examples you can check.</p><input type="hidden" name="customize" value=""><input type="hidden" name="logicBlock" value="new"><p><button class="primary-action">Set up a calculation</button></p></fieldset></form>';
+}
+
 function ratioSelector(targets: CustomizationTargets): string {
   const options = ratioTargets(targets)
     .map(
@@ -2054,8 +2146,13 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
  * empty; new ones pick it.
  */
 function laterLinkForm(targets: CustomizationTargets): string {
-  const sources = targets.recordTypes
-    .filter((entity) => entity.tenantAuthored)
+  // BUILTIN-LINKS-1: built-in company documents (sales and purchase orders)
+  // take an optional link to a record type you built, from the same catalog
+  // the AI drafter reads.
+  const sources = [
+    ...targets.recordTypes.filter((entity) => entity.tenantAuthored),
+    ...(targets.builtInLinkSources ?? []),
+  ]
     .map(
       (entity) =>
         `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
@@ -2068,7 +2165,7 @@ function laterLinkForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!sources || !linkTargets) return '';
-  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A sales or purchase order links only to a record type you built.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 function validationSelector(targets: CustomizationTargets): string {
@@ -2312,6 +2409,9 @@ export function patchFromForm(
         defaultRoleId,
         allowedRoleIds,
         lineChoosesAccount: form.lineChoosesAccount === 'on',
+        ...(form.costObjectLink
+          ? { costObjectLink: String(form.costObjectLink) }
+          : {}),
       };
     }
     case 'addDateTimeField': {
@@ -2739,6 +2839,9 @@ async function liveLinks(loadTargets: LoadTargets): Promise<string> {
 
 function describe(patch: PatchSummary): string {
   const label = patch.displayLabel ?? patch.patchId;
+  // CHANGE-KIND-SCAFFOLD-1: a descriptor kind states its own review line.
+  const described = changeKindDescriptor(patch.kind);
+  if (described) return described.builder.reviewLabel(label);
   switch (patch.kind) {
     case 'declareJournalCostObject':
       return 'Journal cost object';
@@ -2792,16 +2895,6 @@ function describe(patch: PatchSummary): string {
       return `Record button “${label}”`;
     case 'addPresentationRevision':
       return 'List colours and sizing';
-    case 'addCalendarViewRevision':
-      return 'Calendar view revision';
-    case 'addCalendarResourceRowsRevision':
-      return `Resource-row calendar “${label}”`;
-    case 'addTimelineViewRevision':
-      return `Timeline “${label}”`;
-    case 'declareBookingSet':
-      return 'Booking set';
-    case 'addBoardViewRevision':
-      return 'Board view revision';
     case 'addLayoutRevision':
       return 'Arranged form or record page';
     case 'changeSet':
@@ -4262,7 +4355,7 @@ function lineStockForms(targets: readonly LineStockTarget[]): string {
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p><button>Review lines take stock</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label>${t.costings.includes('withCost') ? `<label>Cost <select name="costing"><option value="quantityOnly">Quantity only</option><option value="withCost">Charge each slip to the record at moving average cost</option></select></label><p>Taken when a person presses Take.</p>` : '<p>Taken when a person presses Take; quantity only.</p>'}<button>Review lines take stock</button></fieldset></form>`,
     )
     .join('');
 }
@@ -4271,8 +4364,12 @@ function lineStockSubmission(form: CustomizeScreenSubmission) {
   const [on, link] = unpair(form.location);
   const noun = String(form.noun ?? '').trim();
   const unit = String(form.unit ?? '');
+  const costing = String(form.costing ?? '');
   return {
     kind: 'declareLineStock',
+    ...((costing === 'withCost' || costing === 'quantityOnly') && {
+      costing,
+    }),
     lineTable: String(form.lines ?? ''),
     ...(noun && { noun }),
     item: String(form.item ?? ''),
@@ -4463,14 +4560,17 @@ function documentGenerationForms(
     .map(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label>${
-          // DOCUMENT-FROM-SOURCE-1: a built-in document has no link back.
-          t.builtIn
-            ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
-            : `<label>Link back <select name="backLink">${choose(
-                t.backLinks.map((b) => [b.id, b.label] as const),
-                t.sourceLabel,
-                (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
-              )}</select></label>`
+          // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
+          // BUILTIN-LINKS-1: an owner link on it to the source may be one.
+          t.builtIn && t.backLinks.length
+            ? `<label>Link back (optional) <select name="backLink"><option value="">No link back</option>${options(t.backLinks.map((b) => [b.id, b.label]))}</select></label><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+            : t.builtIn
+              ? `<input type="hidden" name="backLink" value=""><p>The new ${escapeHtml(t.entityLabel)} is a draft that goes through its own review and approval. Pressing again names the one it made.</p>`
+              : `<label>Link back <select name="backLink">${choose(
+                  t.backLinks.map((b) => [b.id, b.label] as const),
+                  t.sourceLabel,
+                  (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+                )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
             ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
@@ -4486,7 +4586,7 @@ function documentGenerationForms(
             : ''
         }${
           t.states.length
-            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is (none ticked: always)</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is ${t.raisesItself ? '(tick at least one: a new one starts elsewhere)' : '(none ticked: always)'}</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
             : ''
         }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option>${t.builtIn ? '' : '<option value="eachPress">Every press creates another</option>'}</select></label><button>Review button</button></fieldset></form>`,
     )
@@ -4562,4 +4662,125 @@ function bookingSlotTasksForms(
         `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
     )
     .join('');
+}
+
+/**
+ * SANDBOXED-LOGIC-1: the Customize form for a calculation. The owner (or the
+ * assistant's proposal, opened here) edits the description, inputs, outputs,
+ * code and examples; "Run examples" checks them in the sandbox without
+ * recording anything; "Draft calculation" records the change for a different
+ * person to review and approve.
+ */
+export interface LogicBlockExampleView {
+  readonly label: string;
+  readonly passed: boolean;
+  readonly expected: Readonly<Record<string, unknown>>;
+  readonly actual:
+    | { readonly values: Readonly<Record<string, unknown>> }
+    | { readonly message: string };
+}
+
+export type LogicBlockCheckView =
+  | {
+      readonly status: 'passed' | 'failed';
+      readonly examples: readonly LogicBlockExampleView[];
+    }
+  | { readonly status: 'refused'; readonly message: string };
+
+const EMPTY: LogicBlockForm = {
+  id: '',
+  label: '',
+  description: '',
+  inputs: '',
+  outputs: '',
+  body: '',
+  examples: '',
+};
+
+function results(check: LogicBlockCheckView): string {
+  if (check.status === 'refused')
+    return `<section class="panel" aria-label="Example results" data-logic-check="refused"><p role="alert">${escapeHtml(check.message)}</p></section>`;
+  const rows = check.examples
+    .map(
+      (example) =>
+        `<tr data-example-passed="${String(example.passed)}"><td>${escapeHtml(example.label)}</td><td>${example.passed ? 'Passed' : 'Failed'}</td><td><code>${escapeHtml(canonicalJson(example.expected))}</code></td><td>${
+          'values' in example.actual
+            ? `<code>${escapeHtml(canonicalJson(example.actual.values))}</code>`
+            : escapeHtml(example.actual.message)
+        }</td></tr>`,
+    )
+    .join('');
+  return `<section class="panel" aria-label="Example results" data-logic-check="${check.status}"><p role="status">${check.status === 'passed' ? 'Every example passed.' : 'An example failed. Fix the code or the example and run them again; a failing example cannot be drafted or approved.'}</p><table><thead><tr><th>Example</th><th>Result</th><th>Expected</th><th>Returned</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+
+export function logicBlockEditor(
+  form: Partial<LogicBlockForm> = {},
+  check?: LogicBlockCheckView,
+  problem?: string,
+): string {
+  const value = { ...EMPTY, ...form };
+  const field = (name: keyof LogicBlockForm) => escapeHtml(value[name]);
+  return `<h1>Add a calculation</h1><p>A calculation the settings do not cover, written as a small piece of code with examples. It only reads the inputs you list and only returns the outputs you list; it cannot save, post or approve anything. Money is a whole number of the smallest unit (cents).</p>${
+    problem
+      ? `<p role="alert" data-logic-problem>${escapeHtml(problem)}</p>`
+      : ''
+  }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}" placeholder="Rental charge"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9-]{0,63}" value="${field('id')}" placeholder="rental-charge"></label><label>What it calculates <textarea name="description" required rows="3">${field('description')}</textarea></label><label>Inputs (one per line: key | integer, text, boolean, date or rows | Label; a list's columns indented under it) <textarea name="inputs" required rows="6">${field('inputs')}</textarea></label><label>Outputs (same form) <textarea name="outputs" required rows="4">${field('outputs')}</textarea></label><label>Code (the inside of compute(input), returning the outputs) <textarea name="body" required rows="12" spellcheck="false">${field('body')}</textarea></label><label>Examples (one per line: Label | {inputs} | {expected outputs}) <textarea name="examples" required rows="6" spellcheck="false">${field('examples')}</textarea></label><p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft calculation</button></p></form>`;
+}
+
+/**
+ * CHANGE-KIND-SCAFFOLD-1: the declarative Customize form of a change kind
+ * whose descriptor lists `builder.fields`. It is opened on one listed offer
+ * (`/?customize&changeKind=<kind>&offer=<n>`), carries the offer's content
+ * hash so a changed release is refused, and submits the same drafter input
+ * the AI drafter would emit (changeKindFormInput). It lives in this module
+ * because the surface seam (SURF001) admits Customize markup here only.
+ */
+export function renderChangeKindForm(
+  descriptor: AnyChangeKindDescriptor,
+  targets: ServiceTargets,
+  offerIndex: number,
+): string {
+  const offers = changeKindOffers(descriptor, targets);
+  const offer = offers[offerIndex];
+  const fields = descriptor.builder.fields ?? [];
+  if (offer === undefined || fields.length === 0)
+    return '<p>This change is not available here.</p>';
+  const name =
+    descriptor.builder.offerLabel?.(offer) ?? `Choice ${offerIndex + 1}`;
+  const h = escapeHtml;
+  const hidden = (key: string, value: string) =>
+    `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
+  const controls = fields
+    .map((field) => {
+      const options = field.options?.(offer) ?? [];
+      if (field.control === 'checkboxes')
+        return `<fieldset><legend>${h(field.label)}</legend>${options
+          .map(
+            (o) =>
+              `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"> ${h(o.label)}</label>`,
+          )
+          .join('')}</fieldset>`;
+      if (field.control === 'select')
+        return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
+          .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)
+          .join('')}</select></label>`;
+      return `<label>${h(field.label)} <input name="${h(field.name)}"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
+    })
+    .join('');
+  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;
+}
+
+/** The drafter input a submitted declarative form stands for. */
+export function changeKindSubmission(
+  descriptor: AnyChangeKindDescriptor,
+  targets: ServiceTargets,
+  form: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  const offer = changeKindOffers(descriptor, targets)[Number(form.offer)];
+  if (
+    offer === undefined ||
+    canonicalizeAndHash(offer).contentHash !== form.source
+  )
+    throw new Error('The record type changed. Reopen the form.');
+  return changeKindFormInput(descriptor, offer, form);
 }

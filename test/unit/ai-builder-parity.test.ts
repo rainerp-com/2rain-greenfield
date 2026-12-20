@@ -24,7 +24,7 @@
  * Closing a gap is one line: change its status to `measured` with a fixture.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
@@ -87,6 +87,7 @@ const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
+const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
 const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
 const bytes = (value: unknown) => JSON.stringify(value);
 
@@ -768,6 +769,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen saveListView': { kind: 'saveListView', status: { member: true } },
+  // SANDBOXED-LOGIC-1: the calculation form and the drafter both emit the
+  // `saveLogicBlock` member itself (its bytes: test/unit/logic-block.test.ts).
+  'screen saveLogicBlock': {
+    kind: 'saveLogicBlock',
+    status: { member: true },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -928,8 +935,21 @@ test('the six drafter exceptions are frozen, and the matrix exceptions are among
 });
 
 test('a "via" row: the drafter path calls the builder\'s own function', () => {
+  // CHANGE-KIND-SCAFFOLD-1: the drafter converts a descriptor kind (board,
+  // calendar, resource rows, timeline, booking set) through that kind's own
+  // descriptor, so the descriptors are part of the drafter path.
+  assert.match(
+    DRAFTER,
+    /\bchangeKindDescriptor\(kindOf\(input\)\)\?\.drafter\.toMembers\b/u,
+  );
+  const descriptors = readdirSync(CHANGE_KINDS_DIR)
+    .filter((name) => name.endsWith('.ts'))
+    .sort()
+    .map((name) => read(`${CHANGE_KINDS_DIR}/${name}`))
+    .join('\n');
   const sources =
     DRAFTER +
+    descriptors +
     read('packages/customization/src/customer-link.ts') +
     read('packages/customization/src/timeline-view-revision.ts');
   for (const [key, v] of named('via')) {

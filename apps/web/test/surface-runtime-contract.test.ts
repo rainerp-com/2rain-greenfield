@@ -5687,6 +5687,75 @@ test('the Builder carries the optional base unit check through both signed decis
   });
 });
 
+test('the Builder offers entered units on receipts and taking lines and carries them through both signed decisions', async () => {
+  // INVENTORY-FOR-CUSTOM-APPS-1
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Shipment',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      stockCostAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Shipped',
+      reference: { target, label: 'Material' },
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    const check = 'type="checkbox" name="previewEnteredUnits" value="yes"';
+    const hidden = 'type="hidden" name="previewEnteredUnits" value="yes"';
+    const terms = 'On save a Unit conversion';
+    for (const stock of ['demandAndTake', 'supply', 'demand'] as const)
+      assert.doesNotMatch(
+        render('properties', {
+          ...base,
+          plans: [stock],
+          document: { ...document, stock },
+        }),
+        /previewEnteredUnits/u,
+        'entered units offered on a plan',
+      );
+    assert.doesNotMatch(
+      render('properties', {
+        ...base,
+        fieldType: 'number',
+        document: { ...document, stock: true },
+      }),
+      /previewEnteredUnits/u,
+      'entered units offered on a whole number',
+    );
+    for (const stock of [true, 'withCost'] as const) {
+      const plain = { ...base, document: { ...document, stock } };
+      const legacy = render('properties', { ...plain, offer });
+      assert.ok(legacy.includes(check + '>'), 'no entered-units choice');
+      assert.ok(!legacy.includes(hidden) && !legacy.includes(terms));
+      const choice = {
+        ...plain,
+        document: { ...plain.document, enteredUnits: true as const },
+      };
+      for (const decision of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...decision,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        assert.ok(edit!.includes(check + ' checked>'));
+        assert.ok(submit!.includes(hidden), 'the decision lost entered units');
+        assert.ok(submit!.includes(terms));
+      }
+    }
+  });
+});
+
 test('the Builder carries a separate progress rate through both signed decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -6127,6 +6196,15 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       { ...progress, previewProgressBaseUnit: 'no', ...save },
       { ...progress, previewProgressBaseUnit: 'yes', previewStock: 'take' },
       { ...progress, previewProgressBaseUnit: 'yes', previewType: 'number' },
+      { previewEnteredUnits: 'yes' },
+      { previewStock: 'supply', previewEnteredUnits: 'yes' },
+      { previewStock: 'take', previewEnteredUnits: 'no' },
+      { previewStock: 'take', previewEnteredUnits: '' },
+      {
+        previewStock: 'take',
+        previewEnteredUnits: 'yes',
+        previewType: 'number',
+      },
       { ...progress, previewProgress: '' },
       { ...progress, previewProgress: '  ' },
       { ...progress, previewProgressRate: 'A'.repeat(81) },
@@ -6163,6 +6241,13 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       { previewStock: 'receiveAgainstSupply', ...save },
       { previewStock: 'receiveAgainstSupplyWithCost' },
       { previewStock: 'receiveAgainstSupplyWithCost', ...save },
+      { previewStock: 'take', previewEnteredUnits: 'yes' },
+      { previewStock: 'valued', previewEnteredUnits: 'yes', ...save },
+      {
+        previewStock: 'receiveAgainstSupplyWithCost',
+        previewEnteredUnits: 'yes',
+        ...save,
+      },
       { ...invoice, ...save },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },

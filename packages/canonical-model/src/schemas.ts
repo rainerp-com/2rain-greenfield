@@ -45,6 +45,7 @@ import {
   ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
+import { LogicBlocksSchema } from './logic-block.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -3915,6 +3916,8 @@ const v6NormalizedShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -3981,10 +3984,13 @@ function collectMixedNodeVersions(
   ) {
     found.push({ path: [...path, 'schemaVersion'] });
   }
-  for (const [key, entry] of Object.entries(record)) {
+  // Own keys in the order `Object.entries` gives them, without a pair each.
+  const keys = Object.keys(record);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === 'schemaVersion') continue;
     path.push(key);
-    collectMixedNodeVersions(entry, languageVersion, path, found);
+    collectMixedNodeVersions(record[key], languageVersion, path, found);
     path.pop();
   }
 }
@@ -4097,6 +4103,8 @@ const v6AuthoredShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z

@@ -28,6 +28,10 @@ import {
   type AuthoredBillingPlan,
 } from '../../../canonical-model/src/billing.js';
 import { billingPlanRoles } from '../../../canonical-model/src/billing-role-sources.js';
+import {
+  PRICED_LINES_NOT_SUPPLIED,
+  pricedLineEntities,
+} from '../../../canonical-model/src/line-pricing.js';
 import { BOOKING_USAGE_BINDING } from '../../../canonical-model/src/booking.js';
 import {
   SERVICE_USE_PROTOCOL,
@@ -645,6 +649,10 @@ export function bindRatePlan(
         : undefined;
     if (!isOpenItemIssue(item))
       return invalid('Choose an invoice type: a receivable with lines.');
+    // BILLING-RULES-REDO-1 fix lane: drafted charges write their amounts
+    // directly, so a priced line type is refused here as the compiler does.
+    if (pricedLineEntities(after).has(item.item.lines!.entityId))
+      return invalid(PRICED_LINES_NOT_SUPPLIED);
     const classified = draftLinesProblem(after, afterPlan, item.item, item.tax);
     if ('message' in classified) return invalid(classified.message);
     const written = new Set([

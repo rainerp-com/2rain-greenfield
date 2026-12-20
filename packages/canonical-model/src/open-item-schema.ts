@@ -113,6 +113,14 @@ export function postingCounterRole(id: z.ZodType<string>) {
         receiptLink: id,
       })
       .optional(),
+    /**
+     * JOB-PROFITABILITY-2 (opt-in): the item's lines' own to-one reference
+     * link to a record of a declared cost-object type (a job, project or
+     * work order: examples only). Each revenue or expense counter line then
+     * stores that record on the journal line at posting, immutable after;
+     * a line naming a record on any other counter role is refused.
+     */
+    costObjectLink: id.optional(),
   });
 }
 

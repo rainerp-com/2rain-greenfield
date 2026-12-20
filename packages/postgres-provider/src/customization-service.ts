@@ -60,6 +60,8 @@ import {
   customizationTargets,
   draftPatchFromRequest,
   AUTHORING_RULES,
+  CHANGE_KINDS,
+  repairableRefusalCodes,
   DRAFT_SHAPE_CAPABILITIES,
   type AcknowledgementInput,
   type CheckableDraft,
@@ -175,6 +177,12 @@ import {
   workflowDraftOperationIds,
 } from './workflow-sdk.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
+import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { LogicBlockDefinitionSchema } from '@north-star/canonical-model';
+import {
+  changedLogicBlockIssues,
+  verifyLogicBlockInSandbox,
+} from './logic-block-verification.js';
 import {
   readWorkflowBundle,
   storeWorkflowBundle,
@@ -229,7 +237,9 @@ export type CustomizationRefusalCode =
   // S3 (C10): the stored consent maximum could not be read; nothing drafted.
   | 'CUSTOMIZE_CONSENT_REVISION_UNREAD'
   // BOM-3a fix round: lines stored before the structure was declared loop.
-  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
+  // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
+  | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED';
 
 /**
  * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
@@ -2242,6 +2252,29 @@ export class PostgresCustomizationService {
     return this.#draft(input, channel, signal, actor);
   }
 
+  /**
+   * SANDBOXED-LOGIC-1: compile a calculation and run its examples in the
+   * sandbox for the Customize form's "Run examples". Nothing is recorded;
+   * drafting and approval run the same check again.
+   */
+  async checkLogicBlock(
+    input: unknown,
+    actor?: TrustedRequestContext,
+  ): Promise<LogicBlockCheck> {
+    await this.#context(actor);
+    const parsed = LogicBlockDefinitionSchema.safeParse(input);
+    if (!parsed.success)
+      return {
+        status: 'refused',
+        code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+        message: parsed.error.issues
+          .slice(0, 3)
+          .map((issue) => `${issue.path.join(' ')}: ${issue.message}`)
+          .join(' '),
+      };
+    return verifyLogicBlockInSandbox(parsed.data, this.options.sandbox);
+  }
+
   /** The host supplies the generation from the reviewed, signed-in view.
    * This is a staleness check, never an authorization credential. */
   async draftStaffPreview(
@@ -2382,6 +2415,19 @@ export class PostgresCustomizationService {
           issues: [error instanceof Error ? error.message : String(error)],
         };
       }
+    }
+    // SANDBOXED-LOGIC-1: a calculation is saved only when its code compiles
+    // and every example returns exactly its expected output, twice.
+    if (change.kind === 'saveLogicBlock') {
+      const issues = logicBlockCheckIssues(
+        await verifyLogicBlockInSandbox(change.block, this.options.sandbox),
+      );
+      if (issues.length)
+        return {
+          status: 'invalid',
+          message: 'The calculation did not pass its examples.',
+          issues,
+        };
     }
     if (
       change.kind === 'narrowPermission' ||
@@ -3080,6 +3126,20 @@ export class PostgresCustomizationService {
           this.options.capabilityOperationExecutorFactories ?? [],
           this.connection.adminPool,
         );
+      // SANDBOXED-LOGIC-1: each added or changed calculation passes every
+      // example again at approval, or nothing is approved.
+      const logicIssues = await changedLogicBlockIssues(
+        parseNormalizedApplicationPackageJson(parent.normalizedDefinitionBytes),
+        parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        this.options.sandbox,
+      );
+      if (logicIssues.length)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+          `A calculation did not pass its examples: ${logicIssues.join(' ')}`,
+        );
       let binding = releaseDiffBinding(parent, candidate);
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
@@ -3190,11 +3250,16 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       context,
       async (client) =>
-        client.query<{ patch: MintedUuid }>(
-          `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch
+        client.query<{ patch: MintedUuid; self_approved: boolean }>(
+          `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
+                  (a.approving_human_id = a.initiating_human_id
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text) AS self_approved
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
-            WHERE tenant_id = $1 AND environment_id = $2
+             LEFT JOIN platform.customization_patches patch
+               ON patch.tenant_id = a.tenant_id AND patch.environment_id = a.environment_id
+              AND patch.patch_id = prep.staff_review_patch_id
+            WHERE a.tenant_id = $1 AND a.environment_id = $2
               AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`,
           [context.tenantId, context.environmentId, activationAttemptId],
         ),
@@ -3205,7 +3270,25 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_NOT_APPROVED',
         'this attempt has no staff-approved change',
       );
+    // OWNER-ACTIVATION-2 (L7): the approver is neither the release's maker nor
+    // the change's author, here as well as in the worker's discovery.
+    if (found.rows[0]!.self_approved !== false)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'this change was approved by its own author',
+      );
     return this.#activate(patch, activationAttemptId as MintedUuid);
+  }
+
+  /**
+   * OWNER-ACTIVATION-2: the staff worker's repair pass. Entering the lock runs
+   * the one repair every state change runs first: it proves the live pointer's
+   * activation verified and sets every inventory scope to it, so a go-live cut
+   * after verification but before the scope move is finished without waiting
+   * for the next activation. It changes nothing else.
+   */
+  async reconcileServing(): Promise<void> {
+    await this.#locked(async () => undefined);
   }
 
   async #activate(
@@ -4640,14 +4723,10 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_TARGET_NOT_FOUND',
   'CUSTOMIZE_LIST_VIEW_INVALID',
   'CUSTOMIZE_FIELD_NOT_ON_LIST',
-  'CUSTOMIZE_BOARD_CONFLICT',
-  'CUSTOMIZE_CALENDAR_CONFLICT',
-  // X17-S4a: a resource-row calendar naming a role or read not offered.
-  'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
-  // TIMELINE-VIEW-S1: a timeline naming a link or endpoint not offered.
-  'CUSTOMIZE_TIMELINE_VIEW_CONFLICT',
-  // X17-S4b1: a booking set naming a role, calendar or read not offered.
-  'CUSTOMIZE_BOOKING_SET_CONFLICT',
+  // CHANGE-KIND-SCAFFOLD-1: each descriptor kind states whether its refusal
+  // is repairable (board, calendar, resource-row calendar, timeline and
+  // booking set: a choice not offered).
+  ...repairableRefusalCodes(CHANGE_KINDS),
   'CUSTOMIZE_LAYOUT_CONFLICT',
   // TEMPLATE-1: a binding naming a collection, context or column not offered.
   'CUSTOMIZE_RECORD_TEMPLATE_CONFLICT',

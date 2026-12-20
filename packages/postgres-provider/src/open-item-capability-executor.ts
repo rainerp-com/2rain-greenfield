@@ -1482,6 +1482,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   qualifier: string | null;
                   side: 'D' | 'C';
                   amount: string;
+                  /** JOB-PROFITABILITY-2: the record a line names. */
+                  costObject?: { entityId: string; recordId: string };
                 }[];
               };
             }>(
@@ -1510,7 +1512,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return [
               leg.code + ' ' + leg.label,
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
-              leg.qualifier ?? '',
+              leg.qualifier ??
+                (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
               leg.side === 'D' ? amount : '',
               leg.side === 'C' ? amount : '',
             ];

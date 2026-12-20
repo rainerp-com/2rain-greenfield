@@ -361,6 +361,7 @@ type DocumentLabels = {
   readonly progressRateLabel?: string;
   readonly progressBaseUnit?: true;
   readonly stockLimitLabel?: string;
+  readonly enteredUnits?: true;
   readonly invoice?: StaffInvoiceChoice;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
@@ -463,6 +464,11 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+        }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
       }
@@ -472,6 +478,7 @@ export interface SurfaceRuntimeGateways {
         progressAvailable?: true;
         progressRateAvailable?: true;
         progressBaseUnitAvailable?: true;
+        enteredUnitsAvailable?: true;
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
         chargeAvailable?: true;
@@ -487,6 +494,10 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+        }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         charge?: StaffChargeChoice;
@@ -2129,6 +2140,19 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'demandAndTake' &&
                     stock !== 'demandAndTakeWithCost'))) ||
+              // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
+              // on a receipt or on lines that take stock.
+              result.document?.enteredUnits !==
+                reads.preview?.document?.enteredUnits ||
+              (result.document?.enteredUnits !== undefined &&
+                (result.document.enteredUnits !== true ||
+                  result.enteredUnitsAvailable !== true ||
+                  fieldType !== 'exactDecimal' ||
+                  !(
+                    stock === true ||
+                    stock === 'withCost' ||
+                    isStaffStockReceipt(stock)
+                  ))) ||
               result.document?.progressBaseUnit !==
                 reads.preview?.document?.progressBaseUnit ||
               (result.document?.progressBaseUnit !== undefined &&
@@ -2251,6 +2275,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 label: reads.preview.label,
               }),
               ...(savedPayable && { savedPayable }),
+              ...(result.activationGiveUps && {
+                activationGiveUps: result.activationGiveUps,
+              }),
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),

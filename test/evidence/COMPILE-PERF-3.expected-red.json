@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "COMPILE-PERF-3",
+  "entries": [
+    {
+      "name": "fast-json-duplicate-key",
+      "file": "packages/canonical-model/src/strict-json.ts",
+      "claim": "The fast strict-JSON parse never accepts a document the strict parser refuses (a duplicate key), so no package with an ambiguous member reaches the schema.",
+      "original": "        if (key === IRREGULAR || Object.hasOwn(result, key)) return IRREGULAR;",
+      "replacement": "        if (key === IRREGULAR) return IRREGULAR;",
+      "test": {
+        "files": ["test/unit/canonical-model/compile-perf-equivalence.test.ts"],
+        "namePattern": "COMPILE-PERF-3: the fast strict-JSON parse gives the strict "
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
+          "name": "COMPILE-PERF-3: the fast strict-JSON parse gives the strict parser’s value or refusal for every input",
+          "expected": "CANON_JSON_DUPLICATE_KEY"
+        }
+      ]
+    },
+    {
+      "name": "fast-json-escaped-string",
+      "file": "packages/canonical-model/src/strict-json.ts",
+      "claim": "The fast strict-JSON parse never takes a string with an escape as its raw text, so every decoded string is the strict parser's.",
+      "original": "      if (code === 92 || code < 32) return IRREGULAR;",
+      "replacement": "      if (code < 32) return IRREGULAR;",
+      "test": {
+        "files": ["test/unit/canonical-model/compile-perf-equivalence.test.ts"],
+        "namePattern": "COMPILE-PERF-3: the fast strict-JSON parse gives the strict "
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
+          "name": "COMPILE-PERF-3: the fast strict-JSON parse gives the strict parser’s value or refusal for every input",
+          "expected": "CANON_UNICODE_LONE_SURROGATE"
+        }
+      ]
+    },
+    {
+      "name": "well-formed-precheck",
+      "file": "packages/canonical-model/src/canonicalize.ts",
+      "claim": "The well-formed pre-check never accepts a string with a lone surrogate.",
+      "original": "  if (!COMPILE_REFERENCE_PATH && value.isWellFormed()) return;",
+      "replacement": "  if (!COMPILE_REFERENCE_PATH) return;",
+      "test": {
+        "files": ["test/unit/canonical-model/compile-perf-equivalence.test.ts"],
+        "namePattern": "COMPILE-PERF-3: the well-formed pre-check gives the scalar-s"
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
+          "name": "COMPILE-PERF-3: the well-formed pre-check gives the scalar-string check’s verdict",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "plain-copy-sharing",
+      "file": "packages/canonical-model/src/canonicalize.ts",
+      "claim": "The plain-data copy keeps a shared object shared, as the structured clone does, so a later in-place change by a Customize apply reaches every place it reached before.",
+      "original": "    copies.set(entry, result);\n    const keys = Object.keys(record);",
+      "replacement": "    const keys = Object.keys(record);",
+      "test": {
+        "files": ["test/unit/canonical-model/compile-perf-equivalence.test.ts"],
+        "namePattern": "COMPILE-PERF-3: the plain-data copy is the structured clone,"
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
+          "name": "COMPILE-PERF-3: the plain-data copy is the structured clone, shared and cyclic references included",
+          "expected": "the copy serializes as the clone does"
+        }
+      ]
+    },
+    {
+      "name": "canonical-own-tojson",
+      "file": "packages/canonical-model/src/canonicalize.ts",
+      "claim": "Canonical text never comes from a value's own toJSON, so a content hash is always of the value's data (review of COMPILE-PERF-2, item 1).",
+      "original": "  if (Object.hasOwn(value, 'toJSON')) return UNSORTABLE;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/canonical-model/compile-perf-equivalence.test.ts"],
+        "namePattern": "COMPILE-PERF-3: an own toJSON never prints in place of the v"
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/compile-perf-equivalence.test.ts",
+          "name": "COMPILE-PERF-3: an own toJSON never prints in place of the value (review item 1)",
+          "expected": "\"x\""
+        }
+      ]
+    },
+    {
+      "name": "budget-counts-repeated-pass",
+      "file": "packages/canonical-model/src/normalize.ts",
+      "claim": "The chain-work budget counts the whole-package passes of a step: one more canonical walk of the package per step (here the derivation check measuring its projection again) fails it.",
+      "original": "      Buffer.byteLength(text, 'utf8') <=\n        STRUCTURAL_LIMITS_V0.maximumAuthoredBytes,",
+      "replacement": "      false,",
+      "test": {
+        "files": ["test/unit/compile-chain-work.test.ts"],
+        "namePattern": "COMPILE-PERF-3 chain-work budget: one request for 10 changes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/compile-chain-work.test.ts",
+          "name": "COMPILE-PERF-3 chain-work budget: one request for 10 changes pays counted whole-package work per step, not more",
+          "expected": "canonicalCharacters"
+        }
+      ]
+    },
+    {
+      "name": "step-cache-mutable-parent",
+      "file": "packages/customization/src/sandbox-step-cache.ts",
+      "claim": "The step cache never answers a changed parent release from a digest taken before the change: only a stored, deep-frozen release keeps its digest.",
+      "original": "  if (!storedReleases.has(release)) return digest(serialize(release));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/customization-sandbox-step-cache.test.ts"],
+        "namePattern": "COMPILE-PERF-3: a caller’s release is digested on every look"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-sandbox-step-cache.test.ts",
+          "name": "COMPILE-PERF-3: a caller’s release is digested on every lookup; only a stored, frozen release keeps its digest",
+          "expected": "a changed parent release is a new input"
+        }
+      ]
+    }
+  ]
+}

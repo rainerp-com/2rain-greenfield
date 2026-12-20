@@ -53,6 +53,9 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_close | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_designate | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_post | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_intercompany_reverse | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -236,6 +239,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_balance_sheet | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |
@@ -245,6 +249,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | bookkeeping_draft_resolve | resolve | yes | n/a | n/a | n/a |
 | bookkeeping_draft_search | search | yes | n/a | n/a | n/a |
 | bookkeeping_gl_detail | get | yes | n/a | n/a | n/a |
+| bookkeeping_income_statement | get | yes | n/a | n/a | n/a |
 | bookkeeping_trial_balance | get | yes | n/a | n/a | n/a |
 | commercial_lines | list | yes | n/a | n/a | n/a |
 | commercial_order_get | get | yes | n/a | n/a | n/a |
@@ -569,6 +574,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | narrowPermission | yes (schema) | no | - |
 | unNarrowPermission | yes (schema) | no | - |
 | saveWorkflow | yes (schema) | no | - |
+| saveLogicBlock | yes (schema) | no | - |
 | changeSet | yes (schema) | no | - |
 
 ## F. What is missing to meet the owner's ask (measured, not designed)

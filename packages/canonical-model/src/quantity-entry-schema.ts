@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 export const QUANTITY_ENTRY_OPERATION_READER = 33;
+/** INVENTORY-FOR-CUSTOM-APPS-1: a runtime below this rung would store a
+ * price per entered unit as the stock cost, so a declared price basis
+ * refuses below it. */
+export const QUANTITY_PRICE_OPERATION_READER = 129;
 
 export function quantityEntrySchema(id: z.ZodType<string>) {
   const catalogue = { entityId: id, queryId: id };
@@ -41,6 +45,9 @@ export function quantityEntrySchema(id: z.ZodType<string>) {
     owner: z
       .strictObject({ ...catalogue, relationId: id, baseCodeId: id })
       .optional(),
+    /** The price per entered unit and the cost per stock unit the server
+     * writes from it (INVENTORY-FOR-CUSTOM-APPS-1). */
+    price: z.strictObject({ enteredFieldId: id, fieldId: id }).optional(),
   });
 }
 export type QuantityEntry = z.infer<ReturnType<typeof quantityEntrySchema>>;
