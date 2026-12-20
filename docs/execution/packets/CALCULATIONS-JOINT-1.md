@@ -47,7 +47,10 @@ One later test changed: `line-pricing-posting` expected the line guard's message
 
 ## Evidence gaps
 
-- The later lanes' own controls were not re-run (their text is live), nor every PostgreSQL file of fix-245; full CI answers that. The hosted file runs came before the collect fix and were not repeated, except `rated-sources`; it touches only `docgen-collect.ts` (`billable-sources`, the other collect file, ran before it).
+- `measured-entry`, `g16-linked-reads-s2`, `derived-chains` and `derived-chains-customize` last passed at `2df527f38`, before the release-verification change (`11df2cdb0`) that every file starts through; not repeated (hosted limit spent). `measured-entry` is the one to watch: it has fixed units.
+- `billable-sources` passed at `d8670b76a`, before the collect fix; every other hosted file but `rated-sources` also ran before it, and does not collect.
+- Not run: the later lanes' own controls (their text is live), and any PostgreSQL file of JOB-PROFITABILITY-2, FIXED-ASSETS-1, BANK-RECONCILIATION and BUILTIN-LINKS-2 (read only). Full CI answers these.
+- Unit files a to l and the compiler files ran before both late production changes; the five that import them were repeated after.
 - Local runs late in the round were up to six times slower than normal (the laptop's CPU was throttled).
 
 ## Posted documents: can a calculation SET an amount that posting, the ledger or the print reads?
