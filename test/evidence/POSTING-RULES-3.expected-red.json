@@ -35,6 +35,11 @@
           "file": "test/postgres/posting-rule-customize-form.test.ts",
           "name": "POSTING-RULES-3: an owner builds a posting rule with the Customize form, publishes it, posts and reverses",
           "expected": "a stored formula of a record that really posted under an ended rule was recalculated"
+        },
+        {
+          "file": "test/postgres/posting-rule-customize-form.test.ts",
+          "name": "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)",
+          "expected": "a line move rewrote the stored total of a ticket posted under a rule ended later \\(review R2\\)"
         }
       ]
     }
