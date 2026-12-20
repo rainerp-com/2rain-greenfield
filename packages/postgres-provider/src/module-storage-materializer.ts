@@ -4523,6 +4523,26 @@ const INERT_STORAGE_CONFLICT_DRIFT = 'inert storage conflict';
 
 const RETIRED_GENERATION_STATES = ['PREPARED', 'EXPIRED'] as const;
 
+/**
+ * BATCH-250C (review item 7/8): every refused, lapsed or withdrawn storage
+ * review stays an abandoned change for good, and each costs every storage
+ * check about 9 ms under the one storage lock (warm; more after a restart),
+ * besides the columns it leaves (PostgreSQL's 1600-column table limit). Past
+ * this many, the process logs once so an operator plans a re-baseline
+ * (ADR-0066) before the lock time is felt. No limit is enforced.
+ */
+export const ABANDONED_CHANGES_NOTICE_AT = 200;
+let abandonedChangesNoticed = false;
+function noticeAbandonedChanges(count: number): void {
+  if (abandonedChangesNoticed || count <= ABANDONED_CHANGES_NOTICE_AT) return;
+  abandonedChangesNoticed = true;
+  console.warn('MODULE_STORAGE_ABANDONED_CHANGES_HIGH', {
+    count,
+    noticeAt: ABANDONED_CHANGES_NOTICE_AT,
+    next: 'every storage check reads each abandoned change under the storage lock; plan a lineage re-baseline before the first tenant (ADR-0066), or an operator review of the leftovers after it',
+  });
+}
+
 async function loadRetiredStorage(
   client: PoolClient,
   restoreContext: TrustedRequestContext,
@@ -4598,6 +4618,7 @@ async function loadRetiredStorage(
     const scope = `${row.tenant_id}/${row.environment_id}`;
     byScope.set(scope, [...(byScope.get(scope) ?? []), row]);
   }
+  noticeAbandonedChanges(generations.rows.length);
   try {
     for (const rows of byScope.values()) {
       const { environment_id: environmentId, tenant_id: tenantId } = rows[0]!;

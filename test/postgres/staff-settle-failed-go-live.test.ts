@@ -259,10 +259,7 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         'EXPIRED',
         'a given-up go-live was not settled by the worker',
       );
-      assert.equal(
-        (await requestRow(crate.patchId)).generation_released,
-        true,
-      );
+      assert.equal((await requestRow(crate.patchId)).generation_released, true);
       assert.equal(await everLive(crate.releaseId), false);
       // Its attempt only rebuilt the search key (a generated column), so its
       // storage is accounted and the next review is prepared and goes live.
@@ -294,7 +291,11 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         );
         const waiting = await requestRow(tag.patchId);
         assert.equal(waiting.status, 'REQUESTED');
-        assert.equal(waiting.attempts, 0, 'a busy storage lock spent an attempt');
+        assert.equal(
+          waiting.attempts,
+          0,
+          'a busy storage lock spent an attempt',
+        );
       } finally {
         await holder.query('ROLLBACK');
         holder.release();

@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "BATCH-250C",
+  "entries": [
+    {
+      "name": "convergence-lock-bounded",
+      "claim": "J1: converging a refused change's empty table waits for its ACCESS EXCLUSIVE lock only as long as the search-key rebuild's lock timeout, so the one storage lock is never held without limit for every company. The mutant sets no timeout; the preparation waits behind a reader for as long as it holds its lock.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  // one storage lock for every company without limit.\n  await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n",
+      "replacement": "  // one storage lock for every company without limit.\n  await client.query('SELECT $1::text', [\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "converging a refused table waits for its lock only as long as the lock timeout (J1)",
+          "expected": "the convergence lock waited without limit under the storage lock"
+        }
+      ]
+    },
+    {
+      "name": "busy-storage-lock-waits",
+      "claim": "J2: a busy storage lock (MIGRATION_LOCK_TIMEOUT) gives the claim back without spending an attempt, never the terminal STORAGE_REFUSED whose sentence tells the author to rename a field. The mutant refuses it as storage.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    return storageLockBusy(error) ? null : 'STORAGE_REFUSED';\n",
+      "replacement": "    return 'STORAGE_REFUSED';\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a busy storage lock refused the review instead of waiting"
+        }
+      ]
+    },
+    {
+      "name": "in-flight-tables-never-converged",
+      "claim": "J3: a never-live generation that is no root and is past preparation (a failed go-live, READY_TO_SWAP) still names its tables; no other design converges over them, even when a settled refused plan names them too. The mutant reads no in-flight generation; another company's design gets a required column on the table.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "    await loadInFlightTables(\n      client,\n      accountedReleaseIds,\n      inFlight,\n      inFlightTables,\n    );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that is no root still names its tables; nothing converges over them (J3)",
+          "expected": "a table a failed, non-root go-live names was converged over"
+        }
+      ]
+    },
+    {
+      "name": "tightened-attempt-never-accounted",
+      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a backfill, a tightening on a live table) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "                 AND element.element_kind <> 'addColumn'\n            ) AS attempted",
+      "replacement": "                 AND false\n            ) AS attempted",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
+        }
+      ]
+    },
+    {
+      "name": "settle-failed-go-live",
+      "claim": "Item 3: the staff worker expires the generation of an approved review whose go-live can never run, so the company's other storage reviews are no longer ANOTHER_REVIEW_PENDING and no operator is needed. The mutant never settles it.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "     AND north_star_internal.staff_review_go_live_failed(t,e,generation);\n",
+      "replacement": "     AND false;\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "still blocks every storage review"
+        }
+      ]
+    },
+    {
+      "name": "settle-only-dead-approvals",
+      "claim": "Item 3: only an approval the worker never runs again is settled (terminal or consumed outcome, give-up, expiry, moved fence); a current approval keeps its generation and goes live. The mutant treats every approval as dead; an approved review is expired before its go-live.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "         OR clock_timestamp() >= a.expires_at\n",
+      "replacement": "         OR true\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the worker settled an approved go-live it was still going to run"
+        }
+      ]
+    },
+    {
+      "name": "settled-go-live-no-root",
+      "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root; the next storage review is refused as catalog drift.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "     AND NOT (\n       preparation.staff_review_patch_id IS NOT NULL\n",
+      "replacement": "     AND NOT (\n       false\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "still blocks every storage review"
+        }
+      ]
+    },
+    {
+      "name": "released-request-stays-closed",
+      "claim": "Item 6: releasing a lapsed review's storage leaves the request's updated_at alone, so it does not read as waiting for approval for another 23 hours. The mutant resets it, as 0207/0215 did.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true\n",
+      "replacement": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true,updated_at=clock_timestamp()\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a released lapsed review reads as waiting again"
+        }
+      ]
+    },
+    {
+      "name": "unsettled-options-not-abandoned",
+      "claim": "R1 (review F1, choice half): an option an unsettled plan admits (another company's design staged and not yet recorded) is never treated as abandoned. The mutant ignores unsettled plans; a design without the option is accepted over it.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n    ...unsettled,\n  ])) {\n",
+      "replacement": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n  ])) {\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a choice option an unrecorded design of another company admits is not abandoned (R1)",
+          "expected": "treated as abandoned"
+        }
+      ]
+    },
+    {
+      "name": "not-converged-refuses-plainly",
+      "claim": "R4: on the staff path a refused record type's tables held the admission probes and are never converged; the revised design is refused at once with the plain next step, not a database error retried and finally refused as INTERNAL. The mutant passes the database error through.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "          throw notConvergedRefusal(error, element, inertPreparation);\n",
+      "replacement": "          throw error;\n",
+      "test": {
+        "files": ["test/postgres/staff-revise-after-lapse.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-revise-after-lapse.test.ts",
+          "name": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live",
+          "expected": "a refused record type that held rows was not refused with its plain next step"
+        }
+      ]
+    }
+  ]
+}
