@@ -179,6 +179,47 @@ test('a hold declared after the link refuses the package at compile, and the lin
   );
 });
 
+test('review B1: a decline before the take steps is still offered and compiles; a decision out of a take step is refused', () => {
+  // Take works at "Parts used" only, with no hold: Cancel (Open to
+  // Cancelled) ends outside the take steps but starts before them, where no
+  // slip can wait; Done leaves the take step.
+  const takeIn = {
+    take: {
+      when: 'button',
+      inStates: [`${NS}:state.custom_repair_order_parts_used`],
+    },
+  };
+  const taking = applied(
+    [lineStockMember({ noun: 'parts' }, takeIn)],
+    shareable(),
+  );
+  const offered = customizationTargets(
+    normalizeApplicationPackage(taking) as unknown as Parameters<
+      typeof customizationTargets
+    >[0],
+  )
+    .customerLinkTargets?.find((t) => t.revisionId === REVISION)
+    ?.moves?.map((m) => m.operationId);
+  assert.ok(offered?.includes(CANCEL), JSON.stringify(offered));
+  assert.ok(!offered?.includes(move('done')), JSON.stringify(offered));
+  assert.equal(
+    customerDecisionStaffOnly(normalized(taking), ENTITY, CANCEL),
+    null,
+  );
+  assert.equal(
+    customerDecisionStaffOnly(normalized(taking), ENTITY, move('done')),
+    'stock',
+    'a customer decision could move the record out of a take step',
+  );
+  const linked = applied([decide(PLACE, CANCEL)], taking);
+  assert.equal(
+    customerDecisionRefusal(normalized(linked), ENTITY, [PLACE, CANCEL]),
+    null,
+  );
+  const compiled = compileDocuments(normalizeApplicationPackage(linked));
+  assert.ok(compiled && 'payload' in compiled, JSON.stringify(compiled));
+});
+
 test("a calculation that reads the record's step refuses the decision; one that does not leaves it", () => {
   const linked = normalized(applied([decide(PLACE, CANCEL)], shareable()));
   const machine = (
