@@ -402,19 +402,40 @@ export interface SnapshotRoleSwitch {
 export interface ReadSnapshotHandle {
   readonly policyVersion: string;
   memo<T>(key: string, load: () => Promise<T>): Promise<T>;
+  /**
+   * BATCH-249D: a read whose answer is fixed by the live-policy epoch (the
+   * principal's grants: every policy row change bumps it), reused by this
+   * request's later snapshots at the same epoch. Every snapshot of one
+   * request is opened at the epoch its first one saw, or the request is
+   * refused, so the answer cannot change inside the request.
+   */
+  memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T>;
 }
 
-function snapshotHandle(policyVersion: string): ReadSnapshotHandle {
+function snapshotHandle(
+  policyVersion: string,
+  atEpoch: Map<string, Promise<unknown>>,
+): ReadSnapshotHandle {
   const memo = new Map<string, Promise<unknown>>();
+  const remember = <T>(
+    store: Map<string, Promise<unknown>>,
+    key: string,
+    load: () => Promise<T>,
+  ): Promise<T> => {
+    let value = store.get(key) as Promise<T> | undefined;
+    if (!value) {
+      value = load();
+      store.set(key, value);
+    }
+    return value;
+  };
   return Object.freeze({
     policyVersion,
     memo<T>(key: string, load: () => Promise<T>): Promise<T> {
-      let value = memo.get(key) as Promise<T> | undefined;
-      if (!value) {
-        value = load();
-        memo.set(key, value);
-      }
-      return value;
+      return remember(memo, key, load);
+    },
+    memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T> {
+      return remember(atEpoch, `${policyVersion}\u0000${key}`, load);
     },
   });
 }
@@ -449,6 +470,8 @@ class ReadSnapshot {
   #identity: TrustedRequestContext | null = null;
   /** The epoch the request's first snapshot saw; every later one must agree. */
   #policyVersion: string | null = null;
+  /** Reads fixed by that epoch, for every snapshot of this request. */
+  readonly #atEpoch = new Map<string, Promise<unknown>>();
   #held: ReadSnapshotHandle | null = null;
   /** The role the open snapshot runs as (null: the runtime login role). */
   #role: SnapshotRoleSwitch | null = null;
@@ -749,7 +772,7 @@ class ReadSnapshot {
       ]);
       this.#watchAbort(result.rows[0]!.backend_pid);
       const version = result.rows[0]?.policy_version ?? '0';
-      this.#held = snapshotHandle(version);
+      this.#held = snapshotHandle(version, this.#atEpoch);
       if (this.#policyVersion === null) this.#policyVersion = version;
       else if (this.#policyVersion !== version)
         throw new ReadSnapshotPolicyChangedError(

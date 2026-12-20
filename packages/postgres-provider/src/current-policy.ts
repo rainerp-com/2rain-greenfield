@@ -284,7 +284,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       const result = held
         ? {
             rows: snapshotGrantRows(
-              await held.memo(
+              await held.memoAtEpoch(
                 `current-policy-grants:${context.tenantId}:${context.environmentId}:${context.principalId}`,
                 () => readPrincipalGrants(client, context),
               ),
