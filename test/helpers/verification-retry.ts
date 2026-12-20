@@ -134,3 +134,97 @@ export async function unarchivedVerificationWrites(pool: pg.Pool): Promise<{
     unarchived: rows.map((row) => row.key),
   };
 }
+
+/**
+ * A later change by someone else, the shape only: the record gets one more
+ * change document by another principal (written as an administrator would,
+ * outside the application; replica role, so no trigger runs).
+ */
+export async function touchAsSomeoneElse(
+  pool: pg.Pool,
+  recordType: string,
+  recordId: string,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role = 'replica'");
+    const inserted = await client.query(
+      `INSERT INTO platform.trust_business_change_documents
+       SELECT tenant_id, environment_id, gen_random_uuid(), document_version,
+              gen_random_uuid(), invocation_outcome, request_id, action_id,
+              correlation_id, release_id, release_content_hash, record_type,
+              record_id,
+              (SELECT max(m.revision) + 1 FROM platform.trust_business_change_documents m
+                WHERE m.record_type = $1 AND m.record_id = $2),
+              changes, execution_principal_kind,
+              gen_random_uuid(), subject_principal_kind, subject_principal_id,
+              NULL, approving_human_id, delegation_id,
+              delegating_principal_kind, delegating_principal_id,
+              delegated_to_principal_kind, delegated_to_principal_id,
+              gen_random_uuid(), gen_random_uuid(), clock_timestamp(), writer_xid
+         FROM platform.trust_business_change_documents
+        WHERE record_type = $1 AND record_id = $2 AND revision = 1`,
+      [recordType, recordId],
+    );
+    if (inserted.rowCount !== 1) throw new Error('no record to touch');
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * A record first written between `from` and `to` that another record first
+ * written then names as its company (`legalEntityId`): a probe company.
+ */
+export async function probeCompanyBetween(
+  pool: pg.Pool,
+  from: string,
+  to: string,
+): Promise<{ recordType: string; recordId: string }> {
+  const { rows } = await pool.query<{ record_type: string; record_id: string }>(
+    `SELECT c.record_type, c.record_id::text AS record_id
+       FROM platform.trust_business_change_documents c
+      WHERE c.revision = 1 AND c.recorded_at >= $1::timestamptz
+        AND c.recorded_at < $2::timestamptz
+        AND EXISTS (
+          SELECT 1 FROM platform.trust_business_change_documents d,
+                 jsonb_array_elements(d.changes) AS e
+           WHERE d.revision = 1 AND d.recorded_at >= $1::timestamptz
+             AND d.recorded_at < $2::timestamptz
+             AND d.record_id <> c.record_id
+             AND e->>'fieldId' = 'legalEntityId'
+             AND e->'newState'->>'value' = c.record_id::text)
+      ORDER BY c.recorded_at LIMIT 1`,
+    [from, to],
+  );
+  if (!rows[0]) throw new Error('no probe company written in that window');
+  return { recordType: rows[0].record_type, recordId: rows[0].record_id };
+}
+
+/**
+ * A change to a record's row with no change document (as a writer that only
+ * bumps the revision does): its revision moves past the last change document.
+ */
+export async function bumpRevisionWithoutChangeDocument(
+  pool: pg.Pool,
+  recordId: string,
+): Promise<string> {
+  const { rows } = await pool.query<{ table_name: string }>(
+    `SELECT c.table_name FROM information_schema.columns c
+      WHERE c.table_schema = 'north_star_module' AND c.column_name = 'record_id'
+        AND EXISTS (SELECT 1 FROM information_schema.columns r
+                     WHERE r.table_schema = c.table_schema
+                       AND r.table_name = c.table_name AND r.column_name = 'revision')`,
+  );
+  for (const { table_name } of rows) {
+    const updated = await pool.query(
+      `UPDATE north_star_module."${table_name.replaceAll('"', '""')}"
+          SET revision = revision + 1 WHERE record_id = $1::uuid`,
+      [recordId],
+    );
+    if (updated.rowCount) return table_name;
+  }
+  throw new Error(`no module row for ${recordId}`);
+}

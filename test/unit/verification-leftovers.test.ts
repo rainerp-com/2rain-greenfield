@@ -54,6 +54,7 @@ const classify = (
   classifyLeftovers(documents, {
     principalId: VERIFIER,
     candidateReleaseIds: new Set(candidates),
+    releaseId: R,
   });
 
 const ids = (records: readonly { recordId: string }[]) =>
@@ -87,7 +88,7 @@ test('a record a person created is never a leftover, whatever release it was wri
   ]);
   assert.deepEqual(
     found,
-    { leftovers: [], touched: [], proven: [] },
+    { leftovers: [], touched: [], proven: [], attempted: false },
     'a record a person created was taken for a leftover',
   );
 });
@@ -95,7 +96,12 @@ test('a record a person created is never a leftover, whatever release it was wri
 test('a record the verification identity wrote under a live (admitted) release is never a leftover', () => {
   // The caller passes only releases with neither admission nor evidence.
   const found = classify([doc('seeded', 1, { releaseId: LIVE })]);
-  assert.deepEqual(found, { leftovers: [], touched: [], proven: [] });
+  assert.deepEqual(found, {
+    leftovers: [],
+    touched: [],
+    proven: [],
+    attempted: false,
+  });
 });
 
 test('a record verification created that a person changed afterwards is touched, not a leftover', () => {
@@ -229,5 +235,40 @@ test('the release-scope lock key is the one withReleaseScopeLock takes', () => {
   assert.equal(
     releaseScopeLockKey({ tenantId: 't', environmentId: 'e' }),
     'northstar.release-scope:t:e',
+  );
+});
+
+test('review M1: a leftover carries the revision of its last change document, the revision its archive must find', () => {
+  const found = classify([doc('x', 1), doc('x', 2), doc('x', 3)]);
+  assert.equal(
+    found.leftovers[0]!.revision,
+    3,
+    'a leftover does not carry the revision its proof saw',
+  );
+});
+
+test("review H1: a release had an earlier attempt when any change document of a candidate record was written under it, its own or another draft's leftovers it archived", () => {
+  assert.equal(
+    classify([doc('own', 1), doc('own', 2, { archives: true })]).attempted,
+    true,
+    'its own earlier records were not taken for an earlier attempt',
+  );
+  assert.equal(
+    classify(
+      [
+        doc('theirs', 1, { releaseId: ABANDONED }),
+        doc('theirs', 2, { archives: true }), // archived under R
+        doc('left', 1, { releaseId: ABANDONED }),
+      ],
+      [R, ABANDONED],
+    ).attempted,
+    true,
+    "another draft's leftovers an earlier attempt of this release archived were not taken for an earlier attempt",
+  );
+  assert.equal(
+    classify([doc('left', 1, { releaseId: ABANDONED })], [R, ABANDONED])
+      .attempted,
+    false,
+    'a first attempt was taken for a retry',
   );
 });

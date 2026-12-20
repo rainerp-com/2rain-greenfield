@@ -9,8 +9,9 @@
  *   verification identity (the trusted context verification runs as: a HUMAN
  *   execution principal that is also the initiating human, with no subject,
  *   approver or delegation);
- * - R has neither admission nor evidence (so R was never live: only its own
- *   verification can have written under it);
+ * - R has neither admission nor evidence, and was never a fresh install's
+ *   intermediate release (so R was never live: only its own verification can
+ *   have written under it);
  * - every later change document of the record is by that same identity under
  *   that same release (no later change by anyone else);
  * - its last change document is not its archive.
@@ -27,7 +28,11 @@
  */
 import type { PoolClient } from 'pg';
 
-/** One tenant environment's release-scope lock key (`withReleaseScopeLock`). */
+/**
+ * One tenant environment's release-scope lock key (`withReleaseScopeLock`).
+ * The only place the key string is built: every lock taker and the
+ * `pg_locks` read below call this (review M4).
+ */
 export function releaseScopeLockKey(identity: {
   readonly tenantId: string;
   readonly environmentId: string;
@@ -61,6 +66,11 @@ export interface LeftoverRecord {
   /** The release whose verification created it. */
   readonly releaseId: string;
   readonly legalEntityId: string | null;
+  /**
+   * The revision of its last change document: the revision the proof saw.
+   * Review M1: it is archived at exactly this revision, or refused as touched.
+   */
+  readonly revision: number;
 }
 
 export interface TouchedRecord extends LeftoverRecord {
@@ -74,6 +84,12 @@ export interface LeftoverFindings {
   readonly touched: readonly TouchedRecord[];
   /** Every record proven written only by a candidate's verification, live or archived. */
   readonly proven: readonly LeftoverRecord[];
+  /**
+   * Review H1: some change document of a candidate record was written by the
+   * verification identity under `binding.releaseId` (its own probe records, or another draft's leftovers
+   * an earlier attempt of it archived): that release had an earlier attempt.
+   */
+  readonly attempted: boolean;
 }
 
 /** `recordId of entity`, as refusals name records. */
@@ -105,8 +121,17 @@ export function classifyLeftovers(
   binding: {
     readonly principalId: string;
     readonly candidateReleaseIds: ReadonlySet<string>;
+    /** The release being verified (`attempted`). */
+    readonly releaseId?: string;
   },
 ): LeftoverFindings {
+  const attempted =
+    binding.releaseId !== undefined &&
+    documents.some(
+      (doc) =>
+        doc.releaseId === binding.releaseId &&
+        byVerifier(doc, binding.principalId),
+    );
   const groups = new Map<string, LeftoverChangeDocument[]>();
   for (const doc of documents) {
     const key = `${doc.recordType}\u0000${doc.recordId}`;
@@ -135,13 +160,14 @@ export function classifyLeftovers(
     );
     // Not created by a candidate release's verification: never a leftover.
     if (!created) continue;
+    const last = ordered[ordered.length - 1]!;
     const record = {
       entityId: created.recordType,
       recordId: created.recordId,
       releaseId: created.releaseId,
       legalEntityId: created.legalEntityId,
+      revision: last.revision,
     };
-    const last = ordered[ordered.length - 1]!;
     // Archived by a verification (its own, or a later one clearing an
     // abandoned draft's leftovers): nothing to do.
     const archived = last.archives && byVerifier(last, binding.principalId);
@@ -179,9 +205,11 @@ export function classifyLeftovers(
       recordId: entry.recordId,
       releaseId: entry.releaseId,
       legalEntityId: entry.legalEntityId,
+      revision: entry.revision,
     })),
     touched,
     proven,
+    attempted,
   };
 }
 
@@ -191,7 +219,9 @@ const ARCHIVES = `'[{"fieldId": "archiveStatus", "newState": {"state": "VALUE", 
 /**
  * Releases of this tenant environment whose leftovers may be looked for: R
  * when it has neither admission nor evidence, and, when `others`, every other
- * release with neither.
+ * release with neither. Review M2: a fresh install's intermediate release is
+ * admitted in its own table only and was the live pointer in turn, so it is
+ * never a candidate.
  */
 export async function leftoverCandidateReleases(
   client: PoolClient,
@@ -212,6 +242,10 @@ export async function leftoverCandidateReleases(
           SELECT 1 FROM platform.release_verification_evidence e
            WHERE e.tenant_id = r.tenant_id AND e.environment_id = r.environment_id
              AND e.verification_evidence_id = r.verification_evidence_id)
+        AND NOT EXISTS (
+          SELECT 1 FROM platform.fresh_tenant_intermediate_release_admissions f
+           WHERE f.tenant_id = r.tenant_id AND f.environment_id = r.environment_id
+             AND f.release_id = r.release_id)
       ORDER BY r.release_id`,
     [scope.tenantId, scope.environmentId, releaseId, others],
   );

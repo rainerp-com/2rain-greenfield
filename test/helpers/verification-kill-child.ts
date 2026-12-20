@@ -11,7 +11,9 @@
  * application's runtime (`measuredApplication`), which verifies its
  * first-party releases. `killAt` is `scenarios` (once the verification has
  * written 200 change documents), `beforeCleanup` (the scenarios returned, no
- * record archived yet) or `cleanup` (after 5 archives), or `none`.
+ * record archived yet), `cleanup` (after 5 archives) or `recovery` (after 9
+ * archives of a serial cleanup, whose order a later run repeats exactly), or
+ * `none`.
  *
  * Exit code 0 means the run finished without being killed.
  */
@@ -21,6 +23,7 @@ import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   cleanupReports,
+  serialVerificationCleanup,
   verificationCleanupFault,
   type CleanupReport,
 } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
@@ -28,7 +31,8 @@ import { startRuntime } from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { measuredFixture } from './measured-entry-fixture.js';
 
-export type KillAt = 'scenarios' | 'beforeCleanup' | 'cleanup' | 'none';
+export type KillAt =
+  'scenarios' | 'beforeCleanup' | 'cleanup' | 'recovery' | 'none';
 
 /** The two-release measured (quantity-entry) application: fixture clears. */
 export function measuredApplication() {
@@ -93,16 +97,25 @@ async function main(): Promise<void> {
         ? (archived: number) => {
             if (archived === 5) die();
           }
-        : () => undefined;
+        : input.killAt === 'recovery'
+          ? (archived: number) => {
+              if (archived === 9) die();
+            }
+          : () => undefined;
   if (input.run === 'approve') {
     const opened = await openCustomizeService({
       databaseUrl: input.databaseUrl,
       tenantSlug: input.slug,
     });
     try {
-      const outcome = await verificationCleanupFault.run(fault, () =>
-        opened.service.approve(input.patchId!),
-      );
+      const approve = () =>
+        verificationCleanupFault.run(fault, () =>
+          opened.service.approve(input.patchId!),
+        );
+      const outcome =
+        input.killAt === 'recovery'
+          ? await serialVerificationCleanup.run(true, approve)
+          : await approve();
       process.stdout.write(`OUTCOME ${JSON.stringify(outcome)}\n`);
     } finally {
       await opened.close();
