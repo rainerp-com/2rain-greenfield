@@ -1,4 +1,4 @@
-// postgres-suite: postgres-140 (estimate 240 s)
+// postgres-suite: postgres-132 (estimate 240 s)
 /**
  * PUBLISH-SET-1 through the Customize service a person uses: a set with one
  * refused member records nothing and leaves the live release (and every
