@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "FROM-BLANK-JOURNEYS-1",
+  "entries": [
+    {
+      "name": "purchase-hidden-reviewer-eligibility",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "An operator step the purchase journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1 from the Customize author grant to the operator's reviewer eligibility, and by OWNER-JOURNEYS-2, which retired that eligibility, to the operator's invitation of the first owner.)",
+      "original": "        const invitation = await operatorInvitesFirstOwner(debts, () =>",
+      "replacement": "        const invitation = await operatorInvitesFirstOwner(undefined, () =>",
+      "test": {
+        "files": ["test/postgres/from-blank-purchase.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-purchase.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a purchase",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    },
+    {
+      "name": "sale-hidden-first-location",
+      "file": "test/helpers/staff-browser-fixture.ts",
+      "claim": "A fixture step the sale journey relies on cannot be hidden from its scoreboard of debts. (Re-pointed by OWNER-SEAT-1 from the cost of sales designation to the seeded first location, and by OWNER-JOURNEYS-2, which retired that location, to the operator's install of the tenant with its company.)",
+      "original": "      const app = await operatorInstallsTenantWithCompany(debts, () =>",
+      "replacement": "      const app = await operatorInstallsTenantWithCompany(undefined, () =>",
+      "test": {
+        "files": ["test/postgres/from-blank-sale.test.ts"],
+        "namePattern": "from a blank company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/from-blank-sale.test.ts",
+          "name": "from a blank company, a signed-in owner sets up and runs a sale",
+          "expected": "the journey used a different set of operator or service steps"
+        }
+      ]
+    }
+  ]
+}

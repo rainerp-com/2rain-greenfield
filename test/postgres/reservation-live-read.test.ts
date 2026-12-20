@@ -22,6 +22,7 @@
  *
  * A dispatch order is a test case only.
  */
+import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -55,6 +56,7 @@ import {
   staffStockCommands,
 } from '../helpers/staff-priced-receipt.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const ns = 'northstar.app:';
 const local = 'custom_dispatch_orders';
@@ -126,6 +128,13 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
       const grant = planGrant(f, model.permissions);
       for (const suffix of ['read', 'create', 'lines_create', 'action_open'])
         await grant(ns + 'permission.' + local + '_' + suffix);
+      // OWNER-SEAT-1: the seat holds the line read from the verified design;
+      // unseat it so the first read meets current policy's refusal.
+      await unseatOwner(
+        pool,
+        f.realm,
+        ns + 'permission.' + local + '_lines_read',
+      );
 
       // ---- what the owner enters: a stocked item, two open orders
       const item = await createMaterial(f, handle);
@@ -407,9 +416,7 @@ test('a signed-in owner reads an open demand line as the subject of a proposed r
         authored: JSON.parse(
           readFileSync('apps/web/release/app.authored.json', 'utf8'),
         ),
-        compiled: JSON.parse(
-          readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-        ),
+        compiled: readCompiledRelease('apps/web/release/app.compiled'),
         excludePermissions: [RESERVATION_READ],
       },
     },

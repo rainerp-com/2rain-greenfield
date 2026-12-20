@@ -12,6 +12,7 @@ import {
 } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
+import { hasStockCostInputs } from './line-stock.js';
 import { relationLabels } from './relation-labels.js';
 import {
   DeclareLineStockSchema,
@@ -66,6 +67,8 @@ export interface LineStockTarget {
   readonly locations: readonly (LineStockChoice & {
     readonly on: 'line' | 'header';
   })[];
+  /** INVENTORY-FOR-CUSTOM-APPS-1: withCost only when the cost reads exist. */
+  readonly costings: readonly ('quantityOnly' | 'withCost')[];
   /**
    * CUSTOM-RESERVATION-SOURCE-1: the record's moves, for "Hold stock when".
    * A move back to the start (`toStart`) cannot hold. APPROVAL-COMPOSES-1
@@ -97,6 +100,9 @@ export interface LineStockTarget {
   readonly states: readonly (LineStockChoice & {
     readonly approved: boolean;
   })[];
+  /** COST-OBJECT-SOURCES-1: the record type is a cost object, so a take
+   * with cost can record its cost of sales on the record. */
+  readonly recordsCost: boolean;
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -111,6 +117,7 @@ export const LineStockDraft = z.strictObject({
   quantity: id,
   unit: id.optional(),
   location: z.strictObject({ on: z.enum(['line', 'header']), link: id }),
+  costing: z.enum(['quantityOnly', 'withCost']).optional(),
   /** Hold stock for open lines on these listed moves; release on the others named. */
   hold: z
     .strictObject({
@@ -130,6 +137,7 @@ export const LineStockDraft = z.strictObject({
       hold: z.array(id).max(64).optional(),
     })
     .optional(),
+  costObjectLink: z.literal('record').optional(),
 });
 
 export function lineStockTargets(source: unknown): LineStockTarget[] {
@@ -258,12 +266,18 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       quantities,
       units,
       locations,
+      costings: hasStockCostInputs(source as never)
+        ? ['quantityOnly', 'withCost']
+        : ['quantityOnly'],
       moves: moves.map((m) => ({
         ...m,
         approved: gate.approval && !gate.holdMoves.includes(m.id),
       })),
       approval: gate.approval,
       states,
+      recordsCost: rows(source, 'costObjects').some(
+        (c) => c.entityId === recordType,
+      ),
     };
     // The record-level rules: apply must accept the first choice.
     const trial = lineStockMember(target, {
@@ -332,7 +346,10 @@ function lineStockMember(
         }),
       },
     }),
-    costing: 'quantityOnly',
+    costing: choice.costing ?? 'quantityOnly',
+    ...(choice.costObjectLink !== undefined && {
+      costObjectLink: choice.costObjectLink,
+    }),
   } as DeclareLineStock;
 }
 
@@ -372,6 +389,10 @@ export function draftLineStock(
   )
     throw new Error(
       `Choose where stock comes from: ${target.locations.map((l) => `${l.label} (on the ${l.on === 'line' ? 'lines' : 'record'})`).join(', ')}.`,
+    );
+  if (choice.costing !== undefined && !target.costings.includes(choice.costing))
+    throw new Error(
+      'Record cost only after stock costing is set up; choose quantity only.',
     );
   if (choice.hold !== undefined) {
     if (target.heldLines !== undefined)
@@ -431,6 +452,13 @@ export function draftLineStock(
     throw new Error(
       'Allow a hold before the approval only on moves that hold stock.',
     );
+  if (
+    choice.costObjectLink !== undefined &&
+    (!target.recordsCost || choice.costing !== 'withCost')
+  )
+    throw new Error(
+      `Record part costs on each ${target.label} only when it is a cost object and stock is taken with cost.`,
+    );
   return lineStockMember(target, choice);
 }
 
@@ -467,8 +495,12 @@ export function lineStockTakeInSentence(
 }
 
 /** The sentence the form shows for a target. */
-export function lineStockSentence(target: LineStockTarget): string {
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.`;
+export function lineStockSentence(
+  target: LineStockTarget,
+  costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
+  recordsCost = false,
+): string {
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
 }
 
 /**

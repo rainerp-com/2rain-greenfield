@@ -1,0 +1,7 @@
+{
+  "packet": "INVENTORY-FOR-CUSTOM-APPS-1",
+  "rationale": {
+    "unobserved": "INVENTORY-FOR-CUSTOM-APPS-1 adds an optional price basis to a quantity entry (quantityEntries[].price: the price per entered unit and the cost per stock unit the server writes from it). No first-party sample declares one; Customize adds it only when an owner turns on entered units with a unit cost on a receipt (packages/customization/src/apply/entered-units.ts). test/unit/entered-units.test.ts places it through Customize, compiles it, pins its rung and converts the entered price; test/postgres/entered-units-receipt.test.ts receives stock priced per entered unit on a tenant-built receipt. Decided at batch-243 integration: the lane carried no decision file."
+  },
+  "obligationKinds": ["authoredLanguage:$.quantityEntries[].price.$presence"]
+}

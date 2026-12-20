@@ -1,4 +1,5 @@
 import type { CustomizationPatchKind } from './patch.js';
+import { CHANGE_KINDS, upgradeKindNames } from './change-kinds/index.js';
 
 /** Admission changes independently of the parser. Each entry has a replay fixture. */
 export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
@@ -16,11 +17,8 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addAddressField',
   'addMapPlacement',
   'addMapViewRevision',
-  'addBoardViewRevision',
-  'addCalendarViewRevision',
-  'addCalendarResourceRowsRevision',
-  'addTimelineViewRevision',
-  'declareBookingSet',
+  // CHANGE-KIND-SCAFFOLD-1: every descriptor kind replay admits.
+  ...upgradeKindNames(CHANGE_KINDS),
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
@@ -66,7 +64,9 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
+  'saveLogicBlock',
   'changeSet',
 ] satisfies CustomizationPatchKind[]);
 

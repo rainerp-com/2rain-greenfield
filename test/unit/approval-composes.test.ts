@@ -11,10 +11,10 @@
  * A repair order and a customer return are test cases only (rule 17).
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   lineStockSubmission,
   lineStockTakeInChoices,
@@ -89,9 +89,7 @@ const takeOf = (a: Authored, local = 'repair_order_lines_stock_draft_take') =>
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const compiled = (chain: readonly unknown[]) => {
   const result = compileCustomizationCandidate({

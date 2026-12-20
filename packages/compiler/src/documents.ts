@@ -1,5 +1,6 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import { customerDecisionBookingRefusal } from '../../canonical-model/src/cancel-effects.js';
 import {
   DOCUMENTS_PAYLOAD_VERSION,
   documentAttachOperation,
@@ -116,6 +117,12 @@ export function compileDocuments(
         link.purpose.declineOperationId,
       ]);
       if (refusal) return { subjectId: link.definitionId, message: refusal };
+      // CANCEL-EFFECTS-1 (ruling 4): its own clause, beside the edge rule.
+      const booked = customerDecisionBookingRefusal(definition, link.entityId, [
+        link.purpose.approveOperationId,
+        link.purpose.declineOperationId,
+      ]);
+      if (booked) return { subjectId: link.definitionId, message: booked };
     }
     linkIds.add(link.definitionId);
   }

@@ -1,3 +1,4 @@
+import { collectTargets, type CollectTarget } from './collect-draft.js';
 import {
   bookingStatesTargets,
   type BookingStatesTarget,
@@ -6,15 +7,10 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
-import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
-import {
-  resourceRowsTargets,
-  type ResourceRowsTarget,
-} from './resource-rows-revision.js';
-import {
-  timelineViewTargets,
-  type TimelineViewTarget,
-} from './timeline-view-revision.js';
+import type { BookingSetTarget } from './booking-set.js';
+import type { ResourceRowsTarget } from './resource-rows-revision.js';
+import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
   timeEntriesChange,
@@ -50,6 +46,7 @@ import {
   type BookingSlotTasksTarget,
 } from './booking-slot-tasks-draft.js';
 import type { CustomizationPatch } from './patch.js';
+import { relationLabels } from './relation-labels.js';
 import {
   customerUploadTargets,
   type CustomerLinkTarget,
@@ -57,7 +54,12 @@ import {
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
-import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  postingCostObjectLinks,
+  creditInvoiceLinks,
+  postingRoles,
+  targetPostingShape,
+} from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -96,8 +98,8 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
-import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
-import { boardTargets, type BoardTarget } from './board-revision.js';
+import type { CalendarTarget } from './calendar-revision.js';
+import type { BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
@@ -119,6 +121,7 @@ import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-valid
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
+  linkableBuiltInHeader,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -178,6 +181,8 @@ export interface CustomizationTargets {
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** RATED-SOURCES-1: invoice types a collect button can be put on. */
+  readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -210,6 +215,17 @@ export interface CustomizationTargets {
    * (DraftingOptions.supplierReadable); never taken from the caller.
    */
   readonly supplierSettlements?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
+  /**
+   * BANK-RECONCILIATION-1: customer invoice record types the signed-in author
+   * may link a customer receipt to, recomputed by the drafter from the live
+   * definition and the trusted caller's readable list
+   * (DraftingOptions.receiptReadable); never taken from the caller. A
+   * receipt waits in undeposited funds until a bank deposit takes it.
+   */
+  readonly customerReceipts?: readonly {
     readonly target: string;
     readonly label: string;
   }[];
@@ -260,6 +276,12 @@ export interface CustomizationTargets {
     label: string;
     lined: boolean;
     roleIds: readonly string[];
+    /** JOB-PROFITABILITY-2: line links to a cost-object record type. */
+    costObjectLinks?: readonly { relationId: string; label: string }[];
+    /** DEFERRED-REVENUE-1: a lined invoice may recognize lines over time. */
+    recognizable?: true;
+    /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
+    creditLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
@@ -297,6 +319,15 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+  }[];
+  /**
+   * BUILTIN-LINKS-1: built-in company documents an optional link to a record
+   * type the owner built may be added to (`linkableBuiltInHeader`, the rule
+   * apply enforces). The screen form and the AI drafter both read this list.
+   */
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -906,9 +937,100 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this
+          // record links to (a reference link), read by a stored formula.
+          const linkLabel = relationLabels(definition);
+          const linkFields = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.sourceEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.ownership !== 'reference' ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active'
+              )
+                return [];
+              const linkedId = (relation.targetEntity as Json | undefined)
+                ?.targetId;
+              const link = linkLabel(String(relation.relationId));
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== linkedId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal') ||
+                  computedTotals.has(String(field.fieldId))
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type && type.currency === null
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        link,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
+          // UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records each
+          // collection of this record holds (a line table, or the records
+          // linking to it), totalled inside a formula.
+          const collections = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.targetEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active' ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return [];
+              const sourceId = String(
+                (relation.sourceEntity as Json | undefined)?.targetId,
+              );
+              if (sourceId === entityId) return [];
+              const collection = entityLabel.get(sourceId) ?? sourceId;
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== sourceId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal')
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        collection,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
           return fields.length
             ? [
                 {
+                  ...(collections.length ? { collections } : {}),
                   entityId,
                   label,
                   operationIds,
@@ -916,6 +1038,7 @@ export function customizationTargets(definition: {
                   ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(headerFields.length ? { headerFields } : {}),
+                  ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
               ]
@@ -1203,6 +1326,15 @@ export function customizationTargets(definition: {
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const builtInLinkSources = definition.entities
+    .filter((entity) =>
+      linkableBuiltInHeader(definition, String(entity.entityId)),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -1310,6 +1442,24 @@ export function customizationTargets(definition: {
         label: entityLabel.get(item.entityId) ?? item.entityId,
         lined: shape.lineEntityId !== null,
         roleIds: postingRoles(shape),
+        ...(() => {
+          const links = postingCostObjectLinks(
+            definition as Parameters<typeof postingCostObjectLinks>[0],
+            shape.lineEntityId,
+          ).map((l) => ({
+            relationId: l.relationId,
+            label: entityLabel.get(l.targetEntityId) ?? l.targetEntityId,
+          }));
+          return links.length ? { costObjectLinks: links } : {};
+        })(),
+        ...(shape.direction === 'receivable' &&
+        shape.side === 'debit' &&
+        shape.lineEntityId !== null
+          ? { recognizable: true as const }
+          : {}),
+        ...(creditInvoiceLinks(definition, item.entityId).length
+          ? { creditLinks: creditInvoiceLinks(definition, item.entityId) }
+          : {}),
       },
     ];
   });
@@ -1380,16 +1530,10 @@ export function customizationTargets(definition: {
     popupActions: definition.surfaces.flatMap((s) =>
       popupOptions(definition, s),
     ),
-    boards: boardTargets(definition),
-    calendars: calendarTargets(definition),
-    resourceRows: resourceRowsTargets(
-      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
-    ),
-    timelines: timelineViewTargets(
-      definition as unknown as Parameters<typeof timelineViewTargets>[0],
-    ),
-    bookingSets: bookingSetTargets(
-      definition as unknown as Parameters<typeof bookingSetTargets>[0],
+    // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
+    ...changeKindTargets(
+      CHANGE_KINDS,
+      definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
@@ -1401,6 +1545,7 @@ export function customizationTargets(definition: {
     choiceFields,
     forms,
     linkTargets,
+    ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),
@@ -1553,6 +1698,7 @@ function formOffers(definition: unknown): {
   lineStock?: readonly LineStockTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
 } {
@@ -1591,6 +1737,7 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const collect = safe('collect', () => collectTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -1603,6 +1750,7 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

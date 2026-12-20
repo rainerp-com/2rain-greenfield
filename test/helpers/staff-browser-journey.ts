@@ -402,9 +402,29 @@ async function journey() {
               `SELECT platform.${change}($1,$2,$3,$4,gen_random_uuid())`,
               [r.tenantId, member, enabled, owner],
             );
+          // OWNER-SEAT-1: the install step licenses the owner as a release
+          // approver, which would cover the member's licence; withdraw it for
+          // this sub-case so the member holds something the owner lacks, and
+          // restore it after (batch 245).
+          const ownerLicensed =
+            change === 'set_release_approver_eligibility' &&
+            (
+              await pool.query<{ eligible: boolean }>(
+                `SELECT eligible FROM platform.release_approver_eligibility_events
+                  WHERE tenant_id=$1 AND principal_id=$2 ORDER BY policy_version DESC LIMIT 1`,
+                [r.tenantId, owner],
+              )
+            ).rows[0]?.eligible === true;
+          const setOwner = (enabled: boolean) =>
+            pool.query(
+              `SELECT platform.${change}($1,$2,$3,$4,gen_random_uuid())`,
+              [r.tenantId, owner, enabled, owner],
+            );
+          if (ownerLicensed) await setOwner(false);
           await setMember(true);
           await refuseRecovery('recovery must cover ' + change);
           await setMember(false);
+          if (ownerLicensed) await setOwner(true);
         }
         const memberVerifier = await startBrowserLogin(r, ca);
         const memberLogin = await sign(memberCredential, {

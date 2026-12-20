@@ -2,6 +2,7 @@ import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // ACCOUNTING-1 slices 1a-i and 1a-ii. Structural pins on every ledger
 // migration, found by name so the merge-time renumbering never strands them.
@@ -127,9 +128,7 @@ test('accounting dates come only from the company business-day resolver', () => 
 
 function releasedArtifacts() {
   type Artifact = { domainTag: string; canonicalBytesBase64: string };
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as {
+  const release = readCompiledRelease('apps/web/release/app.compiled') as {
     application?: { artifacts: Artifact[] };
     applications?: { artifacts: Artifact[] }[];
   };
@@ -288,9 +287,11 @@ test('the released company get offers both company-scoped journal inquiries on t
         q.readModel?.binding ===
         'northstar.ledger:read_model.journal_inquiry_v1',
     );
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 4);
   assert.deepEqual(reports.map((q: { queryId: string }) => q.queryId).sort(), [
+    'northstar.app:query.bookkeeping_balance_sheet',
     'northstar.app:query.bookkeeping_gl_detail',
+    'northstar.app:query.bookkeeping_income_statement',
     'northstar.app:query.bookkeeping_trial_balance',
   ]);
   for (const q of reports) {

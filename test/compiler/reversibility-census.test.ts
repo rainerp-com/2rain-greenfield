@@ -29,6 +29,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { PASSIVE_RELEASE_MEMBERS } from '../../packages/compiler/src/reversibility.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const NS = 'northstar.app';
 
@@ -71,7 +72,12 @@ test('every first-party operation carries a declaration, and the canonical reade
   // retired purchase-approval entities and their operations leave the census.
   // CLOSE-1 (TRAIN-8): Books close and reopen, two capability operations,
   // join as none/outward (a capability declares nothing yet).
-  assert.equal(declaration.operations.length, 176);
+  // INTERCOMPANY-2: Set intercompany accounts, Post and Reverse intercompany
+  // step, three capability operations, join as none/outward the same way.
+  // Batch 245: STOCK-ACCOUNT-SETUP-1's stock setup, DEFERRED-REVENUE-1's
+  // recognition run and reverse and BANK-RECONCILIATION-1's eight bank steps,
+  // eleven capability operations, join as none/outward the same way.
+  assert.equal(declaration.operations.length, 190);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -88,7 +94,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 37,
     'exact/record': 69,
     'none/internal': 3,
-    'none/outward': 33,
+    'none/outward': 47,
     'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.
@@ -229,9 +235,9 @@ test('profile v4 is v3 plus the stored search key and nothing else', () => {
       projections: { familyId: string; artifactRoot: string }[];
     };
   };
-  const file = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications: Application[] };
+  const file = readCompiledRelease('apps/web/release/app.compiled') as {
+    applications: Application[];
+  };
   const head = file.applications.at(-1)!;
   assert.equal(
     head.releaseManifest.compilerSemanticProfileVersion,
@@ -278,9 +284,9 @@ test('the adopted v4 head carries the declaration at floor 5; the v2 entries bef
       projections: { familyId: string; requiredRuntimeCapability: unknown }[];
     };
   };
-  const file = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications: Application[] };
+  const file = readCompiledRelease('apps/web/release/app.compiled') as {
+    applications: Application[];
+  };
   const entries = file.applications;
   assert.ok(entries.length > 1);
   for (const entry of entries)
@@ -429,7 +435,8 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // G15 consumes 17 formerly record-only fields and the order date that fixes
   // line prices. X26 adds the draft supplier total. BOM-6a adds the item's
   // lead time and preferred supplier. REVERSE-1 adds the Books journal reverse-on date.
-  assert.equal(total, 221);
+  // CUSTOM-RESERVATION-SOURCE-1 adds the reservation's held-for record and line.
+  assert.equal(total, 223);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

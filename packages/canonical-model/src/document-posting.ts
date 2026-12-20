@@ -370,6 +370,23 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('costObject');
     }
+    // COST-OBJECT-SOURCES-1: a valued issue names its own record link (the
+    // costObject role, already a company-owned stored reference) as the
+    // cost-of-sales line's record. Only a moving-average issue has a cost
+    // to record, and only a declared cost-object type may be named.
+    if ('costObjectLink' in b && b.costObjectLink !== undefined) {
+      const link = pkg.relations.find((r) => r.relationId === b.costObjectLink);
+      if (
+        b.costing !== 'movingAverage' ||
+        b.roles.costObject !== b.costObjectLink ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        !pkg.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        )
+      )
+        return refuse('costObjectLink');
+    }
     // ME-3a: one to four kinds, strictly sorted, each a declared kind (the
     // cost object keeps X21's company-owned rule), each a stored to-one link
     // from the header or the line. The schema caps a release at four kinds.
@@ -466,7 +483,9 @@ export function documentPostingDeclarationProblem(
               d.entityId === owner &&
               d.fieldId === field.fieldId,
           )) ||
-        (role.required && field.presence !== 'required') ||
+        (role.required &&
+          field.presence !== 'required' &&
+          !convertedOutput(pkg, key, lineEntityId, field.fieldId)) ||
         boundSources.has(field.fieldId) ||
         field.fieldId === b.state.field
       )
@@ -589,4 +608,50 @@ export function documentPostingCatalogTerms(
 
 export function hasDocumentPosting(value: unknown): boolean {
   return documentPostingCatalogTerms(value).length > 0;
+}
+
+/**
+ * COST-OBJECT-SOURCES-1: a valued stock issue whose cost-of-sales line stores
+ * its record. A runtime below this rung would post the issue's cost without
+ * the record, so a release declaring one is refused below it.
+ */
+export const STOCK_COST_OBJECT_OPERATION_READER = 138;
+
+/** True when any stock issue names its record as the cost line's record. */
+export function declaresStockCostObject(value: unknown): boolean {
+  return documentPostingCatalogTerms(value).some(
+    ([, block]) => record(block) && block.costObjectLink !== undefined,
+  );
+}
+
+/**
+ * INVENTORY-FOR-CUSTOM-APPS-1: a measured line's stock unit and cost per
+ * stock unit are optional fields only the conversion writes, beside a
+ * required stock quantity; the quantity entry admits the binding itself,
+ * and the stock read refuses a line whose figure is still empty.
+ * This relaxation is safe only because `invalidQuantityEntry` refuses any
+ * posting that names a measured line's group unless `stockConsumer` holds
+ * (quantity-entry.ts): change the two together.
+ */
+function convertedOutput(
+  pkg: unknown,
+  role: string,
+  lineEntityId: string,
+  fieldId: string,
+): boolean {
+  const entries = (
+    pkg as {
+      quantityEntries?: readonly {
+        entityId: string;
+        baseCodeId: string;
+        price?: { fieldId: string };
+      }[];
+    }
+  ).quantityEntries;
+  return (entries ?? []).some(
+    (e) =>
+      e.entityId === lineEntityId &&
+      ((role === 'unit' && e.baseCodeId === fieldId) ||
+        (role === 'unitCost' && e.price?.fieldId === fieldId)),
+  );
 }

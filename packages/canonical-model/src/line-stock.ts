@@ -31,13 +31,13 @@ export const LINE_STOCK_LIMIT_OPERATION_READER = 120;
  * CUSTOM-RESERVATION-SOURCE-1: a runtime below this rung would ignore the
  * binding's `hold` and never hold, release or relieve stock for the record.
  */
-export const LINE_STOCK_HOLD_OPERATION_READER = 129;
+export const LINE_STOCK_HOLD_OPERATION_READER = 136;
 /**
  * APPROVAL-COMPOSES-1: a runtime below this rung would ignore the binding's
  * `takeIn` and prepare a slip in any state, or let the record leave the
  * take states while a slip waits.
  */
-export const LINE_STOCK_TAKE_IN_OPERATION_READER = 130;
+export const LINE_STOCK_TAKE_IN_OPERATION_READER = 137;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;

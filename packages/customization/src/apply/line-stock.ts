@@ -40,6 +40,7 @@ import {
   recordComposition,
   statePrecondition,
 } from './editor.js';
+import { declareEnteredUnits } from './entered-units.js';
 import { declareLifecycle } from './lifecycle.js';
 import { addLineTable } from './line-table.js';
 import { addLink } from './link.js';
@@ -101,6 +102,8 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     'Taking stock on a move or per line is coming soon; choose a button for now.',
   costReads:
     'Include the stock cost records in this release before choosing moving average cost.',
+  costObjectLink: (record: string) =>
+    `To record part costs on each ${record}, take stock with cost and mark ${record} as a cost object first.`,
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
@@ -248,6 +251,14 @@ export function declareLineStock(
     return invalid(LINE_STOCK_SENTENCES.movesLater);
   if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
     return invalid(LINE_STOCK_SENTENCES.costReads);
+  if (
+    patch.costObjectLink !== undefined &&
+    (patch.costing !== 'withCost' ||
+      !((authored.costObjects ?? []) as Json[]).some(
+        (c) => c.entityId === patch.recordType,
+      ))
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
   // ---- L8: one block per line table
   if (
     previous.some(
@@ -404,6 +415,22 @@ export function declareLineStock(
     return refusal('CUSTOMIZE_DUPLICATE_LABEL', `${collision} already exists.`);
 
   const work = structuredClone(authored);
+  // INVENTORY-FOR-CUSTOM-APPS-1: a line entered in any unit stores the stock
+  // quantity in the item's own base unit, which is all a slip copies.
+  if (patch.enteredUnits) {
+    if (patch.unit === undefined)
+      return invalid(
+        'Choose an optional unit field on these lines for the stock unit the conversion writes.',
+      );
+    const entered = declareEnteredUnits(
+      work,
+      namespace,
+      lineEntityId,
+      { item: patch.item, quantity: patch.quantity, unit: patch.unit },
+      patch.enteredUnits,
+    );
+    if (entered) return entered;
+  }
   const outcome = mint(work, patch, ids, {
     lineEntityId,
     noun,
@@ -873,6 +900,7 @@ function mint(
         options: {},
         effect: 'issue',
         costing,
+        ...(patch.costObjectLink ? { costObjectLink: slipHost } : {}),
       },
     ),
     engineOperation(

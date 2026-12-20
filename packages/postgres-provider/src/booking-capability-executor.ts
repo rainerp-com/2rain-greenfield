@@ -9,6 +9,12 @@ import {
 } from '../../canonical-model/src/billing.js';
 import { SERVICE_USE_PROTOCOL } from '../../canonical-model/src/service-evidence.js';
 import {
+  BOOKING_OWNER_CANCELLED,
+  cancelledOnlyStates,
+  compiledStateField,
+} from '../../canonical-model/src/cancel-effects.js';
+import { BOOKING_LIMITED_COMMANDS } from '../../canonical-model/src/booking.js';
+import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -354,6 +360,74 @@ async function refuseSecondPossession(
   }
 }
 
+/**
+ * CANCEL-EFFECTS-1 review fix (ruling 6). A record in a state that only
+ * cancelling moves reach (every active generic move into it is marked
+ * `cancels`) belongs to a cancelled record: no role is held, confirmed or
+ * moved on it, whether or not the role has a state limit, so a cancelled
+ * record is never booked again behind the writer's refusal. The page
+ * withholds those Tasks there (surface-composition.ts firstStepGuardHolds);
+ * every booking door (Task, workflow, assistant, API, kit and set members)
+ * reaches booking_apply through this executor, so the refusal lives here.
+ * The owner's state is one trusted read (`booking_owner_state`, migration
+ * 0203). Race: the command carries the owner revision the person saw, and
+ * booking_apply refuses it as stale if the record moved after this read.
+ * Cancel, hand-over and return are never refused here.
+ */
+async function refuseCancelledOwner(
+  service: PostgresCapabilityOperationExecutorContext,
+  request: Execution,
+) {
+  const booking = request.definition.booking;
+  const input = request.input;
+  if (
+    !booking ||
+    !object(input) ||
+    typeof input.recordId !== 'string' ||
+    !BOOKING_LIMITED_COMMANDS.includes(booking.operation)
+  )
+    return;
+  const catalog = request.view.projections.operation.payload;
+  const owners = [{ entity: booking.ownerEntity, recordId: input.recordId }];
+  if (object(input.arguments) && Array.isArray(input.arguments.members)) {
+    const operations = parsePinnedOperationCatalog(catalog);
+    for (const m of input.arguments.members) {
+      if (!object(m)) continue;
+      const member = operations.find((o) => o.operationId === m.operationId);
+      if (member && 'booking' in member && member.booking)
+        owners.push({
+          entity: member.booking.ownerEntity,
+          recordId:
+            typeof m.recordId === 'string' ? m.recordId : input.recordId,
+        });
+    }
+  }
+  for (const owner of owners) {
+    const field = compiledStateField(catalog, owner.entity);
+    if (!field) continue;
+    const only = cancelledOnlyStates(catalog, owner.entity, field);
+    if (!only.size) continue;
+    const state = await withTrustedRequestRead(
+      service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ state: string | null }>(
+            'SELECT north_star_internal.booking_owner_state($1,$2,$3,$4) AS state',
+            [
+              request.view.release.releaseId,
+              owner.entity,
+              owner.recordId,
+              field,
+            ],
+          )
+        ).rows[0]?.state ?? null,
+    );
+    if (state !== null && only.has(state))
+      return refused(BOOKING_OWNER_CANCELLED);
+  }
+}
+
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -467,6 +541,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     // Before any approval is attested, so a refusal spends no grant.
     await refuseHandedOverStart(this.service, request, command);
     await refuseSecondPossession(this.service, request);
+    await refuseCancelledOwner(this.service, request);
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (

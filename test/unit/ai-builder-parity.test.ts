@@ -24,7 +24,7 @@
  * Closing a gap is one line: change its status to `measured` with a fixture.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { patchFromForm } from '../../apps/web/src/customize-screen.js';
@@ -67,6 +67,15 @@ import {
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
+import { billableTypes } from '../helpers/billable-fixture.js';
+import {
+  RATED,
+  ratedFormulas,
+  ratedLinkedTypes,
+  ratedSources,
+  ratedTypes,
+} from '../helpers/rated-fixture.js';
+import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
 type Pair = { builder: unknown; ai: unknown };
@@ -88,6 +97,7 @@ const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
+const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
 const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
 const bytes = (value: unknown) => JSON.stringify(value);
 
@@ -116,6 +126,7 @@ const SCREEN_SPLITS: Readonly<
   declareDocumentGeneration: {
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
+    collect: 'submission.collectInvoice',
   },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
@@ -608,6 +619,9 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
+  // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
+  'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimelineViewRevision': {
     kind: 'addTimelineViewRevision',
     status: { via: 'draftTimelineViewFromInput' },
@@ -672,6 +686,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       ),
     })),
   },
+  // RESOURCE-ALLOCATION-1 (review fix): the screen's resource-plan form drafts
+  // through draftResourcePlanChange, which builds on draftResourceBlock, the
+  // function the drafter calls; the plan bytes are compared in
+  // test/unit/resource-allocation.test.ts, not here (batch 245).
+  'screen declareResourceBlock': {
+    kind: 'declareResourceBlock',
+    status: {
+      unmeasured:
+        'the screen wraps draftResourceBlock in draftResourcePlanChange; the drafter calls draftResourceBlock directly',
+    },
+  },
   'screen declareDocumentGeneration · create': {
     kind: 'declareDocumentGeneration',
     status: measured(async () => {
@@ -711,6 +736,41 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
           kind: 'declareDocumentGeneration',
           label: 'Bill lines',
           billMapping: key,
+        }),
+      };
+    }),
+  },
+  // RATED-SOURCES-1: the collect form and the drafter's collect choice.
+  'screen declareDocumentGeneration · collect': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const targets = targetsOf(
+        appliedOver(
+          appBase,
+          ...billableTypes(),
+          ratedTypes(),
+          ratedLinkedTypes(),
+          ratedFormulas(),
+        ),
+      );
+      const collect = {
+        invoice: RATED.invoice,
+        period: {
+          from: RATED.field('invoice_period_from'),
+          to: RATED.field('invoice_period_to'),
+        },
+        sources: ratedSources(),
+      };
+      return {
+        builder: draftCollect(
+          targets.collect ?? [],
+          'Collect billable',
+          collect,
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Collect billable',
+          collect,
         }),
       };
     }),
@@ -786,6 +846,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen saveListView': { kind: 'saveListView', status: { member: true } },
+  // SANDBOXED-LOGIC-1: the calculation form and the drafter both emit the
+  // `saveLogicBlock` member itself (its bytes: test/unit/logic-block.test.ts).
+  'screen saveLogicBlock': {
+    kind: 'saveLogicBlock',
+    status: { member: true },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -882,7 +948,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
  * so the matrix has no builder variation for them.
  */
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
-  'declareResourceBlock',
   'declareResourceEligibility',
   'declareBookingClass',
   'declareBookableResource',
@@ -898,6 +963,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareBookingSet',
   'declareOpenItemCarryIn',
   'saveWorkflow',
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
+  // outside the enumerated builder option sets (batch 245).
+  'saveStaffRole',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
@@ -946,8 +1014,21 @@ test('the six drafter exceptions are frozen, and the matrix exceptions are among
 });
 
 test('a "via" row: the drafter path calls the builder\'s own function', () => {
+  // CHANGE-KIND-SCAFFOLD-1: the drafter converts a descriptor kind (board,
+  // calendar, resource rows, timeline, booking set) through that kind's own
+  // descriptor, so the descriptors are part of the drafter path.
+  assert.match(
+    DRAFTER,
+    /\bchangeKindDescriptor\(kindOf\(input\)\)\?\.drafter\.toMembers\b/u,
+  );
+  const descriptors = readdirSync(CHANGE_KINDS_DIR)
+    .filter((name) => name.endsWith('.ts'))
+    .sort()
+    .map((name) => read(`${CHANGE_KINDS_DIR}/${name}`))
+    .join('\n');
   const sources =
     DRAFTER +
+    descriptors +
     read('packages/customization/src/customer-link.ts') +
     read('packages/customization/src/timeline-view-revision.ts');
   for (const [key, v] of named('via')) {
@@ -1017,5 +1098,6 @@ test('the counted gaps and unmeasured rows (closing one is a one-line status cha
     'staff receipt',
   ]);
   assert.equal(gaps.length, 16);
-  assert.equal(unmeasured.length, 9);
+  // Batch 245: + 'screen declareResourceBlock' (RESOURCE-ALLOCATION-1).
+  assert.equal(unmeasured.length, 10);
 });

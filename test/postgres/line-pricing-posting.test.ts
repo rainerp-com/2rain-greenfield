@@ -1,4 +1,4 @@
-// postgres-suite: postgres-102 (estimate 160 s)
+// postgres-suite: postgres-151 (estimate 400 s)
 /**
  * BILLING-RULES-REDO-1: pricing rules (no charge, percent off, amount off)
  * on owner-built documents with priced lines, one purchase (a payable bill)
@@ -47,11 +47,15 @@ import {
   ns,
   pricedApplication,
   pricedChanges,
+  PRICED_KINDS,
   pricingChange,
   unpricedApplication,
   type PricedKind,
 } from '../helpers/line-pricing-fixture.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 
 const table = (type: string) =>
@@ -113,13 +117,14 @@ const LINES = [
   { item: 'F', quantity: '0.5', unit_price: '0.25', amount: '0.12' },
 ] as const;
 const TOTAL = '140.96';
+const ALL: readonly PricedKind[] = [...PRICED_KINDS, 'priced_order'];
 const CENTS = '14096';
 
 test(
   'priced lines post their discounted, half-even amounts on a purchase and a sale, and an issued document never changes',
   { timeout: 900_000 },
   async () => {
-    const compiledApplication = pricedApplication();
+    const compiledApplication = pricedApplication(ALL);
     await withEphemeralPostgres(
       'line-pricing-posting',
       async ({ pool, connection }) => {
@@ -239,56 +244,61 @@ test(
               LINES.map(({ item, amount }) => ({ item, amount })),
               `${kind}: stored line amounts`,
             );
-            // A percent over 100 leaves the amount blank (never clamped),
-            // and the issue refuses that line by name; fixing it re-prices.
-            const bad = await world.create(
+            // Fix lane: a percent over 100 is refused when the line is saved,
+            // with a plain reason (never stored blank, never clamped), and
+            // nothing is stored or posted; a valid percent prices the line.
+            const unposted = await ledger();
+            const before9 = await storedLines(kind, document.recordId);
+            await assert.rejects(
+              () =>
+                world.invoke(`custom_${kind}_lines_create`, {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [field(`${kind}_lines_line_number`)]: '9',
+                    [field(`${kind}_lines_item`)]: 'G',
+                    [field(`${kind}_lines_quantity`)]: '1',
+                    [field(`${kind}_lines_unit_price`)]: '9.99',
+                    [field(`${kind}_lines_percent_off`)]: '150',
+                  },
+                  relations: {
+                    [`${ns}relation.custom_${kind}_lines_parent`]:
+                      document.recordId,
+                  },
+                }),
+              /The line cannot be priced: Percent off is a number from 0 to 100\./u,
+            );
+            assert.deepEqual(
+              await storedLines(kind, document.recordId),
+              before9,
+            );
+            assert.deepEqual(await ledger(), unposted);
+            const fixed = await world.create(
               `custom_${kind}_lines`,
               {
                 line_number: '9',
                 item: 'G',
                 quantity: '1',
                 unit_price: '9.99',
-                percent_off: '150',
+                percent_off: '100',
               },
               { parent: document.recordId },
             );
             assert.deepEqual(
               (await storedLines(kind, document.recordId)).at(-1),
-              { item: 'G', amount: null },
-            );
-            const op = `custom_${kind}_action_issue`;
-            const unposted = await ledger();
-            await assert.rejects(
-              () =>
-                world.invoke(op, {
-                  recordId: document.recordId,
-                  expectedRevision: document.revision,
-                  arguments: {
-                    total: TOTAL,
-                    lineSetDigest: openItemLineSetDigest(
-                      [...lines, bad].map((line) => ({
-                        recordId: line.recordId,
-                        revision: line.revision,
-                      })),
-                    ),
-                  },
-                }),
-              /openItem\.lineAmountMissing/u,
-            );
-            assert.deepEqual(await ledger(), unposted);
-            await invoke(`custom_${kind}_lines_update`, {
-              recordId: bad.recordId,
-              expectedRevision: bad.revision,
-              patch: { [field(`${kind}_lines_percent_off`)]: '100' },
-            });
-            assert.deepEqual(
-              (await storedLines(kind, document.recordId)).at(-1),
               { item: 'G', amount: '0' },
             );
-            const fixed = await world.read(
-              `custom_${kind}_lines`,
-              bad.recordId,
+            // An update to an invalid input is refused the same way.
+            await assert.rejects(
+              () =>
+                world.invoke(`custom_${kind}_lines_update`, {
+                  recordId: fixed.recordId,
+                  expectedRevision: fixed.revision,
+                  patch: { [field(`${kind}_lines_amount_off`)]: '-1' },
+                }),
+              /The line cannot be priced: Amount off cannot be negative\./u,
             );
+            const op = `custom_${kind}_action_issue`;
             const all = [...lines, fixed];
             // The posting review shows the discounted total, not the gross.
             const preview = await previewPosting(
@@ -346,14 +356,22 @@ test(
             assert.deepEqual(await ledger(), posted, `${kind}: retry`);
 
             // An issued document's lines refuse every edit, so no rule
-            // input (or rule) can re-price them.
+            // input (or rule) can re-price them. An edit that would change
+            // an amount is refused first by the platform's posted rule, by
+            // name (UNIVERSAL-CALCULATIONS-2 S4, CALCULATIONS-JOINT-1); one
+            // that changes no amount is refused by the line's own guard.
+            const editLine = (name: string, value: string) =>
+              world.invoke(`custom_${kind}_lines_update`, {
+                recordId: lines[0]!.recordId,
+                expectedRevision: lines[0]!.revision,
+                patch: { [field(`${kind}_lines_${name}`)]: value },
+              });
+            await assert.rejects(() => editLine('percent_off', '50'), {
+              code: 'MODULE_POSTED_AMOUNT_FROZEN',
+              subjectId: field(`${kind}_lines_amount`),
+            });
             await assert.rejects(
-              () =>
-                world.invoke(`custom_${kind}_lines_update`, {
-                  recordId: lines[0]!.recordId,
-                  expectedRevision: lines[0]!.revision,
-                  patch: { [field(`${kind}_lines_percent_off`)]: '50' },
-                }),
+              () => editLine('item', 'renamed'),
               /precondition does not hold on the parent image/u,
             );
             assert.deepEqual(
@@ -366,6 +384,100 @@ test(
             });
             assert.deepEqual(await ledger(), posted);
           }
+
+          // Fix lane: a document that is never issued or posted (an order)
+          // prices the same way: credit lines keep their sign (rounded
+          // symmetrically, half to even), and an invalid input is refused
+          // by name when the line is saved, never stored blank.
+          const order = await world.create(
+            'custom_priced_order',
+            { name: 'order-1', currency: 'CAD' },
+            { account: party },
+          );
+          const ORDER = [
+            // -2 x 10.25 = -20.50, 50% off -> -10.25
+            {
+              item: 'A',
+              quantity: '-2',
+              unit_price: '10.25',
+              percent_off: '50',
+              amount: '-10.25',
+            },
+            // -1 x 10.35, 50% off = -5.175 -> -5.18 (half to even)
+            {
+              item: 'B',
+              quantity: '-1',
+              unit_price: '10.35',
+              percent_off: '50',
+              amount: '-5.18',
+            },
+            // -4 x 2.50 = -10.00, 10% off = -9.00, less 0.25 -> -8.75
+            {
+              item: 'C',
+              quantity: '-4',
+              unit_price: '2.5',
+              percent_off: '10',
+              amount_off: '0.25',
+              amount: '-8.75',
+            },
+            // 0.5 x 10.25 = 5.125 -> 5.12
+            { item: 'D', quantity: '0.5', unit_price: '10.25', amount: '5.12' },
+          ] as const;
+          for (const [index, entry] of ORDER.entries())
+            await world.create(
+              'custom_priced_order_lines',
+              {
+                line_number: String(index + 1),
+                ...Object.fromEntries(
+                  Object.entries(entry).filter(([name]) => name !== 'amount'),
+                ),
+              },
+              { parent: order.recordId },
+            );
+          const orderLines = () =>
+            storedLines('priced_order' as PricedKind, order.recordId);
+          assert.deepEqual(
+            await orderLines(),
+            ORDER.map(({ item, amount }) => ({ item, amount })),
+            'priced_order: stored line amounts',
+          );
+          for (const [values, reason] of [
+            [
+              { quantity: '1', unit_price: '5', percent_off: '150' },
+              /The line cannot be priced: Percent off is a number from 0 to 100\./u,
+            ],
+            [
+              { quantity: '-1', unit_price: '5', amount_off: '6' },
+              /The line cannot be priced: The discount is larger than the line amount\./u,
+            ],
+          ] as const)
+            await assert.rejects(
+              () =>
+                world.invoke('custom_priced_order_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [field('priced_order_lines_line_number')]: '9',
+                    [field('priced_order_lines_item')]: 'G',
+                    ...Object.fromEntries(
+                      Object.entries(values).map(([name, value]) => [
+                        field(`priced_order_lines_${name}`),
+                        value,
+                      ]),
+                    ),
+                  },
+                  relations: {
+                    [`${ns}relation.custom_priced_order_lines_parent`]:
+                      order.recordId,
+                  },
+                }),
+              reason,
+            );
+          assert.deepEqual(
+            await orderLines(),
+            ORDER.map(({ item, amount }) => ({ item, amount })),
+            'priced_order: a refused line stores nothing',
+          );
 
           // A changed rule (percent off no longer applies) is refused while
           // the line types hold records, so it can never re-price an issued
@@ -384,6 +496,7 @@ test(
                     amountOffFieldId: field('priced_invoice_lines_amount_off'),
                   }),
                 ),
+                ...pricedChanges(['priced_order']),
               ],
               undefined,
               true,
@@ -396,8 +509,9 @@ test(
               ),
             ).application;
           })();
-          const same =
-            parseCompiledApplication(pricedApplication()).application;
+          const same = parseCompiledApplication(
+            pricedApplication(ALL),
+          ).application;
           assert.deepEqual(storedComputationTables(live, same), []);
           const governed = storedComputationTables(live, changedRule);
           assert.deepEqual(
@@ -425,13 +539,13 @@ test(
 );
 
 test(
-  'an owner prices both documents through the Customize service: the preview names the rules, the change is approved and activated, and new lines are priced',
+  'an owner prices both documents through the Customize service: the preview names the rules, the change is approved and activated, and new lines are priced; a rule refused at activation once lines are saved',
   { timeout: 900_000 },
   async () => {
-    const compiledApplication = unpricedApplication();
+    const compiledApplication = unpricedApplication(ALL);
     await withEphemeralPostgres(
       'line-pricing-customize',
-      async ({ connection }) => {
+      async ({ pool, connection }) => {
         const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
         const runtime = await createComposedApplicationRuntime({
           compiledApplication,
@@ -447,6 +561,27 @@ test(
         });
         try {
           const world = worldOver(runtime, String(connection.database));
+          const party = randomUUID();
+          const created = await world.invoke('party_create', {
+            recordId: party,
+            values: {
+              [ns + 'field.party_number']: 'P-2',
+              [ns + 'field.party_name']: 'Counterparty B',
+              [ns + 'field.party_contact_summary']: 'Agreed terms',
+            },
+          });
+          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
+          let order: Awaited<ReturnType<typeof world.create>> | undefined;
+          const orderAmounts = async () =>
+            (
+              await pool.query(
+                `SELECT trim_scale(${column('priced_order_lines_amount')})::text AS amount
+                   FROM ${table('priced_order_lines')}
+                  WHERE ${physicalNameFor('column', `${ns}relation.custom_priced_order_lines_parent/target-record-id`)}=$1
+                  ORDER BY 1`,
+                [order!.recordId],
+              )
+            ).rows.map((row: { amount: string | null }) => row.amount);
           const opened = await openCustomizeService({
             databaseUrl,
             tenantSlug: 'line-pricing-customize',
@@ -478,19 +613,46 @@ test(
               );
             await service.approve(drafted.patchId);
             await service.activate(drafted.patchId);
+            // Fix lane: a rule that would reach saved lines is refused at
+            // activation. Pricing on the order is drafted and approved while
+            // it has no lines; lines are then saved (typed amounts); the
+            // activation refuses it by name and every stored amount stays.
+            const late = await service.draft(
+              pricingChange('priced_order'),
+              'visualBuilder',
+            );
+            assert.ok(late.status === 'drafted', JSON.stringify(late));
+            await service.approve(late.patchId);
+            order = await world.create(
+              'custom_priced_order',
+              { name: 'order-2', currency: 'CAD' },
+              { account: party },
+            );
+            await world.create(
+              'custom_priced_order_lines',
+              {
+                line_number: '1',
+                item: 'A',
+                quantity: '1',
+                unit_price: '10.25',
+                percent_off: '50',
+                amount: '10.25',
+              },
+              { parent: order.recordId },
+            );
+            const saved = await orderAmounts();
+            assert.deepEqual(saved, ['10.25']);
+            await assert.rejects(
+              () => service.activate(late.patchId),
+              (error: unknown) =>
+                (error as { code?: string }).code ===
+                'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
+              'pricing reached saved lines through activation',
+            );
+            assert.deepEqual(await orderAmounts(), saved);
           } finally {
             await opened.close();
           }
-          const party = randomUUID();
-          const created = await world.invoke('party_create', {
-            recordId: party,
-            values: {
-              [ns + 'field.party_number']: 'P-2',
-              [ns + 'field.party_name']: 'Counterparty B',
-              [ns + 'field.party_contact_summary']: 'Agreed terms',
-            },
-          });
-          assert.equal(created.outcome, 'succeeded', JSON.stringify(created));
           for (const kind of ['priced_bill', 'priced_invoice'] as const) {
             const document = await world.create(
               'custom_' + kind,
@@ -522,6 +684,10 @@ test(
           await runtime.close();
         }
       },
+      // Installs the base release, then activates a customized successor and
+      // retries a refused one: past the default 256 MB data volume on CI
+      // (run 50326323898, "could not write init file"; local peak 341 MB).
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

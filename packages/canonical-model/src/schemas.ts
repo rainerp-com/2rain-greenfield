@@ -45,6 +45,7 @@ import {
   ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
+import { LogicBlocksSchema } from './logic-block.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -3225,15 +3226,37 @@ const changeApprovalDefinition = z.strictObject({
 // by declaring, on that create, the header and line fields a button may fill
 // (an allow-list) and the fields the server stamps with the press instant.
 // Read by the document-generation binder only; never projected.
+// BUILTIN-LINKS-2 (review S1): a line table's quantity, the item it counts
+// and the unit it is counted in: a stored unit field of the line, or the
+// item's own (base) unit read from the item. A button never copies the
+// number without its unit (document-generation.ts `lineQuantityProblem`).
+const lineQuantity = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  itemFieldId: CanonicalIdSchema,
+  unit: z.union([
+    z.strictObject({ fieldId: CanonicalIdSchema }),
+    z.strictObject({ itemBaseUnitFieldId: CanonicalIdSchema }),
+  ]),
+});
 const generationTarget = z.strictObject({
   fields: z.array(CanonicalIdSchema).min(1).max(32),
   lines: z
     .strictObject({
       relation: CanonicalIdSchema,
       fields: z.array(CanonicalIdSchema).min(1).max(32),
+      quantity: lineQuantity.optional(),
     })
     .optional(),
   stamp: z.array(CanonicalIdSchema).min(1).max(4).optional(),
+});
+// BUILTIN-LINKS-2 (review S1): a first-party module admits its record type
+// as the SOURCE of a Raise by declaring, on its own get, what a button must
+// know to read its lines: the line table and its quantity. Read by the
+// document-generation binder only; never projected.
+const generationSource = z.strictObject({
+  lines: z
+    .strictObject({ relation: CanonicalIdSchema, quantity: lineQuantity })
+    .optional(),
 });
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
@@ -3373,6 +3396,7 @@ const normalizedV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   normalizedV4AggregateQueryDefinition,
 ]);
@@ -3382,6 +3406,7 @@ const authoredV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   authoredV4AggregateQueryDefinition,
 ]);
@@ -3923,6 +3948,8 @@ const v6NormalizedShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -3989,10 +4016,13 @@ function collectMixedNodeVersions(
   ) {
     found.push({ path: [...path, 'schemaVersion'] });
   }
-  for (const [key, entry] of Object.entries(record)) {
+  // Own keys in the order `Object.entries` gives them, without a pair each.
+  const keys = Object.keys(record);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === 'schemaVersion') continue;
     path.push(key);
-    collectMixedNodeVersions(entry, languageVersion, path, found);
+    collectMixedNodeVersions(record[key], languageVersion, path, found);
     path.pop();
   }
 }
@@ -4105,6 +4135,8 @@ const v6AuthoredShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z

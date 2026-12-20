@@ -48,6 +48,7 @@ import {
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { CHANGE_KINDS, changeKindNames } from './change-kinds/index.js';
 import {
   ResourceBlockPatch,
   ResourceEligibilityPatch,
@@ -90,6 +91,7 @@ import {
   ConsentTitleSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
+import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -125,10 +127,26 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
+       * price per that unit here; quantity, unit and unitCost above become
+       * the stock figures only the conversion writes. */
+      enteredUnits: z
+        .strictObject({
+          quantity: canonicalId,
+          unit: canonicalId,
+          unitCost: canonicalId.optional(),
+        })
+        .optional(),
     })
     .refine(
       (roles) =>
         (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
+    .refine(
+      (roles) =>
+        roles.enteredUnits === undefined ||
+        (roles.enteredUnits.unitCost === undefined) ===
+          (roles.unitCost === undefined),
     )
     .optional(),
   // One counted line table per header, selected by its required source link.
@@ -660,6 +678,12 @@ const singlePatchKinds = [
     kind: z.literal('saveWorkflow'),
     workflow: WorkflowDefinitionSchema,
   }),
+  // SANDBOXED-LOGIC-1: a pure calculation with its own examples. Saving the
+  // same ID again is its next version in this lineage.
+  z.strictObject({
+    kind: z.literal('saveLogicBlock'),
+    block: LogicBlockDefinitionSchema,
+  }),
   // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
   GuardMovePatch,
   z.strictObject({
@@ -669,6 +693,25 @@ const singlePatchKinds = [
       id: canonicalId,
     }),
     roleKey: OperationRoleKeySchema,
+  }),
+  // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
+  // definition declares. A new role key adds a role; an existing selectable
+  // role key replaces its selection. Either way it is a reviewed release, and
+  // a changed selection is a new role version that no one holds until an
+  // owner assigns it again.
+  z.strictObject({
+    kind: z.literal('saveStaffRole'),
+    role: z.strictObject({
+      roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label,
+      applicationPermissions: z
+        .array(canonicalId)
+        .min(1)
+        .max(2048)
+        .refine((ids) => new Set(ids).size === ids.length, {
+          message: 'Each permission is selected once',
+        }),
+    }),
   }),
   z.strictObject({
     kind: z.literal('unNarrowPermission'),
@@ -785,11 +828,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addMapViewRevision',
   'addPopupActionRevision',
   'addPresentationRevision',
-  'addBoardViewRevision',
-  'addCalendarViewRevision',
-  'addCalendarResourceRowsRevision',
-  'addTimelineViewRevision',
-  'declareBookingSet',
+  // CHANGE-KIND-SCAFFOLD-1: every kind declared by a descriptor.
+  ...changeKindNames(CHANGE_KINDS),
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
@@ -811,7 +851,9 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
+  'saveLogicBlock',
   'changeSet',
 ] as const satisfies readonly CustomizationPatchKind[]);
 

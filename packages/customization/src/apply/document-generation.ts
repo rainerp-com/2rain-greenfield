@@ -14,6 +14,8 @@
  */
 import {
   DOCGEN_CAPABILITY,
+  docgenLineUnit,
+  docgenLineNumberFieldId,
   documentGenerationProblem,
   normalizeApplicationPackage,
   type DocumentGenerationDeclaration,
@@ -76,7 +78,13 @@ function buildGeneration(
   const target = patch.target;
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
-  const made = target.kind === 'create' ? target.entity : target.document;
+  // BILLABLE-SOURCES-1: a collect button sits on the invoice type itself.
+  const made =
+    target.kind === 'create'
+      ? target.entity
+      : target.kind === 'bill'
+        ? target.document
+        : patch.source;
   const entities = rows(authored, 'entities');
   const source = entities.find((e) => e.entityId === patch.source);
   const created = entities.find((e) => e.entityId === made);
@@ -152,7 +160,7 @@ function buildGeneration(
     // X5-DOCGEN-3b: a raise into a built-in record type (a purchase order)
     // is always confirmed by a person (design note §Walk, assistant).
     confirmation:
-      target.kind === 'bill' || builtInTarget
+      target.kind !== 'create' || builtInTarget
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
@@ -205,6 +213,13 @@ function buildGeneration(
             fromRelationId: target.lines.from,
             toRelationId: target.lines.to,
             map: target.lines.map,
+            ...(target.lines.short && {
+              shortfall: {
+                neededFieldId: target.lines.short.needed,
+                haveFieldId: target.lines.short.have,
+                toFieldId: target.lines.short.into,
+              },
+            }),
           },
         }),
         ...(target.perLine && {
@@ -213,7 +228,23 @@ function buildGeneration(
         repeat: target.repeat,
       },
     };
-  else {
+  else if (target.kind === 'collect') {
+    const collect = collectDeclaration(work, patch, target);
+    if (typeof collect === 'string') return invalid(collect);
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: collect.target,
+    };
+    // Collected lines carry no line number, as billed lines do not.
+    const lineNumberId = docgenLineNumberFieldId(collect.lineEntityId);
+    for (const f of rows(work, 'fields'))
+      if (f.fieldId === lineNumberId && f.presence === 'required')
+        f.presence = 'optional';
+  } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
     declaration = {
@@ -226,6 +257,23 @@ function buildGeneration(
     };
     // W4, door D2: the invoice's name and line number, as Billing relaxes them.
     relaxDraftedDocumentFields(work, target.document, bill.lineEntityId);
+  }
+  // BUILTIN-LINKS-2 (review S1): the unit check the press needs is derived
+  // from both modules' declarations, never chosen by hand (the binder
+  // compares it below).
+  if (declaration.target.kind === 'create' && declaration.target.lines) {
+    const need = docgenLineUnit(
+      work as unknown as VersionedNormalizedApplicationPackage,
+      declaration,
+    );
+    if (typeof need !== 'string' && need.unit)
+      declaration = {
+        ...declaration,
+        target: {
+          ...declaration.target,
+          lines: { ...declaration.target.lines, unit: need.unit },
+        },
+      };
   }
   ((work.documentGenerations ??= []) as Json[]).push(
     declaration as unknown as Json,
@@ -257,7 +305,9 @@ function buildGeneration(
     description:
       target.kind === 'create'
         ? `Create a ${String(created.label)} from this ${sourceLabel}.`
-        : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`,
+        : target.kind === 'bill'
+          ? `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
+          : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
@@ -373,6 +423,96 @@ function billDeclaration(
       earned: bill.earned,
       ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
       ...(holdStates?.length && { holdStateIds: holdStates }),
+    },
+  };
+}
+
+type CollectMember = Extract<
+  DeclareDocumentGeneration['target'],
+  { kind: 'collect' }
+>;
+
+/**
+ * BILLABLE-SOURCES-1: the compiled `collect` target from the member. Each
+ * source's choices are carried as authored; the shared binder checks them.
+ */
+function collectDeclaration(
+  work: Json,
+  patch: DeclareDocumentGeneration,
+  collect: CollectMember,
+):
+  | string
+  | {
+      readonly target: Extract<
+        DocumentGenerationDeclaration['target'],
+        { kind: 'collect' }
+      >;
+      readonly lineEntityId: string;
+    } {
+  const item = rows(work, 'openItems').find((i) => i.entityId === patch.source);
+  const docLines = item?.lines as Json | undefined;
+  const lineRelation =
+    docLines &&
+    rows(work, 'relations').find((r) => r.relationId === docLines.relationId);
+  const lineEntityId = (lineRelation?.sourceEntity as Json | undefined)
+    ?.targetId;
+  if (typeof lineEntityId !== 'string')
+    return 'Put the collect button on an invoice type: a receivable with lines.';
+  return {
+    lineEntityId,
+    target: {
+      kind: 'collect',
+      periodFromFieldId: collect.period.from,
+      periodToFieldId: collect.period.to,
+      sources: collect.sources.map((src) => ({
+        entityId: src.entity,
+        counterpartyRelationId: src.counterparty,
+        currency: src.currency,
+        billableStateIds: src.states,
+        earnedFieldId: src.earned,
+        quantity:
+          'fieldId' in src.quantity
+            ? { kind: 'field', fieldId: src.quantity.fieldId }
+            : {
+                kind: 'duration',
+                startFieldId: src.quantity.start,
+                endFieldId: src.quantity.end,
+              },
+        price:
+          'expression' in src.price
+            ? {
+                kind: 'calculated',
+                expression: src.price.expression,
+                ...(src.price.lookups && {
+                  lookups: src.price.lookups.map((l) => ({
+                    tableEntityId: l.table,
+                    valueFieldId: l.value,
+                    ...(l.from !== undefined && {
+                      band: {
+                        fromFieldId: l.from,
+                        ...(l.on !== undefined && { measureFieldId: l.on }),
+                      },
+                    }),
+                    ...(l.match && {
+                      match: l.match.map((m) => ({
+                        tableKey: m.table,
+                        recordKey: m.record,
+                      })),
+                    }),
+                  })),
+                }),
+              }
+            : 'via' in src.price
+              ? {
+                  kind: 'linked',
+                  relationId: src.price.via,
+                  fieldId: src.price.fieldId,
+                }
+              : { kind: 'field', fieldId: src.price.fieldId },
+        ...(src.roleId && { role: { roleId: src.roleId } }),
+        ...(src.taxCode && { taxCode: src.taxCode }),
+        ...(src.copy?.length && { copy: src.copy }),
+      })),
     },
   };
 }

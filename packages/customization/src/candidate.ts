@@ -30,6 +30,7 @@ import {
 
 import {
   applyCustomizationPatches,
+  type ChainApplier,
   type CustomizationRefusal,
 } from './apply.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
@@ -117,6 +118,12 @@ export function compileCustomizationCandidate(input: {
    * the compiler refuses tenant-authored input.
    */
   readonly sandbox?: UntrustedDefinitionSandboxAttestation;
+  /**
+   * COMPILE-PERF-2: continues the patch replay from the previous prefix of
+   * the same request (`createChainApplier`); the worker supplies one per
+   * request. Upgrade replays never use it.
+   */
+  readonly applier?: ChainApplier;
 }): CustomizationCandidateResult {
   const applied = input.upgradeReplay
     ? replayCustomizationPatches(
@@ -130,6 +137,8 @@ export function compileCustomizationCandidate(input: {
         input.chain,
         input.origins,
         !input.historical,
+        undefined,
+        input.applier,
       );
   if (applied.status !== 'applied') return applied;
   let normalizedDefinitionBytes: Uint8Array;

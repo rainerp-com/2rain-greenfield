@@ -4,6 +4,7 @@ import { customPermissionBindings } from '../../packages/customization/src/apply
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { bookingRuleChain, visitId } from './booking-rule-fixture.js';
 import { applied } from './booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 /**
  * CANCEL-EFFECTS-1, effect 1: the Visit -> Equipment role (BOOKING-SLOT-1's
@@ -50,7 +51,7 @@ export function cancellingBookingRelease() {
     const authored = cancellingAuthored(base);
     authored.package = base.package;
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

@@ -17,6 +17,7 @@ import {
   type StockAccountingBinding,
 } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
@@ -591,6 +592,7 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
+      reviewsRecognition(definition) ||
       (!!definition.openItem &&
         (isOpenItemIssue(definition.openItem) ||
           isOpenItemIssueApply(definition.openItem) ||
@@ -2685,7 +2687,25 @@ function isRegisteredTransitionOperation(
   return definition.effect.kind === 'transitionStateEffect';
 }
 
+// PUBLISH-SPEED-1: a frozen catalog has one answer; every invocation used to
+// rescan the whole catalog, which grows with the record types.
+const parentGuardsByCatalog = new WeakMap<
+  readonly RegisteredOperationDefinition[],
+  readonly SemanticOperationParentGuard[]
+>();
+
 export function parentGuardsFromCatalog(
+  operations: readonly RegisteredOperationDefinition[],
+): readonly SemanticOperationParentGuard[] {
+  const known = parentGuardsByCatalog.get(operations);
+  if (known) return known;
+  const guards = parentGuardsFromOperations(operations);
+  if (Object.isFrozen(operations))
+    parentGuardsByCatalog.set(operations, guards);
+  return guards;
+}
+
+function parentGuardsFromOperations(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly SemanticOperationParentGuard[] {
   return Object.freeze(

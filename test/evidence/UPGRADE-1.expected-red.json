@@ -59,7 +59,7 @@
     {
       "name": "upgrade-replayed-as-separate-drafts",
       "claim": "The replay is one compiler transition from the prior live tenant release, so its staged candidate retains both patches and an exact rollback edge.",
-      "file": "packages/customization/src/sandbox-worker.ts",
+      "file": "packages/customization/src/sandbox-chain.ts",
       "original": "      ? request.chain.length\n      : (request.startAt ?? 0) + 1;",
       "replacement": "      ? 1\n      : (request.startAt ?? 0) + 1;",
       "test": {
@@ -69,8 +69,8 @@
       "kills": [
         {
           "file": "test/unit/customization.test.ts",
-          "name": "an upgrade compiles field and layout intent as one transition from the prior live tenant release",
-          "expected": "2 !== 1"
+          "name": "an upgrade compiles field, layout and metric intent as one transition from the prior live tenant release",
+          "expected": "3 !== 1"
         }
       ]
     }

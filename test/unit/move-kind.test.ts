@@ -12,10 +12,10 @@
  * undeclared move treated as cancelling because of its label.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   moveKindForms,
   moveKindSubmission,
@@ -111,9 +111,7 @@ const clean = (a: Authored) =>
   );
 
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const compiled = (chain: readonly unknown[]) => {
   const result = compileCustomizationCandidate({

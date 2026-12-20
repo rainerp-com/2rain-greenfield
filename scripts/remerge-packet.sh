@@ -17,7 +17,7 @@ protected_path() {
   esac
 }
 
-tier_line='^CI tier: ((quick|full) https://github\.com/(AnserBeg|rainerp-com)/2rain-greenfield/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?|pending (quick|full))$'
+tier_line='^CI tier: ((quick|full) https://github\.com/(arpabove/arp|(AnserBeg|rainerp-com)/2rain-greenfield)/actions/runs/[1-9][0-9]*(/attempts/[1-9][0-9]*)?|pending (quick|full))$'
 
 replace_tier_line() {
   sed -E "s~$tier_line~CI tier: full $1~"
@@ -258,7 +258,7 @@ main() {
   cd "$root"
   valid_target "$branch" || die "Invalid packet branch: $branch"
   repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner)
-  [[ $repo == rainerp-com/2rain-greenfield ]] || die "Unexpected origin repository: $repo"
+  [[ $repo == arpabove/arp ]] || die "Unexpected origin repository: $repo"
   git fetch --no-tags origin "refs/heads/main:refs/remotes/origin/main" "refs/heads/$branch:refs/remotes/origin/$branch"
   base=$(git rev-parse refs/remotes/origin/main)
   published=$(git rev-parse "refs/remotes/origin/$branch")

@@ -63,7 +63,7 @@ const rootScriptCiAllowlist = {
     'transitively enforced by test/architecture/dependency-boundaries.test.ts',
   'test:postgres': 'developer aggregate for the general CI PostgreSQL shards',
   'test:postgres:inventory': 'developer aggregate for all inventory shards',
-  'test:unit': 'developer aggregate for both CI unit suites',
+  'test:unit': 'developer aggregate for every CI unit suite',
   test: 'developer aggregate for running the CI test commands locally',
 } as const;
 const nodeSelectionArguments =
@@ -1154,9 +1154,16 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
 });
 
 test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
-  const unitJobs = ['unit', 'unit-walkthroughs'];
+  // The two unit jobs run three producers: unit-compile-perf is the
+  // walkthroughs job's own serial step.
+  const unitProducers = ['unit', 'unit-walkthroughs', 'unit-compile-perf'];
+  for (const id of unitProducers)
+    assert.ok(
+      ['unit', 'unit-walkthroughs'].includes(getReachabilityProducer(id).ciJob),
+      id,
+    );
   assert.deepEqual(
-    unitJobs.flatMap((id) => getReachabilityProducer(id).argv).sort(),
+    unitProducers.flatMap((id) => getReachabilityProducer(id).argv).sort(),
     globSync('test/unit/**/*.test.ts').sort(),
   );
   for (const result of ['success', 'skipped', 'failure']) {

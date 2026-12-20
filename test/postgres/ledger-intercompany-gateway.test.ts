@@ -1,0 +1,490 @@
+// postgres-suite: postgres-6 (estimate 60 s)
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import pg from 'pg';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { worldOver } from '../agent/agent-world.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+
+// INTERCOMPANY-2: the whole path through the product's own gateway, on
+// records the owner built through it. Two companies are created with the
+// legal-entity create operation; their books start, accounts and
+// intercompany designations are set with the company page's confirmed Tasks;
+// the step is previewed, confirmed with the preview code, posted, replayed,
+// reversed and read back consolidated. Each apply consumes the person's
+// single-use grant, and each success leaves one SUCCEEDED trust invocation
+// with its change document: the audit row. The local demo's full role does
+// not hold the intercompany permission; only the manager (the owner) does.
+
+const NS = 'northstar.app:';
+const POST = `${NS}operation.bookkeeping_intercompany_post`;
+const REVERSE = `${NS}operation.bookkeeping_intercompany_reverse`;
+const DESIGNATE = `${NS}operation.bookkeeping_intercompany_designate`;
+
+test(
+  'ledger intercompany through the gateway: designate, preview, confirm, post, reverse, consolidate',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'ledger-intercompany-gateway',
+      async ({ pool, connection: c }) => {
+        const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
+        const slug = 'ledger-ic-gateway';
+        const app = await startComposedApplication({
+          databaseUrl,
+          port: 0,
+          tenantSlug: slug,
+        });
+        const runtime = new pg.Pool({
+          ...c,
+          user: 'north_star_runtime',
+          max: 2,
+        });
+        try {
+          const world = worldOver(app.runtime, slug, databaseUrl, slug);
+          const pin = (
+            await pool.query<{
+              tenant: string;
+              environment: string;
+              release: string;
+              fence: string;
+            }>(
+              `SELECT p.tenant_id AS tenant, p.environment_id AS environment, p.release_id AS release, p.fence::text AS fence
+               FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id = p.tenant_id WHERE tn.slug = $1`,
+              [slug],
+            )
+          ).rows[0]!;
+          const { tenant, environment } = pin;
+          const epoch = async () =>
+            (
+              await pool.query<{ v: string }>(
+                `SELECT 'northstar.current-policy/' || coalesce((SELECT policy_version::text
+                 FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1,$2)), '0') AS v`,
+                [tenant, environment],
+              )
+            ).rows[0]!.v;
+          const manager = (
+            await pool.query<{ principal: string }>(
+              `SELECT m.principal_id::text AS principal FROM platform.current_policy_memberships m
+               JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+               WHERE (m.tenant_id, m.environment_id) = ($1,$2) AND r.role_key = 'local-demo-manager'
+                 AND m.revoked_at IS NULL AND r.revoked_at IS NULL LIMIT 1`,
+              [tenant, environment],
+            )
+          ).rows[0]!.principal;
+          const master = (
+            await pool.query<{ tableName: string; column: string }>(
+              `SELECT v->>'physicalTableName' AS "tableName", v#>>'{optimisticRevision,column}' AS column
+               FROM platform.tenant_release_projection_links projection
+               JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+               JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+               CROSS JOIN jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') v
+               WHERE (projection.tenant_id, projection.environment_id, projection.release_id) = ($1,$2,$3)
+                 AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'
+                 AND v ? 'legalEntityMaster'`,
+              [tenant, environment, pin.release],
+            )
+          ).rows[0]!;
+          const revisionOf = async (company: string) =>
+            Number(
+              (
+                await pool.query<{ revision: string }>(
+                  `SELECT ${JSON.stringify(master.column)}::text AS revision FROM north_star_module.${JSON.stringify(master.tableName)}
+                   WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                  [tenant, environment, company],
+                )
+              ).rows[0]!.revision,
+            );
+          const settled = (pending: Promise<{ outcome: string }>) =>
+            pending.then(
+              (result) => result.outcome,
+              (error: unknown) => String((error as Error).message),
+            );
+          /** One company Task through the gateway, confirmed by the actor. */
+          const task = async (
+            local: string,
+            company: string,
+            args: Record<string, string>,
+            options: {
+              actor?: 'buyer' | 'manager';
+              idempotencyKey?: string;
+            } = {},
+          ) =>
+            settled(
+              world.invoke(
+                local,
+                {
+                  recordId: company,
+                  expectedRevision: await revisionOf(company),
+                  arguments: args,
+                },
+                options,
+              ),
+            );
+          const entries = async (company: string) =>
+            Number(
+              (
+                await pool.query<{ n: string }>(
+                  'SELECT count(*) AS n FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                  [tenant, environment, company],
+                )
+              ).rows[0]!.n,
+            );
+          /** Successful trust invocations (audit rows) of `operation`, with their change documents. */
+          const audited = async (operation: string) =>
+            (
+              await pool.query<{ invocation: string; record: string }>(
+                `SELECT i.invocation_id::text AS invocation, d.record_id::text AS record
+                 FROM platform.ledger_approval_grants g
+                 JOIN platform.trust_action_invocations i
+                   ON (i.tenant_id,i.environment_id,i.invocation_id)=(g.tenant_id,g.environment_id,g.invocation_id)
+                 JOIN platform.trust_business_change_documents d
+                   ON (d.tenant_id,d.environment_id,d.change_document_id)=(i.tenant_id,i.environment_id,i.change_document_id)
+                 WHERE (g.tenant_id,g.environment_id,g.operation_id)=($1,$2,$3) AND i.outcome='SUCCEEDED'
+                 ORDER BY g.consumed_at`,
+                [tenant, environment, operation],
+              )
+            ).rows;
+          /** A read as the runtime role with the manager as principal. */
+          const asManager = async <T extends pg.QueryResultRow>(
+            sql: string,
+            params: unknown[],
+          ) => {
+            const client = await runtime.connect();
+            try {
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                [tenant, environment, manager],
+              );
+              return (await client.query<T>(sql, params)).rows;
+            } finally {
+              client.release();
+            }
+          };
+
+          // Two companies the owner builds through the product.
+          const company = async (code: string) => {
+            const id = randomUUID();
+            const made = await world.invoke('legal_entity_create', {
+              recordId: id,
+              relations: {},
+              values: {
+                [NS + 'field.legal_entity_name']: `Company ${code}`,
+                [NS + 'field.legal_entity_code']: code,
+                [NS + 'field.legal_entity_is_default']: false,
+                [NS + 'field.legal_entity_status']:
+                  NS + 'option.legal_entity_status_active',
+              },
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            assert.equal(
+              await task('bookkeeping_books_start_set', id, {
+                date: '2026-01-01',
+                expectedPrior: '',
+              }),
+              'succeeded',
+            );
+            for (const [code2, kind, label] of [
+              ['1000', 'cash', 'Cash'],
+              ['1910', 'other_current_asset', 'Owed by partner'],
+              ['2510', 'other_current_liability', 'Owed to partner'],
+              ['6000', 'expense', 'Expense'],
+            ] as const)
+              assert.equal(
+                await task('bookkeeping_account_put', id, {
+                  code: code2,
+                  kind,
+                  label,
+                  active: 'yes',
+                  expectedLabel: '',
+                  expectedActive: '',
+                }),
+                'succeeded',
+                `account ${code2} was not put`,
+              );
+            return id;
+          };
+          const a = await company('ICGA');
+          const b = await company('ICGB');
+          const step = {
+            counterpartyCode: 'ICGB',
+            currency: 'CAD',
+            amount: '123.45',
+            date: '2026-02-10',
+            fromAccountCode: '1000',
+            toAccountCode: '6000',
+          };
+          const preview = async (args: Record<string, string>) =>
+            (
+              await asManager<{
+                r: { previewDigest: string; rows: string[][] };
+              }>(
+                'SELECT platform.ledger_intercompany_review($1,$2,$3,$4,$5) AS r',
+                [
+                  pin.release,
+                  pin.fence,
+                  await epoch(),
+                  a,
+                  JSON.stringify(args),
+                ],
+              )
+            )[0]!.r;
+
+          await t.test(
+            'designation through the confirmed Task, one audit row each',
+            async () => {
+              for (const [x, partner] of [
+                [a, 'ICGB'],
+                [b, 'ICGA'],
+              ] as const)
+                assert.equal(
+                  await task('bookkeeping_intercompany_designate', x, {
+                    counterpartyCode: partner,
+                    dueFromCode: '1910',
+                    dueToCode: '2510',
+                  }),
+                  'succeeded',
+                );
+              const rows = await audited(DESIGNATE);
+              assert.deepEqual(
+                rows.map((r) => r.record).sort(),
+                [a, b].sort(),
+                'a designation did not leave its audit row',
+              );
+              const stored = await pool.query<{ invocation: string }>(
+                `SELECT invocation_id::text AS invocation FROM platform.ledger_intercompany_accounts
+                 WHERE (tenant_id, environment_id) = ($1,$2) ORDER BY designated_at`,
+                [tenant, environment],
+              );
+              assert.deepEqual(
+                stored.rows.map((r) => r.invocation),
+                rows.map((r) => r.invocation),
+                'a designation row does not carry the invocation of its audit row',
+              );
+            },
+          );
+
+          let stepId = '';
+          const stepKey = randomUUID();
+          await t.test(
+            'preview, then confirm with the preview code: both companies post once, with the audit row as receipt',
+            async () => {
+              const shown = await preview(step);
+              assert.deepEqual(
+                shown.rows.map((r) => r.slice(1)),
+                [
+                  ['1910', '12345', ''],
+                  ['1000', '', '12345'],
+                  ['6000', '12345', ''],
+                  ['2510', '', '12345'],
+                ],
+              );
+              const before = [await entries(a), await entries(b)];
+              const key = stepKey;
+              assert.equal(
+                await task(
+                  'bookkeeping_intercompany_post',
+                  a,
+                  { ...step, previewDigest: shown.previewDigest },
+                  { idempotencyKey: key },
+                ),
+                'succeeded',
+              );
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                [before[0]! + 1, before[1]! + 1],
+              );
+              const [row] = await audited(POST);
+              assert.ok(row, 'the post left no audit row');
+              assert.equal(row.record, a);
+              const linked = await pool.query<{
+                company: string;
+                step: string;
+              }>(
+                `SELECT company_id::text AS company, operation_receipt_id::text AS step FROM platform.ledger_entries
+                 WHERE (tenant_id,environment_id) = ($1,$2) AND reason_code = 'intercompany.post'`,
+                [tenant, environment],
+              );
+              assert.deepEqual(
+                linked.rows.map((r) => [r.company, r.step]).sort(),
+                [
+                  [a, row.invocation],
+                  [b, row.invocation],
+                ].sort(),
+                'the entries do not carry the audited invocation as their receipt',
+              );
+              const stored = await pool.query<{ step: string }>(
+                `SELECT transaction_id::text AS step FROM platform.ledger_intercompany_transactions
+                 WHERE (tenant_id, environment_id, request_key) = ($1,$2,$3)`,
+                [tenant, environment, key],
+              );
+              assert.equal(stored.rows[0]?.step, row.invocation);
+              // A retry of the same confirmed request posts nothing more.
+              await task(
+                'bookkeeping_intercompany_post',
+                a,
+                { ...step, previewDigest: shown.previewDigest },
+                { idempotencyKey: key },
+              );
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                [before[0]! + 1, before[1]! + 1],
+                'a retried confirmation posted twice',
+              );
+              assert.equal((await audited(POST)).length, 1);
+            },
+          );
+
+          await t.test(
+            'a confirmation of anything but the previewed lines refuses and writes nothing',
+            async () => {
+              const shown = await preview(step);
+              const before = [await entries(a), await entries(b)];
+              assert.match(
+                await task('bookkeeping_intercompany_post', a, {
+                  ...step,
+                  amount: '123.46',
+                  previewDigest: shown.previewDigest,
+                }),
+                /ledger\.previewChanged/u,
+                'a step posted with an amount other than the one previewed',
+              );
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                before,
+                'a refused step wrote an entry',
+              );
+            },
+          );
+
+          await t.test(
+            'the consolidated read eliminates the matched step per direction',
+            async () => {
+              const rows = await asManager<{
+                row_kind: string;
+                debit: string;
+                credit: string;
+              }>(
+                'SELECT * FROM platform.ledger_read_consolidated_trial_balance($1::uuid[],$2,$3,$4,$5,$6)',
+                [
+                  [a, b],
+                  'CAD',
+                  '2026-12-01',
+                  pin.release,
+                  pin.fence,
+                  await epoch(),
+                ],
+              );
+              assert.equal(
+                rows.filter((r) => r.row_kind === 'difference').length,
+                0,
+              );
+              assert.equal(
+                rows.filter((r) => r.row_kind === 'elimination').length,
+                2,
+              );
+            },
+          );
+
+          await t.test(
+            'reverse through the confirmed Task on the partner company, once, with its audit row',
+            async () => {
+              stepId = (
+                await pool.query<{ step: string }>(
+                  `SELECT transaction_id::text AS step FROM platform.ledger_intercompany_transactions
+                   WHERE (tenant_id, environment_id, request_key) = ($1,$2,$3)`,
+                  [tenant, environment, stepKey],
+                )
+              ).rows[0]!.step;
+              assert.match(
+                await task('bookkeeping_intercompany_reverse', b, {
+                  transactionId: stepId,
+                  date: '2026-02-09',
+                }),
+                /ledger\.reversalBeforeOriginal/u,
+              );
+              const before = [await entries(a), await entries(b)];
+              assert.equal(
+                await task('bookkeeping_intercompany_reverse', b, {
+                  transactionId: stepId,
+                  date: '2026-03-01',
+                }),
+                'succeeded',
+              );
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                [before[0]! + 1, before[1]! + 1],
+              );
+              const [row] = await audited(REVERSE);
+              assert.ok(row, 'the reversal left no audit row');
+              const stored = await pool.query<{ invocation: string }>(
+                `SELECT invocation_id::text AS invocation FROM platform.ledger_intercompany_reversals
+                 WHERE (tenant_id, environment_id, transaction_id) = ($1,$2,$3)`,
+                [tenant, environment, stepId],
+              );
+              assert.equal(stored.rows[0]?.invocation, row.invocation);
+              // A second reversal writes nothing more.
+              await task('bookkeeping_intercompany_reverse', b, {
+                transactionId: stepId,
+                date: '2026-03-02',
+              });
+              assert.deepEqual(
+                [await entries(a), await entries(b)],
+                [before[0]! + 1, before[1]! + 1],
+                'a step was reversed twice',
+              );
+            },
+          );
+
+          await t.test(
+            'the engine permission reaches the owner only: the full role holds no intercompany_post grant',
+            async () => {
+              const holders = await pool.query<{ role: string }>(
+                `SELECT DISTINCT r.role_key AS role FROM platform.current_policy_permission_grants g
+                 JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                 WHERE (g.tenant_id, g.environment_id) = ($1,$2) AND g.revoked_at IS NULL
+                   AND g.permission_id IN ('northstar.ledger:permission.intercompany_post',
+                     'northstar.app:permission.bookkeeping_intercompany_post',
+                     'northstar.app:permission.bookkeeping_intercompany_reverse')`,
+                [tenant, environment],
+              );
+              assert.deepEqual(
+                holders.rows.map((r) => r.role),
+                ['local-demo-manager'],
+                'a role other than the owner holds the intercompany permission',
+              );
+              const shown = await preview(step);
+              // The full role (not the owner) is not granted the permission.
+              const buyerPost = await task(
+                'bookkeeping_intercompany_post',
+                a,
+                { ...step, previewDigest: shown.previewDigest },
+                { actor: 'buyer' },
+              );
+              assert.match(
+                buyerPost,
+                /current policy denied operation/u,
+                'the local demo full role posted an intercompany step',
+              );
+              assert.match(
+                await task(
+                  'bookkeeping_intercompany_reverse',
+                  b,
+                  { transactionId: stepId, date: '2026-03-01' },
+                  { actor: 'buyer' },
+                ),
+                /current policy denied operation/u,
+                'the local demo full role reversed an intercompany step',
+              );
+            },
+          );
+        } finally {
+          await runtime.end();
+          await app.close();
+        }
+      },
+    );
+  },
+);
