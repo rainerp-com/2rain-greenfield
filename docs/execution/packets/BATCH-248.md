@@ -1,0 +1,60 @@
+# BATCH-248 — integration batch 248
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
+Branch `packet/BATCH-248` from `packet/BATCH-247` (`80fd6713b`). No migration of its own (0207-0209 arrive from 248A/248B, no duplicate numbers); no grant or permission added or widened; no workflow dispatched.
+
+## What is in it (one merge commit each, in this order)
+1. `packet/CI-SPEED-2` at `0f96a3bbd` (accepted): clean merge, no conflict (`35b8b6360`).
+2. `packet/BATCH-248A` at `e1297c042` (`0695a2218`): CI-SPEED-2's recipe.
+3. `packet/BATCH-248B` at `0e2588a7d` (`2f632222c`): the recipe with review M1. 248B already contains 248A's tip.
+
+## Hand-merged (everything else merged by git)
+- 248A and 248B: `ci.yml`, `package.json`, `scripts/run-matrix.sh`, `test-lock-observability.test.ts`, `reachability-producers.ts`, `repository-hygiene.test.ts` keep this side; `pack-postgres-shards` then `regen-shared` write every list (248A's three unit files and 248B's tests are listed by regen, not lost).
+- 248B, M1: `CI-EVIDENCE-ATTEMPT-1` and `CI-EVIDENCE-DOWNLOADS-1` keep this side (247's `reachability-*[d]-` spelling, the one in the kept ci.yml). `STAFF-APPROVAL-MERGE-1.md` did not conflict (248B had merged 248A).
+- 248B: its edit of the split `staff-published-assignment.test.ts` (SOLE-OWNER-APPROVAL-1's sole-owner block and `anotherApprover` import) applied to part 3; both hunks landed; the original stays deleted.
+- Shards: 248A 165-168 -> 157-160, 248B 169-170 -> 161-162; module-storage-retired-generation 135 -> 61, then 77 (L1).
+- Union proof (`scripts/dev/merge-test-union.mjs`, per merge): 248A 388 files / 892 names, 248B 390 / 895; 0 missing, 0 extra, 0 doubled; 162 shards 1..162, each tagged file in one shard; ci.yml, package scripts, both aggregates and run-matrix.sh the same set.
+
+## Review of CI-SPEED-2: what was done
+- M1: applied in the 248B merge (above).
+- L1: `prepared-world-template` 200 -> 350 s, `document-templates` 307 -> 340 s (sandbox 221 s with the smoke run, x ~1.7 hosted). The packer moved `line-stock-hold` 136 -> 148 and `module-storage-retired-generation` 61 -> 77: shard 61 = 340 + 30 build = 370 s, 136 = 350 s.
+- L2: the smoke skips only when `CI` is unset; under CI a missing build fails it by name. A unit test holds every `BUILD_GENERAL_FILES` file to that.
+- L3: the fingerprint adds relation owners, policy `permissive`, `pg_rules`, `pg_event_trigger` (with owner).
+- L4: the first-world test also reads `pg_database`: no `prepared_%` after the first world, one after the second, still one after the third (placed after the flags, so CI-SPEED-2's control keeps its message).
+- L5: the packer refuses an unknown argument, a repeated one and `--seconds` without a path (exit 2); a single measured run (or two) may only raise an estimate, lowering needs the median of three or more (`RUNS_TO_LOWER`); documented in `evidence-on-demand.md`.
+- Left: L6 (a gap retags every shard above it), L7 (record details of CI-SPEED-2).
+
+## Checked on the result
+- `plan.predecessors[group] !== 0` in `archiveInDependencyOrder` (`verification-cleanup-order.ts`); control `publish-speed-3-started-once` names it once (validate OK).
+- Fixed-asset rows in `capability-inserts.ts` (`fixed_assets`, `ledger_fixed_asset_accounts/_register/_run/_dispose`).
+- `withOrderEntryFixture` passes `{ ...LINEAGE_INSTALL_VOLUME, ...postgresOptions }` to every caller (72 call sites); no caller passes a smaller size.
+- 248A's reds `staff-owner-activation` and `staff-supplier-confirm-negatives`: green here (below).
+- Found red on 248A's and 248B's own tips: LEARN-1's button inventory (`learn-tour.test.ts`) missed STAFF-APPROVAL-MERGE-1's "Withdraw" button; listed, noted as a data-changing command owed an anchor.
+
+## Records that came in uncited, now "CI tier: pending full"
+BATCH-248A, BATCH-248B, CI-SPEED-1, CI-SPEED-2, CODE-SCAN-CLEAN-1 (added), HARDEN-1, OWNER-SEAT-3, POSTED-FREEZE-1, SOLE-OWNER-APPROVAL-1, STAFF-APPROVAL-MERGE-1 (added), STAFF-DRAFTS-1 (added), STAFF-DRAFTS-DESIGN-1 (was "pending quick"), STORAGE-RETIRE-1 (added), UI-GAPS-1. OWNER-SEAT-2 already cites run 50594610357.
+
+## Controls (test/evidence/BATCH-248.expected-red.json; 3/3 MUTATION_RED and restored, sandbox)
+`batch-248-smoke-skips-only-outside-ci`, `batch-248-packer-unknown-argument`, `batch-248-one-run-never-lowers` (unit). CI-SPEED-2's six re-run here: GATES_CIS2.
+
+## Gates on GATES_SHA (sandbox; Node 22.22.2, the pin, for unit/compiler/integration)
+GATES_BODY
+
+## To run on GitHub
+The full PR run. Specifically: shard 61 (document-templates' production smoke after the build step, first time with L2), 136 (prepared-world-template), 148, 77, 157-162 (248A/248B files), the three staff files above, and every control manifest (expected-red validate).
+
+## Not proven
+- Hosted timings: every estimate, including L1's two; the packer's layout is only as true as the tags.
+- L3's four new fingerprint lines have no control of their own (each is a catalog line beside controlled ones).
+- PostgreSQL files the merges did not touch by hand were not run here; 248A/248B's own lanes ran theirs.
+
+## Test it yourself
+1. `node scripts/pack-postgres-shards.mjs --chekc`: refused with exit 2, no file changes (`git status` clean).
+2. `node scripts/pack-postgres-shards.mjs --check`: 0 moves on 162 shards.
+3. PostgreSQL as in the brief, then `pnpm build` and `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/document-templates.test.ts`: 10 pass, 0 skipped. Delete `dist/` and run with `CI=1`: the smoke fails, naming the missing build.
+
+## Decisions (one line each)
+- L1 estimates are scaled from sandbox runs (ratio ~0.58 seen by CI-SPEED-2), not hosted measurements; replace after the first full run.
+- L5 lowers only on three or more runs (median), raises on one: a slow single run is safe, a fast one is not.
+- The Withdraw button is listed rather than anchored: anchoring is product work outside an integration.
