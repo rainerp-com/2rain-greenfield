@@ -13,6 +13,16 @@ export {
   savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,
 } from './customer-credit-refund.js';
+export {
+  composeStaffRole,
+  staffRoleChoices,
+  staffRoleKey,
+  type StaffRoleComposition,
+  type StaffRoleCompositionRefusal,
+  type StaffRolePermissionChoice,
+  type StaffRoleRequest,
+  type StaffRoleTerms,
+} from './staff-role-selection.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './signature-slot-draft.js';
@@ -21,6 +31,18 @@ export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './timeline-view-revision.js';
+export {
+  CHANGE_KINDS,
+  changeKindDescriptor,
+  changeKindFormInput,
+  changeKindMembers,
+  changeKindOffers,
+  repairableRefusalCodes,
+  type AnyChangeKindDescriptor,
+  type ChangeKindBuilderField,
+  type ChangeKindDescriptor,
+  type DescribedChangeKind,
+} from './change-kinds/index.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -36,6 +58,7 @@ export * from './sandbox-step-cache.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
 export * from './derived-value.js';
+export * from './formula-text.js';
 export * from './ai-draft.js';
 
 export {
@@ -113,3 +136,5 @@ export {
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
 export * from './booking-slot-tasks-draft.js';
+export * from './logic-block-draft.js';
+export * from './logic-block-review.js';

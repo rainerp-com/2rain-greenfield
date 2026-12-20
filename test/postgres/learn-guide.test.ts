@@ -83,6 +83,18 @@ test(
           (row) => row.role_key === 'mechanic-driver',
         )!;
         const admin = catalog.rows.find((row) => row.role_key === 'admin')!;
+        // ENGINE-GRANTS-EXPLICIT-1: Admin's "all" carries no intercompany or
+        // bank authority, so the local demo's full role still holds all of
+        // Admin's access and opens its guide below.
+        assert.deepEqual(
+          admin.grants.filter(([permission]) =>
+            /:permission\.(?:bookkeeping_)?(?:intercompany_(?:post|reverse)|bank_(?:deposit|reconcile|unreconcile))$/u.test(
+              permission,
+            ),
+          ),
+          [],
+          'Admin received intercompany or bank authority through "all"',
+        );
         const principal = randomUUID();
         const hold = async (role: typeof mechanic, revoked: boolean) => {
           await pool.query(

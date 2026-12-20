@@ -913,6 +913,15 @@ test('SHIPPING: the compiler binds renamed company-owned order tables with no su
     if (entity.entityId === header || entity.entityId === lines)
       entity.companyOwnership = 'entityOwned';
   }
+  // DOCUMENT-FROM-SOURCE-1: the sales order's module admits its create as a
+  // button target; a renamed tenant copy cannot carry that admission (the
+  // compiler refuses it, docgen-customize.test.ts), so the copy drops it.
+  for (const operation of app.operations as {
+    generationTarget?: unknown;
+    effect: { entity?: { targetId: string } };
+  }[])
+    if (operation.effect.entity?.targetId === header)
+      delete operation.generationTarget;
   const storage = compiledSalesStorage(app, rename);
   assert.equal(
     storage.entities.some((e) => references.has(e.entityId)),

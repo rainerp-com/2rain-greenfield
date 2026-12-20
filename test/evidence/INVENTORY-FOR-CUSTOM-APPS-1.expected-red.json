@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "INVENTORY-FOR-CUSTOM-APPS-1",
+  "entries": [
+    {
+      "name": "entered-quantity-posts-unconverted",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "A receipt line entered in cases stores the stock quantity in each, which is the column the stock posting reads; a runtime that stored the entered quantity is refused at release verification.",
+      "original": "    patch[b.fieldId] = result.base;\n",
+      "replacement": "    patch[b.fieldId] = input;\n",
+      "test": {
+        "files": ["test/postgres/entered-units-receipt.test.ts"],
+        "namePattern": "a receipt line entered in cases stores each"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-receipt.test.ts",
+          "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
+          "expected": "The stored result disagrees with the coupled witness"
+        }
+      ]
+    },
+    {
+      "name": "case-price-posts-as-stock-cost",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "The cost per stock unit divides the price per entered unit by the conversion: a case of 24 at 24 is 1 each.",
+      "original": "  const divisor = 10n ** BigInt(price.scale) * BigInt(numerator);",
+      "replacement": "  const divisor = 10n ** BigInt(price.scale) * BigInt(denominator);",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a price per entered unit converts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a price per entered unit converts to the cost of one stock unit exactly",
+          "expected": "baseCost"
+        }
+      ]
+    },
+    {
+      "name": "rounded-stock-cost-loses-value",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "A rounded cost per stock unit is kept only while stock quantity times that cost still equals the entered line value.",
+      "original": "  if (kept !== owed) return { refusal: 'UNIT_COST_NOT_EXACT' };",
+      "replacement": "  if (false) return { refusal: 'UNIT_COST_NOT_EXACT' };",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a price per entered unit converts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a price per entered unit converts to the cost of one stock unit exactly",
+          "expected": "UNIT_COST_NOT_EXACT"
+        }
+      ]
+    },
+    {
+      "name": "older-runtime-admits-price-basis",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "claim": "A release whose receipt converts a price basis is refused by any runtime below the reader rung that performs the conversion.",
+      "original": "    declared.push(QUANTITY_PRICE_OPERATION_READER);",
+      "replacement": "    void QUANTITY_PRICE_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "Customize declares an entered unit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "Customize declares an entered unit on a priced receipt that the existing checks accept",
+          "expected": "an older runtime would post the entered price as the stock cost"
+        }
+      ]
+    },
+    {
+      "name": "cleared-line-rereads-case-price",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "Clearing the entered pair to type the stock quantity directly never reuses the price per entered unit as the cost per stock unit; with no price in the same write the line stores no cost.",
+      "original": "          : dropPrice\n            ? null\n            : (ctx.prior?.[b.price.enteredFieldId] ?? null),",
+      "replacement": "          : (ctx.prior?.[b.price.enteredFieldId] ?? null),",
+      "test": {
+        "files": ["test/postgres/entered-units-receipt.test.ts"],
+        "namePattern": "a receipt line entered in cases stores each"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-receipt.test.ts",
+          "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
+          "expected": "a cleared line kept the price per case as the cost per each"
+        }
+      ]
+    },
+    {
+      "name": "typed-price-discarded-on-clear",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "A price typed in the same write that clears the entered pair is kept and converted, not silently erased.",
+      "original": "      if (b.price && !has(b.price.enteredFieldId) && dropPrice)\n        patch[b.price.enteredFieldId] = null;",
+      "replacement": "      if (b.price && dropPrice) patch[b.price.enteredFieldId] = null;",
+      "test": {
+        "files": ["test/postgres/entered-units-receipt.test.ts"],
+        "namePattern": "a receipt line entered in cases stores each"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-receipt.test.ts",
+          "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
+          "expected": "the price typed with a direct stock quantity was discarded"
+        }
+      ]
+    },
+    {
+      "name": "new-unit-rereads-old-price",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "Changing a priced line's entered unit without a new price is refused rather than rereading the old price per the new unit.",
+      "original": "      paired &&\n      b.price &&\n      !has(b.price.enteredFieldId) &&",
+      "replacement": "      false &&\n      b.price &&\n      !has(b.price.enteredFieldId) &&",
+      "test": {
+        "files": ["test/postgres/entered-units-receipt.test.ts"],
+        "namePattern": "a receipt line entered in cases stores each"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-receipt.test.ts",
+          "name": "a receipt line entered in cases stores each, the item unit and the cost per each",
+          "expected": "a price per case was reread as a price per each"
+        }
+      ]
+    },
+    {
+      "name": "coarse-entered-price-loses-cent",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "The kept line value is compared at least as finely as the currency's minor unit the stock cost can hold, so a whole-number entered price field cannot hide a lost cent.",
+      "original": "  const p = Math.max(bounds.enteredScale, Math.min(s, MINOR_UNIT_LIMIT));",
+      "replacement": "  const p = bounds.enteredScale + 0 * MINOR_UNIT_LIMIT;",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a price per entered unit converts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a price per entered unit converts to the cost of one stock unit exactly",
+          "expected": "a coarse entered price field hid a lost cent of the stock cost"
+        }
+      ]
+    },
+    {
+      "name": "posting-reads-entered-figure",
+      "file": "packages/canonical-model/src/quantity-entry.ts",
+      "claim": "A stock posting that names a clerk-entered quantity, unit or price anywhere in its block, not only in the roles it binds, is refused at declaration.",
+      "original": "    [...named].every((id) => allowed.has(id)) &&",
+      "replacement": "    true &&",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a posting that names any clerk-entered figure"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a posting that names any clerk-entered figure is refused even outside the roles it binds",
+          "expected": "the stock posting could read a clerk-entered figure"
+        }
+      ]
+    }
+  ]
+}

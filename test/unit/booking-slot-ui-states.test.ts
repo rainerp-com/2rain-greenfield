@@ -69,13 +69,14 @@ import {
   openAgain,
   statesFixture,
 } from '../helpers/booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
-const compiled = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+const compiled = readCompiledRelease(
+  resolve('apps/web/release/app.compiled'),
 ) as unknown;
 const tip = parseCompiledApplication(compiled).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(

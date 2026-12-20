@@ -49,6 +49,7 @@ import { TASKS } from '../agent/tasks.js';
 import { priceDemoNotebook } from '../helpers/price-demo-notebook.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import type pg from 'pg';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const equipment = JSON.parse(
   readFileSync(resolve('apps/api/scripts/examples/equipment.json'), 'utf8'),
@@ -113,8 +114,8 @@ test(
             RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
             PAYABLES_CAPABILITY_EXECUTOR_FACTORY,
           ],
-          compiledApplication: JSON.parse(
-            readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+          compiledApplication: readCompiledRelease(
+            resolve('apps/web/release/app.compiled'),
           ) as unknown,
           databaseUrl,
           firstPartyAuthored: JSON.parse(

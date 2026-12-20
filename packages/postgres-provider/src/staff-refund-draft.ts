@@ -56,7 +56,8 @@ export function consumeStaffConfirmation(
 }
 
 /**
- * BUILDER-SUPPLIER-CONFIRM-1: the one place a confirmation is issued. A
+ * BUILDER-SUPPLIER-CONFIRM-1: one of the two places a confirmation is issued
+ * (ROLE-PUBLISH-SIGNED-1's `submitConfirmedStaffChange` is the other). A
  * screen calls it only after its own review token for this patch verified.
  * The frozen proof lives in the private map for the duration of this single
  * submission and is consumed by the service before its first await; it is
@@ -77,6 +78,33 @@ export async function submitConfirmed(
   });
   try {
     await submit(patchId, actor, generation, proof);
+  } finally {
+    verified.delete(proof);
+  }
+}
+
+/**
+ * ROLE-PUBLISH-SIGNED-1: the staff role composer is the other token verifier
+ * that may confirm a saved change (an AI-drafted role the signed-in author
+ * reopened, previewed and saved). Call only after verifying this request's own
+ * review token for `patchId`; the confirmation is consumed by the service and
+ * grants nothing beyond proving the rebuilt change is the saved one.
+ */
+export async function submitConfirmedStaffChange<T>(
+  patchId: string,
+  change: unknown,
+  actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  generation: StaffPreviewBase,
+  submit: (proof: StaffPreviewConfirmation) => Promise<T>,
+): Promise<T> {
+  const proof = Object.freeze({ patchId, change });
+  verified.set(proof, {
+    actor,
+    generation: { ...generation },
+    bytes: JSON.stringify(change),
+  });
+  try {
+    return await submit(proof);
   } finally {
     verified.delete(proof);
   }

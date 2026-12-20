@@ -6,6 +6,7 @@ import { ownerSession } from '../helpers/staff-preview-client.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
+  withoutSeatAuthor,
   staffPreviewSnapshot as snapshot,
 } from '../helpers/staff-builder-preview.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -35,6 +36,7 @@ test('staff refund preview reads the active release for a live author over a pai
       const pool = f.review.runtime;
       const { tenantId, environmentId } = f.realm;
       const handle = await ownerSession(f);
+      await withoutSeatAuthor(f);
       const { entry, queryGateway } = await staffDocumentGateway(f, handle);
       const preview = staffRefundActivePreview(pool, queryGateway);
       const app = 'northstar.app:';

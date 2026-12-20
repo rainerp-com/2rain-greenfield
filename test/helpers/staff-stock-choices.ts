@@ -6,7 +6,7 @@ import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/
 
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffStartBooks,
   staffPutAccounts,
   type StaffAccountChoice,
@@ -24,14 +24,12 @@ export async function prepareStockAccounts(
     operations: readonly string[];
     additional: readonly StaffAccountChoice[] | 'canada-v2';
     secondAsset: boolean;
+    // FROM-BLANK-JOURNEYS-1: the listed operations only receive, so the
+    // starter chart's cost of sales account is no slot of theirs.
+    receiveOnly?: boolean;
   },
 ) {
-  const setup = await provisionStaffBookkeeper(
-    f.pool,
-    f.realm,
-    principal,
-    f.company,
-  );
+  await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   try {
     const accounts = await staffStartBooks(
       f,
@@ -59,7 +57,7 @@ export async function prepareStockAccounts(
         f.realm,
         f.company,
         options.operations,
-        chosen,
+        options.receiveOnly ? receivingAccounts(chosen) : chosen,
         'unassigned',
         other,
       );
@@ -82,11 +80,18 @@ export async function prepareStockAccounts(
     await check(selected, accounts.inventory_asset);
     return selected;
   } finally {
-    await setup.revoke();
+    // OWNER-SEAT-1: nothing to revoke; the install seat holds the grant.
   }
 }
 
 const ROLE = 'northstar.ledger:role.';
+
+/** The owner's accounts without cost of sales, for receive-only previews. */
+export function receivingAccounts(owned: Readonly<Record<string, string>>) {
+  return Object.fromEntries(
+    Object.entries(owned).filter(([kind]) => kind !== 'cost_of_sales'),
+  );
+}
 
 /**
  * BUILDER-STOCK-CHOICES-OWNER-1. What the existing internal preview

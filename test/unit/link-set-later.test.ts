@@ -9,7 +9,6 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
@@ -33,10 +32,11 @@ import {
   setBilling,
   setOperation,
 } from '../helpers/link-set-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const compiled = () =>
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')) as Row;
+  readCompiledRelease('apps/web/release/app.compiled') as Row;
 const compile = (authored: Row) =>
   nextPlatformRelease(compiled(), authored, customPermissionBindings(authored));
 

@@ -64,6 +64,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
   /**
@@ -333,6 +334,7 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        taskInputReview: runtime.taskInputReview,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
       },
@@ -442,11 +444,8 @@ function keyFileAssistantModel() {
 
 /** The release this checkout compiled, as `pnpm dev` would install it. */
 export async function readCompiledApplication(): Promise<unknown> {
-  return JSON.parse(
-    await readFile(
-      new URL('../../web/release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  return readCompiledRelease(
+    new URL('../../web/release/app.compiled', import.meta.url).pathname,
   ) as unknown;
 }
 
@@ -564,6 +563,10 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /** Test seam: replaces the isolated child's launch (SANDBOXED-LOGIC-1). */
+    readonly sandboxLaunch?: NonNullable<
+      Parameters<typeof openCustomizationService>[0]['sandbox']
+    >['launch'];
     /**
      * The release-activation kernel Customize swaps through; tests inject one
      * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
@@ -594,10 +597,13 @@ export async function openCustomizeService(
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),
       firstPartyAuthored,
     ),
-    ...(options.sandboxWallClockMilliseconds
+    ...(options.sandboxWallClockMilliseconds || options.sandboxLaunch
       ? {
           sandbox: {
-            wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            ...(options.sandboxWallClockMilliseconds && {
+              wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            }),
+            ...(options.sandboxLaunch && { launch: options.sandboxLaunch }),
           },
         }
       : {}),
@@ -607,11 +613,8 @@ export async function openCustomizeService(
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??
-      (JSON.parse(
-        await readFile(
-          new URL('../../web/release/app.compiled.json', import.meta.url),
-          'utf8',
-        ),
+      (readCompiledRelease(
+        new URL('../../web/release/app.compiled', import.meta.url).pathname,
       ) as unknown),
     databaseUrl: options.databaseUrl,
     draftingModel: () => configuredDraftingModel(options.draftingProvider),

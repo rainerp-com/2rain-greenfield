@@ -113,6 +113,42 @@ export function postingCounterRole(id: z.ZodType<string>) {
         receiptLink: id,
       })
       .optional(),
+    /**
+     * JOB-PROFITABILITY-2 (opt-in): the item's lines' own to-one reference
+     * link to a record of a declared cost-object type (a job, project or
+     * work order: examples only). Each revenue or expense counter line then
+     * stores that record on the journal line at posting, immutable after;
+     * a line naming a record on any other counter role is refused.
+     */
+    costObjectLink: id.optional(),
+    /**
+     * DEFERRED-REVENUE-1 (opt-in): the line dates that recognize a line over
+     * time. A line whose start date is set posts to deferred revenue at issue
+     * and is recognized month by month, over its end date's month or over
+     * its stored number of periods (exactly one of the two).
+     */
+    recognition: z
+      .union([
+        z
+          .strictObject({
+            startFieldId: id,
+            endFieldId: id.optional(),
+            periodsFieldId: id.optional(),
+          })
+          .refine(
+            (value) =>
+              (value.endFieldId === undefined) !==
+              (value.periodsFieldId === undefined),
+            'Declare an end date or a number of periods, not both.',
+          ),
+        /**
+         * A credit note (a lined receivable credit) whose stored header
+         * link names the deferred invoice it credits: the first recognition
+         * run on or after it reduces that invoice's unrecognized periods.
+         */
+        z.strictObject({ creditsRelationId: id }),
+      ])
+      .optional(),
   });
 }
 

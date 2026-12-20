@@ -1,0 +1,9 @@
+{
+  "packet": "JOB-PROFITABILITY-2",
+  "rationale": {
+    "unobserved": "JOB-PROFITABILITY-2 adds an optional record link to an open-item posting rule's counter role (openItemPostings[].counterRole.costObjectLink: the lines' own to-one link to a declared cost-object record type, so each revenue or expense counter line posts with its record). No first-party sample declares one; Customize adds it only when an owner names the lines' record link on an invoice or bill posting rule (declareOpenItemPosting.costObjectLink). test/unit/open-item-line-cost-object.test.ts binds and refuses it and pins its rung; test/postgres/open-item-line-cost-object.test.ts posts and voids an owner-built invoice and bill whose lines carry the record into the journal. Decided at batch-244 integration: the lane carried no decision file."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemPostings[].counterRole.costObjectLink.$presence"
+  ]
+}

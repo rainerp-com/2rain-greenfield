@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -27,6 +26,7 @@ import {
   partyCompilerInput,
   projectionPayload,
 } from '../fixtures/g2/party/compiler.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 test('Party definition compiles into every walking-slice projection with no delete', () => {
   const first = compilePartyFixture();
@@ -365,9 +365,7 @@ test('X6 W2: the worker option is appended behind the sales gate, the older choi
   );
 
   // The shipped lineage: the entry before W2 and the one W2 adds.
-  const release = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as {
+  const release = readCompiledRelease('apps/web/release/app.compiled') as {
     application?: LineageEntry;
     applications?: LineageEntry[];
   };

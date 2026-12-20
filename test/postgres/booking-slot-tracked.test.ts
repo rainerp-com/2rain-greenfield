@@ -44,6 +44,7 @@ import {
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
 } from '../../apps/web/src/surface-contract.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 type Args = Readonly<Record<string, ImmutableJsonValue>>;
@@ -87,7 +88,7 @@ function trackedRelease(maxBackdateDays = 1) {
   return {
     slotId: slot.slotId,
     release: nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     ),

@@ -4,7 +4,6 @@
  * test/evidence/X17-S4A.expected-red.json.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
@@ -32,6 +31,7 @@ import {
   rowsFixture,
   slotOf,
 } from '../helpers/resource-rows-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const fixture = rowsFixture();
@@ -82,9 +82,7 @@ test('rows calendar publishes from members only and compiles', () => {
     'default rows: every declared unit role of the owner, in slot order',
   );
   published.package = base.package;
-  const previous = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  );
+  const previous = readCompiledRelease('apps/web/release/app.compiled');
   const release = nextPlatformRelease(
     previous,
     published,

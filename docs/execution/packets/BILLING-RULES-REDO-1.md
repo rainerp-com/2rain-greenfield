@@ -1,65 +1,75 @@
 # BILLING-RULES-REDO-1 — pricing rules on owner-built priced lines: no charge, percent off, amount off; half-even; posted exactly
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
-Lane 2026-12-18, `packet/BILLING-RULES-REDO-1` from `claude/batch-239` at `357561176`. Tier Critical (money); no §4 Critical path touched.
+Status: Built (merged at 13dea37ff); integrated batch-244 verified at 4754e6419
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50340332397
+Lane 2026-12-18, `packet/BILLING-RULES-REDO-1` from `claude/batch-239` at `357561176`; fix lane 2026-12-18 (review items 1-6). Tier Critical (money). The fix lane touches one §4 Critical path, `release-verification-service.ts` (`derivedOperandValues`: pricing inputs get values that always price, so verification of a priced release is not refused); a Critical read is owed before queueing.
 No migration. Operation reader rung 128 (`LINE_PRICING_OPERATION_READER`; 127 on its base, renumbered at the batch-241 merge because LINKED-MOVE-REDO-1 also took 127).
 Redo of PR #259 (design PR #240), which is not merged. #259 hung rules on the X5 Bill button with its own v6 key and migration; this redo adds one
 optional member to the existing stored derived value, so it works on any owner-built document with priced lines, purchase or sale, with no new key or migration.
 
 ## Claims
-1. `addDerivedValue` "derived" takes an optional `pricing` member { noChargeFieldId, percentOffFieldId, amountOffFieldId } on a line's money amount.
-   The expression is the gross, for example quantity x unit price (`line-pricing.ts`, `priceLine`).
-2. Order: no charge (ticked = 0), then percent off (0..100), then amount off. Computed exactly from the unrounded gross and rounded once,
-   half to even (`roundHalfEven`), to the amount's scale. The binder requires that scale to equal the currency's minor unit (`bindingMinorUnit`).
-3. A percent outside 0..100, a negative amount off, a negative gross or a discount larger than the line leaves the amount blank. It is never
-   clamped. Issue then refuses `openItem.lineAmountMissing`, so a guessed amount never posts.
-4. The binder refuses by name a no-charge field that is not yes/no, a percent field with money or a unit, an amount off in another currency, a rule reading
-   the amount itself or a computed field, no rule at all, and half-even without pricing (or pricing without it) (`pricingRefusal`).
-5. Stored, pinned in `derivedFields` (`pricing`, `rounding: halfEven`) and evaluated on every line write by the existing interpreter path
-   (`evaluateDerivedField`). An input change re-prices (`derivedOperandsChanged`). Issue and posting read the stored amounts, so stored lines,
-   document total and journal agree to the cent.
-6. A rule never changes an issued document. The open-item core freezes lines at issue (draft-only header guard; the edit is refused). A changed rule is a changed
-   stored computation, refused while the line type holds records (`changedStoredComputations` compares the whole entry, `pricing` included).
-7. A release declaring pricing takes rung 128 (`declaresLinePricing` in `postingOperationReaderFloors`). An older runtime refuses it instead of ignoring the rules.
-8. One path for AI and Customize: the scripted drafter emits the same `addDerivedValue` change the manual path records (same schema and guidance). The
-   preview names every rule, the rounding and "Documents already issued keep their amounts." Draft, approve and activate go through the
-   Customize service, including release verification.
+1. `addDerivedValue` "derived" takes an optional `pricing` member { noChargeFieldId, percentOffFieldId, amountOffFieldId } on a line's money
+   amount; the expression is the gross (`line-pricing.ts`, `priceLine`). Order: no charge (ticked = 0), percent off (0..100), amount off.
+2. Rounded once, half to even, at the currency's minor unit (`roundRatioHalfEven`, the one rounding site; the binder pins the scale). A gross
+   that divides is carried as an exact ratio into pricing (`evaluateDerivedField`): 100.05 / 2 at 50% off stores 25.01, never 25.02.
+3. A credit line (negative gross) keeps its sign; the discounts reduce its size and rounding is symmetric (-10.35 at 50% is -5.18).
+   An open item still refuses a negative line at issue (`openItem.lineNegative`, unchanged); a document that is not issued stores it.
+4. A percent outside 0..100, a negative amount off or a discount larger than the line refuses the save or edit on every document with
+   `MODULE_DERIVED_PRICING_INVALID` "The line cannot be priced: <reason>" (`PRICING_INVALID`); never stored blank, never clamped.
+5. The binder refuses by name a no-charge field that is not yes/no, a percent with money or a unit, an amount off in another currency,
+   a rule reading the amount itself or a computed field, no rule, and half-even without pricing or the reverse (`pricingRefusal`).
+6. Stored lines, total and journal agree to the cent: issue and posting read the stored amounts (bill and invoice, PostgreSQL).
+7. Freeze, every document: pricing cannot be added or changed while the line type holds records. Refused at draft, approve and
+   `service.activate` (kernel swap check, now tested through the service on an order that is never issued) and by the stored-computation
+   comparison (whole entry, `pricing` included). Open items also lock lines at issue. The preview says exactly this.
+8. Suppliers that write amounts directly never run the rules, so they refuse a priced line type by name (`PRICED_LINES_NOT_SUPPLIED`):
+   X5 Bill (`billProblem`), billing-plan drafts in Customize (`billing-binding.ts`) and the compiler (`billingDraftProblem`). Raise uses
+   the line create path and is priced. Release verification writes rule inputs that always price (percent 1..9.9, amount off 0).
+9. Rung 128 floors any release declaring pricing. AI and Customize record the same `addDerivedValue` change (same schema and guidance).
 
 ## Decisions
-- Extended `derivedDecimals` rather than porting #259's `billingRuleSets`: one evaluation site, existing pins, admission and freeze; no new AI exception.
-- Half-even (brief) replaces #259's half-up; half-even is admitted only on a priced line, so every existing derived value keeps its rounding byte for byte.
-- An invalid input blanks the amount instead of refusing the save. Release verification writes arbitrary probe values, and a refusal would fail verification.
-- Rule inputs must be entered fields (not derived), so evaluation order needs no new edges; the pricing operands join the order check anyway.
+- Fix lane: exact ratio (preferred option) instead of refusing a divide; the quotient's own declared rounding applies only without pricing.
+- Fix lane: credit lines supported rather than refused, because a blank was the defect and issue already refuses negatives by name.
+- Fix lane: an invalid input refuses the write (the earlier "blank" decision is reversed); verification probes were made pricing-valid.
+- Extended `derivedDecimals` rather than porting #259's `billingRuleSets`; half-even only on a priced line, so others keep their bytes.
 
 ## Slices
-S1 (this): percent and fixed discount and no charge, preview/approve/activate, exact posting on one purchase (payable bill) and one sale (receivable invoice).
-Follow-ups (not built): header or customer-level percent (a rule reading the header or counterparty); conditional rules; amending a rule on a line
-type that already has records (needs the derived backfill, owed since X12); a separate discount journal leg; rules on X5 Bill-generated lines; a Customize screen panel.
+S1 (this): no charge, percent and amount off, preview/approve/activate, exact posting on one purchase (bill) and one sale (invoice).
+Follow-ups (not built): header or customer-level percent; conditional rules; amending a rule on a line type that has records (needs the
+derived backfill owed since X12); a separate discount journal leg; pricing supplied (Bill / plan) lines; a Customize screen panel.
 
-## Controls (`test/evidence/BILLING-RULES-REDO-1.expected-red.json`)
-- `line-pricing-discounted-amount-posts`: runtime ignores the pinned rules -> claim 5 (discounted amount posts un-discounted).
-- `line-pricing-half-even-no-drift`: half-up in `roundHalfEven` -> claim 2 (rounding drift of one minor unit accepted).
-- `line-pricing-rule-never-edits-posted`: admission compares formulas only -> claim 6 (rule edits a posted document).
-All 3 reproduced with exactly their declared kills and restored (`expected-red.mjs run`, PostgreSQL 16 shim) at `5c3740644`
-(first at `42942b361`, same entry). The half-even entry kills 3 unit tests and both PostgreSQL tests.
+## Controls (`test/evidence/BILLING-RULES-REDO-1.expected-red.json`), all 6 reproduced and restored at `d8481d9f1`
+- `line-pricing-discounted-amount-posts`: runtime ignores the rules -> claim 6 (discounted amount posts un-discounted).
+- `line-pricing-half-even-no-drift`: half-up -> claim 2 (one-cent drift); kills 4 unit tests and both PostgreSQL tests.
+- `line-pricing-rule-never-edits-posted`: admission compares formulas only -> claim 7 (rule edits a posted document).
+- `line-pricing-quotient-rounded-once`: pricing reads the pre-rounded quotient -> claim 2 (25.02 instead of 25.01).
+- `line-pricing-invalid-input-refused`: the runtime stops refusing invalid inputs -> claim 4 (line silently left out of a total).
+- `line-pricing-activation-refuses-on-records`: the kernel swap check skipped -> claim 7 through `service.activate`.
 
-## Gates
-Local (Node 22, PostgreSQL 16 shim), at `5c3740644`: typecheck and build typecheck clean; eslint and prettier clean on touched files; `regen-shared --check` current.
-Unit core 2525/2525 (`test:unit:core` list; line-pricing 6/6 after the typing fix). PostgreSQL `line-pricing-posting` 2/2 (55 s + 93 s).
-Architecture: 32 files green. Not green here, sandbox only (root user, no Docker, outside this diff): dependency-boundaries Docker lifecycle (4),
-repository-hygiene matrix lock (docker ps), test-lock-observability unwritable lease (2). Language coverage: 4 new kinds decided (decisions/BILLING-RULES-REDO-1.json).
-Not run: full CI, unit walkthroughs, browser suites, other PostgreSQL shards.
+## Gates (Node 22, PostgreSQL 16 shim, at `d8481d9f1`)
+Typecheck clean; eslint and prettier clean on touched files; `regen-shared --check` current; `expected-red validate` and `run` OK (6/6).
+Unit `line-pricing` 9/9. PostgreSQL `line-pricing-posting` 2/2. Unit core list 2421/2443 in the shallow clone: all 22 failures were
+`git show` of history missing there; after `git fetch --unshallow` those 11 files pass 265/265. Not run: full CI, browser suites,
+other PostgreSQL shards (verification, billing and X5 Bill PostgreSQL files touch changed code: release verification probe values,
+supplier refusals), architecture suite.
 
 ## Test it yourself
-1. `corepack pnpm --filter @north-star/api dev:reset`, `corepack pnpm dev`. In Customize, add a document type with a currency, an account link,
-   a Draft-Open-Settled-Void lifecycle and lines with Quantity (decimal), Unit price (money), Percent off (decimal), Amount off (money),
-   No charge (yes/no) and Amount (money). Make it an open item over its lines' Amount and give it a posting account (`test/helpers/line-pricing-fixture.ts`).
-2. Compute Amount as Quantity x Unit price with pricing (the fixture's `pricingChange`). The preview reads "Prices “Amount” … 0 when “No charge” is
-   ticked, then less the percent in “Percent off” (0 to 100), then less the amount in “Amount off”, rounded once half to even". Approve and activate.
-3. Add lines: 1 x 10.25 at 50% gives 5.12 (half to even); 4 x 2.50 at 10% less 0.25 gives 8.75; tick No charge gives 0; Percent off 150 gives a blank amount, and Issue
-   refuses until it is fixed. Issue: the journal posts the sum of the stored amounts. Try to edit an issued line: refused.
+1. `corepack pnpm --filter @north-star/api dev:reset`, `corepack pnpm dev`. In Customize build a document type with a currency, lines with
+   Quantity, Unit price (money), Percent off, Amount off (money), No charge (yes/no) and Amount (money) (`test/helpers/line-pricing-fixture.ts`).
+2. Compute Amount as Quantity x Unit price with pricing (`pricingChange`). The preview names each rule, "rounded once half to even", the
+   refusals, and that rules cannot be added or changed while lines exist. Approve and activate.
+3. 1 x 10.25 at 50% gives 5.12; -1 x 10.35 at 50% gives -5.18; Percent off 150 is refused "The line cannot be priced: Percent off is a
+   number from 0 to 100." On an open item, Issue posts the sum of the stored amounts and issued lines refuse edits.
+4. Draft and approve pricing on a second document type, save a line on it, then activate: refused, the saved amount unchanged.
+
+## Review
+
+Review of the first part: ACCEPT with one medium defect (a gross containing a division rounded twice, by at most one cent); this fix lane closes it (claim 2). Reader rung after integration: line pricing 128.
+
+## Integration (batch 244)
+
+Batch-244 integrator: Critical (money): `release-verification-service.ts` is a Critical path; the Critical read stays owed. Its Customize PostgreSQL test uses the larger install volume preset (commit 1a731fb2d).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-REDO-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"5c374064484b764d7a901130e34751059b58f0df","changedPaths":["package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/line-pricing.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/derived-value.ts","packages/customization/src/render.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BILLING-RULES-REDO-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BILLING-RULES-REDO-1.json","test/helpers/line-pricing-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/line-pricing-posting.test.ts","test/unit/line-pricing.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-pricing.ts","name":"priceLine"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"bindingMinorUnit"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"declaresLinePricing"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"LINE_PRICING_OPERATION_READER"},{"path":"packages/canonical-model/src/line-totals.ts","name":"evaluateDerivedField"},{"path":"packages/canonical-model/src/line-totals.ts","name":"derivedOperandsChanged"},{"path":"packages/canonical-model/src/line-totals.ts","name":"parseCompiledDerivedFields"},{"path":"packages/canonical-model/src/line-totals.ts","name":"bindLineTotals"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BILLING-RULES-REDO-1","base":"357561176e49d9221cf1c4949e28b3ce22f8dc66","head":"d8481d9f10cac82cb000611f23ae41cdcbbc8ef1","changedPaths":["package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/line-pricing.ts","packages/canonical-model/src/line-totals-schema.ts","packages/canonical-model/src/line-totals.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/billing.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/derived-value.ts","packages/customization/src/derived-value.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/release-verification-service.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BILLING-RULES-REDO-1.expected-red.json","test/fixtures/g2/language-conformance/decisions/BILLING-RULES-REDO-1.json","test/helpers/line-pricing-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/line-pricing-posting.test.ts","test/unit/line-pricing.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-pricing.ts","name":"priceLine"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"bindingMinorUnit"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"declaresLinePricing"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"LINE_PRICING_OPERATION_READER"},{"path":"packages/canonical-model/src/line-totals.ts","name":"evaluateDerivedField"},{"path":"packages/canonical-model/src/line-totals.ts","name":"derivedOperandsChanged"},{"path":"packages/canonical-model/src/line-totals.ts","name":"parseCompiledDerivedFields"},{"path":"packages/canonical-model/src/line-totals.ts","name":"bindLineTotals"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"roundRatioHalfEven"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"pricedLineEntities"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"PRICED_LINES_NOT_SUPPLIED"},{"path":"packages/canonical-model/src/line-pricing.ts","name":"PRICING_INVALID"}]}
 ```

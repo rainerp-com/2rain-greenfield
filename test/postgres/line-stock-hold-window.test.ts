@@ -1,4 +1,4 @@
-// postgres-suite: postgres-102 (estimate 300 s)
+// postgres-suite: postgres-149 (estimate 300 s)
 /**
  * CUSTOM-RESERVATION-SOURCE-1 review fixes on PostgreSQL, each scenario on a
  * stocked item of its own:
@@ -540,14 +540,28 @@ test(
             'a hold racing a first-party reservation of the last units: exactly one keeps them',
             async () => {
               const item = await w.stockItem('HOLD-D', '4');
-              const customerRole = composedApplicationSeed('distributor').find(
-                (r) =>
-                  r.operationId === `${NS}:operation.party_role_create` &&
-                  r.values[`${NS}:field.party_role_kind`] ===
-                    `${NS}:option.customer`,
-              )!;
-              const customer = String(
-                customerRole.relations?.[`${NS}:relation.party_role_party`],
+              const customer = randomUUID();
+              w.succeeded(
+                await w.world.invoke('party_create', {
+                  recordId: customer,
+                  values: {
+                    [`${NS}:field.party_name`]: 'Hold race customer',
+                    [`${NS}:field.party_number`]: `P-${customer.slice(0, 8)}`,
+                    [`${NS}:field.party_default_currency`]: `${NS}:option.party_default_currency_cad`,
+                  },
+                  relations: {},
+                }),
+              );
+              // Reserve revalidates an active customer role on the party.
+              w.succeeded(
+                await w.world.invoke('party_role_create', {
+                  recordId: randomUUID(),
+                  values: {
+                    [`${NS}:field.party_role_kind`]: `${NS}:option.customer`,
+                    [`${NS}:field.party_role_status`]: `${NS}:option.active`,
+                  },
+                  relations: { [`${NS}:relation.party_role_party`]: customer },
+                }),
               );
               const now = new Date().toISOString();
               const order = await w.world.create('sales_order', {
@@ -605,10 +619,12 @@ test(
                   ),
                 ]),
               );
-              assert.equal(
-                [held, reserved].filter((o) => o.startsWith('succeeded'))
-                  .length,
-                1,
+              // One keeps the units; the other is refused for want of stock.
+              assert.ok(
+                (held.startsWith('succeeded') &&
+                  /FULFILLMENT_RESERVATION_SHORTAGE/u.test(reserved)) ||
+                  (reserved.startsWith('succeeded') &&
+                    /Only 1 of HOLD-D is free/u.test(held)),
                 JSON.stringify([held, reserved]),
               );
               const kept = await pool.query<{ n: string }>(

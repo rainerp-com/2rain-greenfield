@@ -24,13 +24,25 @@ import type { SingleCustomizationPatch } from './patch.js';
  * `booking_apply_kit` read the precondition from the pinned catalog); the
  * record page hides the Tasks outside those states (T5). A booking made in an
  * allowed state is kept when the record later moves to another state: it can
- * still be cancelled, and its Confirm or Change hours wait for an allowed state.
+ * still be cancelled, and its Confirm or Change hours wait for an allowed state
+ * -- unless the limit carries `release` (RESOURCE-ALLOCATION-1): then no writer
+ * of the record's state (a person's move, stock, posting, settlement,
+ * fulfilment, purchasing) moves it out of those states, and it is not
+ * archived, while a booking in the role is live (record-state-move.ts,
+ * migration 0196).
  */
 const id: z.ZodType<string, string> = CanonicalIdSchema;
 export const MAX_BOOKING_STATES = 20;
 const statesChoices = z.strictObject({
   stateField: id,
   states: z.array(id).min(1).max(MAX_BOOKING_STATES),
+  /**
+   * RESOURCE-ALLOCATION-1: the record must give the booking back before it
+   * leaves these states. A move to any other state is refused while a booking
+   * in this role is held, confirmed or in use (a cancelled record keeps no
+   * booked resource). Absent: the booking is kept (above).
+   */
+  release: z.literal(true).optional(),
 });
 export const BookingStatesPatch = z.strictObject({
   kind: z.literal('limitBookingStates'),
@@ -50,6 +62,8 @@ export const BookingStatesDraft = z.strictObject({
       slotId: id,
       /** Offered state labels (or IDs) of the owner's lifecycle. */
       states: z.array(z.string().trim().min(1)).min(1).max(MAX_BOOKING_STATES),
+      /** RESOURCE-ALLOCATION-1: release the booking before leaving them. */
+      release: z.boolean().optional(),
     }),
     z.strictObject({ action: z.literal('open'), slotId: id }),
   ]),
@@ -152,6 +166,10 @@ export interface BookingStatesTarget {
   readonly current: readonly string[] | null;
   /** Whether the role has Change hours (its sentences then say "moved"). */
   readonly moves: boolean;
+  /** RESOURCE-ALLOCATION-1: whether leaving the states needs the booking given back. */
+  readonly releases: boolean;
+  /** Whether the role can carry that rule (a unit or pool role; not a class). */
+  readonly canRelease: boolean;
 }
 
 /** Each declared role (unit, class or pool) whose owner has one active lifecycle. */
@@ -181,6 +199,8 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
       states: lifecycle.states,
       current: limit ? [...limit.states] : null,
       moves: movable(source, slotId),
+      releases: (hold.booking as Row).releaseOutsideStates === true,
+      canRelease: (hold.booking as Row).kind !== 'class',
     });
   }
   return targets.sort((a, b) =>
@@ -227,6 +247,7 @@ export function draftBookingStates(
       bookingStatesRevision(t.slotId, {
         stateField: t.stateField,
         states: [...(t.current ?? [])],
+        ...(t.releases ? { release: true as const } : {}),
       });
     return {
       kind: 'limitBookingStates',
@@ -258,7 +279,15 @@ export function draftBookingStates(
   const ordered = t.states
     .map((s) => s.stateId)
     .filter((s) => states.includes(s));
-  const choices = { stateField: t.stateField, states: ordered };
+  if (d.release && !t.canRelease)
+    throw new Error(
+      `${t.roleLabel} books places of a type, not named records; it cannot require the booking back before leaving these states.`,
+    );
+  const choices = {
+    stateField: t.stateField,
+    states: ordered,
+    ...(d.release ? { release: true as const } : {}),
+  };
   const limit: BookingStatesPatchType = {
     kind: 'limitBookingStates',
     slotId: t.slotId,
@@ -285,6 +314,8 @@ export const BOOKING_STATES_REFUSALS = {
     "{role}'s booking commands already carry a condition this change did not write.",
   placedButton:
     'The “{button}” button uses {task}. Remove or re-place it after this change.',
+  releaseClass:
+    '{role} books places of a type, not named records; it cannot require the booking back before the {Owner} leaves these states.',
 } as const;
 export interface BookingStatesProblem {
   readonly cause: keyof typeof BOOKING_STATES_REFUSALS;
@@ -360,6 +391,7 @@ export function applyBookingStates(
     if (was.revision !== patch.revision)
       return { cause: 'revision', subject: patch.revision, words };
     for (const op of targets) op.precondition = { ...TRUE_PRECONDITION };
+    delete (hold.booking as Row).releaseOutsideStates;
     return null;
   }
   if (was) return { cause: 'limitActive', subject: was.revision, words };
@@ -388,9 +420,12 @@ export function applyBookingStates(
         subject: String(op.operationId),
         words,
       };
+  if (patch.choices.release && (hold.booking as Row).kind === 'class')
+    return { cause: 'releaseClass', subject: patch.slotId, words };
   const precondition = bookingStatesPrecondition(patch.choices);
   for (const op of targets)
     op.precondition = JSON.parse(JSON.stringify(precondition)) as Row;
+  if (patch.choices.release) (hold.booking as Row).releaseOutsideStates = true;
   return null;
 }
 
@@ -399,7 +434,7 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
   const limits = (d: unknown) => {
     const out = new Map<
       string,
-      { op: Row; states: readonly string[] | null }
+      { op: Row; states: readonly string[] | null; release: boolean }
     >();
     for (const op of rows(d, 'operations')) {
       const b = op.booking as Row | undefined;
@@ -410,15 +445,23 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
       )
         continue;
       const limit = bookingStateLimit(op.precondition ?? TRUE_PRECONDITION);
-      out.set(String(b.slotId), { op, states: limit ? limit.states : null });
+      out.set(String(b.slotId), {
+        op,
+        states: limit ? limit.states : null,
+        release: b.releaseOutsideStates === true,
+      });
     }
     return out;
   };
   const before = limits(from);
   const lines: string[] = [];
-  for (const [slotId, { op, states }] of limits(to)) {
+  for (const [slotId, { op, states, release }] of limits(to)) {
     const was = before.get(slotId)?.states ?? null;
-    if (canonicalize(was) === canonicalize(states)) continue;
+    if (
+      canonicalize(was) === canonicalize(states) &&
+      (before.get(slotId)?.release ?? false) === release
+    )
+      continue;
     const owner = labelOf(to, String((op.booking as Row).ownerEntity));
     const role = roleOf(to, op);
     const verbs = verbsOf(movable(to, slotId));
@@ -436,7 +479,9 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     const listed = either(names);
     lines.push(
       `${role} can be ${verbs} only while a ${owner} is ${listed}. Cancel is always allowed.`,
-      `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
+      release
+        ? `A ${owner} cannot move to another state while its ${role} booking is held, confirmed or in use, whatever moves it (a person, stock, posting, settlement or delivery), and cannot be archived then: cancel or return it first. A ${owner} already outside ${listed} with such a booking keeps it until it is cancelled or returned, and until then can move only back into ${listed}.`
+        : `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
     );
   }
   return lines;
@@ -450,5 +495,10 @@ export function bookingStatesSentence(t: BookingStatesTarget): string {
   const names = t.current.map(
     (s) => t.states.find((x) => x.stateId === s)?.label ?? s,
   );
-  return `${t.roleLabel} can be ${verbs} only while a ${t.ownerLabel} is ${either(names)}. Cancel is always allowed.`;
+  return (
+    `${t.roleLabel} can be ${verbs} only while a ${t.ownerLabel} is ${either(names)}. Cancel is always allowed.` +
+    (t.releases
+      ? ` The ${t.ownerLabel} cannot leave ${either(names)} while the booking is held, confirmed or in use. It cannot be archived then either; one already outside them keeps its booking until it is cancelled or returned.`
+      : '')
+  );
 }

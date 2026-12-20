@@ -52,6 +52,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       'north_star_internal.schema_migrations',
       'north_star_internal.staff_store_mode',
       'north_star_internal.workflow_start_limits',
+      'platform.capability_engine_grants',
       'platform.immutable_release_write_guard',
       'platform.ledger_chart_starter_accounts',
       'platform.ledger_core_roles',

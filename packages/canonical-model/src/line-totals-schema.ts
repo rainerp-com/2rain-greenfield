@@ -21,10 +21,108 @@ export const MAXIMUM_QUOTIENT_SCALE = 18;
 export const QUOTIENT_ROUNDINGS = ['halfAwayFromZero'] as const;
 
 /**
+ * UNIVERSAL-CALCULATIONS-1: the calculation terms every derived value and
+ * derived total shares, over its own operand term `T` (one language, not a
+ * second one). Each is exact and side-effect free:
+ *
+ * - `least` / `greatest`: the smaller or larger of two numbers of the same
+ *   currency and unit (a minimum rental duration, a floor of zero).
+ * - `round`: the operand rounded ONCE to `scale` places by an explicit mode;
+ *   `halfEven` is banker's rounding. Places no finer than the value it fills.
+ * - `conditional`: `then` when `when` holds, otherwise `else`; both branches
+ *   have the same currency and unit. An absent operand in `when` makes the
+ *   value absent (three-valued, never a silent false).
+ */
+export type CalculationRounding =
+  'halfEven' | 'halfAwayFromZero' | 'ceiling' | 'floor';
+export const CALCULATION_ROUNDINGS = [
+  'halfEven',
+  'halfAwayFromZero',
+  'ceiling',
+  'floor',
+] as const satisfies readonly CalculationRounding[];
+/** The finest places an explicit rounding may declare. */
+export const MAXIMUM_ROUND_SCALE = 18;
+export const CONDITION_COMPARISONS = [
+  'equal',
+  'notEqual',
+  'lessThan',
+  'lessThanOrEqual',
+  'greaterThan',
+  'greaterThanOrEqual',
+] as const;
+export type ConditionComparison = (typeof CONDITION_COMPARISONS)[number];
+/** The most terms an `all` or `any` condition joins. */
+export const MAXIMUM_CONDITION_TERMS = 8;
+export type DerivedCondition<T> =
+  | {
+      readonly kind: 'compare';
+      readonly operator: ConditionComparison;
+      readonly left: T;
+      readonly right: T;
+    }
+  | {
+      readonly kind: 'all' | 'any';
+      readonly terms: readonly DerivedCondition<T>[];
+    };
+export type CalculationTerm<T> =
+  | {
+      readonly kind: 'least';
+      readonly left: T;
+      readonly right: T;
+    }
+  | {
+      readonly kind: 'greatest';
+      readonly left: T;
+      readonly right: T;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: T;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<T>;
+      readonly then: T;
+      readonly else: T;
+    };
+/**
+ * UNIVERSAL-CALCULATIONS-1: the days from one date up to (not including)
+ * another that fall on a weekday (Monday to Friday) or a weekend day
+ * (Saturday, Sunday); a whole number, zero when `to` is not after `from`.
+ */
+export const DAY_COUNT_KINDS = ['weekdays', 'weekendDays'] as const;
+export type DayCountKind = (typeof DAY_COUNT_KINDS)[number];
+
+/**
  * X12's number-only term: what a derived total reads (totals, stored
  * decimals and literals under add, subtract, multiply and divide).
  */
 export type NumberTerm =
+  | {
+      readonly kind: 'least';
+      readonly left: NumberTerm;
+      readonly right: NumberTerm;
+    }
+  | {
+      readonly kind: 'greatest';
+      readonly left: NumberTerm;
+      readonly right: NumberTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: NumberTerm;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<NumberTerm>;
+      readonly then: NumberTerm;
+      readonly else: NumberTerm;
+    }
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
@@ -39,6 +137,34 @@ export type NumberTerm =
 
 /** ADR-0094 declarations (see line-totals.ts). */
 export type DerivedTerm =
+  | {
+      readonly kind: 'least';
+      readonly left: DerivedTerm;
+      readonly right: DerivedTerm;
+    }
+  | {
+      readonly kind: 'greatest';
+      readonly left: DerivedTerm;
+      readonly right: DerivedTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: DerivedTerm;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<DerivedTerm>;
+      readonly then: DerivedTerm;
+      readonly else: DerivedTerm;
+    }
+  | {
+      readonly kind: 'dayCount';
+      readonly days: DayCountKind;
+      readonly from: DerivedTerm;
+      readonly to: DerivedTerm;
+    }
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
@@ -365,6 +491,141 @@ export type CompiledResolvedValue = z.infer<
   typeof compiledResolvedValuesSchema
 >[number];
 
+// FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
+// rounding.
+const arithmetic = <T>(operand: z.ZodType<T>) =>
+  z
+    .strictObject({
+      kind: z.literal('arithmetic'),
+      operator: z.enum(DERIVED_ARITHMETIC),
+      left: operand,
+      right: operand,
+      scale: z.int().min(0).max(MAXIMUM_QUOTIENT_SCALE).optional(),
+      rounding: z.enum(QUOTIENT_ROUNDINGS).optional(),
+    })
+    .refine(
+      (value) =>
+        (value.operator === 'divide') ===
+          (value.scale !== undefined && value.rounding !== undefined) &&
+        (value.scale === undefined) === (value.rounding === undefined),
+      'A division declares its scale and rounding; no other operator does.',
+    );
+// UNIVERSAL-CALCULATIONS-1: the shared calculation terms over `operand`.
+const calculation = <T>(operand: z.ZodType<T>) => {
+  const condition: z.ZodType<DerivedCondition<T>> = z.lazy(() =>
+    z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('compare'),
+        operator: z.enum(CONDITION_COMPARISONS),
+        left: operand,
+        right: operand,
+      }),
+      z.strictObject({
+        kind: z.enum(['all', 'any']),
+        terms: z.array(condition).min(2).max(MAXIMUM_CONDITION_TERMS),
+      }),
+    ]),
+  ) as z.ZodType<DerivedCondition<T>>;
+  return [
+    z.strictObject({
+      kind: z.enum(['least', 'greatest']),
+      left: operand,
+      right: operand,
+    }),
+    z.strictObject({
+      kind: z.literal('round'),
+      operand,
+      scale: z.int().min(0).max(MAXIMUM_ROUND_SCALE),
+      rounding: z.enum(CALCULATION_ROUNDINGS),
+    }),
+    z.strictObject({
+      kind: z.literal('conditional'),
+      when: condition,
+      then: operand,
+      else: operand,
+    }),
+  ] as const;
+};
+// X12's number-only term: what a derived total reads, and (RATED-SOURCES-1)
+// what a collected record's calculated price reads. One schema for both.
+export function numberTermSchema(
+  canonicalId: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+): z.ZodType<NumberTerm> {
+  const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
+    z.union([
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(numberTerm),
+      ]),
+      ...calculation(numberTerm),
+    ]),
+  ) as z.ZodType<NumberTerm>;
+  return numberTerm;
+}
+
+/**
+ * RATED-SOURCES-2: a collected record's price term: the number terms, plus a
+ * number of a record the billed record links to (one hop), read when the
+ * collect button is pressed. Derived totals keep `NumberTerm` (no link).
+ */
+export type CollectPriceTerm =
+  | {
+      readonly kind: 'least' | 'greatest';
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+    }
+  | {
+      readonly kind: 'round';
+      readonly operand: CollectPriceTerm;
+      readonly scale: number;
+      readonly rounding: CalculationRounding;
+    }
+  | {
+      readonly kind: 'conditional';
+      readonly when: DerivedCondition<CollectPriceTerm>;
+      readonly then: CollectPriceTerm;
+      readonly else: CollectPriceTerm;
+    }
+  | { readonly kind: 'field'; readonly fieldId: string }
+  | { readonly kind: 'decimalLiteral'; readonly value: string }
+  | {
+      readonly kind: 'arithmetic';
+      readonly operator: DerivedArithmetic;
+      readonly left: CollectPriceTerm;
+      readonly right: CollectPriceTerm;
+      readonly scale?: number | undefined;
+      readonly rounding?: (typeof QUOTIENT_ROUNDINGS)[number] | undefined;
+    }
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
+    };
+
+export function collectPriceTermSchema(
+  canonicalId: z.ZodType<string>,
+  decimal: z.ZodType<string>,
+): z.ZodType<CollectPriceTerm> {
+  const priceTerm: z.ZodType<CollectPriceTerm> = z.lazy(() =>
+    z.union([
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(priceTerm),
+        z.strictObject({
+          kind: z.literal('path'),
+          relationIds: z.tuple([canonicalId]),
+          fieldId: canonicalId,
+        }),
+      ]),
+      ...calculation(priceTerm),
+    ]),
+  ) as z.ZodType<CollectPriceTerm>;
+  return priceTerm;
+}
+
 export function lineTotalsSchemas(
   canonicalId: z.ZodType<string>,
   label: z.ZodType<string>,
@@ -389,60 +650,44 @@ export function lineTotalsSchemas(
       to: windowBound.optional(),
     })
     .refine((value) => value.from !== undefined || value.to !== undefined);
-  // FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
-  // rounding.
-  const arithmetic = <T>(operand: z.ZodType<T>) =>
-    z
-      .strictObject({
-        kind: z.literal('arithmetic'),
-        operator: z.enum(DERIVED_ARITHMETIC),
-        left: operand,
-        right: operand,
-        scale: z.int().min(0).max(MAXIMUM_QUOTIENT_SCALE).optional(),
-        rounding: z.enum(QUOTIENT_ROUNDINGS).optional(),
-      })
-      .refine(
-        (value) =>
-          (value.operator === 'divide') ===
-            (value.scale !== undefined && value.rounding !== undefined) &&
-          (value.scale === undefined) === (value.rounding === undefined),
-        'A division declares its scale and rounding; no other operator does.',
-      );
   // X12's number-only term: a derived total reads numbers only.
-  const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
-    z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
-      z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-      arithmetic(numberTerm),
-    ]),
-  );
+  const numberTerm = numberTermSchema(canonicalId, decimal);
   // X7: a stored derived value's term also reads and moves dates.
   const term: z.ZodType<DerivedTerm> = z.lazy(() =>
-    z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
-      z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-      arithmetic(term),
+    z.union([
+      ...calculation(term),
       z.strictObject({
-        kind: z.literal('duration'),
-        unit: z.enum(DATE_MATHS_UNITS),
+        kind: z.literal('dayCount'),
+        days: z.enum(DAY_COUNT_KINDS),
         from: term,
         to: term,
-        scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
-        rounding: z.enum(DURATION_ROUNDINGS),
       }),
-      z.strictObject({
-        kind: z.literal('shift'),
-        unit: z.enum(DATE_MATHS_UNITS),
-        from: term,
-        amount: term,
-      }),
-      z.strictObject({
-        kind: z.literal('path'),
-        relationIds: z.tuple([canonicalId]),
-        fieldId: canonicalId,
-      }),
+      z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
+        arithmetic(term),
+        z.strictObject({
+          kind: z.literal('duration'),
+          unit: z.enum(DATE_MATHS_UNITS),
+          from: term,
+          to: term,
+          scale: z.int().min(0).max(MAXIMUM_DURATION_SCALE),
+          rounding: z.enum(DURATION_ROUNDINGS),
+        }),
+        z.strictObject({
+          kind: z.literal('shift'),
+          unit: z.enum(DATE_MATHS_UNITS),
+          from: term,
+          amount: term,
+        }),
+        z.strictObject({
+          kind: z.literal('path'),
+          relationIds: z.tuple([canonicalId]),
+          fieldId: canonicalId,
+        }),
+      ]),
     ]),
-  );
+  ) as z.ZodType<DerivedTerm>;
   const derivedDecimal: z.ZodType<DerivedDecimalDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,

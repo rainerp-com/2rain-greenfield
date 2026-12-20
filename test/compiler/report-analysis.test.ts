@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -45,6 +44,7 @@ import {
   AGING_DUE_DATES,
   reportAnalysisTypes,
 } from '../helpers/report-analysis-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const asOf = { businessDate: AGING_AS_OF, zone: 'UTC', boundary: '00:00:00' };
 const due = AGING_DUE_DATES;
@@ -194,7 +194,7 @@ test('averages carry the exact ratio and their total is recomputed from sum and 
 const def = composedApplicationDefinition();
 delete def.staffRoles;
 const app = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 async function compileHead(chain: CustomizationPatch[]) {
   const result = await compileInSandbox({

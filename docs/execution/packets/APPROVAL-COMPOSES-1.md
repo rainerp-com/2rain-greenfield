@@ -7,7 +7,7 @@ Combined lane: merged `origin/packet/CUSTOM-RESERVATION-SOURCE-1` at `8dc83c4b6`
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** `requireApproval` puts `moveApproval` on a transition; the generic writer consumes the decision in the move's own transaction (X30). `declareLineStock` mints slip, return and draft step; "nothing waiting" and the hold run in that same transaction.
-- **Slice.** An approval gates a generic move. `take.inStates`: the steps where Take and Put back work; moves out of them refuse while a slip waits. `lineStockApprovalGate`: take steps and hold moves before the approval must be named (`beforeApproval`). Reader rung 130.
+- **Slice.** An approval gates a generic move. `take.inStates`: the steps where Take and Put back work; moves out of them refuse while a slip waits. `lineStockApprovalGate`: take steps and hold moves before the approval must be named (`beforeApproval`). Reader rung 130 (137 after batch 246; the hold rung 129 became 136).
 - **Open (not built).** Row 25's receipt side (S08 not met). A Take button hidden outside its steps. Changing a binding after declaration.
 
 ## Orchestrator change of approach (owner delegated, round 4) -> built

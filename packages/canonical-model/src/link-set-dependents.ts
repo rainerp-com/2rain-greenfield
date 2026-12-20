@@ -113,6 +113,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'an issued open item is a posted balance against its counterparty (open-item-schema.ts)',
   },
+  'openItemPostings[].counterRole.recognition.creditsRelationId': {
+    class: 'never',
+    reason:
+      'a credit note names the deferred invoice whose unrecognized revenue its next recognition run reduces (DEFERRED-REVENUE-1, open-item.ts)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -158,6 +163,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'operations[].generationTarget.lines.relation': {
     class: 'never',
     reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',
+  },
+  'queries[].generationSource.lines.relation': {
+    class: 'never',
+    reason: 'the line table a module admits a Raise to read (BUILTIN-LINKS-2)',
   },
   'documentGenerations[].target.header[].from': {
     class: 'emit',

@@ -1,7 +1,6 @@
 // postgres-suite: postgres-composed-relation-install
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -32,6 +31,7 @@ import {
   relationInstallBase,
   storageTarget,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // ADR-0066 allows re-baselining the recorded lineage. Whatever its current
 // length, appendCompanyColumnSuccessor adds one optional field to a
@@ -51,8 +51,8 @@ test(
     await withEphemeralPostgres(
       'rebaseline-storage-history',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const recorded = parseCompiledApplication(compiledApplication);
         const lineage = appendCompanyColumnSuccessor(compiledApplication);
@@ -171,7 +171,7 @@ test(
       'relation-install',
       async ({ connection, pool }) => {
         const base = relationInstallBase(
-          JSON.parse(await readFile(compiledArtifactPath, 'utf8')) as unknown,
+          readCompiledRelease(compiledArtifactPath) as unknown,
         );
         const head = appendRelationSuccessor(base);
         const storage = storageTarget(

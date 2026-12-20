@@ -35,7 +35,7 @@ Ordered by what the owner hits first, walking: set up items, set up contracts, t
    - Block: **EXTEND A BUILT-IN LIFECYCLE** (states and moves on a first-party machine) plus a **remaining list** (ordered minus shipped, from the progress record). Size M. **Critical** (the daily back-order list). Needed by R (order Out), F, L, H.
 7. **Raise one record from another, and move stock from a record the owner built.**
    - Tries: a sale order line raises a purchase order, drop ship (S10); a special order raises one (S11); a supplier release raises one (P08); a return raises a customer credit (S09); receiving a return puts stock back (S08); a warehouse transfer moves stock (I04); low stock raises a purchase order (I05).
-   - Refusals (the kinds have a form and drafter entry since CUSTOMIZE-FORMS-1/2, but these variants are refused): `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to raise from.` (S10; the record to *create* is also refused when it is a first-party credit: S09, "...as the record to create."; since X5-DOCGEN-3b admits the built-in purchase order, S11 and P08 are refused for its missing back link: "Choose a link on Purchase order to Release, so the new record points back." (TRAIN-9)); `CUSTOMIZE_LINE_STOCK_INVALID: Customer return's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.` (S08; a return with staff approval, the normal shape, is refused); I05 `This version does not support patch kind "addReorderTrigger".` I04 is accepted and compiles but only *takes* from the From warehouse: nothing adds to the To warehouse.
+   - Refusals (the kinds have a form and drafter entry since CUSTOMIZE-FORMS-1/2, but these variants are refused): S10 is accepted and compiles since BUILTIN-LINKS-2 (the built-in sale order is a Raise source; its lines are copied into the purchase order's own create); (the record to *create* is also refused when it is a first-party credit: S09, "...as the record to create."; since X5-DOCGEN-3b admits the built-in purchase order, S11 and P08 are refused for its missing back link: "Choose a link on Purchase order to Release, so the new record points back." (TRAIN-9)); `CUSTOMIZE_LINE_STOCK_INVALID: Customer return's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.` (S08; a return with staff approval, the normal shape, is refused); I05 `This version does not support patch kind "addReorderTrigger".` I04 is accepted and compiles but only *takes* from the From warehouse: nothing adds to the To warehouse.
    - Block: **GENERATE AND MOVE** with first-party targets: X5-DOCGEN `create` allowed to target a first-party document, a stock move in both directions (take and put in at a second location), and approval allowed beside a stock move. Open: X5-DOCGEN-2 (PR #234, Bill), LINKED-STEP-S2 (#237, rental return), LINKED-STEP-MOVE (#235/#242, move the linked record's lifecycle), CUSTOMIZE-FORMS-1/2 (forms and drafter for line stock and raise; on TRAIN-6, own-type targets only). None names first-party targets. Size L. **Critical** (returns, drop ship, special orders and transfers are daily; these are the parked RETURNS and SPECIAL-ORDER + DROP-SHIP). Needed by all five.
 8. **Counter sale: receipt and card.**
    - Tries: a receipt for a counter sale (K01); card payment through Stripe (K02); cash drawer total (K03/K04); card last four (K05). The counter sale screen, "Counter sale" flag, cash / card / cheque payment method, invoice, payment and credit posting exist first-party (F01, F05).
@@ -103,7 +103,7 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | C04 | agreement committed value = sum of its line values | accepted, compiles | yes |
 | C04b | the same line value in MONEY on a Price quote (quantity x unit price; the Currency is fixed once saved) | accepted, compiles | yes |
 | C04c | the same, with the Currency left editable (the owner forgot to fix it) | accepted, **compile refuses** | yes |
-| C05 | the sale order says which agreement it releases against (a link on the built-in sale order) | unsupported | yes |
+| C05 | the sale order says which agreement it releases against (a link on the built-in sale order) | accepted (BUILTIN-LINKS-1) | yes |
 | C06 | Release record: an order released against an agreement (agreement link, order number, quantity, value) | accepted, compiles | yes |
 | C07 | agreement released value = sum of its releases (a total over records that link to it) | accepted, compiles | yes |
 | C07b | the same total over a MONEY field of the releases (Currency fixed once saved) | accepted, **compile refuses** | yes |
@@ -121,12 +121,12 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | S07 | a customer return (RMA) record: customer, original order, reason, lines, Requested -> Approved -> Received -> Credited | accepted, compiles | yes |
 | S08 | receiving the returned goods puts them back in stock (a stock move from the return) | refused | kind only (CUSTOMIZE-FORMS-1) |
 | S09 | the return raises a customer credit (a credit note from the return) | refused | kind only (CUSTOMIZE-FORMS-2) |
-| S10 | drop ship: a sale order line raises a purchase order to the supplier | refused | kind only (CUSTOMIZE-FORMS-2) |
+| S10 | drop ship: a sale order line raises a purchase order to the supplier | accepted + compiled | BUILTIN-LINKS-2 |
 | S11 | special order: a custom Special order record raises a purchase order | refused | kind only (CUSTOMIZE-FORMS-2) |
 | P01 | purchase order: ship via, confirmed ETA, supplier acknowledged | accepted, compiles | yes |
 | P02 | staff approve a purchase order before it is released | accepted, compiles | yes |
 | P03 | Supplier agreement (blanket purchase order) with Lines and a Release record linked to the purchase order | accepted, compiles | yes |
-| P04 | the purchase order says which supplier agreement it releases against (a link on the built-in purchase order) | unsupported | yes |
+| P04 | the purchase order says which supplier agreement it releases against (a link on the built-in purchase order) | accepted (BUILTIN-LINKS-1) | yes |
 | P05 | the purchase order cost comes from the supplier agreement price | unsupported | no |
 | P06 | receiving: carrier, condition of the load, packing slip photo (fields on the goods receipt) | refused | yes |
 | P07 | receiving exception: short, damaged, wrong item (a record linked to the goods receipt) | accepted, compiles | yes |
@@ -139,7 +139,7 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | K01 | receipt for a counter sale (a document template on the built-in sale order) | invalid | yes (DRAFTER-COVERAGE-S1) |
 | K02 | take a card payment through Stripe on a counter sale or an invoice | unsupported | no |
 | K03 | a Till session record (opening float, closing count, difference) | accepted, compiles | yes |
-| K04 | the till session totals the cash payments taken in it (a link on the built-in payment) | unsupported | yes |
+| K04 | the till session totals the cash payments taken in it (a link on the built-in payment) | unsupported (the payment is not customizable; BUILTIN-LINKS-1 admits sales and purchase orders only) | yes |
 | K05 | a field on the built-in payment (card last four, terminal) | refused | yes |
 | N01 | tell the customer when an order ships, by message type (order confirmed, shipped, back ordered, invoice, statement) | unsupported | no |
 | N01b | agreement document template (what the customer sees) | accepted, compiles | yes (DRAFTER-COVERAGE-S1) |

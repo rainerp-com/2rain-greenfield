@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "COMPILE-PERF-2",
+  "entries": [
+    {
+      "name": "chain-applier-decision-change",
+      "file": "packages/customization/src/apply.ts",
+      "claim": "A compile request never continues a prefix's replay past a change that alters how an earlier change replays (a superseding revision); it replays from the base, so the release is the one a full replay gives.",
+      "original": "          patches[index] !== state.patches[index] ||\n          keys[index] !== state.decisions[index]\n",
+      "replacement": "          patches[index] !== state.patches[index]\n",
+      "test": {
+        "files": ["test/unit/compile-chain-work.test.ts"],
+        "namePattern": "every continued prefix is the package a replay from the base builds"
+      },
+      "kills": [
+        {
+          "file": "test/unit/compile-chain-work.test.ts",
+          "name": "every continued prefix is the package a replay from the base builds; a superseding change replays from the base",
+          "expected": "fullReplays: 1"
+        }
+      ]
+    },
+    {
+      "name": "lazy-canonical-copy-unordered",
+      "file": "packages/canonical-model/src/canonicalize.ts",
+      "claim": "The lazy canonical copy never prints an object whose keys are out of code-unit order as it is, so canonical bytes and every content hash stay those of a full sorted copy.",
+      "original": "    if (!copy && (!ordered || sorted !== entry)) {",
+      "replacement": "    if (!copy && sorted !== entry) {",
+      "test": {
+        "files": ["test/unit/canonical-model/normalization.test.ts"],
+        "namePattern": "COMPILE-PERF-2: the lazy canonical copy"
+      },
+      "kills": [
+        {
+          "file": "test/unit/canonical-model/normalization.test.ts",
+          "name": "COMPILE-PERF-2: the lazy canonical copy prints what a full sorted copy prints",
+          "expected": "\"c\":1,\"b\""
+        }
+      ]
+    }
+  ]
+}
