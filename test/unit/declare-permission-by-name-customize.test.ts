@@ -148,6 +148,7 @@ test('owner ruling 4: a permission minted later for a marked record type is born
   assert.deepEqual(
     markedIds(applied([recordType, mark, lines, lifecycle, unmark])),
     [],
+    'the unmark left a permission of the record type given by name only',
   );
 });
 

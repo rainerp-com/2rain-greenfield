@@ -257,6 +257,11 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
           "expected": "the unmark left a permission of the record type given by name only"
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "the unmark left a permission of the record type given by name only"
         }
       ]
     },
