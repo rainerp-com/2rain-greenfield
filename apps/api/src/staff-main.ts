@@ -678,9 +678,10 @@ void main().catch((error: unknown) => {
   process.stderr.write(
     // Named refusals carry sentences written for the operator (setting names,
     // never values); anything else gets the fixed setup line.
-    error instanceof CompiledReleaseRefusal ||
-      error instanceof StaffServicesRefusal ||
-      error instanceof ZoneDataOutOfDate
+    // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence.
+    error instanceof ZoneDataOutOfDate ||
+      error instanceof CompiledReleaseRefusal ||
+      error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
   );
