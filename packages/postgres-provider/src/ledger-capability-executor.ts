@@ -1,6 +1,12 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
+import {
+  BANK_CAPABILITY_IDS,
+  bankArgumentsFromPage,
+  type BankStep,
+} from '../../canonical-model/src/ledger-bank.js';
+import { parseBankStatementCsvText } from '../../canonical-model/src/bank-statement.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -23,6 +29,15 @@ import type {
 } from './capability-operation-executor-factory.js';
 import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import type { PoolClient } from 'pg';
+import { authorisedStockBooksSource } from './published-stock-books-choices.js';
+import {
+  parseConfirmedAccount,
+  reviewStockSetupChoice,
+  STOCK_SETUP_SLOTS,
+  type ConfirmedAccount,
+  type StockSetupSlot,
+} from './stock-setup-review.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -45,6 +60,17 @@ export const LEDGER_BOOKS_CLOSE_CAPABILITY =
   'northstar.ledger:capability.ledger_books_close';
 export const LEDGER_BOOKS_REOPEN_CAPABILITY =
   'northstar.ledger:capability.ledger_books_reopen';
+/** Choose the stock accounts and enable a stock action (STOCK-ACCOUNT-SETUP-1). */
+export const LEDGER_STOCK_SETUP_CAPABILITY =
+  'northstar.ledger:capability.ledger_stock_setup';
+/**
+ * DEFERRED-REVENUE-1: the period recognition run and its reversal, both
+ * under the recognition_run permission.
+ */
+export const LEDGER_RECOGNITION_RUN_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_run';
+export const LEDGER_RECOGNITION_REVERSE_CAPABILITY =
+  'northstar.ledger:capability.ledger_recognition_reverse';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -85,6 +111,27 @@ export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * stock_setup: choose the company's inventory, clearing and cost-of-sales
+ * accounts (write-once) and enable each released stock action. Its own
+ * permission, never books_configure (STOCK-ACCOUNT-SETUP-1, 0193).
+ */
+export const LEDGER_STOCK_SETUP_GRANT = Object.freeze({
+  action: 'setupStock',
+  permissionId: 'northstar.ledger:permission.stock_setup',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * recognition_run: run a period's revenue recognition and reverse a run
+ * (DEFERRED-REVENUE-1). Never implied by books_close or journal_post.
+ */
+export const LEDGER_RECOGNITION_RUN_GRANT = Object.freeze({
+  action: 'recognize',
+  permissionId: 'northstar.ledger:permission.recognition_run',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 export const LEDGER_JOURNAL_READ_GRANT = Object.freeze({
   action: 'read',
   permissionId: 'northstar.ledger:permission.journal_read',
@@ -108,6 +155,30 @@ export const LEDGER_INTERCOMPANY_POST_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.journal',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * Bank deposits and reconciliation (BANK-RECONCILIATION-1), checked by the
+ * ledger on `northstar.ledger:capability.bank`: bank_deposit (deposit and its
+ * void), bank_reconcile (statement, match, fee or interest post, complete,
+ * discard) and bank_unreconcile (reopen).
+ */
+export const LEDGER_BANK_DEPOSIT_GRANT = Object.freeze({
+  action: 'deposit',
+  permissionId: 'northstar.ledger:permission.bank_deposit',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_BANK_RECONCILE_GRANT = Object.freeze({
+  action: 'reconcile',
+  permissionId: 'northstar.ledger:permission.bank_reconcile',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_BANK_UNRECONCILE_GRANT = Object.freeze({
+  action: 'unreconcile',
+  permissionId: 'northstar.ledger:permission.bank_unreconcile',
+  resourceId: 'northstar.ledger:capability.bank',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -122,7 +193,131 @@ interface LedgerAction {
    * document whose stored company the ledger reads (the post).
    */
   readonly target: 'company' | 'document';
+  /** A role must name this operation's permission itself. */
+  readonly explicitRoleOnly?: boolean;
+  /** The local demo's manager (the owner's stand-in) is not given it either. */
+  readonly localDemoOwnerWithheld?: boolean;
+  /** Checked inside the write transaction, before the apply. */
+  readonly review?: (
+    client: PoolClient,
+    request: Execution,
+    company: string,
+  ) => Promise<void>;
+  /** The page's text arguments made into the apply's (bank steps only). */
+  readonly bankStep?: BankStep;
 }
+
+const bankAction = (
+  step: BankStep,
+  apply: string,
+  argumentKeys: readonly string[],
+  grant: CurrentPolicyPermissionBinding,
+): LedgerAction =>
+  Object.freeze({
+    capabilityId: BANK_CAPABILITY_IDS[step],
+    apply,
+    argumentKeys: Object.freeze([...argumentKeys]),
+    engineGrants: Object.freeze([grant]),
+    // BANK-RECONCILIATION-1: the owner's until the owner names it on a role
+    // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).
+    explicitRoleOnly: true,
+    target: 'company',
+    bankStep: step,
+  });
+
+const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
+  bankAction(
+    'deposit',
+    'platform.bank_apply_deposit',
+    ['depositId', 'date', 'bankAccountId', 'receipts', 'expectedTotal'],
+    LEDGER_BANK_DEPOSIT_GRANT,
+  ),
+  bankAction(
+    'depositVoid',
+    'platform.bank_apply_deposit_void',
+    ['depositId', 'date', 'reason'],
+    LEDGER_BANK_DEPOSIT_GRANT,
+  ),
+  bankAction(
+    'statement',
+    'platform.bank_apply_statement',
+    [
+      'reconciliationId',
+      'bankAccountId',
+      'currency',
+      'periodStart',
+      'periodEnd',
+      'openingBalance',
+      'closingBalance',
+      'lines',
+      'statementCsv',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'match',
+    'platform.bank_apply_match',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'match',
+      'unmatch',
+      'pairs',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'linePost',
+    'platform.bank_apply_line_post',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'statementLine',
+      'accountId',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'complete',
+    'platform.bank_apply_complete',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'outstanding',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+  bankAction(
+    'reopen',
+    'platform.bank_apply_reopen',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'reason',
+    ],
+    LEDGER_BANK_UNRECONCILE_GRANT,
+  ),
+  bankAction(
+    'discard',
+    'platform.bank_apply_discard',
+    [
+      'reconciliationId',
+      'reconciliationRevision',
+      'bankAccountId',
+      'currency',
+      'reason',
+    ],
+    LEDGER_BANK_RECONCILE_GRANT,
+  ),
+]);
 
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
@@ -198,6 +393,82 @@ const BOOKS_REOPEN: LedgerAction = Object.freeze({
 });
 
 /**
+ * BUILDER-STOCK-SELECTION-1's read-only review, run again in the write
+ * transaction through the authorised read (0193), over exactly the accounts
+ * the person confirmed (id, code and name; `stock-setup-review.ts`). Every
+ * account named is reviewed, and a slot the action does not use refuses its
+ * account. Values are taken as sent: the review step normalised them and the
+ * apply refuses any that are not. Nothing here defaults an account.
+ */
+async function reviewStockSetup(
+  client: PoolClient,
+  request: Execution,
+  company: string,
+): Promise<void> {
+  const args = object(request.input) ? request.input.arguments : undefined;
+  if (!object(args) || typeof args.operationId !== 'string') return refused();
+  const accounts: Partial<Record<StockSetupSlot, ConfirmedAccount>> = {};
+  for (const { slot, argument } of STOCK_SETUP_SLOTS) {
+    const token = args[argument];
+    if (token === undefined || token === null || token === '') continue;
+    const account = parseConfirmedAccount(token);
+    if (!account) return refused('stockSetup.notConfirmed');
+    accounts[slot] = account;
+  }
+  const companyId = company.toLowerCase();
+  const releaseId = request.view.release.releaseId.toLowerCase();
+  const review = await reviewStockSetupChoice(
+    client,
+    authorisedStockBooksSource(
+      client,
+      request.view.pointer.fence,
+      companyId,
+      releaseId,
+    ),
+    { companyId, releaseId, operationId: args.operationId, accounts },
+  );
+  if (review.kind === 'refused') return refused(review.message);
+}
+
+const STOCK_SETUP: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_STOCK_SETUP_CAPABILITY,
+  apply: 'platform.ledger_apply_stock_setup',
+  argumentKeys: Object.freeze([
+    'operationId',
+    'inventoryAccount',
+    'clearingAccount',
+    'costOfSalesAccount',
+    'permanent',
+  ]),
+  engineGrants: Object.freeze([LEDGER_STOCK_SETUP_GRANT]),
+  // A permanent choice: a role must include the permission by name.
+  explicitRoleOnly: true,
+  localDemoOwnerWithheld: true,
+  target: 'company',
+  review: reviewStockSetup,
+});
+
+/**
+ * The person confirms the reviewed due rows of one company, currency and
+ * day by their digest (platform.ledger_recognition_review).
+ */
+const RECOGNITION_RUN: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_RUN_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_run',
+  argumentKeys: Object.freeze(['date', 'currency', 'digest']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
+  target: 'company',
+});
+
+const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_RECOGNITION_REVERSE_CAPABILITY,
+  apply: 'platform.ledger_apply_recognition_reverse',
+  argumentKeys: Object.freeze(['runId']),
+  engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
+  target: 'company',
+});
+
+/**
  * The post of a staged document through the general document-posting binding
  * (DOCUMENT-POSTING slice 1): the target is the draft, the ledger resolves its
  * company, tables and columns from the released binding and storage plan.
@@ -243,6 +514,9 @@ const INTERCOMPANY_POST: LedgerAction = Object.freeze({
     LEDGER_INTERCOMPANY_POST_GRANT,
     LEDGER_JOURNAL_READ_GRANT,
   ]),
+  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role
+  // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).
+  explicitRoleOnly: true,
   target: 'company',
 });
 
@@ -251,6 +525,7 @@ const INTERCOMPANY_REVERSE: LedgerAction = Object.freeze({
   apply: 'platform.ledger_apply_intercompany_reverse',
   argumentKeys: Object.freeze(['transactionId', 'date']),
   engineGrants: Object.freeze([LEDGER_INTERCOMPANY_POST_GRANT]),
+  explicitRoleOnly: true,
   target: 'company',
 });
 
@@ -309,6 +584,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
+    if (this.action === RECOGNITION_RUN || this.action === RECOGNITION_REVERSE)
+      return this.#recognitionReview(request);
     if (
       !declaresJournalCostObject(request.definition) ||
       !UUID.test(request.recordId) ||
@@ -351,6 +628,112 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ...dimensionColumns(request.definition),
       ],
       rows: plan.rows,
+    };
+  }
+
+  /**
+   * DEFERRED-REVENUE-1: the ledger proposes the run (the earliest open month
+   * with recognition due, else today) or the reversal of the latest run, and
+   * the person confirms exactly the reviewed input: the run's digest binds
+   * every due move, the reversal names its run.
+   */
+  async #recognitionReview(
+    request: IssueReviewRequest,
+  ): Promise<OperationReview> {
+    if (
+      request.definition.effect.capability.targetId !== this.capabilityId ||
+      !UUID.test(request.recordId) ||
+      request.recordId !== request.company
+    )
+      return refused();
+    interface Leg {
+      readonly code: string;
+      readonly label: string;
+      readonly side: string;
+      readonly amount: string;
+    }
+    const review = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{
+            review: {
+              revision: number;
+              date: string;
+              currency: string;
+              digest: string;
+              earlierOpen: string | null;
+              closedThrough: string | null;
+              rows: readonly { kind: string }[];
+              legs: readonly Leg[];
+              latestRun: {
+                runId: string;
+                date: string;
+                currency: string;
+                legs: readonly Leg[];
+              } | null;
+            };
+          }>(
+            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL) AS review',
+            [
+              request.company,
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+            ],
+          )
+        ).rows[0]!.review,
+    );
+    const columns = ['Account', 'Debit', 'Credit'];
+    const rows = (legs: readonly Leg[]) =>
+      legs.map((leg) => [
+        leg.code + ' ' + leg.label,
+        leg.side === 'D' ? leg.amount : '',
+        leg.side === 'C' ? leg.amount : '',
+      ]);
+    if (this.action === RECOGNITION_REVERSE) {
+      const run = review.latestRun;
+      if (!run) return refused('recognition.runUnavailable');
+      // A reversal is dated the run's own day; a closed day is refused before
+      // anyone confirms (the engine refuses it again by the same name).
+      if (review.closedThrough !== null && run.date <= review.closedThrough)
+        return refused(
+          `recognition.reversalPeriodClosed: ${review.closedThrough}; reopen the books to reverse this run`,
+        );
+      return {
+        input: {
+          recordId: request.recordId,
+          expectedRevision: review.revision,
+          arguments: { runId: run.runId },
+        },
+        summary: `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`,
+        columns,
+        rows: rows(run.legs).map(([account, debit, credit]) => [
+          account!,
+          credit!,
+          debit!,
+        ]),
+      };
+    }
+    if (review.rows.length === 0) return refused('recognition.nothingDue');
+    const count = (kind: string) =>
+      review.rows.filter((row) => row.kind === kind).length;
+    return {
+      input: {
+        recordId: request.recordId,
+        expectedRevision: review.revision,
+        arguments: {
+          date: review.date,
+          currency: review.currency,
+          digest: review.digest,
+        },
+      },
+      summary:
+        `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
+        `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
+        `${count('undo') + count('restore')} undone after a void`,
+      columns,
+      rows: rows(review.legs),
     };
   }
 
@@ -473,6 +856,21 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         : null);
     if (!this.service.approvalPool || !grant || !human)
       return refused('ledger.approvalRequired');
+    // A bank step's page arguments, made into the apply's; the ledger attests
+    // and consumes exactly this input, and checks every value again.
+    let ledgerInput = request.input;
+    if (this.action.bankStep) {
+      const page = bankArgumentsFromPage(
+        this.action.bankStep,
+        object(request.input.arguments) ? request.input.arguments : {},
+        parseBankStatementCsvText,
+      );
+      if ('refusal' in page) return refused(page.refusal);
+      ledgerInput = {
+        ...request.input,
+        arguments: page.arguments as unknown as typeof ledgerInput,
+      };
+    }
     await this.service.approvalPool.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
@@ -486,7 +884,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         request.view.pointer.fence,
         request.definition.operationId,
         request.idempotencyKey,
-        JSON.stringify(request.input),
+        JSON.stringify(ledgerInput),
         request.channel,
       ],
     );
@@ -508,6 +906,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         fence: request.view.pointer.fence,
       },
       async (client) => {
+        await this.action.review?.(client, request, company);
         const applied = appliedFacts(
           (
             await client.query<{ result: unknown }>(
@@ -520,7 +919,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                 request.idempotencyKey,
                 request.channel,
                 request.policyVersion,
-                JSON.stringify(request.input),
+                JSON.stringify(ledgerInput),
               ],
             )
           ).rows[0]?.result,
@@ -664,6 +1063,8 @@ const ledgerFactory = (
   Object.freeze({
     capabilityId: action.capabilityId,
     engineGrants: action.engineGrants,
+    ...(action.explicitRoleOnly ? { explicitRoleOnly: true } : {}),
+    ...(action.localDemoOwnerWithheld ? { localDemoOwnerWithheld: true } : {}),
     singleUseConfirmation: true,
     verificationRefusal: {
       code: 'SEMANTIC_OPERATION_INPUT_INVALID',
@@ -681,6 +1082,10 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(CHART_SETUP),
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
+    ledgerFactory(STOCK_SETUP),
+    ledgerFactory(RECOGNITION_RUN),
+    ledgerFactory(RECOGNITION_REVERSE),
+    ...BANK_ACTIONS.map(ledgerFactory),
     ledgerFactory(DOCUMENT_POST),
     ledgerFactory(INTERCOMPANY_DESIGNATE),
     ledgerFactory(INTERCOMPANY_POST),

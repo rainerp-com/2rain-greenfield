@@ -257,6 +257,13 @@ export async function activateDecisionAttempt(
 /** A failing attempt is retried on this many ticks, then given up for good. */
 export const ACTIVATION_RETRY_LIMIT = 5;
 
+/**
+ * OWNER-ACTIVATION-3: after this many passes in a row that could not finish an
+ * attempt for a reason that does not count (WAITING), or any failure of a
+ * committed switch, the owner sees a waiting notice on Customize.
+ */
+export const ACTIVATION_NOTICE_AFTER = 5;
+
 /** The publishing service's go-live and repair entries; nothing else of it. */
 export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
@@ -273,13 +280,20 @@ export interface StaffPublisher {
 export interface ActivationWorker {
   readonly verifier: pg.Pool;
   readonly publisher: StaffPublisher;
-  readonly failures: Map<string, { count: number; reason: string }>;
+  readonly failures: Map<
+    string,
+    { count: number; reason: string; owner?: string }
+  >;
   readonly retryLimit?: number;
   readonly upgrades?: boolean;
+  /** OWNER-ACTIVATION-3: passes in a row each attempt has been waiting. */
+  readonly waits?: Map<string, number>;
+  readonly noticeAfter?: number;
 }
 
 export type ActivationResult =
   | { attempt: MintedUuid; status: 'SWAPPED_VERIFIED' }
+  | { attempt: MintedUuid; status: 'ALREADY_LIVE' }
   | { attempt: MintedUuid; status: 'WAITING'; reason: string }
   | {
       attempt: MintedUuid;
@@ -295,10 +309,13 @@ export type ActivationResult =
  * failure. The raw error stays in the worker's log only (`detail`), redacted.
  */
 export const UNEXPECTED_ACTIVATION_FAILURE =
-  'an unexpected error stopped this change from going live; the staff worker log has the detail';
+  'An internal check stopped the switch. The details are in the staff worker log; contact support.';
 /** HARDEN-1 (L3): a give-up that could not be written; reported, never thrown. */
 export const GIVE_UP_NOT_RECORDED =
   'the staff worker could not record that it gave this change up; it will try again on its next pass';
+/** HARDEN-1: a waiting notice that could not be written; reported, never thrown. */
+export const WAIT_NOT_RECORDED =
+  'the staff worker could not record that this change is waiting; it will try again on its next pass';
 
 /**
  * OWNER-ACTIVATION-1/2: one worker tick that makes independently approved staff
@@ -354,7 +371,17 @@ export async function runApprovedActivations(
               AND approval.staff_proof_id IS NOT NULL
               AND approval.approving_human_id <> approval.initiating_human_id
               AND (prep.staff_review_patch_id IS NOT NULL
-                OR ($3 AND approval.customization_upgrade_id IS NOT NULL))
+                OR (approval.customization_upgrade_id IS NOT NULL
+                    -- OWNER-ACTIVATION-3: a committed switch is always
+                    -- finished (D6); a new upgrade goes live only when the
+                    -- owner's setting is automatic and the deployment has
+                    -- not forced it off.
+                    AND (EXISTS (
+                          SELECT FROM platform.release_activation_swap_receipts AS swap
+                           WHERE swap.activation_attempt_id = attempt.activation_attempt_id)
+                      OR ($3 AND (SELECT setting.upgrades
+                                    FROM platform.staff_activation_settings_effective() AS setting)
+                                 = 'automatic'))))
               AND (EXISTS (
                     SELECT FROM platform.release_activation_swap_receipts AS swap
                      WHERE swap.activation_attempt_id = attempt.activation_attempt_id)
@@ -381,10 +408,14 @@ export async function runApprovedActivations(
       ).rows,
   );
   const limit = worker.retryLimit ?? ACTIVATION_RETRY_LIMIT;
+  const noticeAfter = worker.noticeAfter ?? ACTIVATION_NOTICE_AFTER;
+  const waits = worker.waits ?? new Map<string, number>();
   const results: ActivationResult[] = [];
   for (const { attempt, swapped } of approved) {
     const failed = worker.failures.get(attempt);
-    if (failed && failed.count >= limit) {
+    // OWNER-ACTIVATION-3 (D5): an attempt whose switch committed is never
+    // given up; the worker keeps finishing it and the owner sees a notice.
+    if (!swapped && failed && failed.count >= limit) {
       // HARDEN-1 (L3): a give-up that cannot be written is reported and kept
       // for the next pass; it never stops the pass for the other attempts.
       try {
@@ -408,13 +439,24 @@ export async function runApprovedActivations(
       });
       continue;
     }
-    let refusal: ReturnType<typeof describeRefusal>;
+    let refusal: Refusal;
     try {
-      if (swapped) await resumeVerification(worker.verifier, system, attempt);
-      else await worker.publisher.activateApprovedAttempt(attempt);
+      const outcome = swapped
+        ? await resumeVerification(worker.verifier, system, attempt)
+        : await worker.publisher.activateApprovedAttempt(attempt);
       if (await verifiedAttempt(worker.verifier, system, attempt)) {
         worker.failures.delete(attempt);
+        waits.delete(attempt);
         results.push({ attempt, status: 'SWAPPED_VERIFIED' });
+        continue;
+      }
+      // OWNER-ACTIVATION-3 (D4): the change this attempt approved is already
+      // live (another approval of it went live first): nothing to do, nothing
+      // counted, never given up.
+      if (!swapped && alreadyLive(outcome)) {
+        worker.failures.delete(attempt);
+        waits.delete(attempt);
+        results.push({ attempt, status: 'ALREADY_LIVE' });
         continue;
       }
       refusal = {
@@ -422,26 +464,102 @@ export async function runApprovedActivations(
         reason: swapped
           ? 'the committed switch did not verify'
           : 'the release went live without this attempt verifying',
+        owner: UNEXPECTED_ACTIVATION_FAILURE,
       };
     } catch (error) {
       refusal = describeRefusal(error);
     }
-    if (refusal.status === 'WAITING') {
-      results.push({ attempt, status: 'WAITING', reason: refusal.reason });
+    const count =
+      refusal.status === 'WAITING'
+        ? (failed?.count ?? 0)
+        : (failed?.count ?? 0) + 1;
+    const reason = refusal.reason.trim() || UNEXPECTED_ACTIVATION_FAILURE;
+    const owner = refusal.owner.trim() || UNEXPECTED_ACTIVATION_FAILURE;
+    if (refusal.status !== 'WAITING')
+      worker.failures.set(attempt, { count, reason, owner });
+    // A condition that does not clear by itself (a refused login, a switch
+    // that keeps failing to confirm) is shown to the owner, not only logged.
+    const waited = (waits.get(attempt) ?? 0) + 1;
+    let notice: string | undefined;
+    if (refusal.status === 'WAITING' || swapped) {
+      waits.set(attempt, waited);
+      if (waited >= noticeAfter || (swapped && count >= limit)) {
+        // HARDEN-1 (merge with OWNER-ACTIVATION-3): a waiting notice that
+        // cannot be written is reported like a give-up that cannot be
+        // written; it never stops the pass for the other attempts.
+        try {
+          await recordWait(
+            worker.verifier,
+            system,
+            attempt,
+            swapped,
+            waited,
+            owner,
+          );
+        } catch (error) {
+          notice = workerLogDetail(error);
+        }
+      }
+    } else waits.delete(attempt);
+    if (notice !== undefined) {
+      results.push({
+        attempt,
+        status: 'FAILED',
+        reason: WAIT_NOT_RECORDED,
+        detail: notice,
+        failures: count,
+      });
       continue;
     }
-    const count = (failed?.count ?? 0) + 1;
-    const reason = refusal.reason.trim() || UNEXPECTED_ACTIVATION_FAILURE;
-    worker.failures.set(attempt, { count, reason });
-    results.push({
-      attempt,
-      status: refusal.status,
-      reason,
-      ...(refusal.detail !== undefined && { detail: refusal.detail }),
-      failures: count,
-    });
+    results.push(
+      refusal.status === 'WAITING'
+        ? { attempt, status: 'WAITING', reason }
+        : {
+            attempt,
+            status: refusal.status,
+            reason,
+            ...(refusal.detail !== undefined && { detail: refusal.detail }),
+            failures: count,
+          },
+    );
   }
   return results;
+}
+
+type Refusal = {
+  status: 'REFUSED' | 'FAILED' | 'WAITING';
+  /** The full reason, for the worker's own log (stdout and stderr). */
+  reason: string;
+  /** A plain reason for the owner's Customize screen (review D7). */
+  owner: string;
+  /** HARDEN-1 (L1): the redacted detail of an unexpected error; log only. */
+  detail?: string;
+};
+
+const alreadyLive = (outcome: unknown) =>
+  typeof outcome === 'object' &&
+  outcome !== null &&
+  (outcome as { status?: unknown }).status === 'activated';
+
+async function recordWait(
+  pool: pg.Pool,
+  system: TrustedRequestContext,
+  attempt: MintedUuid,
+  swapped: boolean,
+  passes: number,
+  reason: string,
+) {
+  await withActivationVerifierTransaction(pool, system, (client) =>
+    client.query(
+      `INSERT INTO platform.staff_activation_waits
+         (tenant_id, environment_id, activation_attempt_id, swapped, passes, reason)
+       VALUES ($1, $2, $3, $4, $5, left($6, 2000))
+       ON CONFLICT (tenant_id, environment_id, activation_attempt_id) DO UPDATE
+         SET swapped = EXCLUDED.swapped, passes = EXCLUDED.passes,
+             reason = EXCLUDED.reason, last_waiting_at = transaction_timestamp()`,
+      [system.tenantId, system.environmentId, attempt, swapped, passes, reason],
+    ),
+  );
 }
 
 // A swap that committed and was cut before its verification: the kernel's own
@@ -452,7 +570,7 @@ async function resumeVerification(
   system: TrustedRequestContext,
   attempt: MintedUuid,
 ) {
-  await new PostgresReleaseActivationService(pool, {
+  return new PostgresReleaseActivationService(pool, {
     transaction: withActivationVerifierTransaction,
   }).reconcileActivation(system, { activationAttemptId: attempt });
 }
@@ -461,7 +579,7 @@ async function recordGiveUp(
   pool: pg.Pool,
   system: TrustedRequestContext,
   attempt: MintedUuid,
-  failed: { count: number; reason: string },
+  failed: { count: number; reason: string; owner?: string },
 ) {
   await withActivationVerifierTransaction(pool, system, (client) =>
     client.query(
@@ -474,7 +592,8 @@ async function recordGiveUp(
         system.environmentId,
         attempt,
         failed.count,
-        failed.reason,
+        // The owner's plain reason; the full reason stays in the worker log.
+        failed.owner ?? failed.reason,
       ],
     ),
   );
@@ -564,11 +683,7 @@ export function workerLogDetail(error: unknown): string {
 // A refusal is an error the publishing service or the storage worker raised
 // on purpose; anything else is unexpected and reported as FAILED with a fixed
 // sentence (HARDEN-1, L1): its redacted detail goes to the worker's log only.
-export function describeRefusal(error: unknown): {
-  status: 'REFUSED' | 'FAILED' | 'WAITING';
-  reason: string;
-  detail?: string;
-} {
+export function describeRefusal(error: unknown): Refusal {
   const message = error instanceof Error ? error.message : String(error);
   const code =
     error instanceof Error && 'code' in error ? error.code : undefined;
@@ -576,15 +691,38 @@ export function describeRefusal(error: unknown): {
     return {
       status: 'WAITING',
       reason: (typeof code === 'string' ? code + ': ' : '') + message,
+      owner: waitingReason(code),
     };
-  return error instanceof CustomizationServiceRefusal ||
+  if (
+    error instanceof CustomizationServiceRefusal ||
     error instanceof ModuleStorageMaterializationError
-    ? { status: 'REFUSED', reason: String(code) + ': ' + message }
-    : {
-        status: 'FAILED',
-        reason: UNEXPECTED_ACTIVATION_FAILURE,
-        detail: workerLogDetail(error),
-      };
+  ) {
+    // A refusal is written for people: its code and sentence are shown.
+    const reason = String(code) + ': ' + message;
+    return { status: 'REFUSED', reason, owner: reason };
+  }
+  return {
+    status: 'FAILED',
+    reason: UNEXPECTED_ACTIVATION_FAILURE,
+    owner: UNEXPECTED_ACTIVATION_FAILURE,
+    detail: workerLogDetail(error),
+  };
+}
+
+/** OWNER-ACTIVATION-3 (D2, D7): why a go-live is waiting, in plain words. */
+export function waitingReason(code: unknown): string {
+  const text = typeof code === 'string' ? code : '';
+  if (/^28/u.test(text))
+    return `The staff worker's database login was refused (${text}: wrong password, or the login is not allowed). An operator must correct the worker's database settings; the approval stays usable.`;
+  if (/^(08|57P0[1-3])/u.test(text) || NODE_NETWORK_CODES.has(text))
+    return `The staff worker cannot reach the database (${text}). It keeps trying; the approval stays usable.`;
+  if (/^(53|57)/u.test(text))
+    return `The database is busy or a statement was stopped (${text}). The staff worker keeps trying; the approval stays usable.`;
+  if (text === 'CUSTOMIZE_ACTIVATION_WAITING')
+    return 'Other changes were still being saved. The staff worker keeps trying.';
+  if (text === 'CUSTOMIZE_ACTIVATION_UNCONFIRMED')
+    return 'The switch is not confirmed yet. The staff worker keeps trying.';
+  return 'The database asked the staff worker to try again. It keeps trying.';
 }
 
 /**

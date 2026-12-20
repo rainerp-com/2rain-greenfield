@@ -6,6 +6,7 @@ import {
   type SlotChoice,
   type StockBooksChoices,
   type StockBooksChoicesAsk,
+  type StockBooksSource,
 } from './published-stock-books-choices.js';
 
 /**
@@ -102,9 +103,10 @@ export type StockBooksSelectionReview =
 export async function reviewStockBooksSelection(
   client: PoolClient,
   ask: StockBooksSelectionAsk,
+  source?: StockBooksSource,
 ): Promise<StockBooksSelectionReview> {
   const { selections, ...choicesAsk } = ask;
-  const preview = await previewStockBooksChoices(client, choicesAsk);
+  const preview = await previewStockBooksChoices(client, choicesAsk, source);
   if (preview.kind !== 'preview') return preview;
   const problems: SelectionProblem[] = [];
   const bySlot = new Map<Slot, Set<string>>();

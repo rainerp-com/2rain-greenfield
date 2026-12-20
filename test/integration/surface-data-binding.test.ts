@@ -134,6 +134,7 @@ import {
   EVERY_KIND_FIELD_IDS,
   everyFieldKindModule,
 } from '../fixtures/g2/module-conformance/field-kinds.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const tenantA = 'a1000000-0000-4000-8000-000000000001';
 const tenantB = 'b1000000-0000-4000-8000-000000000001';
@@ -16324,7 +16325,7 @@ test('a tenant record button opens, reviews its bound field, and submits one ord
   const { parseCompiledApplication } =
     await import('../../packages/postgres-provider/src/composed-application-runtime.js');
   const firstParty = parseCompiledApplication(
-    JSON.parse(await readFile('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const createType = parseCustomizationPatch({
     kind: 'addRecordType',

@@ -66,6 +66,7 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
+import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -183,6 +184,13 @@ interface Drafted {
   readonly slipId: string;
   readonly slipName: string;
   readonly discarded: readonly string[];
+  /**
+   * CUSTOM-RESERVATION-SOURCE-1: said when a stale slip was discarded while
+   * the record holds stock: the hold stays in place. APPROVAL-COMPOSES-1
+   * (ruling b): on a Put back of a record that still holds, that what comes
+   * back is held for it again.
+   */
+  readonly holdNotice?: string;
 }
 
 interface DraftInput {
@@ -239,13 +247,19 @@ async function draftTake(
     binding.host.location.on === 'header'
       ? `, ${storage.relation(host, binding.host.location.relation)}::text AS location`
       : ', NULL::text AS location';
+  // APPROVAL-COMPOSES-1: the record's state, read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const hostState = takeIn
+    ? `, ${storage.column(host, takeIn.field)}::text AS state`
+    : ', NULL::text AS state';
   const held = await client.query<{
     company: string;
     label: string | null;
     location: string | null;
+    state: string | null;
   }>(
     `SELECT ${storage.company(host)}::text AS company,
-            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}
+            ${storage.column(host, names.hostLabel)}::text AS label${hostLocation}${hostState}
        FROM ${storage.table(host)}
       WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid
         AND ${storage.archived(host)} IS NULL
@@ -255,6 +269,13 @@ async function draftTake(
   // Company and ID are the key: at most one row.
   const record = held.rows[0];
   if (!record) return refuse('Unavailable');
+  // APPROVAL-COMPOSES-1: only in a declared take state. A move into one that
+  // needs an approval ran only with a decision, so an unapproved record
+  // never gets here; while the slip waits, no move takes the record out.
+  if (takeIn && !takeIn.states.includes(String(record.state)))
+    return refuse(
+      `${sentence(noun)} can be taken from stock only at a later step of this record.`,
+    );
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
@@ -385,6 +406,8 @@ async function draftTake(
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
+        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
       WHERE l.${storage.relation(line, binding.host.lines)} = $1
         AND l.${storage.company(line)} = $3::uuid
         AND l.${storage.archived(line)} IS NULL
@@ -524,6 +547,9 @@ async function draftTake(
     );
   }
   await recordCreations(client, slipLine, company, slipLineIds);
+  // CUSTOM-RESERVATION-SOURCE-1: preparing relieves no hold. The stock
+  // stays held for this record until the slip is posted, where the posting
+  // kernel relieves it by what the slip takes (`planLineStockHoldRelief`).
   const readied = await moveState(
     client,
     input.view,
@@ -539,7 +565,25 @@ async function draftTake(
     },
   );
   if (!readied) return malformed();
-  return { slipId, slipName, discarded };
+  // CUSTOM-RESERVATION-SOURCE-1: a discarded slip never touches a hold.
+  const holdNotice =
+    discarded.length &&
+    (await lineStockHoldsLive(
+      client,
+      input.target,
+      binding,
+      { tenantId: input.tenantId, environmentId: input.environmentId },
+      company,
+      hostId,
+    ))
+      ? `${discarded.join(', ')} ${discarded.length === 1 ? 'was' : 'were'} discarded; the ${binding.noun} stay held for this record.`
+      : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded,
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
 }
 
 // A Put back operation has no caller-chosen binding. Resolve its one Ready
@@ -608,13 +652,21 @@ async function draftPutBack(
   const host = storage.entity(binding.host.entity);
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
-  const held = await client.query(
-    `SELECT 1 FROM ${storage.table(host)}
+  // APPROVAL-COMPOSES-1 (review fix): Put back returns stock, so it waits
+  // for the same steps as Take; the state is read under the same lock.
+  const takeIn = binding.host.takeIn;
+  const held = await client.query<{ state: string | null }>(
+    `SELECT ${takeIn ? `${storage.column(host, takeIn.field)}::text` : 'NULL::text'} AS state
+       FROM ${storage.table(host)}
      WHERE ${storage.id(host)}=$1 AND ${storage.company(host)}=$2::uuid
        AND ${storage.archived(host)} IS NULL FOR UPDATE`,
     [hostId, company],
   );
   if (held.rowCount !== 1) return refuse('Unavailable');
+  if (takeIn && !takeIn.states.includes(String(held.rows[0]!.state)))
+    return refuse(
+      `${sentence(binding.noun)} can be put back only at a step where they can be taken.`,
+    );
   const source = await client.query<{ name: string }>(
     `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
        FROM ${storage.table(slip)}
@@ -685,7 +737,24 @@ async function draftPutBack(
     },
   );
   if (!ready) return malformed();
-  return { slipId, slipName, discarded: [] };
+  // APPROVAL-COMPOSES-1 (ruling b): the person is told, before confirming,
+  // that what comes back is held for this record again.
+  const holdNotice = (await lineStockRecordHolds(
+    client,
+    input.target,
+    input.view.projections.operation.payload,
+    binding,
+    company,
+    hostId,
+  ))
+    ? `When ${slipName} is put back, the ${binding.noun} that come back are held for this record again while it still needs them.`
+    : undefined;
+  return {
+    slipId,
+    slipName,
+    discarded: [],
+    ...(holdNotice !== undefined && { holdNotice }),
+  };
 }
 
 function draftExecutor(
@@ -900,6 +969,9 @@ function draftExecutor(
               slipId: drafted.slipId,
               slipName: drafted.slipName,
               discarded: drafted.discarded,
+              ...(drafted.holdNotice !== undefined && {
+                holdNotice: drafted.holdNotice,
+              }),
             },
             command: {
               actionId: r.definition.operationId,
@@ -985,6 +1057,18 @@ function draftExecutor(
         operationId: r.definition.operationId,
         outcome: 'succeeded',
         readBack,
+        // CUSTOM-RESERVATION-SOURCE-1: a stale slip was discarded while the
+        // record holds stock; the person is told the hold stays (a replay
+        // says it again from its receipt).
+        ...(() => {
+          const notice =
+            drafted?.holdNotice ??
+            (trust.mutationResult as { holdNotice?: string } | undefined)
+              ?.holdNotice;
+          return notice === undefined
+            ? {}
+            : { capabilityResult: { holdNotice: notice } };
+        })(),
         trust: {
           changeDocumentId: trust.changeDocumentId,
           domainEventId: trust.domainEventId,

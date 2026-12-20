@@ -163,6 +163,13 @@ test('disposal removes cost and accumulated depreciation and books the differenc
 // new void or mirror reason code must extend that function and this list.
 test('every journal mirror reason code is one the fixed-asset register knows', () => {
   const known = [
+    // BANK-RECONCILIATION-1 (batch 245): a deposit void mirrors a deposit,
+    // whose lines are a debit on a cash-role account and credits on
+    // undeposited funds (0199 bank_apply_deposit), never a debit on a
+    // fixed-asset-role account, so neither can be a cost line the register
+    // takes (0191 fixed_asset_account requires role.fixed_asset); asserted
+    // below, as stock mirrors are by touching only stock-owned accounts.
+    'bank.depositVoid',
     'openItem.carryInVoid',
     'openItem.void',
     'stock.receiptMirror',
@@ -187,4 +194,16 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   for (const code of known.filter((c) => c.startsWith('openItem.')))
     assert.ok(stands.includes(`'${code}'`), code);
   assert.ok(stands.includes("LIKE 'stock.%'"));
+  assert.ok(
+    stands.includes("ARRAY['northstar.ledger:role.fixed_asset']"),
+    'a cost line must be on a fixed-asset-role account',
+  );
+  const bank = readFileSync(
+    'db/migrations/0199_bank_reconciliation.sql',
+    'utf8',
+  );
+  assert.ok(bank.includes("a.kind_role_id = 'northstar.ledger:role.cash'"));
+  assert.ok(
+    bank.includes("a.kind_role_id = 'northstar.ledger:role.undeposited_funds'"),
+  );
 });

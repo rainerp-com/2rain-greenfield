@@ -15,6 +15,7 @@ import {
   workflowTransitionTargets,
 } from '../../packages/compiler/src/workflows.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
 /**
@@ -56,6 +57,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/staff-decisions.ts': {
+    count: 1,
+    reason:
+      "OWNER-ACTIVATION-3: the staff worker's waiting notice for one approved attempt, kept current (platform table).",
+  },
 });
 /** A machine's derived state field named in source (s1 review finding 2). */
 const MACHINE_LITERAL =
@@ -70,6 +76,12 @@ interface StateWriter {
   readonly machines?: readonly string[];
   /** The generic transition writer: it names each move it makes. */
   readonly names?: true;
+  /**
+   * Names each move of a choice field (no machine: nothing a guard or an
+   * approval binds), so a `recordTransitioned` subscription on it never
+   * misses one. It moves no machine, so X15's machine check does not apply.
+   */
+  readonly namesChoice?: true;
   /**
    * Fills only NULL state cells with a newly declared machine's initial state,
    * outside any governed command: no transition runs, so no move is named
@@ -133,6 +145,12 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       names: true,
       reason:
         'PARTS-FROM-STOCK: the draft step readies the slip it made and discards a stale Ready slip or return, each a declared capability move (assertRecordStateMove) applied only from its from-state (recordTransitions).',
+    },
+    'packages/postgres-provider/src/line-stock-hold.ts': {
+      updates: 3,
+      namesChoice: true,
+      reason:
+        'CUSTOM-RESERVATION-SOURCE-1: a hold (a supplied reservation row) moves Active -> Released only from Active, by a release move of its record or by the posting that takes it; each release names its move (recordTransitions). APPROVAL-COMPOSES-1 (review round 4, rule C): the third changes only the reason of holds already Released by a declined approval, once a later move has answered it; no state moves.',
     },
     'packages/postgres-provider/src/fulfillment-projections.ts': {
       updates: 1,
@@ -459,7 +477,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
     callers,
     Object.fromEntries(
       Object.entries(RECORD_STATE_WRITERS)
-        .filter(([, writer]) => writer.names)
+        .filter(([, writer]) => writer.names || writer.namesChoice)
         .map(([path]) => [path, 1]),
     ),
     'each admitted writer has one emitting call site',
@@ -468,7 +486,7 @@ test('each admitted TypeScript writer names its moves at one call site', () => {
 
 test('no compiled caller-writable input contract admits a machine state field', () => {
   const compiled = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const stateFields = new Set(
     authored.stateMachines.map(({ machineId }) =>

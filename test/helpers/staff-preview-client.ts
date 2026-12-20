@@ -134,3 +134,52 @@ export async function createMaterial(f: BrowserStaffFixture, handle: string) {
   assert.match(saved.html, /Seal kit/u, 'missing Item read-back');
   return recordId;
 }
+
+/**
+ * OWNER-JOURNEYS-2: a blank company has no location. The seated owner creates
+ * the first one on the ordinary Location form (the install seat holds
+ * `location_create`); the Builder then opens from that location's page.
+ */
+export async function createLocation(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const path =
+    '/?' +
+    new URLSearchParams({ surface: 'northstar.app:surface.location_form' });
+  const opened = await visit(path);
+  assert.equal(opened.status, 200, 'Location form unavailable');
+  const html = opened.html.match(
+    /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u,
+  )?.[1];
+  assert.ok(html, 'missing Location creation form');
+  const recordId = field(html, 'recordId');
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    operationId: field(html, 'operationId'),
+    idempotencyKey: field(html, 'idempotencyKey'),
+    recordId,
+  });
+  for (const match of html.matchAll(/name="empty:([^"]+)" value="nothing"/gu)) {
+    form.set('empty:' + match[1]!, 'nothing');
+    form.set('value:' + match[1]!, '');
+  }
+  const type = 'northstar.app:option.warehouse';
+  assert.ok(html.includes(type), 'Location form must offer a warehouse');
+  for (const [key, value] of [
+    ['location_code', 'NORTH'],
+    ['location_name', 'North depot'],
+    ['location_type', type],
+  ] as const) {
+    form.delete('empty:northstar.app:field.' + key);
+    form.set('value:northstar.app:field.' + key, value);
+  }
+  const saved = await visit(path, form);
+  assert.equal(saved.status, 200, 'staff owner could not create the Location');
+  assert.match(saved.html, /North depot/u, 'missing Location read-back');
+  const stored = await f.pool.query(
+    `SELECT FROM north_star_module.${f.locationTable}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+    [f.realm.tenantId, f.realm.environmentId, recordId],
+  );
+  assert.equal(stored.rowCount, 1, 'the Location was not stored');
+  return recordId;
+}

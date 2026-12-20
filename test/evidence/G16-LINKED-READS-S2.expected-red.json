@@ -87,8 +87,8 @@
       "name": "line-reads-header-under-lock",
       "claim": "A line write reads its header FOR NO KEY UPDATE, so a line created while the header changes stores the committed new value, never the old one (amendment 1).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),",
-      "replacement": "      selectSql(header, predicates, 'LIMIT 1'),",
+      "original": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1 FOR NO KEY UPDATE',",
+      "replacement": "        linked ? 'LIMIT 1 FOR KEY SHARE' : 'LIMIT 1',",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -121,8 +121,8 @@
       "name": "header-derived-before-lines",
       "claim": "Lines are re-derived from the header patch after the header derived its own values, so a line reading header H2 = f(H1) gets the new H2 when H1 is edited (amendment 5).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                        input.recordId,\n                        input.patch,\n                        verifier,",
-      "replacement": "                        input.recordId,\n                        entered.patch,\n                        verifier,",
+      "original": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        preparation.input.patch,\n                        verifier,",
+      "replacement": "                        input.recordId,\n                        // SANDBOXED-LOGIC-2: a header field a block set is\n                        // re-read by the lines like a typed one.\n                        entered.patch,\n                        verifier,",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -239,9 +239,9 @@
     },
     {
       "name": "parent-relation-only",
-      "claim": "Only the line table's parent relation is followed; a reference link to the same type (a separate record, its own grant) is refused (amendment 6, C4).",
+      "claim": "Only the line table's parent relation is followed as the header; a reference link of the line (UNIVERSAL-CALCULATIONS-2 (a)) is read as a linked record and only for a field of the record it points to, never anything else (amendment 6, C4).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      relation.ownership !== 'parentScopedChild' ||",
+      "original": "      source.entity.targetId !== linkedId ||",
       "replacement": "      false ||",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
@@ -373,8 +373,8 @@
       "name": "header-read-closure",
       "claim": "A stored value that reads another stored value of its row which shows a header field shows that field too, and owes I6 and the reader proof (fix round 1).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);",
-      "replacement": "        void carried.sourceIds;",
+      "original": "      for (const operand of termFields(entry.expression)) {",
+      "replacement": "      for (const operand of [] as string[]) {",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
@@ -588,6 +588,41 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 3, item 1: a progress cap never reads its header through another value of its line",
           "expected": "a progress cap reading its header through another value compiled"
+        }
+      ]
+    },
+    {
+      "name": "parent-relation-only-header-branch",
+      "claim": "UNIVERSAL-CALCULATIONS-2 re-review (C), replacing the dead header-branch conjunct: the header is decided first and only by the line table's parent relation (ownership parentScopedChild); a reference link is never taken as the header (no header lock, no re-derive fan-out from the linked record, no bypass of the link's own refusals).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      relation?.ownership === 'parentScopedChild' &&",
+      "replacement": "      relation !== undefined &&",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations-2.test.ts",
+          "test/unit/g16-linked-reads-s2.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "L3: a formula never reads a link that already has a set-later operation (either order)",
+          "expected": "a formula read a link that can be changed after create"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence",
+          "expected": "a header read applied alone was accepted without the compile sentence"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 C4: a path through any link but the parent is refused at apply with the compile sentence",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) a path through a link to a field of another record type is refused by name",
+          "expected": "Hours is not a field of the record this link points to"
         }
       ]
     }

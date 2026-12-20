@@ -2,8 +2,8 @@
  * COMPILE-PERF-3: the combined rental + repair + distribution application
  * (the rental discovery chain followed by the distribution discovery chain,
  * 63 changes, `test/fixtures/compile-perf/combined-rental-distribution.chain.json`)
- * on the shipped base: 71 record types, 431 fields, 218 screens, 373
- * operations, 323 queries, 424 permissions.
+ * on the shipped base: 71 record types, 431 fields, 218 screens, 384
+ * operations, 323 queries, 429 permissions.
  *
  * - Cold, the whole chain compiles in ONE isolated request, inside the
  *   worker's unchanged 90 s wall clock and 1 GB heap.
@@ -31,6 +31,7 @@ import {
   type SandboxRequest,
   type SandboxStep,
 } from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -38,9 +39,7 @@ const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -79,7 +78,7 @@ test('COMPILE-PERF-3: the combined rental, repair and distribution application',
         'queries',
         'permissions',
       ].map(count),
-      [71, 431, 218, 373, 323, 424],
+      [71, 433, 218, 384, 323, 429],
     );
   });
 

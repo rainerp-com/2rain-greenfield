@@ -49,6 +49,7 @@ import {
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Field = Record<string, unknown> & {
   fieldId: string;
@@ -321,10 +322,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks).
+      // Pin the composed fixture (re-pinned at TRAIN-10: the draft gained its reversal date; at batch-244: the comparative statements and the three company Tasks; at batch-245: STOCK-ACCOUNT-SETUP-1's stock setup task, the recognition and bank Tasks; at batch-246: the reservation's held-for record and line).
       assert.equal(
         result.releaseRoot,
-        '46e939a80fd33df727a47426933ad6533b1d04f54e787c7edb1e27d94c8373aa',
+        '2c3b2b19d4aaa727e9a1e093c279e458d86f24fe72b45dfde310bdf6d89a708b',
       );
     }
     const issued = operations.operations.find(
@@ -600,7 +601,7 @@ test('X9 compile, activation and request admission refuse the same invalid decla
 
 test('X9 takes precedence over every legacy command before preparation or execution touches storage', async () => {
   const current = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).application.compiled;
   const catalogs = projectionPayload<{ operations: Authored[] }>(
     current,
@@ -695,7 +696,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
 
 test('X9 preserves the shipped application and shell release roots and catalog bytes', () => {
   const stored = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const parent = stored.applications.at(-2) ?? stored.bootstrap;
   const head = stored.application;

@@ -14,6 +14,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 export const WORK_NS = 'northstar.app';
@@ -79,7 +80,7 @@ export function workLogAuthored(base: Row): Row {
 const readApp = () =>
   JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')) as Row;
 const readCompiled = () =>
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')) as Row;
+  readCompiledRelease('apps/web/release/app.compiled') as Row;
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
 export function workLogRelease() {

@@ -6,6 +6,7 @@ import type {
   CompiledDerivedField,
   CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
+import { calculationChildren } from '../../canonical-model/src/derived-calculation.js';
 import {
   coupledScenarios,
   hasCoupledOperation,
@@ -2775,9 +2776,12 @@ class SemanticVerificationExecutor {
         [relation.relationId]: parent.recordId,
       },
     );
+    // UNIVERSAL-CALCULATIONS-2 ruling 3: a child write may refresh the
+    // parent's stored formula over a total of its lines (a new revision),
+    // so the parent's revision is read, never assumed.
     const rejected = await this.#captureRejection(
       this.#invokeEffect(relation.targetEntityId, 'archiveRecordEffect', {
-        expectedRevision: 1,
+        expectedRevision: await this.#currentRevision(parent),
         recordId: parent.recordId,
       }),
       ['MODULE_ARCHIVE_RESTRICTED'],
@@ -2819,6 +2823,41 @@ class SemanticVerificationExecutor {
       relations[key] = record.recordId;
     }
     return { values, relations };
+  }
+
+  /**
+   * A probe record's current revision, read through its get. A type with
+   * no by-id get keeps the probe's earlier assumption, revision 1 (fix
+   * round 3); were it moved, the archive answers a revision conflict, not
+   * the restriction the witness demands, so the release fails loudly.
+   */
+  async #currentRevision(record: VerificationRecord): Promise<number> {
+    const get = this.#findQueryForEntity(
+      record.entityId,
+      'get',
+      returnsAnyLiveRecordById,
+    );
+    if (!get) return 1;
+    const current = await this.#invokeQuery(
+      get,
+      { recordId: record.recordId },
+      record,
+    );
+    const row =
+      isRecord(current) &&
+      current.outcome === 'exact' &&
+      Array.isArray(current.records)
+        ? current.records.find(
+            (candidate) =>
+              isRecord(candidate) && candidate.recordId === record.recordId,
+          )
+        : null;
+    if (!isRecord(row) || !Number.isSafeInteger(row.revision))
+      throw failure(
+        'VERIFICATION_PROBE_RECORD_UNREADABLE',
+        `verification could not read the revision of ${record.recordId} of ${record.entityId}`,
+      );
+    return Number(row.revision);
   }
 
   async #arrange(
@@ -3250,7 +3289,12 @@ class SemanticVerificationExecutor {
         );
         if (
           Object.keys(pendingLinks).length ||
-          Object.values(pendingValues).some((v) => v && typeof v === 'object')
+          Object.values(pendingValues).some(
+            (v) => v && typeof v === 'object',
+          ) ||
+          // CALCULATIONS-JOINT-1: a quantity in one fixed base unit names no
+          // record, yet its save needs the unit to exist. Arranged once.
+          d.arrange.some((spec) => spec.shared)
         )
           await this.#arrange(
             d.arrange,
@@ -4410,6 +4454,14 @@ function durationEnds(
     if (term.kind === 'arithmetic') [term.left, term.right].forEach(visit);
     if (term.kind === 'duration') [term.from, term.to].forEach(visit);
     if (term.kind === 'shift') [term.from, term.amount].forEach(visit);
+    if (
+      term.kind === 'least' ||
+      term.kind === 'greatest' ||
+      term.kind === 'round' ||
+      term.kind === 'conditional' ||
+      term.kind === 'dayCount'
+    )
+      calculationChildren(term).forEach(visit);
   };
   for (const field of derived ?? []) visit(field.expression);
   return ends;
@@ -4455,8 +4507,17 @@ function derivedOperandValues(
     // G16-LINKED-READS-S2: a header operand is the header's own value, not
     // one verification writes on the line, so it bounds nothing.
     if (term.kind === 'path') return Number.POSITIVE_INFINITY;
+    // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
+    // the other calculation terms are bounded by their largest operand
+    // (a rounding adds at most one unit).
+    if (term.kind === 'dayCount') return 10_000;
+    if (term.kind === 'round') return bound(term.operand) + 1;
+    if (term.kind === 'conditional')
+      return Math.max(bound(term.then), bound(term.else));
     const left = bound(term.left);
     const right = bound(term.right);
+    if (term.kind === 'least' || term.kind === 'greatest')
+      return Math.max(left, right);
     // FAB-GAPS-2: a quotient has no bound from its operands' bounds (a small
     // divisor makes it large), so its operands take the fallback "1".
     if (term.operator === 'divide') return Number.POSITIVE_INFINITY;
@@ -4494,6 +4555,17 @@ function derivedOperandValues(
       temporalOperandsOf(term.to, into);
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term, into);
+    } else if (term.kind === 'dayCount') {
+      temporalOperandsOf(term.from, into);
+      temporalOperandsOf(term.to, into);
+    } else if (term.kind === 'round') {
+      operandsOf(term.operand, into);
+    } else if (term.kind === 'least' || term.kind === 'greatest') {
+      operandsOf(term.left, into);
+      operandsOf(term.right, into);
+    } else if (term.kind === 'conditional') {
+      for (const operand of calculationChildren(term))
+        operandsOf(operand, into);
     }
     return into;
   };

@@ -28,6 +28,11 @@
         "resource": "northstar.app:entity.legal_entity"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_stock_setup",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
         "action": "archive",
         "permissionId": "northstar.app:permission.bookkeeping_draft_archive",
         "resource": "northstar.app:entity.bookkeeping_draft"
@@ -93,8 +98,28 @@
         "resource": "northstar.app:entity.bookkeeping_draft"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_recognition_run",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
         "action": "read",
         "permissionId": "northstar.app:permission.bookkeeping_report_read",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_deposit",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_reconcile",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_bank_unreconcile",
         "resource": "northstar.app:entity.legal_entity"
       },
       {

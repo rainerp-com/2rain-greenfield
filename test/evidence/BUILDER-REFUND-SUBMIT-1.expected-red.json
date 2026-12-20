@@ -42,7 +42,7 @@
       "name": "refund-submit-not-field-path",
       "file": "apps/web/src/surface-runtime.ts",
       "claim": "A refund's review token never reaches the field preview's submit path.",
-      "original": "const review = reads.preview?.refund\n            ? undefined\n            : reads.preview?.review;",
+      "original": "const review = own ? undefined : reads.preview?.review;",
       "replacement": "const review = reads.preview?.review;",
       "test": {
         "files": ["test/postgres/staff-refund-draft.test.ts"],

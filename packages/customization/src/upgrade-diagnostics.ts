@@ -64,6 +64,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
   'saveLogicBlock',
   'changeSet',

@@ -4,11 +4,10 @@ import type { Pool, PoolClient } from 'pg';
 import { COMPANY } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import {
-  type DebtLedger,
   operatorDesignatesCostOfSales,
   operatorDesignatesStockAccounts,
   operatorEnablesStockBooksRoute,
-} from './from-blank-debts.js';
+} from './stock-operator-fixture.js';
 
 // No opening balance, supplied purchase or cost-of-sales account. The receipt
 // must establish both its own book value and its own clearing entitlement.
@@ -21,7 +20,10 @@ export async function actualReceiptBooks(
   pool: Pool,
   scope: { t: string; e: string },
   selected?: { asset: string; clearing: string },
-  debts?: DebtLedger,
+  // STOCK-ACCOUNT-SETUP-1: the signed-in holder of the stock setup
+  // permission chooses the accounts and enables the route through the
+  // released company task, so the fixture neither enrols nor enables.
+  ownerSetup = false,
 ) {
   const keys = [scope.t, scope.e, COMPANY];
   const { asset, clearing } = selected ?? {
@@ -72,12 +74,13 @@ export async function actualReceiptBooks(
       await addAccount(db, asset, '1200', 'inventory_asset');
       await addAccount(db, clearing, '2100', 'accrued_liability');
     }
-    // Designating the accounts still requires the database setup operator.
-    await operatorDesignatesStockAccounts(debts, db, COMPANY, asset, clearing);
+    // Without the owner's setup, the fixture stays the database operator.
+    if (!ownerSetup)
+      await operatorDesignatesStockAccounts(db, COMPANY, asset, clearing);
   });
   const enable = (op: string) =>
     scoped(async (db) => {
-      await operatorEnablesStockBooksRoute(debts, db, COMPANY, op);
+      await operatorEnablesStockBooksRoute(db, COMPANY, op);
     });
   const enableIssue = async (op: string) => {
     await assert.rejects(
@@ -87,7 +90,7 @@ export async function actualReceiptBooks(
     );
     await scoped(async (db) => {
       await addAccount(db, expense, '5000', 'cost_of_sales');
-      await operatorDesignatesCostOfSales(debts, db, COMPANY, expense);
+      await operatorDesignatesCostOfSales(db, COMPANY, expense);
     });
     await enable(op);
   };

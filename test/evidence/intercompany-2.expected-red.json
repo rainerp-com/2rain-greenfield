@@ -106,10 +106,10 @@
     },
     {
       "name": "intercompany-2-wider-grant",
-      "claim": "A6: the intercompany permission (app post/reverse and the ledger's intercompany_post) is granted by default to no role but the owner's.",
-      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": " &&\n        // INTERCOMPANY-2: posting or reversing across companies is the owner's\n        // alone until someone grants it (its engine grant follows).\n        !/:permission\\.bookkeeping_intercompany_(?:post|reverse)$/u.test(\n          binding.permissionId,\n        ),",
-      "replacement": ",",
+      "claim": "A6: the intercompany permission (app post/reverse and the ledger's intercompany_post) is granted by default to no role but the owner's. Re-pointed by ENGINE-GRANTS-EXPLICIT-1: the local demo's full role now withholds it through the post executor's explicitRoleOnly flag (the regex it replaced is gone).",
+      "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
+      "original": "  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role\n  // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).\n  explicitRoleOnly: true,\n",
+      "replacement": "  // INTERCOMPANY-2 ruling 5: the owner's until the owner names it on a role\n  // (ENGINE-GRANTS-EXPLICIT-1, migration 0201).\n",
       "test": {
         "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
       },

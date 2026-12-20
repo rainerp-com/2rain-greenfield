@@ -41,6 +41,7 @@ import {
 } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 const entity = (local: string) => `${NS}:entity.custom_${local}`;
@@ -87,6 +88,12 @@ export const UNAPPLY_CREDIT = operation('credit_application_archive');
 /** ACCT-DOC-CORE: issue the receipt and apply its total in one confirmation. */
 export const ISSUE_APPLY_RECEIPT = operation('receipt_action_issue_apply');
 export const NOTE_STOCK = line('stock');
+/** DEFERRED-REVENUE-1: the fee note lines' recognition dates. */
+export const NOTE_RECOGNIZE_FROM = line('recognize_from');
+export const NOTE_RECOGNIZE_UNTIL = line('recognize_until');
+export const NOTE_RECOGNITION_PERIODS = line('recognition_periods');
+/** DEFERRED-REVENUE-1: the credit note's link to the invoice it credits. */
+export const CREDIT_CREDITS_INVOICE = relation('credit_note_credits_invoice');
 /** ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note lines' stock links. */
 export const PART = entity('part');
 export const DELIVERY = entity('delivery');
@@ -567,6 +574,14 @@ export interface OpenItemOptions {
   /** ACCT-DOC-CORE: a yes/no "Stock" line field the fee note's rule declares. */
   readonly stockLines?: boolean;
   /**
+   * DEFERRED-REVENUE-1: the fee note's rule recognizes lines over time, by a
+   * "Recognize from" date and both a "Recognize until" date and a
+   * "Recognition periods" count on its lines; `endDate` declares the end
+   * date, `periods` the count. The credit note gains a "Credits invoice"
+   * link and its rule declares it (credit notes against a deferred invoice).
+   */
+  readonly recognition?: 'endDate' | 'periods';
+  /**
    * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
    * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
    */
@@ -611,6 +626,32 @@ export function openItemAuthored(
               kind: 'addField',
               entity: NOTE_LINES,
               field: { type: 'yesNo', label: 'Stock' },
+            },
+          ]
+        : []),
+      ...(options.recognition
+        ? [
+            {
+              kind: 'addLink',
+              entity: CREDIT,
+              label: 'Credits invoice',
+              target: NOTE,
+              required: false,
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'date', label: 'Recognize from' },
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'date', label: 'Recognize until' },
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'number', label: 'Recognition periods' },
             },
           ]
         : []),
@@ -881,6 +922,23 @@ export function openItemAuthored(
             ],
           }),
         };
+  if (options.recognition)
+    for (const rule of authored.openItemPostings ?? [])
+      if (rule.openItemEntityId === CREDIT)
+        rule.counterRole = {
+          ...rule.counterRole,
+          recognition: { creditsRelationId: CREDIT_CREDITS_INVOICE },
+        };
+      else if (rule.openItemEntityId === NOTE)
+        rule.counterRole = {
+          ...rule.counterRole,
+          recognition: {
+            startFieldId: NOTE_RECOGNIZE_FROM,
+            ...(options.recognition === 'endDate'
+              ? { endFieldId: NOTE_RECOGNIZE_UNTIL }
+              : { periodsFieldId: NOTE_RECOGNITION_PERIODS }),
+          },
+        };
   if (options.stockLineMember)
     for (const rule of authored.openItemPostings ?? [])
       if (rule.openItemEntityId === NOTE)
@@ -980,7 +1038,7 @@ export function compileOpenItems(
   const parent =
     predecessor ??
     parseCompiledApplication(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
     ).bootstrap.compiled;
   const normalized = normalizeApplicationPackage({
     ...authored,
@@ -1047,7 +1105,7 @@ export function applicationFromFixture({
   bindings: readonly unknown[];
 }) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const compiled = compileOpenItems(authored, bindings);
   assert.ok(
@@ -1105,7 +1163,7 @@ export function hostedCardLineage(authoredBase: Authored) {
       ),
     });
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   return {
     parentRoot: parent.releaseRoot,

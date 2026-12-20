@@ -11,7 +11,6 @@
  * (rule 17), and nothing here is code under packages/.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { BILLING_GENERATE_CAPABILITY } from '../../packages/canonical-model/src/billing.js';
 import {
@@ -44,6 +43,7 @@ import {
   query,
   ZONE,
 } from './role-binding-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const WEEKLY_PLAN = 'agreement-weekly';
 export const GENERATE = operation('agreement_billing_generate');
@@ -556,7 +556,7 @@ export function billingDraftsApplication(
   const bootstrap =
     previous?.bootstrap ??
     parseCompiledApplication(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
     ).bootstrap;
   const { authored, bindings } = billingDraftsAuthored(options);
   const compiled = compileOpenItems(

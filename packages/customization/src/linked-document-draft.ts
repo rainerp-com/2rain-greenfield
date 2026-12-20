@@ -485,13 +485,16 @@ export function draftLinkedDocument(
           required: false,
         },
         { label: 'Entered unit', type: 'text', required: false },
+        // A price as a clerk types it, at a currency's places (four at most,
+        // ISO 4217). At 18 places the line value would be compared at 18
+        // and a price per case that does not divide evenly would refuse.
         ...(priced
           ? [
               {
-                ...requiredColumn({
-                  label: 'Entered unit cost',
-                  format: 'exactDecimal',
-                }),
+                label: 'Entered unit cost',
+                type: 'exactDecimal',
+                precision: 24,
+                scale: 4,
                 required: false,
               },
             ]

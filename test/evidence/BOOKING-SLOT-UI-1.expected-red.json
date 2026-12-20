@@ -24,8 +24,8 @@
       "name": "booking-confirm-pinned-revision",
       "claim": "S3: Confirm sends the booking revision pinned when the Task was reviewed, so a concurrent change is refused as booking.staleRevision instead of confirming a booking the person did not review.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "    current.inputs = current.prepared!.inputs;\n    if (!current.plan) {",
-      "replacement": "    current.inputs = current.prepared!.inputs;\n    current.data.bookings = await loadLiveBookings(view, surface.composition!, current.data.record.recordId, current.data.scope, (v, request) => gateways.queryGateway.invoke(v, request), () => true);\n    if (!current.plan) {",
+      "original": "    current.boundInputs = { ...current.prepared!.inputs };\n    if (!current.plan) {",
+      "replacement": "    current.boundInputs = { ...current.prepared!.inputs };\n    current.data.bookings = await loadLiveBookings(view, surface.composition!, current.data.record.recordId, current.data.scope, (v, request) => gateways.queryGateway.invoke(v, request), () => true);\n    if (!current.plan) {",
       "test": {
         "files": ["test/postgres/booking-slot-ui.test.ts"],
         "namePattern": "^confirm after a concurrent change is booking\\.staleRevision$"

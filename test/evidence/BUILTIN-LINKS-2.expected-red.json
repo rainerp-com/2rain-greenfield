@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "packet": "BUILTIN-LINKS-2",
+  "entries": [
+    {
+      "name": "bl2-runtime-company-lookup",
+      "claim": "Crossed company: a link on a built-in document to another company's owner record is refused by the runtime's company-scoped target lookup (the review's missing control: removing the company predicate turns the plain refusal into a storage failure).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      `${quoted(targetScope)} = ${parameter(values, sourceCompany)}::uuid`,\n",
+      "replacement": "      `${parameter(values, sourceCompany)}::uuid IS NOT NULL`,\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "a purchase order's link to another company's agreement is refused by the runtime's company lookup",
+          "expected": "a purchase order cannot link to another company's agreement"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-party-rule-reads-the-agreement",
+      "claim": "Crossed party: a sales order linked to another customer's agreement in the same company is refused, on create and on an edit of the customer, because the write reads the linked agreement's customer in its own transaction; a runtime that would not refuse it cannot even take the rule live (activation runs the proved examples), and without the agreement read the write is refused, not answered.",
+      "file": "packages/runtime/src/formula-validation.ts",
+      "original": "        if (related === null) return { status: 'absent' };\n",
+      "replacement": "        if (related !== undefined) return { status: 'absent' };\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "the party rule: an order keeps its own customer's agreement; another customer's agreement in the same company is refused, on create and on an edit",
+          "expected": "another customer's agreement is refused"
+        },
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "without the agreement read grant, no agreement value is shown through the link and the party rule refuses rather than reads",
+          "expected": "the write is refused without the agreement read"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-drop-ship-once",
+      "claim": "Repeated document: a sales order raises its drop-ship purchase order once; a second press with a fresh key creates nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const once = target.repeat === 'once' || !!perLine;\n",
+      "replacement": "      const once = !!perLine;\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "drop ship: a sales order raises one draft purchase order with its lines in its own company; a second press raises nothing",
+          "expected": "a second press raises no second purchase order"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-source-shape",
+      "claim": "Crossed module boundary: only a first-party document Customize already extends may be a Raise source; a type a platform capability writes as a whole (the payment) is never read by a button.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    !(CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(\n      local,\n    )\n",
+      "replacement": "    false\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links-2.test.ts",
+          "name": "a built-in source never bills, and a first-party type Customize does not extend is no source",
+          "expected": "Choose a company-owned record type you built as the record to raise from"
+        },
+        {
+          "file": "test/unit/builtin-links-2.test.ts",
+          "name": "the catalog lists the built-in sales order raising a purchase order, its lines copied, and no price",
+          "expected": "is not a built-in source"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-builtin-source-never-bills",
+      "claim": "Wrong amount: a built-in company document never bills money onto an invoice from a button (its amounts belong to its own module).",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (builtInSource && decl.target.kind === 'bill')\n",
+      "replacement": "  if (false)\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links-2.test.ts",
+          "name": "a built-in source never bills, and a first-party type Customize does not extend is no source",
+          "expected": "cannot bill onto an invoice from a button"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-line-unit-checked-at-the-press",
+      "claim": "Wrong quantity (review S1): a sales order line in another unit than its item (2 CS) never raises a purchase order line that counts in the item's own unit (2 each); the press reads each copied line's unit and its item's base unit and refuses, naming the line, before anything is created.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      if (line.unit !== base)\n",
+      "replacement": "      if (false)\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "a line in another unit than its item refuses the press, naming the line; nothing is created",
+          "expected": "a line in another unit never raises a purchase order"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-line-unit-declared",
+      "claim": "Wrong quantity (review S1): a declaration that copies a line quantity into a line counting in the item's own unit must carry the unit check both modules declare; a hand-made one that copies the bare number never compiles.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (\n    canonicalize(unitNeed.unit ?? null) !==\n    canonicalize(create.lines?.unit ?? null)\n  )\n",
+      "replacement": "  if (false)\n",
+      "kills": [
+        {
+          "file": "test/unit/builtin-links-2.test.ts",
+          "name": "a raised line keeps its unit: the drop-ship press checks each line against its item; a quantity never travels without its item or unit",
+          "expected": "a hand-made declaration that copies the bare number is refused"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/builtin-links-2.test.ts"]
+      }
+    },
+    {
+      "name": "bl2-revoked-grant-read",
+      "claim": "Wider grant (review, owner ruling 3): without the linked record type's read grant the party rule's linked read is never authorized, so the write is refused (operand unreadable) rather than answered. The decision is removed where it is made; dropping only the A5 check at the read site does not go red, because the selection loop below it skips the same unauthorized path.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        if (\n          decision.decision === 'ALLOW' &&\n          decision.policyVersion === request.policyVersion\n        )\n          authorized.add(queryId);\n",
+      "replacement": "        if (decision.policyVersion === request.policyVersion)\n          authorized.add(queryId);\n",
+      "kills": [
+        {
+          "file": "test/postgres/builtin-links-2.test.ts",
+          "name": "without the agreement read grant, no agreement value is shown through the link and the party rule refuses rather than reads",
+          "expected": "the write is refused without the agreement read"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/builtin-links-2.test.ts"]
+      }
+    }
+  ]
+}

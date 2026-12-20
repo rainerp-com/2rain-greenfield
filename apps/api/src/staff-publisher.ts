@@ -12,6 +12,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import { PostgresReleaseActivationService } from '@north-star/postgres-provider/release-activation-service';
 import { withActivationVerifierTransaction } from '@north-star/postgres-provider/request-context';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 import {
   readUnboundPermissionAcknowledgementFor,
   type UnboundPermissionAcknowledgementInput,
@@ -103,9 +104,17 @@ export async function openStaffPublisher(
     pools.push(runtimePool, materializerPool, modulePool);
     await assertExactLogin(runtimePool, 'north_star_runtime');
     await assertExactLogin(modulePool, 'north_star_module_runtime');
-    // The storage login is checked on first use: while it cannot log in the
-    // worker reports WAITING and the approval stays usable.
-    await assertMaterializerLogin(materializerPool).catch((error: unknown) => {
+    // The storage login is checked here and, until a check has passed, again
+    // before every go-live (OWNER-ACTIVATION-3, review D3): while it cannot
+    // log in the worker reports WAITING and the approval stays usable, and a
+    // login that starts working later is still checked before it is used.
+    let materializerChecked = false;
+    const checkMaterializer = async () => {
+      if (materializerChecked) return;
+      await assertMaterializerLogin(materializerPool);
+      materializerChecked = true;
+    };
+    await checkMaterializer().catch((error: unknown) => {
       if (
         !/not permitted to log in|password authentication/iu.test(String(error))
       )
@@ -129,8 +138,10 @@ export async function openStaffPublisher(
     );
     return {
       publisher: {
-        activateApprovedAttempt: (attempt: string) =>
-          service.activateApprovedAttempt(attempt),
+        activateApprovedAttempt: async (attempt: string) => {
+          await checkMaterializer();
+          return service.activateApprovedAttempt(attempt);
+        },
         reconcileServing: () => service.reconcileServing(),
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),
@@ -156,7 +167,7 @@ export async function readStaffRelease(
   >;
   return {
     authored,
-    compiled: JSON.parse(await readFile(compiledPath, 'utf8')) as unknown,
+    compiled: readCompiledRelease(compiledPath) as unknown,
     acknowledgement: readUnboundPermissionAcknowledgementFor(
       authoredPath,
       String((authored.package as Record<string, unknown>).packageId),

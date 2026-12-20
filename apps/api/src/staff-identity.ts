@@ -399,6 +399,10 @@ export async function bootstrapStaff(
         )
       ).rowCount,
     );
+    // OWNER-SEAT-1: the same attended step seats the owner (the verified
+    // design's permissions, re-synced on each verified activation) and
+    // records their licence to assign roles. Nobody grants it later.
+    await c.query('SELECT platform.staff_seat_owner($1,$2,$3)', [...args, p]);
     await audit(c, r, 'bootstrap', null, p, null, true);
     return issueInvite(c, r, p, null, 'bootstrap');
   });

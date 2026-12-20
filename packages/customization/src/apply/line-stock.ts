@@ -15,6 +15,18 @@
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
+  lineStockApprovalGate,
+  lineStockCancellingMoves,
+  lineStockEndingMoves,
+  lineStockLeaveMoves,
+  lineStockUnheldTakePath,
+} from '../../../canonical-model/src/line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  derivedHold,
+  releasesWithCancels,
+} from './move-meaning.js';
+import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
   hasStockCostInputs,
@@ -90,9 +102,36 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     'Taking stock on a move or per line is coming soon; choose a button for now.',
   costReads:
     'Include the stock cost records in this release before choosing moving average cost.',
+  costObjectLink: (record: string) =>
+    `To record part costs on each ${record}, take stock with cost and mark ${record} as a cost object first.`,
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
+  takeIn: (record: string) =>
+    `Choose states of ${record}'s lifecycle in which the button prepares a slip.`,
+  // APPROVAL-COMPOSES-1 (review fix): with an approval, stock waits for it.
+  approvalSteps: (record: string) =>
+    `${record}'s lifecycle has an approval. Choose the steps in which Take works; a step reached only through the approval takes nothing before it.`,
+  takeBeforeApproval: (step: string, how: string | null) =>
+    `Take at ${step} could run before the approval: ${how === null ? 'every new record starts there' : `the move ${how} reaches it without one`}. Choose other steps, or allow Take before the approval at ${step}.`,
+  holdBeforeApproval: (move: string) =>
+    `The hold on ${move} would run before the approval. Choose another move, or allow the hold before the approval on ${move}.`,
+  notBeforeApproval: (what: string) =>
+    `${what} is reached only through the approval; leave it out of "before the approval".`,
+  noApproval: (record: string) =>
+    `${record}'s lifecycle has no approval; leave out "before the approval".`,
+  holdLifecycle:
+    'Give this record type a lifecycle first; stock is held when the record moves.',
+  holdMoves:
+    'Choose moves of this record type for holding and releasing stock. A move cannot do both, and a move back to the start cannot hold.',
+  // APPROVAL-COMPOSES-1 (review round 4, rule B(iii)).
+  holdEnding: (record: string, moves: readonly string[]) =>
+    `${moves.join(', ')} ${moves.length === 1 ? 'ends' : 'end'} the ${record}: no move leaves that step. Name ${moves.length === 1 ? 'it' : 'each'} as a move that releases the hold.`,
+  // Rule B(i): the way, by move labels, that reaches a take step unheld.
+  holdUnheldTake: MOVE_KIND_SENTENCES.unheldTake,
+  // APPROVAL-COMPOSES-1 (review round 5, ruling 1).
+  secondHold: (record: string, held: string, lines: string) =>
+    `${record} already holds stock for its ${held}. For now a record type holds stock for one lines table only, so ${lines} cannot hold stock too; leave the hold out for ${lines}.`,
   tooManyActions: (record: string) =>
     `The ${record} page already shows the most actions it can; taking stock needs one more.`,
 });
@@ -212,6 +251,14 @@ export function declareLineStock(
     return invalid(LINE_STOCK_SENTENCES.movesLater);
   if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
     return invalid(LINE_STOCK_SENTENCES.costReads);
+  if (
+    patch.costObjectLink !== undefined &&
+    (patch.costing !== 'withCost' ||
+      !((authored.costObjects ?? []) as Json[]).some(
+        (c) => c.entityId === patch.recordType,
+      ))
+  )
+    return invalid(LINE_STOCK_SENTENCES.costObjectLink(recordLabel));
   // ---- L8: one block per line table
   if (
     previous.some(
@@ -233,6 +280,110 @@ export function declareLineStock(
     const mover = foreignMover(authored, machine);
     if (mover)
       return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
+  }
+  // ---- APPROVAL-COMPOSES-1: the take states are the record's own states
+  const takeStates = patch.take.when === 'button' ? patch.take.inStates : [];
+  if (takeStates !== undefined && takeStates.length > 0) {
+    const known = new Set(
+      ((machine?.states as Json[] | undefined) ?? []).map((st) =>
+        String(st.stateId),
+      ),
+    );
+    if (
+      !machine ||
+      new Set(takeStates).size !== takeStates.length ||
+      takeStates.some((st) => !known.has(st))
+    )
+      return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
+  }
+  // ---- CUSTOM-RESERVATION-SOURCE-1: the hold moves are the record's own.
+  // APPROVAL-COMPOSES-1 (review round 4, rule A): both lists are exactly
+  // what the owner declared; nothing is guessed into either. MOVE-KIND-1:
+  // the moves the owner declared as cancelling the record join the releases
+  // (a stored fact, never a label).
+  if (patch.hold) {
+    const held = heldLinesLabel(authored, patch.recordType, patch.lines);
+    if (held !== undefined)
+      return invalid(
+        LINE_STOCK_SENTENCES.secondHold(
+          recordLabel,
+          held,
+          String(lineEntity.label),
+        ),
+      );
+    if (!machine) return invalid(LINE_STOCK_SENTENCES.holdLifecycle);
+    const moves = recordMoves(authored, machine);
+    const releaseOn = patch.hold.releaseOn ?? [];
+    const all = [...patch.hold.on, ...releaseOn];
+    // MOVE-KIND-1: a move the owner declared as cancelling the record
+    // releases; it cannot hold.
+    const cancelling = lineStockCancellingMoves(
+      machine,
+      list(authored, 'operations'),
+    );
+    const holdsAndCancels = patch.hold.on.find((m) => cancelling.includes(m));
+    if (holdsAndCancels !== undefined)
+      return invalid(
+        MOVE_KIND_SENTENCES.holdsAndCancels(
+          moveLabelOf(authored, holdsAndCancels),
+        ),
+      );
+    if (
+      new Set(all).size !== all.length ||
+      all.some((m) => !moves.has(m)) ||
+      patch.hold.on.some((m) => moves.get(m) === targetOf(machine.initialState))
+    )
+      return invalid(LINE_STOCK_SENTENCES.holdMoves);
+    // Rule B(iii): every move that ends the record releases, by name (a
+    // cancelling move releases by its meaning).
+    const unreleased = lineStockEndingMoves(
+      machine,
+      list(authored, 'operations'),
+    ).filter(
+      (m) =>
+        !(releaseOn as readonly string[]).includes(m) &&
+        !cancelling.includes(m),
+    );
+    if (unreleased.length)
+      return invalid(
+        LINE_STOCK_SENTENCES.holdEnding(
+          recordLabel,
+          unreleased.map((m) => moveLabelOf(authored, m)),
+        ),
+      );
+  }
+  // ---- APPROVAL-COMPOSES-1 (review fix; rule B(ii)): an approval gates
+  // the stock
+  const early = approvalGateProblem(authored, machine, patch, recordLabel);
+  if (early) return invalid(early);
+  // ---- Rule B(i): no way reaches a take step holding nothing.
+  if (patch.hold && machine) {
+    const takeStates =
+      patch.take.when === 'button' ? (patch.take.inStates ?? []) : [];
+    const unheld = lineStockUnheldTakePath(
+      machine,
+      list(authored, 'operations'),
+      patch.hold.on,
+      releasesWithCancels(
+        machine,
+        list(authored, 'operations'),
+        patch.hold.releaseOn ?? [],
+      ),
+      takeStates,
+    );
+    if (unheld)
+      return invalid(
+        LINE_STOCK_SENTENCES.holdUnheldTake(
+          String(
+            (
+              (machine.states as Json[]).find(
+                (st) => st.stateId === unheld.state,
+              ) ?? {}
+            ).label ?? unheld.state,
+          ),
+          unheld.moves.map((m) => moveLabelOf(authored, m)),
+        ),
+      );
   }
   // ---- recorded IDs
   const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
@@ -292,10 +443,107 @@ export function declareLineStock(
   return null;
 }
 
-/** The first thing other than the record's own generic moves that moves its machine. */
+/**
+ * Review round 5, ruling 1: the label of another lines table of this record
+ * type that already holds stock, read from the stored bindings (so one
+ * published earlier counts too).
+ */
+export function heldLinesLabel(
+  authored: Readonly<Record<string, unknown>>,
+  recordType: string,
+  lines: string,
+): string | undefined {
+  // Read the stored hosts as they are, without parsing the whole binding:
+  // the Customize catalog calls this for every lines table, and a binding
+  // that does not parse is compile's to refuse, not the catalog's to throw.
+  const other = list(authored as Json, 'operations')
+    .filter((o) => o.lifecycle !== 'retired')
+    .map((o) => (o.lineStock as Json | undefined)?.host as Json | undefined)
+    .find(
+      (host) =>
+        host !== undefined &&
+        host !== null &&
+        typeof host === 'object' &&
+        Object.hasOwn(host, 'hold') &&
+        host.entity === recordType &&
+        host.lines !== lines,
+    )?.lineEntity;
+  return other === undefined
+    ? undefined
+    : String(
+        list(authored as Json, 'entities').find((e) => e.entityId === other)
+          ?.label ?? other,
+      );
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): when the record's lifecycle has an
+ * approval, every take step and hold move runs after it unless the owner
+ * named it in `beforeApproval`, and every name there really runs before it.
+ * The sentence, or null.
+ */
+function approvalGateProblem(
+  authored: Readonly<Json>,
+  machine: Json | undefined,
+  patch: DeclareLineStock,
+  recordLabel: string,
+): string | null {
+  const operations = list(authored, 'operations');
+  const inStates = patch.take.when === 'button' ? patch.take.inStates : [];
+  const gate = lineStockApprovalGate(
+    operations,
+    machine,
+    inStates,
+    patch.hold?.on ?? [],
+  );
+  const named = patch.beforeApproval;
+  if (!gate.approval)
+    return named?.take?.length || named?.hold?.length
+      ? LINE_STOCK_SENTENCES.noApproval(recordLabel)
+      : null;
+  if (!inStates?.length) return LINE_STOCK_SENTENCES.approvalSteps(recordLabel);
+  const stateLabel = (stateId: string) =>
+    String(
+      ((machine!.states as Json[]).find((st) => st.stateId === stateId) ?? {})
+        .label ?? stateId,
+    );
+  const moveLabel = (operationId: string) =>
+    String(
+      operations.find((o) => o.operationId === operationId)?.label ??
+        operationId,
+    );
+  const take: readonly string[] = named?.take ?? [];
+  const hold: readonly string[] = named?.hold ?? [];
+  const missingTake = gate.takeStates.find((st) => !take.includes(st));
+  if (missingTake)
+    return LINE_STOCK_SENTENCES.takeBeforeApproval(
+      stateLabel(missingTake),
+      gate.reach.get(missingTake) ?? null,
+    );
+  const missingHold = gate.holdMoves.find((m) => !hold.includes(m));
+  if (missingHold)
+    return LINE_STOCK_SENTENCES.holdBeforeApproval(moveLabel(missingHold));
+  const extraTake = take.find((st) => !gate.takeStates.includes(st));
+  if (extraTake)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `Take at ${stateLabel(extraTake)}`,
+    );
+  const extraHold = hold.find((m) => !gate.holdMoves.includes(m));
+  if (extraHold)
+    return LINE_STOCK_SENTENCES.notBeforeApproval(
+      `The hold on ${moveLabel(extraHold)}`,
+    );
+  return null;
+}
+
+/**
+ * The first thing other than the record's own generic moves that moves its
+ * machine. APPROVAL-COMPOSES-1: an approval is not one. It gates a generic
+ * move, which the generic writer still performs: the "nothing waiting"
+ * check, the hold and the decision's consumption all run in that move's one
+ * transaction, under the record's row lock.
+ */
 function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
-  const transitions = (machine.transitions as Json[] | undefined) ?? [];
-  if (transitions.some((t) => t.approval !== undefined)) return 'an approval';
   const operations = list(authored, 'operations');
   for (const operation of operations) {
     if (operation.lifecycle === 'retired') continue;
@@ -652,6 +900,7 @@ function mint(
         options: {},
         effect: 'issue',
         costing,
+        ...(patch.costObjectLink ? { costObjectLink: slipHost } : {}),
       },
     ),
     engineOperation(
@@ -722,6 +971,9 @@ function mint(
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
+        ...takeInBinding(work, patch),
+        ...(patch.hold && holdBinding(work, { ...patch, hold: patch.hold })),
+        ...beforeApprovalBinding(work, patch),
       },
       slip: {
         issueOperation: ids.issueOperationId,
@@ -892,6 +1144,111 @@ function mint(
       supportStatus: 'supported',
     });
   return null;
+}
+
+/** The record's live moves, each with the state it enters. */
+function recordMoves(work: Readonly<Json>, machine: Json): Map<string, string> {
+  const into = new Map(
+    ((machine.transitions as Json[] | undefined) ?? []).map((t) => [
+      String(t.transitionId),
+      String(targetOf(t.toState)),
+    ]),
+  );
+  const moves = new Map<string, string>();
+  for (const o of list(work, 'operations')) {
+    const effect = o.effect as Json;
+    const to = into.get(String(targetOf(effect.transition)));
+    if (
+      o.lifecycle !== 'retired' &&
+      effect.kind === 'transitionStateEffect' &&
+      to !== undefined
+    )
+      moves.set(String(o.operationId), to);
+  }
+  return moves;
+}
+
+/** An operation's label, for a plain sentence. */
+function moveLabelOf(authored: Readonly<Json>, operationId: string): string {
+  return String(
+    list(authored, 'operations').find((o) => o.operationId === operationId)
+      ?.label ?? operationId,
+  );
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1: the hold block. APPROVAL-COMPOSES-1 (review
+ * round 4): the declared moves exactly (rule A; MOVE-KIND-1: plus every
+ * move declared as cancelling the record, as a release), and the facts the runtime
+ * reads, derived from them by the same functions compile re-derives them
+ * with: the states that hold on every way in (put-back), the steps where a
+ * declined approval releases, and the approved moves that hold again only
+ * after a decline (rule C).
+ */
+function holdBinding(
+  work: Json,
+  patch: DeclareLineStock & { hold: NonNullable<DeclareLineStock['hold']> },
+) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  const operations = list(work, 'operations');
+  return {
+    hold: derivedHold(
+      machine,
+      operations,
+      [...patch.hold.on],
+      // MOVE-KIND-1: every move declared as cancelling the record releases.
+      releasesWithCancels(machine, operations, patch.hold.releaseOn ?? []),
+      patch.take.when === 'button' ? (patch.take.inStates ?? []) : [],
+    ),
+  };
+}
+
+/** APPROVAL-COMPOSES-1: the take states and every move out of them. */
+function takeInBinding(work: Json, patch: DeclareLineStock) {
+  const states = patch.take.when === 'button' ? patch.take.inStates : undefined;
+  if (!states?.length) return {};
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  )!;
+  return {
+    takeIn: {
+      field: String(machine.machineId).replace(':', ':derived_state_field.'),
+      states: [...states],
+      leaveMoves: lineStockLeaveMoves(
+        list(work, 'operations'),
+        machine,
+        states,
+        reopenMoves(work, patch.recordType),
+      ),
+    },
+  };
+}
+
+/**
+ * APPROVAL-COMPOSES-1 (review fix): with an approval on the lifecycle, the
+ * take steps and hold moves that run before it, exactly (apply has checked
+ * they are the ones the owner named).
+ */
+function beforeApprovalBinding(work: Json, patch: DeclareLineStock) {
+  const machine = list(work, 'stateMachines').find(
+    (m) => targetOf(m.entity) === patch.recordType && m.lifecycle !== 'retired',
+  );
+  const gate = lineStockApprovalGate(
+    list(work, 'operations'),
+    machine,
+    patch.take.when === 'button' ? patch.take.inStates : undefined,
+    patch.hold?.on ?? [],
+  );
+  return gate.approval
+    ? {
+        beforeApproval: {
+          takeStates: gate.takeStates,
+          holdMoves: gate.holdMoves,
+        },
+      }
+    : {};
 }
 
 /** Every active move into the record's initial state (the reopen moves). */

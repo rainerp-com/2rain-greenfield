@@ -87,7 +87,7 @@ function portsType(
         `${mark}${port.key}: ${
           port.type === 'rows'
             ? `${mark}${portsType(port.columns, readonly)}[]`
-            : scalarType(port.type)
+            : `${scalarType(port.type)}${port.optional ? ' | null' : ''}`
         };`,
     )
     .join(' ')} }`;

@@ -97,6 +97,10 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  LogicBlockReleaseRefusal,
+  releaseLogicBlockIssues,
+} from './logic-block-runtime.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -136,6 +140,7 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -258,6 +263,8 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
+  /** STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step. */
+  readonly taskInputReview: ReturnType<typeof stockSetupTaskInputReview>;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -569,6 +576,7 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      taskInputReview: stockSetupTaskInputReview(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool
@@ -1211,23 +1219,68 @@ export async function provisionLocalDemoReleaseAuthorization(
     ...TAX_CATALOG_BINDINGS,
   ];
   const roles = localDemoRoleBindings(bindings);
+  // STOCK-ACCOUNT-SETUP-1 and owner ruling 2026-12-18: a permission whose
+  // capability is explicit-role-only is granted to no role implicitly. The
+  // full role is granted every binding at once, so it receives none of them
+  // (stock setup, intercompany post/reverse, the bank steps:
+  // ENGINE-GRANTS-EXPLICIT-1). The manager is the owner's stand-in and, like
+  // the owner seat, holds them, except those `localDemoOwnerWithheld` (stock
+  // setup), which a test that needs a holder names on a role of its own. The
+  // published-role rule is `staff_selected_grants` (0192, 0197, 0201).
+  const withheldBy = (
+    withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+  ) => {
+    const ids = new Set(
+      capabilityFactories
+        .filter(withheld)
+        .map((factory) => factory.capabilityId),
+    );
+    return new Set<string>(
+      operations.flatMap((op) =>
+        op.effect.kind === 'registeredCapabilityEffect' &&
+        ids.has(op.effect.capability.targetId)
+          ? [op.permission.targetId]
+          : [],
+      ),
+    );
+  };
+  const explicitOnly = withheldBy(
+    (factory) => factory.explicitRoleOnly === true,
+  );
+  const ownerWithheld = withheldBy(
+    (factory) =>
+      factory.explicitRoleOnly === true &&
+      factory.localDemoOwnerWithheld === true,
+  );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.runtime,
-    withEngineGrants(roles['local-demo-full-release']),
+    withEngineGrants(
+      roles['local-demo-full-release'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
   );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.manager,
-    withEngineGrants(roles['local-demo-manager']),
+    withEngineGrants(
+      roles['local-demo-manager'].filter(
+        (binding) => !ownerWithheld.has(binding.permissionId),
+      ),
+    ),
     'local-demo-manager',
   );
 }
 
 /**
  * The release bindings each local-demo role is granted (before engine grants).
- * The full role holds every binding but AI employee management, the address connector, template
- * publishing, purchase-order approval and intercompany post/reverse; the manager holds every binding.
+ * The full role holds every binding but AI employee management, the address
+ * connector, template publishing and purchase-order approval; the manager (the
+ * owner) holds every binding. `provisionLocalDemoReleaseAuthorization` also
+ * withholds from the full role every permission whose capability is
+ * `explicitRoleOnly` (stock setup, intercompany post/reverse, the bank steps),
+ * and from the manager those also `localDemoOwnerWithheld` (stock setup).
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1247,11 +1300,6 @@ export function localDemoRoleBindings(
           binding.permissionId,
         ) &&
         !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
-          binding.permissionId,
-        ) &&
-        // INTERCOMPANY-2: posting or reversing across companies is the owner's
-        // alone until someone grants it (its engine grant follows).
-        !/:permission\.bookkeeping_intercompany_(?:post|reverse)$/u.test(
           binding.permissionId,
         ),
     ),
@@ -2043,6 +2091,14 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
+  // SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
+  // examples through its stored program, or the release is not admitted.
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2689,14 +2745,49 @@ export async function prepareReleaseWithoutStorageTransition(
   reverseAuthorization?: ReleaseReverseTransitionAuthorization,
   freshTenantBinding?: FreshTenantPreparationBinding,
 ): Promise<MintedUuid> {
+  const preparationId = minted(randomUUID());
+  await withTrustedRequestTransaction(pool, context, (client) =>
+    insertReleasePreparationWithoutStorageTransition(
+      client,
+      context,
+      pointer,
+      sourceReleaseRoot,
+      target,
+      compiled,
+      diffBinding,
+      preparationId,
+      reverseAuthorization,
+      freshTenantBinding,
+    ),
+  );
+  return preparationId;
+}
+
+/**
+ * The caller owns the transaction, including any author grant check.
+ * ROLE-PUBLISH-SIGNED-1: a staff-reviewed change without a storage transition
+ * names its single reviewed patch, as `insertModuleReleasePreparation` does.
+ */
+export async function insertReleasePreparationWithoutStorageTransition(
+  client: pg.PoolClient,
+  context: TrustedRequestContext,
+  pointer: PointerState,
+  sourceReleaseRoot: string,
+  target: PersistedReleaseIdentity,
+  compiled: CompileSuccess,
+  diffBinding: ReleaseDiffBinding,
+  preparationId: MintedUuid,
+  reverseAuthorization?: ReleaseReverseTransitionAuthorization,
+  freshTenantBinding?: FreshTenantPreparationBinding,
+  staffReviewPatchId?: MintedUuid,
+): Promise<void> {
   if (pointer.releaseId === null) {
     throw new Error('release advancement requires an active source release');
   }
   const receiptId = minted(randomUUID());
-  const preparationId = minted(randomUUID());
   const sourceRoot = Buffer.from(sourceReleaseRoot, 'hex');
   const targetRoot = Buffer.from(compiled.releaseRoot, 'hex');
-  await withTrustedRequestTransaction(pool, context, async (client) => {
+  {
     await client.query(
       `INSERT INTO platform.transition_preparation_receipts (
          tenant_id, environment_id, receipt_id, receipt_version,
@@ -2765,6 +2856,7 @@ export async function prepareReleaseWithoutStorageTransition(
       diffBinding,
       evidenceId: target.evidenceId,
       ...(freshTenantBinding ? { freshTenantBinding } : {}),
+      ...(staffReviewPatchId ? { staffReviewPatchId } : {}),
       pointer,
       preparationId,
       receiptId,
@@ -2772,8 +2864,7 @@ export async function prepareReleaseWithoutStorageTransition(
       targetReleaseId: target.releaseId,
       transitionPlanDigest: null,
     });
-  });
-  return preparationId;
+  }
 }
 
 async function insertReleasePreparation(

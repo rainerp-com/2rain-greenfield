@@ -168,7 +168,7 @@ export function staffBooksForm(f: BrowserStaffFixture, handle: string) {
     const confirm = fieldsOf(confirmForm);
     confirm.set(...pressed(confirmForm, 'taskStage', 'confirm'));
     const confirmed = await onSame(company, review, confirm);
-    return { confirmed, confirm };
+    return { confirmed, confirm, entry: entry.html, review: review.html };
   };
 
   /** Sends the same confirm form again, to the instance that served it. */

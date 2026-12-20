@@ -471,7 +471,10 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 'TRUNCATE platform.ledger_entries CASCADE',
                 'UPDATE platform.ledger_lines SET amount=amount+1',
                 'DELETE FROM platform.ledger_lines',
-                'TRUNCATE platform.ledger_lines',
+                // CASCADE as for entries: BANK-RECONCILIATION-1's tables reference
+                // ledger lines, so a plain TRUNCATE stops at the foreign key
+                // before the append-only guard is reached (batch 245).
+                'TRUNCATE platform.ledger_lines CASCADE',
               ])
                 await assert.rejects(
                   w3.query(sql),

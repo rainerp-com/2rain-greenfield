@@ -24,8 +24,8 @@
       "name": "case-price-posts-as-stock-cost",
       "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
       "claim": "The cost per stock unit divides the price per entered unit by the conversion: a case of 24 at 24 is 1 each.",
-      "original": "    10n ** BigInt(price.scale) * BigInt(numerator),",
-      "replacement": "    10n ** BigInt(price.scale) * BigInt(denominator),",
+      "original": "  const divisor = 10n ** BigInt(price.scale) * BigInt(numerator);",
+      "replacement": "  const divisor = 10n ** BigInt(price.scale) * BigInt(denominator);",
       "test": {
         "files": ["test/unit/entered-units.test.ts"],
         "namePattern": "a price per entered unit converts"
@@ -78,7 +78,7 @@
       "name": "cleared-line-rereads-case-price",
       "file": "packages/postgres-provider/src/quantity-mutation.ts",
       "claim": "Clearing the entered pair to type the stock quantity directly never reuses the price per entered unit as the cost per stock unit; with no price in the same write the line stores no cost.",
-      "original": "          : clear\n            ? null\n            : (ctx.prior?.[b.price.enteredFieldId] ?? null),",
+      "original": "          : dropPrice\n            ? null\n            : (ctx.prior?.[b.price.enteredFieldId] ?? null),",
       "replacement": "          : (ctx.prior?.[b.price.enteredFieldId] ?? null),",
       "test": {
         "files": ["test/postgres/entered-units-receipt.test.ts"],
@@ -96,8 +96,8 @@
       "name": "typed-price-discarded-on-clear",
       "file": "packages/postgres-provider/src/quantity-mutation.ts",
       "claim": "A price typed in the same write that clears the entered pair is kept and converted, not silently erased.",
-      "original": "      if (b.price && !has(b.price.enteredFieldId))\n        patch[b.price.enteredFieldId] = null;",
-      "replacement": "      if (b.price) patch[b.price.enteredFieldId] = null;",
+      "original": "      if (b.price && !has(b.price.enteredFieldId) && dropPrice)\n        patch[b.price.enteredFieldId] = null;",
+      "replacement": "      if (b.price && dropPrice) patch[b.price.enteredFieldId] = null;",
       "test": {
         "files": ["test/postgres/entered-units-receipt.test.ts"],
         "namePattern": "a receipt line entered in cases stores each"

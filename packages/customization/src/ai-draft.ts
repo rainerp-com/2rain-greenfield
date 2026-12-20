@@ -66,8 +66,10 @@ import { canonicalAuthoredProjection } from '@north-star/canonical-model';
 import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
 import {
+  draftCustomerReceipt,
   draftSupplierSettlement,
   staffLineReferenceTargets,
+  staffReceiptTargets,
 } from './linked-document-draft.js';
 import {
   distinctStaffReferences,
@@ -278,6 +280,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
+          ...targets.customerReceipts.map((choice) =>
+            JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
     ...(targets.customerLinkTargets?.length
       ? [
           'Published customer update choices',
@@ -346,9 +356,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               fields,
               relatedFields,
               headerFields,
+              linkFields,
               totals,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel }) => `${relationId} → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel }) => `${relationId} → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -374,7 +385,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Posting targets and their allowed counter roles:',
           ...targets.postingTargets.map(
             (t) =>
-              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}` +
+              `- ${t.entityId} — ${t.label}, ${t.lined ? 'lines' : 'entered amount'}: ${t.roleIds.join(', ')}${t.recognizable ? ' (lines may be recognized over time)' : ''}${t.creditLinks?.length ? ' (credit links: ' + t.creditLinks.map((l) => l.relationId).join(', ') + ')' : ''}` +
               (t.costObjectLinks?.length
                 ? `; line links to a cost-object record (costObjectLink): ${t.costObjectLinks.map((l) => `${l.relationId} (${l.label})`).join(', ')}`
                 : ''),
@@ -400,15 +411,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingRules?.blocks.length
       ? [
-          'Resource block targets:',
-          ...targets.bookingRules.blocks.map(
-            ({ resourceEntity, label, fields, current }) =>
-              JSON.stringify({
-                resourceEntity,
-                label,
-                fields,
-                current: current?.predicate,
-              }),
+          'Resource block targets (fields block by status; a named resource can also carry a plan: working hours, days off from a listed record type, a capacity from a listed whole-number field, overbooking under its own Overbook permission, which no role holds, not even one with every permission, until the owner grants it by name):',
+          ...targets.bookingRules.blocks.map((block) =>
+            JSON.stringify({
+              resourceEntity: block.resourceEntity,
+              label: block.label,
+              fields: block.fields,
+              current: block.current?.predicate,
+              ...(block.canPlan
+                ? {
+                    capacityFields: block.capacityFields,
+                    timeOffSources: block.timeOffSources,
+                    currentPlan:
+                      (block.current && 'plan' in block.current
+                        ? block.current.plan
+                        : undefined) ?? null,
+                  }
+                : {}),
+            }),
           ),
         ]
       : []),
@@ -459,7 +479,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.bookingStates?.length
       ? [
-          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open):',
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open, whether leaving them needs the booking given back):',
           ...targets.bookingStates.map((o) =>
             JSON.stringify({
               slotId: o.slotId,
@@ -470,6 +490,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 o.current?.map(
                   (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
                 ) ?? null,
+              release: o.releases,
+              canRelease: o.canRelease,
             }),
           ),
         ]
@@ -488,7 +510,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.lineStock?.length
       ? [
-          'Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, and Location links on the lines or the record:',
+          "Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, Location links on the lines or the record, and the record's moves (optional hold: on = moves that hold stock for open lines, never one with toStart or ends; releaseOn = moves that release it; moves with toStart or ends always release):",
           ...targets.lineStock.map((o) => JSON.stringify(o)),
         ]
       : []),
@@ -508,6 +530,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               description: t.description,
             }),
           ),
+        ]
+      : []),
+    // RATED-SOURCES-1: the Customize screen's collect button choices.
+    ...(targets.collect?.length
+      ? [
+          "Invoice types a collect button can be put on (declareDocumentGeneration with label and collect: {invoice, period: {from, to} two listed invoice dates, sources: one per listed record type}). Per record type: entity, counterparty (a listed customer link), currency ({fieldId} a listed currency field, or {code}), states (listed states that make it billable), earned (a listed date), quantity ({fieldId} a listed number, stored or calculated, or {start, end} two listed instants measured in hours), price ({fieldId} a listed number or amount; {via, fieldId} a listed linked price; or {expression, lookups?} a price formula: number terms over listed numbers of the record and up to 2 lookups {table, value, from?, on?, match?} in a listed rate table: value the row's price (read by the expression as { kind: 'field', fieldId: value }), from where each band starts, on the record number that picks the band (default the quantity), match up to 2 {table, record} listed keys of the same kind that pick the record's rows, such as a zone or a rate sheet), roleId (a listed role, when roles are listed), taxCode when taxed, copy up to 2 {from, to}:",
+          ...targets.collect.map((t) => JSON.stringify(t)),
         ]
       : []),
     ...(targets.bookingSlotTasks?.length
@@ -918,6 +947,13 @@ export interface DraftingOptions<T> {
    * offered or accepted.
    */
   readonly supplierReadable?: readonly StaffLineReference[];
+  /**
+   * BANK-RECONCILIATION-1: the record types the signed-in author can read
+   * now, filled only by the trusted provider, as for the manual receipt form.
+   * With `definition`, the drafter offers the customer receipt selection over
+   * the customer invoice types in this list; absent, none is offered.
+   */
+  readonly receiptReadable?: readonly StaffLineReference[];
   readonly signal?: AbortSignal;
 }
 
@@ -982,17 +1018,25 @@ function withGuidedChoices<T>(
   const {
     customerCreditRefunds: _ignored,
     supplierSettlements: _planted,
+    customerReceipts: _receipts,
     ...rest
   } = targets;
   void _ignored;
   void _planted;
+  void _receipts;
   const suppliers =
     options.definition && options.supplierReadable
       ? supplierSettlementChoices(options.definition, options.supplierReadable)
       : [];
-  const withSuppliers = suppliers.length
-    ? { ...rest, supplierSettlements: suppliers }
-    : rest;
+  const invoices =
+    options.definition && options.receiptReadable
+      ? customerReceiptChoices(options.definition, options.receiptReadable)
+      : [];
+  const withSuppliers = {
+    ...rest,
+    ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
+    ...(invoices.length ? { customerReceipts: invoices } : {}),
+  };
   if (!options.definition || !options.refundReadable) return withSuppliers;
   const choices = customerCreditRefundPreview(
     options.definition,
@@ -1001,6 +1045,33 @@ function withGuidedChoices<T>(
   return choices.length
     ? { ...withSuppliers, customerCreditRefunds: choices }
     : withSuppliers;
+}
+
+/**
+ * BANK-RECONCILIATION-1: the customer invoice types the manual Builder's
+ * receipt form offers (staffReceiptTargets) that the provider lists as
+ * readable for this author, named from the definition as for suppliers.
+ */
+function customerReceiptChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): StaffLineReference[] {
+  const visible = distinctStaffReferences(
+    staffReceiptTargets(
+      canonicalAuthoredProjection(catalogDefinition(definition)),
+      readable,
+    ).map(({ target, label }) => ({ target, label })),
+  ).flatMap(({ target, label }) => {
+    const shown = label
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .normalize('NFC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    return shown ? [{ target, label: shown }] : [];
+  });
+  // Worded apart from the supplier list's return, which a control targets.
+  const choices = distinctStaffReferences(visible);
+  return choices;
 }
 
 /**
@@ -1129,6 +1200,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.supplierSettlements?.length
       ? [
           'Supplier bills, payments and their application are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.customerReceipts?.length
+      ? [
+          'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -1388,6 +1464,7 @@ async function draftWithKinds<T>(
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
     supplierReadable: options.supplierReadable,
+    receiptReadable: options.receiptReadable,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1512,6 +1589,8 @@ interface DraftContext {
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
   /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
+  /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
+  readonly receiptReadable?: readonly StaffLineReference[] | undefined;
 }
 
 /**
@@ -2218,6 +2297,44 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'supplierSettlement' }
       : invalid('selection: the supplier settlement does not parse.');
+  },
+  customerReceipt(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: no customer receipt can be set up here; draft another change or report unsupported.',
+      );
+    const offered = offeredChangeSetSelections({
+      customerReceipts: customerReceiptChoices(
+        context.definition,
+        context.receiptReadable,
+      ),
+    }).customerReceipt;
+    if (!offered || !offered.some((id) => id === selection.target))
+      return invalid(
+        'selection: target is not a customer invoice type you can use; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.customerReceipt
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use exactly kind, target, label, prefix and applicationLabel with the number prefix in capitals.',
+      );
+    // The same builder as the Customize receipt form (draftSettlement for a
+    // receivable target), so the reviewed change is the form's change.
+    const change = draftCustomerReceipt(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      request.data.label,
+      request.data,
+    );
+    if (!change)
+      return invalid(
+        'selection: use two different names of at most 80 characters and a number prefix in capitals.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
+      : invalid('selection: the customer receipt does not parse.');
   },
 };
 

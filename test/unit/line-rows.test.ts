@@ -45,6 +45,7 @@ import {
   SUPPORTED_RUNTIME_CAPABILITIES,
   unsupportedRuntimeCapability,
 } from '../../packages/runtime/src/request-runtime-view.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const NS = 'northstar.app';
@@ -52,7 +53,7 @@ const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Json;
 delete authored.staffRoles;
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 );
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,

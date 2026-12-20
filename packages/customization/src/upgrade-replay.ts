@@ -1,3 +1,4 @@
+import { undeclaredStaffRolePermission } from './apply/staff-role.js';
 import {
   presentationReplayProblem,
   supersededPresentations,
@@ -101,27 +102,36 @@ function declarations(def: Definition) {
   return ids;
 }
 
-function referencedIds(value: unknown, out = new Set<string>()) {
+const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
+// SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
+// for that patch kind only; every other kind keeps the narrower list, so a
+// `description` or `examples` key elsewhere still counts for conflicts.
+const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+
+function referencedIds(
+  value: unknown,
+  out = new Set<string>(),
+  skipped: readonly string[] = proseKeys,
+) {
   if (typeof value === 'string') {
     if (/^[\w.]+:[\w.-]+$|^tenant-section\//u.test(value)) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const child of value) referencedIds(child, out, skipped);
   } else if (value && typeof value === 'object') {
+    const keys =
+      (value as { kind?: unknown }).kind === 'saveLogicBlock'
+        ? logicBlockProseKeys
+        : skipped;
     for (const [key, child] of Object.entries(value))
-      if (
-        ![
-          'label',
-          'message',
-          'text',
-          'value',
-          'bodyDigest',
-          // SANDBOXED-LOGIC-1: a logic block's prose and sample values.
-          'description',
-          'examples',
-        ].includes(key)
-      )
-        referencedIds(child, out);
+      if (!keys.includes(key)) referencedIds(child, out, keys);
   }
   return out;
 }
+/** The IDs a replayed change binds, for upgrade conflict detection. */
+export function replayReferencedIds(patch: unknown): Set<string> {
+  return referencedIds(patch);
+}
+
 function bindings(
   patch: unknown,
   before: Map<string, Member>,
@@ -613,9 +623,17 @@ function applyRefusal(
       );
     const to =
       patch.target.kind === 'create'
-        ? patch.target.entity
-        : patch.target.document;
-    const retired = [patch.source, to].find((entityId) => !live(entityId));
+        ? [patch.target.entity]
+        : patch.target.kind === 'bill'
+          ? [patch.target.document]
+          : patch.target.sources.flatMap((src) => [
+              src.entity,
+              // RATED-SOURCES-1: a retired looked-up table refuses the replay too.
+              ...('lookups' in src.price
+                ? (src.price.lookups ?? []).map((l) => l.table)
+                : []),
+            ]);
+    const retired = [patch.source, ...to].find((entityId) => !live(entityId));
     if (retired)
       return {
         code: 'RETIRED_TARGET',
@@ -790,6 +808,26 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission
+  // names it; another role holding the label is a collision.
+  if (patch.kind === 'saveStaffRole') {
+    const undeclared = Array.isArray(target.permissions)
+      ? undeclaredStaffRolePermission(
+          target.permissions as Member[],
+          patch.role.applicationPermissions,
+        )
+      : null;
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: undeclared ?? patch.role.roleKey,
+      expected: patch.role,
+      observed: outcome.message,
+    };
+  }
   // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
   const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
   if (replayEntity) {
