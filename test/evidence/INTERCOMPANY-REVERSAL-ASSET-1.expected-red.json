@@ -31,7 +31,7 @@
     },
     {
       "name": "icra-reversal-refused",
-      "claim": "An intercompany step whose line is the cost of an asset in service cannot be reversed; nothing is written in either company.",
+      "claim": "An intercompany step whose line is the cost of an asset in service cannot be reversed, nothing is written in either company, and the reversal holds the step's source lock against a registration.",
       "file": "db/migrations/0207_intercompany_reversal_asset.sql",
       "original": "          OR x.entry_id = stepped)",
       "replacement": "          OR false)",
@@ -48,6 +48,11 @@
           "file": "test/postgres/intercompany-reversal-asset.test.ts",
           "name": "race: a registration that commits first refuses the reversal waiting on it",
           "expected": "the reversal committed over a registered asset"
+        },
+        {
+          "file": "test/postgres/intercompany-reversal-asset.test.ts",
+          "name": "race: a reversal that commits first refuses the registration waiting on it",
+          "expected": "a reversed step was registered"
         }
       ]
     },
