@@ -52,6 +52,7 @@ import {
   drafterKindsOf,
   draftLineBilling,
   draftLinkedDocument,
+  draftMoveKinds,
   draftPatchFromRequest,
   lineBillingKey,
   parseCustomizationPatch,
@@ -728,6 +729,23 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen declareLineStock': {
     kind: 'declareLineStock',
     status: { via: 'draftLineStock' },
+  },
+  // MOVE-KIND-1: "What a move means" drafts an extendLifecycle meaning;
+  // the drafter proposes the same member with the same labels.
+  'screen declareMoveKinds': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const targets = linkFixture.targets;
+      const builder = draftMoveKinds(
+        targets.moveKinds ?? [],
+        ns + 'entity.custom_repair_estimate',
+        ['Turn down'],
+      );
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
   },
   'screen declareOpenItemPosting': {
     kind: 'declareOpenItemPosting',

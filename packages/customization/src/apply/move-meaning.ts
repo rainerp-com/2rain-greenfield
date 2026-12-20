@@ -155,8 +155,7 @@ export function rederiveHoldsForMeanings(
       (hold.releaseMoves as string[] | undefined) ?? [],
     );
     const takeStates =
-      ((host.takeIn as Json | undefined)?.states as string[] | undefined) ??
-      [];
+      ((host.takeIn as Json | undefined)?.states as string[] | undefined) ?? [];
     const unheld = lineStockUnheldTakePath(
       machine,
       operations,

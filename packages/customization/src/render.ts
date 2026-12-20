@@ -2434,9 +2434,9 @@ function moveMeaningSentences(
   const releasesOf = (definition: DiffDefinition) => {
     const found = new Map<string, readonly string[]>();
     for (const op of (definition.operations ?? []) as Json[]) {
-      const hold = ((op.lineStock as Json | undefined)?.host as
-        | Json
-        | undefined)?.hold as Json | undefined;
+      const hold = (
+        (op.lineStock as Json | undefined)?.host as Json | undefined
+      )?.hold as Json | undefined;
       if (hold)
         found.set(
           String(op.operationId),

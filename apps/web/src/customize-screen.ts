@@ -1658,7 +1658,9 @@ export function moveKindForms(targets: readonly MoveKindTarget[]): string {
             (m) =>
               `<label><input type="checkbox" name="cancels:${escapeHtml(m.label)}" value="1"${m.cancels ? ' checked' : ''}> ${escapeHtml(m.label)} (${escapeHtml(m.from)} to ${escapeHtml(m.to)}) cancels the record</label>${m.suggested ? `<p class="hint" data-move-suggest>${escapeHtml(MOVE_KIND_SENTENCES.suggest(m.label))}</p>` : ''}`,
           )
-          .join('')}<button class="primary-action">Review what the moves mean</button></fieldset></form>`,
+          .join(
+            '',
+          )}<button class="primary-action">Review what the moves mean</button></fieldset></form>`,
     )
     .join('');
 }
@@ -1672,7 +1674,8 @@ export function moveKindSubmission(form: CustomizeScreenSubmission): {
     entity: String(form.entity ?? ''),
     cancelling: Object.keys(form)
       .filter(
-        (key) => key.startsWith('cancels:') && ['1', 'on'].includes(String(form[key])),
+        (key) =>
+          key.startsWith('cancels:') && ['1', 'on'].includes(String(form[key])),
       )
       .map((key) => key.slice('cancels:'.length)),
   };

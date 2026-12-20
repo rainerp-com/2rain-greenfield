@@ -561,7 +561,7 @@ test('rule A: the binding stores exactly the declared moves; a move between two 
       { on: [move('submit'), move('parts_used')], releaseOn },
       [PARTS_USED, DONE],
     ),
-    /held at Submit, Parts used,.*It is released at Cancel, Invoice, Reject, .*No other move holds or releases it;/u,
+    /held at Submit, Parts used,.*It is released at Cancel, Invoice, Reject, .*No other move holds or releases it, except as a declined approval does below;/u,
   );
 });
 
@@ -1045,7 +1045,8 @@ test('review round 5 ruling 2 (withdrawn): an undeclared Cancel whose step has a
   const [target] = lineStockTargets(applied(chain));
   assert.match(
     lineStockHoldSentence(target!, hold, [PARTS_USED]),
-    /It is released at Invoice, and .*No other move holds or releases it; the record keeps its stock through any move not named here, even one that cancels it;/u,
+    // MOVE-KIND-1: true only while the move is not marked as cancelling.
+    /It is released at Invoice, and .*No other move holds or releases it; the record keeps its stock through any move not named here, even one whose name reads like a cancellation, until that move is marked as cancelling the record\./u,
   );
 });
 
@@ -1091,10 +1092,13 @@ test('review round 4 item 1 shape: a fresh record never holds at the approved mo
   const [target] = lineStockTargets(applied(chain));
   const card = lineStockHoldSentence(target!, hold, [state('scheduled')]);
   assert.match(card, /^Stock for the open lines is held at Schedule, and/u);
-  assert.match(card, /No other move holds or releases it;/u);
   assert.match(
     card,
-    /the next approved move holds again only for that record, and only if nothing else has held or released since\./u,
+    /No other move holds or releases it, except as a declined approval does below;/u,
+  );
+  assert.match(
+    card,
+    /the next approved move holds again for that record only, and only if no other move has held or released since\./u,
   );
   assert.doesNotMatch(card, /held at [^.]*Approve/u);
 });

@@ -5,7 +5,10 @@
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
-import { MOVE_KIND_SENTENCES, rederiveHoldsForMeanings } from './move-meaning.js';
+import {
+  MOVE_KIND_SENTENCES,
+  rederiveHoldsForMeanings,
+} from './move-meaning.js';
 import { countLifecycleLines } from './progress.js';
 import { ownerBookingsIds } from '../booking-slot.js';
 import { joinItemFlowStates } from './item-flow.js';

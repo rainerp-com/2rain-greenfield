@@ -87,11 +87,13 @@ export function draftMoveKinds(
   cancelling: readonly string[],
 ) {
   const target = targets.find((t) => t.entity === entity);
-  if (!target) throw new Error('Choose a record type you built that has a lifecycle.');
+  if (!target)
+    throw new Error('Choose a record type you built that has a lifecycle.');
   const unknown = cancelling.find(
     (label) => !target.moves.some((m) => m.label === label),
   );
-  if (unknown !== undefined) throw new Error(MOVE_KIND_SENTENCES.noAction(unknown));
+  if (unknown !== undefined)
+    throw new Error(MOVE_KIND_SENTENCES.noAction(unknown));
   const meanings = target.moves
     .filter((m) => m.cancels !== cancelling.includes(m.label))
     .map((m) => ({ action: m.label, cancels: !m.cancels }));
@@ -125,8 +127,7 @@ export function moveKindSentences(
   const suggested = target.moves
     .filter(
       (m) =>
-        m.suggested &&
-        !meanings.some((x) => x.action === m.label && x.cancels),
+        m.suggested && !meanings.some((x) => x.action === m.label && x.cancels),
     )
     .map((m) => MOVE_KIND_SENTENCES.suggest(m.label));
   return [...said, ...suggested];
