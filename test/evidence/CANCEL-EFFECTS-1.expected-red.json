@@ -105,8 +105,18 @@
         },
         {
           "file": "test/unit/cancel-effects.test.ts",
+          "name": "ruling 7: someone who may not see bookings learns only that an open booking blocks the move",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
           "name": "the writer lets a cancelling move with no open booking through",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "the runtime reads cancelled-only states and the see-bookings permissions from the pinned catalogs",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
