@@ -31,7 +31,7 @@
     },
     {
       "name": "cos1-return-same-record",
-      "claim": "A put back reverses the cost on the same record the take named, never on another or none.",
+      "claim": "A put back reverses the cost on the same record the take named, never on another or none: its claimed mirror legs carry the original records, or the writer refuses the return.",
       "file": "db/migrations/0200_stock_issue_cost_object.sql",
       "original": "      CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END\n      ORDER BY l.line_number) INTO legs",
       "replacement": "      '{}'::jsonb\n      ORDER BY l.line_number) INTO legs",
@@ -42,7 +42,7 @@
         {
           "file": "test/postgres/stock-issue-cost-object.test.ts",
           "name": "a put back reverses the cost on the same record",
-          "expected": "TBD"
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
         }
       ]
     },

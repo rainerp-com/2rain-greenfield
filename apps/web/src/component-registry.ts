@@ -3546,9 +3546,7 @@ export function renderRecordProfitability(
   const sourced = postings.every((p) => p.source !== undefined);
   return (
     '<p class="profitability-coverage">' +
-    escapeHtml(
-      profitabilityCoverage(report.sources, report.partsNotIncluded),
-    ) +
+    escapeHtml(profitabilityCoverage(report.sources, report.partsNotIncluded)) +
     '</p>' +
     // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
     // cost (0200); the older read keeps its four columns.
