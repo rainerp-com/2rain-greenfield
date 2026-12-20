@@ -4,18 +4,22 @@
  * probe records in dependency order on three workers, and that changes no
  * outcome.
  *
- * The combined business's first change is drafted twice through the Customize
- * service a person uses: one candidate, two release ids. Approval verifies a
+ * A layout-only change is drafted twice, with two labels, through the
+ * Customize service a person uses: two candidates with one plan. Approval verifies a
  * candidate; one approval runs the serial cleanup (one group, newest first:
  * the cleanup before this packet), the other the scheduled cleanup. Approval
  * writes no business data, so after each:
  *
- * - no live probe row remains: every module table holds exactly the live rows
- *   it held before the approval;
+ * - no live probe row remains: every record an audited operation wrote during
+ *   the approval has its archive as its last change document, and the live
+ *   rows no audited write leaves (per-company rows a trigger adds) match the
+ *   serial run's;
  * - the scheduled run archived the same records and wrote the same audit rows
  *   as the serial run: per table, the same number of archived rows, and per
- *   record type and operation, the same number of change documents and
- *   operation receipts.
+ *   record type and archive operation, the same number of archiving change
+ *   documents and operation receipts. (Other change documents are not
+ *   compared: a scenario rewrites one price list entry a varying number of
+ *   times before any cleanup starts, in serial runs too.)
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -27,18 +31,22 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { serialVerificationCleanup } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
-import { combinedBatches } from '../helpers/combined-business-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+/** A change document that archives its record. */
+const ARCHIVED = `'[{"fieldId": "archiveStatus", "newState": {"state": "VALUE", "value": true}}]'::jsonb`;
+
 interface Snapshot {
+  /** When it was taken (the database clock). */
+  readonly at: string;
   /** table -> [live, archived] */
   readonly rows: Readonly<Record<string, readonly [number, number]>>;
-  /** `record type | action` -> change documents */
+  /** `record type | action` -> archiving change documents */
   readonly changes: Readonly<Record<string, number>>;
-  /** action -> operation receipts */
+  /** archive action -> operation receipts */
   readonly receipts: Readonly<Record<string, number>>;
 }
 
@@ -48,6 +56,9 @@ async function snapshot(pool: pg.Pool): Promise<Snapshot> {
       WHERE table_schema = 'north_star_module' AND column_name = 'archived_at'
       ORDER BY table_name`,
   );
+  const at = (
+    await pool.query<{ at: string }>('SELECT clock_timestamp()::text AS at')
+  ).rows[0]!.at;
   const rows: Record<string, readonly [number, number]> = {};
   for (const { table_name } of tables.rows) {
     const counted = await pool.query<{ live: number; archived: number }>(
@@ -61,7 +72,8 @@ async function snapshot(pool: pg.Pool): Promise<Snapshot> {
   for (const row of (
     await pool.query<{ key: string; n: number }>(
       `SELECT record_type || ' | ' || action_id AS key, count(*)::int AS n
-         FROM platform.trust_business_change_documents GROUP BY 1`,
+         FROM platform.trust_business_change_documents
+        WHERE changes @> ${ARCHIVED} GROUP BY 1`,
     )
   ).rows)
     changes[row.key] = row.n;
@@ -69,11 +81,15 @@ async function snapshot(pool: pg.Pool): Promise<Snapshot> {
   for (const row of (
     await pool.query<{ key: string; n: number }>(
       `SELECT action_id AS key, count(*)::int AS n
-         FROM platform.semantic_operation_receipts GROUP BY 1`,
+         FROM platform.semantic_operation_receipts
+        WHERE action_id IN (SELECT action_id
+                              FROM platform.trust_business_change_documents
+                             WHERE changes @> ${ARCHIVED})
+        GROUP BY 1`,
     )
   ).rows)
     receipts[row.key] = row.n;
-  return { rows, changes, receipts };
+  return { at, rows, changes, receipts };
 }
 
 function delta(
@@ -86,6 +102,33 @@ function delta(
     if (d !== 0) out[key] = d;
   }
   return Object.fromEntries(Object.entries(out).sort());
+}
+
+/**
+ * Records written through an audited operation between two snapshots whose
+ * last change document is not their archive: probe records left live, by
+ * record type and last operation. Every record verification writes goes
+ * through the operation gateway, so it has change documents; the cleanup's
+ * archive is the last one of each.
+ */
+async function liveProbeRecords(
+  pool: pg.Pool,
+  from: Snapshot,
+  to: Snapshot,
+): Promise<Record<string, number>> {
+  const { rows } = await pool.query<{ key: string; n: number }>(
+    `WITH last AS (
+       SELECT DISTINCT ON (record_type, record_id) record_type, action_id, changes
+         FROM platform.trust_business_change_documents
+        WHERE recorded_at >= $1::timestamptz AND recorded_at < $2::timestamptz
+        ORDER BY record_type, record_id, revision DESC, recorded_at DESC)
+     SELECT record_type || ' | ' || action_id AS key, count(*)::int AS n
+       FROM last
+      WHERE NOT changes @> ${ARCHIVED}
+      GROUP BY 1 ORDER BY 1`,
+    [from.at, to.at],
+  );
+  return Object.fromEntries(rows.map((row) => [row.key, row.n]));
 }
 
 type Left = {
@@ -113,7 +156,14 @@ test(
   { timeout: 900_000 },
   async () => {
     const label = 'cleanup-order';
-    const change = combinedBatches()[0]!;
+    // A layout-only change: it alters no storage, so both candidates verify
+    // against one schema.
+    const change = (text: string) =>
+      ({
+        kind: 'arrangeLayout',
+        surface: 'northstar.app:surface.item_list',
+        relabel: [{ field: 'northstar.app:field.item_name', label: text }],
+      }) as const;
     await withEphemeralPostgres(
       label,
       async (database) => {
@@ -130,15 +180,19 @@ test(
           tenantSlug: label,
         });
         try {
-          // Two drafts of one change on one live parent: one candidate
-          // twice, each with its own release id (so its own probe tokens).
-          const draft = async () => {
-            const drafted = await opened.service.draft(change, 'visualBuilder');
+          // Two drafts on one live parent that differ only in a label: two
+          // candidates with one verification plan, each with its own
+          // release id (so its own probe tokens).
+          const draft = async (text: string) => {
+            const drafted = await opened.service.draft(
+              change(text),
+              'declarativeEditor',
+            );
             assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
             return (drafted as { patchId: string }).patchId;
           };
-          const serialPatch = await draft();
-          const scheduledPatch = await draft();
+          const serialPatch = await draft('Warehouse name');
+          const scheduledPatch = await draft('Stock name');
           // Approval verifies the candidate.
           const s0 = await snapshot(database.pool);
           let began = performance.now();
@@ -161,14 +215,21 @@ test(
           const serial = left(s0, s1);
           const scheduled = left(s1, s2);
           assert.deepEqual(
-            scheduled.liveAdded,
+            await liveProbeRecords(database.pool, s1, s2),
             {},
             'a live probe row remained after verification',
           );
           assert.deepEqual(
-            serial.liveAdded,
+            await liveProbeRecords(database.pool, s0, s1),
             {},
             'a live probe row remained after the serial cleanup',
+          );
+          // Rows no audited write touched (per-company rows a trigger adds)
+          // are left alike by both cleanups.
+          assert.deepEqual(
+            scheduled.liveAdded,
+            serial.liveAdded,
+            'the scheduled cleanup left other live rows than the serial one',
           );
           const archivedTotal = Object.values(scheduled.archived).reduce(
             (a, b) => a + b,
@@ -187,12 +248,12 @@ test(
           assert.deepEqual(
             scheduled.changes,
             serial.changes,
-            'the scheduled cleanup wrote other change documents than the serial one',
+            'the scheduled cleanup wrote other archive change documents than the serial one',
           );
           assert.deepEqual(
             scheduled.receipts,
             serial.receipts,
-            'the scheduled cleanup wrote other operation receipts than the serial one',
+            'the scheduled cleanup wrote other archive receipts than the serial one',
           );
           // The scheduled candidate still activates.
           const activated = await opened.service.activate(scheduledPatch);
