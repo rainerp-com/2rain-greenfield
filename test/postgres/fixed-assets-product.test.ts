@@ -352,6 +352,16 @@ test(
           await t.test(
             'accounts are chosen in the company, never from another company',
             async () => {
+              // Chosen first, so a refusal below never leaves the company
+              // without accounts for the subtests after it.
+              assert.equal(
+                await task('bookkeeping_fixed_asset_accounts', a, {
+                  accumulatedAccountCode: '1590',
+                  expenseAccountCode: '6100',
+                  disposalAccountCode: '6900',
+                }),
+                'succeeded',
+              );
               // 1595 exists only in company B.
               assert.match(
                 await task('bookkeeping_fixed_asset_accounts', a, {
@@ -370,14 +380,6 @@ test(
                   disposalAccountCode: '6900',
                 }),
                 /fixedAsset\.accountRefused/u,
-              );
-              assert.equal(
-                await task('bookkeeping_fixed_asset_accounts', a, {
-                  accumulatedAccountCode: '1590',
-                  expenseAccountCode: '6100',
-                  disposalAccountCode: '6900',
-                }),
-                'succeeded',
               );
               assert.equal(await audited(op('accounts')), 1);
             },
