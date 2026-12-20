@@ -91,6 +91,24 @@
           "expected": "an active rule did not hold a record that posted nothing"
         }
       ]
+    },
+    {
+      "name": "prs2-l2-rule-credit-mirror-stands",
+      "claim": "Wrong amount (POSTING-RULES-2 review L-2): the mirror of a posting rule that credits a fixed asset debits it, and is never registered as an asset's cost.",
+      "file": "db/migrations/0211_posting_rule_mirror_guards.sql",
+      "original": "  SELECT coalesce(x.entry_kind = 'posting' AND (x.reason_code = 'postingRule.reverse'",
+      "replacement": "  SELECT coalesce(x.entry_kind = 'posting' AND (false",
+      "test": {
+        "files": ["test/postgres/posting-rule-mirror-guards.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/postgres/posting-rule-mirror-guards.test.ts",
+          "name": "POSTING-RULES-2: posting rules beside a linked step, a bank deposit and a fixed asset keep every balance",
+          "expected": "a rule mirror that debits a fixed asset was registered (review L-2)"
+        }
+      ]
     }
   ]
 }
