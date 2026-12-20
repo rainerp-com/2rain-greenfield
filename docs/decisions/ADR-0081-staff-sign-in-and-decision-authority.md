@@ -486,7 +486,7 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
 
 - **The raise is its own event.** The trigger admits exactly one unchanged event: eligible=true
   over a design-review-only eligibility whose authority is this tenant's `approver appoint`
-  proof naming that person (migration 0201). It bumps the approver policy version like every
+  proof naming that person (migration 0204). It bumps the approver policy version like every
   event. Every other unchanged event is still refused. Lowering a full approver to design
   reviewer is refused before signing: remove first, then name them design reviewer.
 - **A refused owner-seat decision says so.** A `reviewer`/`approver` decision the verifier

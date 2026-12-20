@@ -298,7 +298,7 @@
     {
       "name": "x42-s2-post-lock-expiry",
       "claim": "A membership proof must remain unexpired after waiting for authority.",
-      "file": "db/migrations/0201_staff_approver_raise.sql",
+      "file": "db/migrations/0204_staff_approver_raise.sql",
       "original": "observed>=proof.expires_at",
       "replacement": "observed>=proof.expires_at + interval '1 hour'",
       "test": {
@@ -315,7 +315,7 @@
     {
       "name": "x42-s2-stale-receipt",
       "claim": "An unexpired stale assignment proof has a terminal refusal receipt.",
-      "file": "db/migrations/0201_staff_approver_raise.sql",
+      "file": "db/migrations/0204_staff_approver_raise.sql",
       "original": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',d.refusal,'reason',d.refusal_reason))",
       "replacement": "'[]'::jsonb))\n    || jsonb_strip_nulls(jsonb_build_object('refusal',nullif(d.refusal,'review-required'),'reason',d.refusal_reason))",
       "test": {

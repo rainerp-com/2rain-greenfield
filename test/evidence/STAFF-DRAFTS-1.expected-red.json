@@ -5,7 +5,7 @@
     {
       "name": "runtime-cannot-insert-preparation",
       "claim": "In pilot the ERP's runtime login cannot insert a release preparation or its receipt, so it cannot put a change in front of reviewers under a description it wrote; only the staff worker's verifier-only function can (review R1).",
-      "file": "db/migrations/0200_staff_review_requests.sql",
+      "file": "db/migrations/0203_staff_review_requests.sql",
       "original": "  REVOKE INSERT ON platform.release_activation_preparations,platform.transition_preparation_receipts FROM north_star_runtime;\n",
       "replacement": "",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "review-request-author",
       "claim": "A signed-in author can request a review only of a change they drafted themselves; another author's request is refused and records nothing.",
-      "file": "db/migrations/0200_staff_review_requests.sql",
+      "file": "db/migrations/0203_staff_review_requests.sql",
       "original": "  IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;\n",
       "replacement": "",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "review-request-grant-lost",
       "claim": "A review is never prepared for an author who no longer holds Customize author when the worker prepares it (review R3, checked in the inserting transaction).",
-      "file": "db/migrations/0200_staff_review_requests.sql",
+      "file": "db/migrations/0203_staff_review_requests.sql",
       "original": "  ELSIF NOT north_star_internal.staff_holds_customize_author(t,e,author) THEN refusal := 'GRANT_LOST'; END IF;\n",
       "replacement": "  ELSIF false THEN refusal := 'GRANT_LOST'; END IF;\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "review-request-session-revoked",
       "claim": "Signing out (revoking the requesting session family) cancels a pending review request; idle expiry alone does not (ruling 3).",
-      "file": "db/migrations/0200_staff_review_requests.sql",
+      "file": "db/migrations/0203_staff_review_requests.sql",
       "original": "  ELSIF EXISTS (SELECT FROM platform.staff_sessions s WHERE s.family_id=q.session_family_id AND s.revoked_at IS NOT NULL)\n    THEN refusal := 'SESSION_ENDED';\n",
       "replacement": "",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "withdrawn-review-offered",
       "claim": "A review its author withdrew is no longer offered for a decision.",
-      "file": "db/migrations/0200_staff_review_requests.sql",
+      "file": "db/migrations/0203_staff_review_requests.sql",
       "original": "    -- STAFF-DRAFTS-1: a review its author withdrew is never offered again.\n    AND NOT EXISTS (SELECT FROM platform.staff_customize_review_requests w\n      WHERE (w.tenant_id,w.environment_id,w.preparation_id)=(t,e,target) AND w.status='WITHDRAWN')\n",
       "replacement": "",
       "test": {
