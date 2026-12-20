@@ -58,6 +58,8 @@ export function compileChain(
       upgradeReplay: !!request.upgradeBaseRoot,
       ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),
       ...(applier && { applier }),
+      ...(request.changeSetPreview &&
+        length === request.chain.length && { changeSetPreview: true }),
       sandbox,
     });
     if (result.status === 'replayConflict') {
@@ -124,6 +126,7 @@ export function compileChain(
         code: result.code,
         message: result.message,
         patchIndex: result.patchIndex,
+        ...memberOf(result),
         status: 'refused',
       };
     }
@@ -132,6 +135,7 @@ export function compileChain(
         message: result.message,
         missingCapability: result.missingCapability,
         patchIndex: result.patchIndex,
+        ...memberOf(result),
         status: 'unsupported',
       };
     }
@@ -144,6 +148,7 @@ export function compileChain(
       };
     }
     steps.push({
+      ...(result.changeSet && { changeSet: result.changeSet }),
       diff: result.diff,
       release: shareUnchangedArtifacts(serializeRelease(result), seen),
       rendered: result.rendered,
@@ -186,4 +191,18 @@ function sameEntry(
     keys.length === Object.keys(right).length &&
     keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
   );
+}
+
+function memberOf(result: {
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
+}) {
+  return result.memberIndex === undefined
+    ? {}
+    : {
+        memberIndex: result.memberIndex,
+        ...(result.memberTitle !== undefined && {
+          memberTitle: result.memberTitle,
+        }),
+      };
 }

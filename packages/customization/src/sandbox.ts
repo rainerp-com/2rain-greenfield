@@ -10,6 +10,7 @@ import type {
 import type { AcknowledgementInput } from './candidate.js';
 import type { CustomizationPatch } from './patch.js';
 import type { RenderedReleaseDiff } from './render.js';
+import type { ChangeSetPreview } from './change-set-preview.js';
 import type { SerializedRelease } from './release-envelope.js';
 
 /**
@@ -44,9 +45,13 @@ export interface SandboxRequest {
   readonly upgradeBaseRoot?: string;
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
+  /** PUBLISH-SET-1: build the last step's change-set member sections. */
+  readonly changeSetPreview?: boolean;
 }
 
 export interface SandboxStep {
+  /** PUBLISH-SET-1: the last step's member sections, when asked for. */
+  readonly changeSet?: ChangeSetPreview;
   readonly diff: ReleaseDiffEnvelope;
   readonly release: SerializedRelease;
   readonly rendered: RenderedReleaseDiff;
@@ -65,6 +70,9 @@ export type SandboxResponse =
       readonly message: string;
       readonly missingCapability?: string;
       readonly patchIndex?: number;
+      /** PUBLISH-SET-1: the refused member of a set, and its title. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly status: 'refused' | 'rejected' | 'unsupported';
     };
 

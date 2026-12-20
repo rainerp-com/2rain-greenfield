@@ -247,6 +247,8 @@ export const reachabilityProducers = [
     'test/unit/stock-issue-cost-object.test.ts',
     'test/unit/bank-completion-review.test.ts',
     'test/unit/intercompany-review.test.ts',
+    'test/unit/publish-set.test.ts',
+    'test/unit/publish-set-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
@@ -451,6 +453,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-150', 'postgres', 'test:postgres:150'),
   postgresSuiteProducer('postgres-151', 'postgres', 'test:postgres:151'),
   postgresSuiteProducer('postgres-152', 'postgres', 'test:postgres:152'),
+  postgresSuiteProducer('postgres-154', 'postgres', 'test:postgres:154'),
+  postgresSuiteProducer('postgres-155', 'postgres', 'test:postgres:155'),
+  postgresSuiteProducer('postgres-156', 'postgres', 'test:postgres:156'),
+  postgresSuiteProducer('postgres-157', 'postgres', 'test:postgres:157'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -197,20 +197,27 @@ export function compileChain(chain: readonly CustomizationPatch[]) {
   });
 }
 
-/** Members of the chain packed, in order, into changes of at most 16 members. */
+/**
+ * The member cap the fifteen-step publishing chain was packed under (before
+ * PUBLISH-SET-1). Kept so those shards publish the same fifteen changes until
+ * the orchestrator retires them.
+ */
+export const FIFTEEN_STEP_SET_CAP = 16;
+
+/**
+ * Members of the chain packed, in order, into changes of at most `cap`
+ * members (a change's own members stay together).
+ */
 export function publishBatches(
   chain: readonly CustomizationPatch[],
+  cap = FIFTEEN_STEP_SET_CAP,
 ): readonly CustomizationPatch[] {
   const packs: unknown[][] = [];
   for (const change of chain) {
     const members =
       change.kind === 'changeSet' ? [...change.patches] : [change];
     const last = packs.at(-1);
-    if (
-      last &&
-      last.length + members.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
-    )
-      last.push(...members);
+    if (last && last.length + members.length <= cap) last.push(...members);
     else packs.push(members);
   }
   return packs.map((members) =>
@@ -220,6 +227,13 @@ export function publishBatches(
         : { kind: 'changeSet', patches: members },
     ),
   );
+}
+
+/** PUBLISH-SET-1: the chain in as few sets as the shared member cap allows. */
+export function publishSets(
+  chain: readonly CustomizationPatch[],
+): readonly CustomizationPatch[] {
+  return publishBatches(chain, MAX_CUSTOMIZATION_CHANGE_PATCHES);
 }
 
 /**

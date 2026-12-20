@@ -69,11 +69,13 @@ import {
   type DraftCheckResult,
   type DraftingModel,
   type CustomizationTargets,
+  type ChangeSetPreview,
   type CustomizationPatch,
   type SandboxRunnerOptions,
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
+  memberWhere,
   CONSENT_REVISION_UNREAD,
   draftConsentChange,
   draftSignatureSlot,
@@ -538,11 +540,19 @@ export type DraftOutcome =
       readonly renderedDiff: string;
       readonly revisionId: MintedUuid;
       readonly reused: boolean;
+      /**
+       * PUBLISH-SET-1: a change set's member sections and the effects listed
+       * first. The approval still binds `renderedDiff` (the whole set).
+       */
+      readonly changeSet?: ChangeSetPreview;
       readonly status: 'drafted';
     }
   | {
       readonly code?: string;
       readonly issues?: readonly string[];
+      /** PUBLISH-SET-1: the refused member of a change set and its title. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly replayDiagnostics?: ReplayDiagnostics;
       readonly report?: UpgradeReport;
       readonly message: string;
@@ -2435,6 +2445,7 @@ export class PostgresCustomizationService {
     if (parsed.status === 'invalid') {
       return Object.freeze({
         issues: parsed.issues,
+        ...memberNamed(parsed),
         message: 'the change is not well formed',
         status: 'invalid' as const,
       });
@@ -2443,6 +2454,7 @@ export class PostgresCustomizationService {
       return Object.freeze({
         message: parsed.message,
         missingCapability: parsed.missingCapability,
+        ...memberNamed(parsed),
         status: 'unsupported' as const,
       });
     }
@@ -2464,6 +2476,12 @@ export class PostgresCustomizationService {
         status: 'invalid',
         message: 'The server binds the posting target.',
         issues: ['shape is a recorded choice.'],
+        ...memberWhere(
+          change,
+          (m) =>
+            m.kind === 'declareOpenItemPosting' &&
+            (m as { shape?: unknown }).shape !== undefined,
+        ),
       };
     // BILLING-BINDINGS 1a (R16): binding IDs are the server's to assign.
     const billingIds = authoredBindingIdsProblem(change);
@@ -2472,6 +2490,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: billingIds,
+        ...memberWhere(change, (m) => authoredBindingIdsProblem(m) !== null),
       };
     // PARTS-FROM-STOCK slice 1: stock IDs are the server's to assign.
     const stockIds = authoredLineStockIdsProblem(change);
@@ -2480,6 +2499,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_STOCK_INVALID',
         message: stockIds,
+        ...memberWhere(change, (m) => authoredLineStockIdsProblem(m) !== null),
       };
     // BOM-1: a fill's ID is the server's to assign.
     const fillIds = authoredLineFillIdsProblem(change);
@@ -2488,6 +2508,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_FILL_INVALID',
         message: fillIds,
+        ...memberWhere(change, (m) => authoredLineFillIdsProblem(m) !== null),
       };
     // X5-DOCGEN: a button's IDs are the server's to assign.
     const generationIds = authoredGenerationIdsProblem(change);
@@ -2496,6 +2517,7 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
         message: generationIds,
+        ...memberWhere(change, (m) => authoredGenerationIdsProblem(m) !== null),
       };
     if (
       change.kind === 'addPopupActionRevision' &&
@@ -2593,6 +2615,9 @@ export class PostgresCustomizationService {
         reproduced.candidate.normalizedDefinitionBytes,
       ),
     );
+    // PUBLISH-SET-1: a set too large to record is refused before compiling.
+    const tooLarge = oversizedChange(provisional);
+    if (tooLarge) return tooLarge;
     const compiled = await this.#compile(
       [...(await this.#readPatches(context, active.chain)), provisional],
       await this.#loadRelease(context, active.baseReleaseId),
@@ -2606,6 +2631,9 @@ export class PostgresCustomizationService {
         this.#tip.compiled.releaseRoot,
         false,
       ),
+      undefined,
+      undefined,
+      true,
     );
     if (compiled.status !== 'compiled') return compiled;
     const { steps } = compiled;
@@ -2633,6 +2661,11 @@ export class PostgresCustomizationService {
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
       return {
+        ...memberWhere(
+          provisional,
+          (m) =>
+            pinCompiledPostings(m as CustomizationPatch, normalized) === null,
+        ),
         status: 'refused',
         code: 'CUSTOMIZE_POSTING_CONFLICT',
         message:
@@ -2662,6 +2695,8 @@ export class PostgresCustomizationService {
       }
     }
     const payload = new TextEncoder().encode(canonicalize(patch));
+    const pinnedTooLarge = oversizedChange(patch, payload.length);
+    if (pinnedTooLarge) return pinnedTooLarge;
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
@@ -2858,6 +2893,7 @@ export class PostgresCustomizationService {
       }),
       revisionId: recorded.revisionId,
       reused: recorded.reused,
+      ...(step.changeSet && { changeSet: step.changeSet }),
       status: 'drafted' as const,
     });
   }
@@ -4523,6 +4559,8 @@ export class PostgresCustomizationService {
     origins?: readonly ReplayOrigin[],
     activeRoleKeys?: readonly string[],
     stepProfiles?: readonly CompilerSemanticProfileVersion[],
+    /** PUBLISH-SET-1: a draft's change-set member sections. */
+    changeSetPreview = false,
   ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | Exclude<DraftOutcome, { status: 'drafted' }>
@@ -4554,6 +4592,7 @@ export class PostgresCustomizationService {
         tip: serializeRelease(parent),
         startAt,
         ...(upgrade ? { upgradeBaseRoot: base.compiled.releaseRoot } : {}),
+        ...(changeSetPreview && !upgrade && { changeSetPreview: true }),
       },
       this.#steps,
       this.options.sandbox,
@@ -4567,6 +4606,7 @@ export class PostgresCustomizationService {
       ...(response.missingCapability
         ? { missingCapability: response.missingCapability }
         : {}),
+      ...memberNamed(response),
       ...(response.diagnostics
         ? {
             issues: response.diagnostics.map((diagnostic) =>
@@ -4962,6 +5002,44 @@ const PATCH_SELECT = `SELECT patch.compiler_acknowledgement, patch.base_release_
    AND release.environment_id = patch.environment_id
    AND release.release_id = patch.resulting_release_id`;
 
+/** The 64 KiB row limit on a recorded patch (migration 0121). */
+const MAX_RECORDED_PATCH_BYTES = 65_536;
+
+/**
+ * PUBLISH-SET-1: a set is one recorded patch, and the record holds at most
+ * 64 KiB (migration 0121). Refused in words, never by the row check.
+ */
+function oversizedChange(
+  patch: CustomizationPatch,
+  bytes = new TextEncoder().encode(canonicalize(patch)).length,
+): {
+  readonly status: 'refused';
+  readonly code: string;
+  readonly message: string;
+} | null {
+  if (bytes <= MAX_RECORDED_PATCH_BYTES) return null;
+  return {
+    status: 'refused' as const,
+    code: 'CUSTOMIZE_CHANGE_TOO_LARGE',
+    message: `This change is ${String(Math.ceil(bytes / 1024))} KiB; one change holds at most ${String(MAX_RECORDED_PATCH_BYTES / 1024)} KiB. Split the set in two and publish them one after the other.`,
+  };
+}
+
+/** PUBLISH-SET-1: the member of a set a refusal names, when it names one. */
+function memberNamed(outcome: {
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
+}): { readonly memberIndex?: number; readonly memberTitle?: string } {
+  return outcome.memberIndex === undefined
+    ? {}
+    : {
+        memberIndex: outcome.memberIndex,
+        ...(outcome.memberTitle !== undefined && {
+          memberTitle: outcome.memberTitle,
+        }),
+      };
+}
+
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
   if (patch.kind === 'addRatePlanVersion')
@@ -5142,6 +5220,12 @@ export function classifyDraftOutcome(
     ...(outcome.code
       ? [`${outcome.code}: ${outcome.message}`]
       : [outcome.message]),
+    // PUBLISH-SET-1 review M4: the member to repair, by number and title.
+    ...(outcome.memberIndex === undefined
+      ? []
+      : [
+          `member: change ${String(outcome.memberIndex + 1)} of the set (patches[${String(outcome.memberIndex)}]${outcome.memberTitle ? `, ${outcome.memberTitle}` : ''}) was refused`,
+        ]),
     // What to change (AI-RELY-1 slice 1, the W02/T08 lesson): a repairable
     // refusal carries the platform rule it broke, not only its code.
     ...(repairableRefusal

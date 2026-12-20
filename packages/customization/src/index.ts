@@ -136,3 +136,5 @@ export * from './document-generation-draft.js';
 export * from './booking-slot-tasks-draft.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';
+export * from './change-member.js';
+export * from './change-set-preview.js';
