@@ -19,7 +19,7 @@
         },
         {
           "file": "test/postgres/tasks-survive-today.test.ts",
-          "name": "c. a Task killed between two writes: the steps before stay committed, the rest never ran, and the person cannot finish it with the same Task",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
           "expected": "the half-done counter sale was offered again"
         }
       ]

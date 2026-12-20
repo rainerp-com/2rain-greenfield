@@ -16,15 +16,15 @@ import { startErpProcess, type ErpProcess } from '../helpers/erp-process.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
-// TASKS-SURVIVE-DESIGN-1, part 1: what a person meets TODAY when a
-// confirmation page or a Task outlives the server process that drew it. The
-// in-process application of the order-entry fixture is process A; B is a
-// second server process (its own Node process, `startErpProcess`) on the
-// same database; a restart is SIGKILL and a fresh process. Every case
-// asserts the refusal the person sees and the stored rows, with amounts.
-// These assertions describe today's defect: when the design lands, the
-// cross-process and restart cases flip to "confirmed once" and this file
-// changes with it (the record says which assertion moves).
+// TASKS-SURVIVE-DESIGN-1 proved what a person met when a confirmation page or
+// a Task outlived the server process that drew it; TASKS-SURVIVE-1 turned it
+// into the test of the new behaviour. The in-process application of the
+// order-entry fixture is process A; B is a second server process (its own
+// Node process, `startErpProcess`) on the same database; a restart is SIGKILL
+// and a fresh process. Every case asserts what the person sees and the
+// stored rows, with amounts. A review still dies with its process (S2 stores
+// grants) and an unconfirmed Task still does (S3); a confirmed Task's journal
+// (0204) lets the person who started it finish it.
 
 const ns = 'northstar.app';
 const execFileAsync = promisify(execFile);
@@ -179,7 +179,7 @@ function databaseUrl(pool: Pool): string {
 }
 
 test(
-  'TASKS-SURVIVE-DESIGN-1 today: a confirmation page and a Task do not survive a second process or a restart; nothing posts twice; a Task killed between writes leaves its committed steps and cannot be resumed',
+  'TASKS-SURVIVE-1: a review from another or restarted server is refused as expired and keeps what was typed; a confirmed Task cut by a restart is finished from its record page by the person who started it, each write once',
   { timeout: 1_500_000 },
   async (t) => {
     await withOrderEntryFixture(async (fixture) => {
@@ -802,7 +802,11 @@ test(
               { compositionAction: action, taskStage: 'finish' },
               `${manager}; ${cookie}`,
             );
-            assert.doesNotMatch(stolen.html, /: done/u);
+            assert.doesNotMatch(
+              stolen.html,
+              /: done/u,
+              'another person finished the task',
+            );
             assert.doesNotMatch(stolen.html, /CHQ-7/u);
             t.diagnostic(
               `another person presses Finish with the cookie: HTTP ${String(stolen.status)} "${said(stolen.html)}"`,
@@ -1053,6 +1057,7 @@ test(
                     )
                   ).rows[0]![setting],
                   '0',
+                  `the runtime login logs bind parameters (${setting})`,
                 );
               const inContext = async (sql: string, values: unknown[]) => {
                 await runtime.query('BEGIN');

@@ -174,7 +174,7 @@ export function createTaskJournal(pool: Pool) {
     async committed(
       view: RequestRuntimeView,
       token: string,
-      run: number,
+      key: string,
     ): Promise<{ readonly recordId: string | null } | null> {
       const context = trustedContextForRequestRuntimeView(view);
       try {
@@ -188,7 +188,7 @@ export function createTaskJournal(pool: Pool) {
               }>('SELECT platform.task_journal_committed($1,$2,$3) AS value', [
                 token,
                 staffSessionHandleParameter(context),
-                run,
+                key,
               ])
             ).rows[0]?.value ?? null,
         );

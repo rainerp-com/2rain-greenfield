@@ -154,30 +154,30 @@ REVOKE ALL ON FUNCTION platform.task_journal_done(text, bytea, integer, jsonb) F
 GRANT EXECUTE ON FUNCTION platform.task_journal_done(text, bytea, integer, jsonb) TO north_star_runtime;
 
 -- Finish, for a step whose input was written and whose outcome was never
--- recorded: did a write with that step's own request key commit? Read from
+-- recorded: did a write with that step's own request key (one of this
+-- journal's keys) commit? Read from
 -- the operation receipts, for this person and release only. Returns the id
 -- of the record it produced when the receipt names one, never a value; the
 -- caller re-reads that record instead of replaying a door that cannot
 -- answer a repeated request from its receipt.
-CREATE FUNCTION platform.task_journal_committed(token text, handle bytea, step_run integer)
+CREATE FUNCTION platform.task_journal_committed(token text, handle bytea, step_key uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d bytea := north_star_internal.task_journal_owned(token, handle); j platform.task_journals%ROWTYPE;
-  k text; r jsonb; BEGIN
-  IF d IS NULL OR step_run IS NULL THEN RETURN NULL; END IF;
+  r jsonb; BEGIN
+  IF d IS NULL OR step_key IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO j FROM platform.task_journals WHERE token_digest = d;
-  k := j.frame -> 'keys' ->> step_run;
-  IF k IS NULL OR k !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  IF NOT (j.frame -> 'keys') ? step_key::text
       OR j.release_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RETURN NULL; END IF;
   SELECT receipt.mutation_result INTO r FROM platform.semantic_operation_receipts receipt
    WHERE receipt.tenant_id = j.tenant_id AND receipt.environment_id = j.environment_id
      AND receipt.principal_id = j.principal_id AND receipt.release_id = j.release_id::uuid
-     AND receipt.idempotency_key = k::uuid
+     AND receipt.idempotency_key = step_key
    LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN jsonb_build_object('recordId', CASE WHEN jsonb_typeof(r) = 'object' AND jsonb_typeof(r -> 'recordId') = 'string'
     THEN r ->> 'recordId' END); END $$;
-REVOKE ALL ON FUNCTION platform.task_journal_committed(text, bytea, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.task_journal_committed(text, bytea, integer) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.task_journal_committed(text, bytea, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.task_journal_committed(text, bytea, uuid) TO north_star_runtime;
 
 -- The Task finished, or its first step was refused before anything committed
 -- (a refusal that returns to entry): the journal is erased at once.

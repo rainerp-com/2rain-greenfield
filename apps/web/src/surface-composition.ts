@@ -4344,7 +4344,7 @@ async function submitTaskStage(
           const committed = await gateways.taskJournal!.committed(
             view,
             token!,
-            current.next,
+            current.keys[current.next]!,
           );
           const target =
             typeof input.recordId === 'string'
@@ -4885,7 +4885,7 @@ export interface TaskJournalGateway {
   committed(
     view: RequestRuntimeView,
     token: string,
-    run: number,
+    key: string,
   ): Promise<{ readonly recordId: string | null } | null>;
   done(
     view: RequestRuntimeView,
