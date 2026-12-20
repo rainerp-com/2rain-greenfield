@@ -247,6 +247,11 @@
           "file": "test/unit/cancel-effects.test.ts",
           "name": "ruling 6: marking a move is refused in the form draft and in apply while a role's limit names a state only cancelling would reach",
           "expected": "undefined"
+        },
+        {
+          "file": "test/unit/cancel-effects.test.ts",
+          "name": "BATCH-249 (249A review N2): on a type whose lines take stock, marking a move as cancelling with a stock answer is still refused by the booking limit",
+          "expected": "\\+ 'applied'\\n- 'refused'"
         }
       ]
     },
