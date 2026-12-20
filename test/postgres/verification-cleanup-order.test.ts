@@ -142,15 +142,18 @@ test(
           // Approval verifies the candidate.
           const s0 = await snapshot(database.pool);
           let began = performance.now();
-          await serialVerificationCleanup.run(true, () =>
+          const serialApproval = await serialVerificationCleanup.run(true, () =>
             opened.service.approve(serialPatch),
           );
+          assert.equal(serialApproval.status, 'approved');
           console.log(
             `${label} serial approval ms ${String(Math.round(performance.now() - began))}`,
           );
           const s1 = await snapshot(database.pool);
           began = performance.now();
-          await opened.service.approve(scheduledPatch);
+          const scheduledApproval =
+            await opened.service.approve(scheduledPatch);
+          assert.equal(scheduledApproval.status, 'approved');
           console.log(
             `${label} scheduled approval ms ${String(Math.round(performance.now() - began))}`,
           );
