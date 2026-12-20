@@ -24,8 +24,8 @@
       "name": "worker-verifies-forged-admission",
       "claim": "An admission and verification evidence the runtime login writes while the worker stages storage are never trusted: the worker verifies the candidate itself, so a release that was never verified cannot reach reviewers and go live (review B2, scenario A).",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "        await (request.admitted\n          ? ensureReleaseAdmitted\n          : admitReleaseVerifiedHere)(\n",
-      "replacement": "        await ensureReleaseAdmitted(\n",
+      "original": "          request.admitted ? ensureReleaseAdmitted : admitReleaseVerifiedHere\n",
+      "replacement": "          ensureReleaseAdmitted\n",
       "test": {
         "files": ["test/postgres/staff-review-recovery.test.ts"],
         "namePattern": "killed pass"
