@@ -4259,7 +4259,16 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
       );
     } catch {
-      return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+      // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
+      // stored grant's cap, size or the database): said as such, with what
+      // was typed kept for Review again -- never "confirmation required".
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        'unsaved',
+      );
     }
   }
 
@@ -7230,6 +7239,8 @@ function renderReviewExpired(
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
+  /** `unsaved`: the review was never kept (review 2 item 6). */
+  reason: 'expired' | 'unsaved' = 'expired',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -7240,10 +7251,13 @@ function renderReviewExpired(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  const ref = { code: 'OPERATION_REVIEW_EXPIRED' } as const;
+  const ref =
+    reason === 'unsaved'
+      ? ({ code: 'OPERATION_UNAVAILABLE' } as const)
+      : ({ code: 'OPERATION_REVIEW_EXPIRED' } as const);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="expired"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><div role="alert" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}</div><form method="post" action="${escapeHtml(action)}">${preserved}<button class="primary-action" type="submit">Review again</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
-    statusCode: 409,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${reason}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><div role="alert" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}</div><form method="post" action="${escapeHtml(action)}">${preserved}<button class="primary-action" type="submit">Review again</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: reason === 'unsaved' ? 503 : 409,
   });
 }
 

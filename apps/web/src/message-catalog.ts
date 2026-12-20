@@ -352,7 +352,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   OPERATION_REVIEW_EXPIRED: {
     consequence: 'advisory',
     detail:
-      'It was drawn by a server that has restarted since, or by another server. Nothing was changed.',
+      'It is more than an hour old, it belongs to a sign-in that has ended, or it was drawn by a server that could not keep it. Nothing was changed.',
     nextAction: 'Review again. What you entered is kept.',
     placements: ['page'],
     sentence: 'This review has expired',

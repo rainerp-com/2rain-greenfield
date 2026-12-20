@@ -47,20 +47,55 @@ For sole-owner recovery, the installer verifies the saved contact, supplies the 
 `STAFF_OWNER_PRINCIPAL`, `STAFF_RECOVERY_REASON` and a new invitation file, then runs
 `corepack pnpm --filter @north-star/api staff recover-owner`.
 
-## Confirmation pages across servers and restarts
+## Confirmation pages, Tasks, restarts and more than one ERP server
 
-A confirmation page (Archive, Issue, Receive stock, a payment review and the like) is bound to the
-ERP process that drew it until `STAFF_CONFIRMATION_GRANTS=issue` is set. Turn it on in two deploys:
-first deploy this version to every ERP server with the setting unset (each server then accepts the
-stored pages of the next one), then set `STAFF_CONFIRMATION_GRANTS=issue` (it needs
-`STAFF_APPROVAL_DATABASE_URL`; the ERP refuses to start without it). From then on a page drawn on one
-server is confirmed on any other and after a restart, for 60 minutes; signing out and in again
-expires open pages. Rolling back past this version refuses each open stored page once; the person
-reviews again. Board moves, unsaved document drafts, assistant conversations, Task pages and
-"more" links still belong to one process: keep sticky routing for them, and a restart still loses them.
-The database holds a stored page's reviewed values until the workflow worker's sweep erases them,
-a day after the page expires; the staff deployment does not run that sweep yet, so they stay until
-it does. WAL archives, backups and replicas keep them until their own retention ends.
+**Confirmation pages** (Archive, Issue, Receive stock, a payment review and the like) are bound to
+the ERP process that drew it while `STAFF_CONFIRMATION_GRANTS` is unset, which is the default and
+stays the default. Turn it on in exactly two deploys, never one:
+
+1. Deploy this version to every ERP server and the staff worker with the setting unset. Each ERP
+   server then accepts the stored pages of the next deploy; nothing is stored yet. Wait until no
+   server runs an older version.
+2. Set `STAFF_CONFIRMATION_GRANTS=issue` on every ERP server (it needs
+   `STAFF_APPROVAL_DATABASE_URL`; the ERP refuses to start without it) and redeploy.
+
+From then on a page drawn on one server is confirmed on any other and after a restart, for 60
+minutes, by the same person in the same sign-in: signing out, the 30-minute idle rule or another
+sign-in expires it (**This review has expired**; **Review again** keeps what was typed). A review
+that cannot be kept (the person's 500 open reviews, too much entered, the database not answering)
+says **Save unavailable** and keeps what was typed. Rolling back past this version refuses each
+open stored page once; the person reviews again.
+
+**Tasks.** A Task with more than one step, once confirmed, writes its plan, request keys, the
+reviewed record and lines and each step's input to the database before the step runs. If the ERP
+process dies or is replaced mid-Task, the record page shows **Unfinished task** to everyone who may
+open the record (who started it, when, which steps are done), and the person who started it
+presses **Finish** on any server: the remaining steps run with the values that were confirmed,
+each once; a step whose record changed since is refused in plain words. Finish needs the same
+person, signed in (a new sign-in of the same person is fine; a signed-out or idle session is not),
+in the browser that confirmed it (an HttpOnly `__Host-` cookie, 7 days). No new Task of that kind
+starts on that record until it is finished or dismissed. **Dismiss** (the starter, or anyone who
+may edit the record) shows what was done and what never will be, undoes nothing, writes an audit
+line and erases the typed values. A Task refused before any step committed, and a one-step Task,
+leave nothing behind. Tasks need no setting.
+
+**Retention.** The staff worker (`staff worker`, part of `staff services`) sweeps both, on the
+`north_star_workflow_worker` login: stored pages a day after they expire, Task journals that never
+started after an hour and journals whose first step provably never committed after 7 days. A
+journal with a step that committed, or whose outcome is unknown, is never swept: only Finish or
+Dismiss ends it. Give the login its own credential with `STAFF_WORKFLOW_WORKER_DATABASE_URL`;
+without it the worker derives it from the publishing URL with no password (trust authentication
+only). The ERP processes never receive it. Sweep counts and failures are written to standard
+error as `STAFF_SWEEP` and `STAFF_SWEEP_FAILED`; a failing sweep never stops an activation pass.
+
+**Backups.** Reviewed values of stored pages and the typed values of confirmed, unfinished Tasks
+are written to the database. WAL archives, base backups and replicas keep them until their own
+retention ends, also after the sweep, Finish or Dismiss erased them.
+
+**Sticky routing** is still needed for what stays in one process: a Task opened but not yet
+confirmed (after a restart the person reopens the record and starts it again), board moves,
+unsaved document-editor drafts, assistant conversations and "more" links and list cursors. A
+restart loses them regardless. With the setting unset, confirmation pages also need it.
 
 ## Approvals and activation
 
@@ -69,11 +104,6 @@ Use **Manage sign-in → Review a decision** on the identity host. Choose **Find
 Give the separate activation verifier service account its own `STAFF_ACTIVATION_DATABASE_URL` for the `north_star_activation_verifier` login and the same realm settings as the identity process. Run `corepack pnpm --filter @north-star/api staff decisions` to apply pending confirmations. Each result gives the decision reference and its prebound attempt IDs. Run `corepack pnpm --filter @north-star/api staff activate <attempt-id>` to activate an approved release or resume its verification. Approved designs go live without an attempt ID through the staff worker. Start the deployment with `corepack pnpm --filter @north-star/api staff services`: it runs each service in `STAFF_SERVICES` (default `identity,erp,worker`) as its own process, restarts one that exits (back-off from 1 s to 60 s), stays running while a restart is pending even when the only service it runs has exited, and stops all of them on SIGINT or SIGTERM. Each process receives only its own `*_DATABASE_URL` settings; libpq `PG*` variables and the installer login are withheld from all of them. The worker needs `STAFF_ACTIVATION_DATABASE_URL` and `STAFF_PUBLISHING_DATABASE_URL` (the installation-owned publishing login). Give its derived logins their own credentials with `STAFF_WORKER_RUNTIME_DATABASE_URL`, `STAFF_MATERIALIZER_DATABASE_URL` and `STAFF_MODULE_RUNTIME_DATABASE_URL`; without them it derives each role from the publishing URL with no password, which works only under trust authentication. On start it checks that each derived login is exactly its role (a storage login that cannot log in yet is checked again before its first use), and that the publishing login reaches the same server, database and staff realm as the verifier. The worker is as privileged as the installer: it holds the publishing login because going live runs the publishing service's own checks, storage preparation, swap and scope move under one release-scope lock. Keep it on the installer's host and account. The identity and ERP processes never receive any of these logins. Every `STAFF_WORKER_INTERVAL_SECONDS` (default 30) a pass applies pending confirmations, repairs the inventory scopes to the verified release, finishes a switch whose verification was cut, then makes each current approval live. It skips expired approvals and approvals made against a release that another change has since replaced. Whether staff-approved customization upgrades go live the same way is the owner's setting, stored with the company: Customize, then Go-live settings (`/?customize=activation`); only a staff owner can change it, and the default is automatic (Recommended). `STAFF_WORKER_UPGRADES=hold` forces them off for the deployment whatever the setting says; held upgrades wait for `staff activate <attempt-id>`. A switch that already committed is always finished, held or not. Retryable conditions are written to standard error as `STAFF_ACTIVATION_WAITING` and are never counted: in-flight writes, an unconfirmed switch, or an unreachable database or login. After five waiting passes in a row (a wrong password, a login that is not allowed, a database that stays down) the owner sees "An approved change is waiting to go live" on Customize with the reason in plain words; the approval stays usable and the notice goes away once the change is live. Other refusals are `STAFF_ACTIVATION_REFUSED` or `STAFF_ACTIVATION_FAILED`. After five counted failures in one worker's lifetime the attempt is recorded as given up, written once as `STAFF_ACTIVATION_GAVE_UP`, and never retried by the worker (an operator can still run `staff activate <attempt-id>`). The owner sees it at the top of Customize until another change goes live: a refusal with its own sentence, any other failure as "An internal check stopped the switch" (the details stay in the worker's log). A switch that committed is never given up: the worker keeps finishing it and, if that keeps failing, the owner sees a waiting notice. An approval of a change that is already live is reported `ALREADY_LIVE` and needs nothing. Send the change for review again after fixing the cause. A pass that throws is written as `STAFF_WORKER_PASS_FAILED` and retried with back-off up to ten intervals. `staff activations` runs one pass and exits 1 on a failure or give-up, or 75 while waiting. A one-shot run keeps no failure count, so it never gives an attempt up. The worker reads the installed release from `STAFF_AUTHORED_APPLICATION_FILE` and `STAFF_COMPILED_APPLICATION_FILE` (default `apps/web/release/app.authored.json` and the directory `apps/web/release/app.compiled`, which is deployed whole: a missing, altered or extra file in it, or a setting that still names the old `app.compiled.json`, stops the worker at start with a message naming it). These must be what the installer deployed; a mismatch refuses every activation with its reason. The verifier reads the committed pointer, swap and candidate evidence before it records the outcome.
 
 Retry writes the operator decision and journal entry and restores the run to its approved fence in one transaction. The scheduler stays disabled outside the local demo. When a worker later steps a run, it checks committed effect receipts before dispatch. Provider enablement and outward-send confirmation await CONNECT-1’s canonical pending records and writers.
-
-## Restarts, deploys and more than one ERP server
-
-A review page (the "Confirm …" step) is bound to the ERP process that drew it. After that process restarts or is replaced, or on another replica, pressing Confirm writes nothing and says **This review has expired**; **Review again** keeps what was typed. A Task that was opened but not yet confirmed is lost the same way: the person reopens the record and starts it again.
-With more than one ERP replica, route each signed-in session to one replica (sticky routing). Until confirmation grants are stored in the database, reviews and open Tasks are refused on any other replica. Board moves, unsaved document-editor drafts, assistant conversations and "more" links also need sticky routing, and a restart loses them regardless.
 
 ## Customer updates
 

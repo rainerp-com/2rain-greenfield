@@ -37,6 +37,8 @@ const ns = 'northstar.app';
 const action = `${ns}:action.item_merge`;
 const survivorInput = `${ns}:input.item_survivor`;
 const label = 'Merge into another item';
+/** A finished merge: the item it retired is gone, so the Task says complete. */
+const finishedPage = /: done|Task complete/u;
 
 interface Answer {
   status: number;
@@ -474,7 +476,7 @@ test(
             );
             assert.doesNotMatch(
               forged.html,
-              /: done/u,
+              finishedPage,
               'another person finished the task',
             );
             assert.doesNotMatch(
@@ -495,7 +497,7 @@ test(
             );
             assert.match(
               done.html,
-              new RegExp(`${label}: done`, 'u'),
+              finishedPage,
               `Finish did not finish: ${said(done.html)}`,
             );
             assert.deepEqual(await books(duplicate, survivor), {
@@ -550,7 +552,7 @@ test(
                 taskStage: 'finish',
               }),
             );
-            assert.doesNotMatch(idle.html, /: done/u);
+            assert.doesNotMatch(idle.html, finishedPage);
             assert.equal((await books(duplicate, survivor)).archived, false);
             // Signed in again (a new passkey session of the same person):
             // sign out of it, and the signed-out session finishes nothing.
@@ -573,7 +575,7 @@ test(
                 taskStage: 'finish',
               }),
             );
-            assert.doesNotMatch(signedOut.html, /: done/u);
+            assert.doesNotMatch(signedOut.html, finishedPage);
             assert.equal((await books(duplicate, survivor)).archived, false);
             assert.equal(
               (await journals(duplicate)).length,
@@ -586,11 +588,7 @@ test(
               duplicate,
               `${session(ownerHandle)}; ${merge.cookie}`,
             );
-            assert.match(
-              done.html,
-              new RegExp(`${label}: done`, 'u'),
-              said(done.html),
-            );
+            assert.match(done.html, finishedPage, said(done.html));
             assert.deepEqual(await books(duplicate, survivor), {
               aliases: 1,
               archived: true,
@@ -735,10 +733,7 @@ test(
                 merge.path,
                 merge.confirm.fields,
               );
-              assert.doesNotMatch(
-                refused.html,
-                new RegExp(`${label}: done`, 'u'),
-              );
+              assert.doesNotMatch(refused.html, finishedPage);
               assert.deepEqual(
                 await journals(duplicate),
                 [],
@@ -765,6 +760,185 @@ test(
                   revoked.rows[0].role_id,
                   `${ns}:permission.item_alias_create`,
                 ],
+              );
+            }
+          },
+        );
+
+        // ---- Review 2, before STAFF_CONFIRMATION_GRANTS=issue: the processes
+        // here run with issuing on (the second deploy). ----
+        const { create } = await staffStockCommands(f, ownerHandle);
+        let parties = 0;
+        const party = () => {
+          parties += 1;
+          return create('party', {
+            number: `TS3-P${String(parties)}`,
+            name: `Party ${String(parties)}`,
+          });
+        };
+        const partyPath = (recordId: string) =>
+          '/?' +
+          new URLSearchParams({
+            surface: `${ns}:surface.party_detail`,
+            record: recordId,
+          }).toString();
+        const partyRevision = async (recordId: string) => {
+          const entity = target.entities.find(
+            (value) => value.entityId === `${ns}:entity.party`,
+          )!;
+          return (
+            await pool.query<{ revision: string; archived: boolean }>(
+              `SELECT revision::text, archived_at IS NOT NULL AS archived FROM ${fulfillmentTable(entity)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+              [tenantId, environmentId, recordId],
+            )
+          ).rows[0]!;
+        };
+        const reviewArchive = async (
+          processIndex: number,
+          handle: string,
+          recordId: string,
+        ) => {
+          f.erp!.use(processIndex);
+          const page = await call(f, session(handle), partyPath(recordId));
+          const archive = formFor(page.html, /^Archive$/u);
+          const reviewed = await call(
+            f,
+            session(handle),
+            archive.action,
+            archive.fields,
+          );
+          return { reviewed, archive };
+        };
+        const confirmArchive = (
+          processIndex: number,
+          handle: string,
+          reviewed: Answer,
+        ) => {
+          f.erp!.use(processIndex);
+          const confirm = formFor(reviewed.html, /^Confirm Archive$/u);
+          confirm.fields.set('_csrf', csrf(handle));
+          return call(f, session(handle), confirm.action, confirm.fields);
+        };
+
+        await t.test(
+          'review 2 item 2: a passkey session reviews a stored page on A; A is killed; confirmed on B, once; the 30-minute idle rule, a later sign-in and sign-out each refuse it',
+          async () => {
+            const across = await party();
+            const { reviewed } = await reviewArchive(0, ownerHandle, across);
+            const grants = [
+              ...reviewed.html.matchAll(
+                /name="confirmationGrant" value="([^"]+)"/gu,
+              ),
+            ].map((m) => m[1]!);
+            assert.ok(grants.length > 0, said(reviewed.html));
+            for (const grant of grants)
+              assert.match(
+                grant,
+                /^g2\.[A-Za-z0-9_-]{43}$/u,
+                'a rendered grant is not a stored grant',
+              );
+            await f.erp!.kill(0);
+            const onB = await confirmArchive(1, ownerHandle, reviewed);
+            assert.match(onB.html, /Archive complete/u, said(onB.html));
+            assert.deepEqual(await partyRevision(across), {
+              revision: '2',
+              archived: true,
+            });
+            await f.erp!.restart(0);
+            // Another sign-in of the same person: the page belongs to the first.
+            const later = await party();
+            const first = await reviewArchive(0, ownerHandle, later);
+            const other = await sessionFor(f, ownerId);
+            const elsewhere = await confirmArchive(1, other, first.reviewed);
+            assert.doesNotMatch(elsewhere.html, /Archive complete/u);
+            assert.match(
+              said(elsewhere.html),
+              /This review has expired/u,
+              said(elsewhere.html),
+            );
+            assert.deepEqual(await partyRevision(later), {
+              revision: '1',
+              archived: false,
+            });
+            // Idle for 31 minutes: the session ends and the page with it.
+            const idler = await sessionFor(f, ownerId);
+            const idle = await reviewArchive(0, idler, later);
+            await pool.query(
+              `UPDATE platform.staff_sessions SET last_activity = now() - interval '31 minutes'
+                WHERE tenant_id=$1 AND environment_id=$2 AND application_digest=$3`,
+              [tenantId, environmentId, digest(idler)],
+            );
+            const timedOut = await confirmArchive(1, idler, idle.reviewed);
+            assert.doesNotMatch(timedOut.html, /Archive complete/u);
+            assert.deepEqual(await partyRevision(later), {
+              revision: '1',
+              archived: false,
+            });
+            // Signed out: the page is refused, and refused for the next sign-in too.
+            const leaver = await sessionFor(f, ownerId);
+            const left = await reviewArchive(0, leaver, later);
+            f.erp!.use(1);
+            const out = await call(
+              f,
+              session(leaver),
+              '/auth/signout',
+              new URLSearchParams({ _csrf: csrf(leaver) }),
+            );
+            assert.equal(out.status, 303);
+            const afterOut = await confirmArchive(1, leaver, left.reviewed);
+            assert.doesNotMatch(afterOut.html, /Archive complete/u);
+            const next = await sessionFor(f, ownerId);
+            const afterNext = await confirmArchive(1, next, left.reviewed);
+            assert.match(
+              said(afterNext.html),
+              /This review has expired/u,
+              said(afterNext.html),
+            );
+            assert.deepEqual(await partyRevision(later), {
+              revision: '1',
+              archived: false,
+            });
+          },
+        );
+
+        await t.test(
+          'review 2 item 6: a review that cannot be kept says so and keeps what was typed; it never reads as "confirmation required"',
+          async () => {
+            const full = await party();
+            // The person's 500 live reviews (the cap), as rows.
+            await pool.query(
+              `INSERT INTO platform.confirmation_grants (token_digest, tenant_id, environment_id, principal_id,
+                 release_id, release_content_hash, fence, operation_id, target_record_id, input_digest, expires_at)
+               SELECT sha256(convert_to(gen_random_uuid()::text || i::text,'UTF8')), $1, $2, $3, gen_random_uuid(),
+                 'h', 1, 'o', 'r', 'd', now() + interval '1 hour' FROM generate_series(1, 500) i`,
+              [tenantId, environmentId, ownerId],
+            );
+            try {
+              const { reviewed, archive } = await reviewArchive(
+                1,
+                ownerHandle,
+                full,
+              );
+              assert.equal(reviewed.status, 503, said(reviewed.html));
+              assert.doesNotMatch(reviewed.html, /Confirmation required/u);
+              assert.match(said(reviewed.html), /Save unavailable/u);
+              const again = formFor(reviewed.html, /^Review again$/u);
+              for (const [name, value] of archive.fields)
+                if (name !== 'confirmationGrant' && name !== 'confirmed')
+                  assert.equal(
+                    again.fields.get(name),
+                    value,
+                    `Review again lost ${name}`,
+                  );
+              assert.deepEqual(await partyRevision(full), {
+                revision: '1',
+                archived: false,
+              });
+            } finally {
+              await pool.query(
+                `DELETE FROM platform.confirmation_grants WHERE tenant_id=$1 AND principal_id=$2 AND operation_id='o'`,
+                [tenantId, ownerId],
               );
             }
           },
@@ -897,6 +1071,6 @@ test(
           },
         );
       },
-      { drafts: true, erpProcesses: 2 },
+      { drafts: true, erpProcesses: 2, confirmationGrantRows: 'issue' },
     ),
 );
