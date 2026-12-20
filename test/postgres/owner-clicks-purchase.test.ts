@@ -358,7 +358,8 @@ test('an owner clicks through a purchase in a browser', async (t) => {
   } catch (error) {
     // Ruling 8b: where a failed journey was, for a run no one can repeat.
     t.diagnostic('phases so far: ' + JSON.stringify(clock.seconds));
-    t.diagnostic('last clicked steps:\n' + (clicks?.trace() ?? []).join('\n'));
+    t.diagnostic('last clicked steps:');
+    for (const line of clicks?.trace() ?? []) t.diagnostic(line);
     throw error;
   }
   t.diagnostic(JSON.stringify(clock.seconds));

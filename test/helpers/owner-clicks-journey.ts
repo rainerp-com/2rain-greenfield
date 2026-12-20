@@ -180,8 +180,8 @@ export async function clickFirstLocation(o: Clicks) {
   await o.sidebar('Locations');
   await o.press('New');
   await o.fill('Code', 'NORTH');
-  await o.fill('Location name', 'North depot');
-  await o.fill('Location type', 'Warehouse');
+  await o.fill('Name', 'North depot');
+  await o.fill('Type', 'Warehouse');
   await o.press('Save');
   assert.equal(await o.heading(), 'Edit North depot');
 }
