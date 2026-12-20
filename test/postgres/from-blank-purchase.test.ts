@@ -87,13 +87,7 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         supplier,
         actor.principalId,
         'canada-v2',
-        {
-          pages,
-          preview(shown) {
-            console.log(JSON.stringify({ receiptPreview: shown }));
-            assert.equal(shown.rows.length, 1, 'one received line');
-          },
-        },
+        pages,
       );
       assert.ok(received.accounts);
       assert.deepEqual(
@@ -192,10 +186,24 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'Supplier bill',
         bill,
         invoice,
-        (shown) => {
-          console.log(JSON.stringify({ billPreview: shown }));
-          assert.match(shown.summary, /CAD 20/u);
-        },
+        (shown) =>
+          assert.deepEqual(
+            shown,
+            {
+              summary: 'Total CAD 20.00. Account map 0.',
+              rows: [
+                [
+                  '2400 Accrued liabilities',
+                  'accrued liability',
+                  '',
+                  '20.00',
+                  '',
+                ],
+                ['2000 Accounts payable', 'payable', '', '', '20.00'],
+              ],
+            },
+            'the bill page did not move CAD 20 from received-not-billed to the payable',
+          ),
       );
       assert.equal(issuedBill.balance, '20');
       assert.deepEqual(
@@ -231,10 +239,18 @@ test('from a blank company, a signed-in owner sets up and runs a purchase', asyn
         'Outgoing funds',
         payment,
         outgoing,
-        (shown) => {
-          console.log(JSON.stringify({ paymentPreview: shown }));
-          assert.match(shown.summary, /CAD 20/u);
-        },
+        (shown) =>
+          assert.deepEqual(
+            shown,
+            {
+              summary: 'Total CAD 20.00. Account map 0.',
+              rows: [
+                ['1000 Cash on hand', 'cash', '', '', '20.00'],
+                ['2000 Accounts payable', 'payable', '', '20.00', ''],
+              ],
+            },
+            'the payment page did not move CAD 20 from the payable to cash',
+          ),
       );
       const books = await netByRole(f);
       assert.deepEqual(

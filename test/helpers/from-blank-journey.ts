@@ -56,6 +56,22 @@ export async function documentOf(
   return { ...row, state: row.state.replace(ns + 'state.' + type + '_', '') };
 }
 
+/** The workflow state of one stored record of a published type. */
+export async function stateOf(
+  f: BrowserStaffFixture,
+  type: string,
+  id: string,
+) {
+  const { rows } = await f.pool.query<{ state: string }>(
+    `SELECT ${physicalNameFor('column', ns + 'derived_state_field.machine.' + type)} AS state
+     FROM north_star_module.${physicalNameFor('table', ns + 'entity.' + type)}
+     WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4`,
+    [f.realm.tenantId, f.realm.environmentId, f.company, id],
+  );
+  assert.equal(rows.length, 1, 'expected one ' + type + ' ' + id);
+  return rows[0]!.state.replace(ns + 'state.' + type + '_', '');
+}
+
 export function today() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone,

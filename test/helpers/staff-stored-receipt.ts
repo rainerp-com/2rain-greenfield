@@ -12,8 +12,8 @@ import {
   receivingAccounts,
 } from './staff-stock-choices.js';
 import { staffStockSetup } from './staff-stock-setup.js';
-import { documentOf, linesOf, yesterdayNoon } from './from-blank-journey.js';
-import type { PagePreview, StaffPages } from './staff-record-pages.js';
+import { linesOf, stateOf, yesterdayNoon } from './from-blank-journey.js';
+import type { StaffPages } from './staff-record-pages.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -36,7 +36,7 @@ export async function storePostedReceipt(
   chart: 'individual' | 'canada-v2' = 'individual',
   // OWNER-JOURNEYS-3: every entry, step and the stock posting on the
   // signed-in pages; the receipt preview is read from its page.
-  pages?: { pages: StaffPages; preview(shown: PagePreview): void },
+  pages?: StaffPages,
 ) {
   const item = await createMaterial(f, handle);
   const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
@@ -99,7 +99,8 @@ export async function storePostedReceipt(
     return {
       ...(await receiveOnPages(f, pages, item, supplier, operationId, {
         async ready() {
-          if (setup && owned && selected) await ownerSetup(setup, owned, selected);
+          if (setup && owned && selected)
+            await ownerSetup(setup, owned, selected);
           else await books.enable(operationId);
         },
       }).then(async (stored) => {
@@ -215,7 +216,7 @@ export async function storePostedReceipt(
  */
 async function receiveOnPages(
   f: BrowserStaffFixture,
-  { pages, preview }: { pages: StaffPages; preview(shown: PagePreview): void },
+  pages: StaffPages,
   item: string,
   supplier: string | undefined,
   operationId: string,
@@ -249,8 +250,8 @@ async function receiveOnPages(
   const [orderLine, ...extra] = await linesOf(f, source, order);
   assert.ok(orderLine && !extra.length, 'expected one request line');
   await pages.record('Source requests', order);
-  await pages.command(ns + 'operation.' + source + '_action_open');
-  assert.equal((await documentOf(f, source, order)).state, 'open');
+  await pages.step(ns + 'operation.' + source + '_action_open');
+  assert.equal(await stateOf(f, source, order), 'open');
   const delivery = await pages.enterDocument(
     'Arrivals',
     receipt,
@@ -281,12 +282,33 @@ async function receiveOnPages(
   const [deliveryLine, ...more] = await linesOf(f, receipt, delivery);
   assert.ok(deliveryLine && !more.length, 'expected one delivery line');
   await pages.record('Arrivals', delivery);
-  await pages.command(ns + 'operation.' + receipt + '_action_mark_ready');
+  await pages.step(ns + 'operation.' + receipt + '_action_mark_ready');
   await before.ready();
   await pages.record('Arrivals', delivery);
   const receive = await pages.command(operationId);
   assert.ok(receive.preview, 'Receive stock showed no preview');
-  preview(receive.preview);
+  assert.match(
+    receive.preview.summary,
+    /Debit inventory and credit the accrued liability/u,
+  );
+  // Five units at the delivery's CAD 4, not the request's CAD 7.
+  assert.deepEqual(
+    receive.preview.rows,
+    [
+      [
+        item,
+        f.locationId,
+        '5',
+        'EA',
+        order,
+        'CAD 4',
+        'complete',
+        'CAD 20.00',
+        '0/1',
+      ],
+    ],
+    'the receipt page did not show five units at the actual price',
+  );
   await receive.confirm();
   await receive.retry();
   return { order, orderLine, delivery, deliveryLine };

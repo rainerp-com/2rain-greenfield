@@ -203,15 +203,16 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         ],
       );
       await pages.record('Dispatch orders', order);
-      await pages.command(ns + 'operation.' + local + '_action_open');
+      await pages.step(ns + 'operation.' + local + '_action_open');
       await check(0, 6, 10);
       // "Take entries from stock" prepares the slip; nothing moves yet.
       await pages.task(ns + 'action.' + local + '_lines_stock_draft_take');
       await pages.record('Dispatch orders', order);
       await pages.follow('Open entries slip', 'main');
-      const slip = new URL(pages.here(), 'https://erp.invalid').searchParams.get(
-        'record',
-      );
+      const slip = new URL(
+        pages.here(),
+        'https://erp.invalid',
+      ).searchParams.get('record');
       assert.ok(slip, 'the owner could not prepare the shipment');
       await check(0, 6, 10);
       await books.enable(stock.issueOperationId);
@@ -228,10 +229,26 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       await pages.open(pages.here(), 'the slip');
       const shipment = await pages.command(stock.issueOperationId);
       assert.ok(shipment.preview, 'Take from stock showed no preview');
-      console.log(JSON.stringify({ shipmentPreview: shipment.preview }));
       assert.match(
         shipment.preview.summary,
         /Debit cost of sales and credit inventory/u,
+      );
+      // Six of the ten received at CAD 2.50: CAD 15.00 leaves inventory.
+      assert.deepEqual(
+        shipment.preview.rows,
+        [
+          [
+            item,
+            f.locationId,
+            '6',
+            'EA',
+            order,
+            'complete',
+            'CAD -15.00',
+            '0/1',
+          ],
+        ],
+        'the shipment page did not show six units at their received value',
       );
       await check(0, 6, 10);
       await shipment.confirm();

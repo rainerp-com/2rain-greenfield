@@ -166,15 +166,16 @@ export async function staffPages(
     });
     const hrefs = [
       ...new Set(
-        await links.evaluateAll((all, wanted) =>
-          all
-            .filter((a) =>
-              typeof wanted === 'string'
-                ? (a.textContent ?? '').replace(/[›\d\s]+$/u, '').trim() ===
-                  wanted
-                : true,
-            )
-            .map((a) => a.getAttribute('href') ?? ''),
+        await links.evaluateAll(
+          (all, wanted) =>
+            all
+              .filter((a) =>
+                typeof wanted === 'string'
+                  ? (a.textContent ?? '').replace(/[›\d\s]+$/u, '').trim() ===
+                    wanted
+                  : true,
+              )
+              .map((a) => a.getAttribute('href') ?? ''),
           typeof label === 'string' ? label : null,
         ),
       ),
@@ -279,7 +280,10 @@ export async function staffPages(
         await control.selectOption({ value });
       else await control.fill(value);
     };
-    const choose = async (key: string, link: { search: string; id: string }) => {
+    const choose = async (
+      key: string,
+      link: { search: string; id: string },
+    ) => {
       await p.locator(`[name="draftSearch:${key}"]`).fill(link.search);
       await press(form(), button('search:' + key), 'search ' + link.search);
       const pick = button('select:' + key + ':' + link.id);
@@ -300,7 +304,9 @@ export async function staffPages(
       assert.equal(found.length, 1, 'missing header control ' + suffix);
       return found[0]!;
     };
-    const record = (await headerKey('field.' + entity + '_name')).split(':')[0]!;
+    const record = (await headerKey('field.' + entity + '_name')).split(
+      ':',
+    )[0]!;
     // Values first (they ride every round trip), then each link.
     const typeAll = async (
       at: (suffix: string) => Promise<string>,
@@ -383,11 +389,14 @@ export async function staffPages(
       };
     }
     const paragraphs = (
-      await step.locator('p:not([role="alert"]):not(.eyebrow)').allTextContents()
+      await step
+        .locator('p:not([role="alert"]):not(.eyebrow)')
+        .allTextContents()
     ).map(text);
     const preview: PagePreview = {
       title: text(await step.locator('h1').textContent()),
-      summary: paragraphs.find((p) => p !== 'Check the details, then confirm.') ?? '',
+      summary:
+        paragraphs.find((p) => p !== 'Check the details, then confirm.') ?? '',
       columns: (await step.locator('thead th').allTextContents()).map(text),
       rows: await step
         .locator('tbody tr')
@@ -433,6 +442,12 @@ export async function staffPages(
       return response.html;
     };
     return { preview, confirm, retry, html: response.html } as const;
+  };
+
+  /** A workflow step: press it and, when the page asks, confirm it. */
+  const step = async (operationId: string) => {
+    const pressed = await command(operationId);
+    return pressed.preview ? pressed.confirm() : pressed.html;
   };
 
   /**
@@ -514,6 +529,7 @@ export async function staffPages(
     createRecord,
     enterDocument,
     command,
+    step,
     task,
     edit,
     html: () => html,

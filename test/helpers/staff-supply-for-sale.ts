@@ -290,7 +290,10 @@ async function enterSupplyOnPages(
     order,
     {
       values: { name: 'Purchase 1', currency: 'CAD' },
-      links: { location: here, supplier: { search: 'Supplier A', id: supplier } },
+      links: {
+        location: here,
+        supplier: { search: 'Supplier A', id: supplier },
+      },
     },
     [
       {
@@ -308,7 +311,7 @@ async function enterSupplyOnPages(
   const [requestLine] = await linesOf(f, order, request);
   assert.ok(requestLine, 'the request line was not saved');
   await pages.record('Source requests', request);
-  await pages.command(ns + 'operation.' + order + '_action_open');
+  await pages.step(ns + 'operation.' + order + '_action_open');
   await check(10, 0, 0);
   const id = await pages.enterDocument(
     'Arrivals',
@@ -340,6 +343,6 @@ async function enterSupplyOnPages(
   const [line] = await linesOf(f, receipt, id);
   assert.ok(line, 'the delivery line was not saved');
   await pages.record('Arrivals', id);
-  await pages.command(ns + 'operation.' + receipt + '_action_mark_ready');
+  await pages.step(ns + 'operation.' + receipt + '_action_mark_ready');
   return { request, id, line };
 }

@@ -13,7 +13,6 @@ import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-pr
 export const FROM_BLANK_DEBTS = Object.freeze([
   'operatorInstallsTenantWithCompany',
   'operatorInvitesFirstOwner',
-  'serviceSendsOwnerCommand',
   'fixtureHostsStaffDraftWriter',
 ] as const);
 
@@ -45,6 +44,12 @@ export type FromBlankDebt = (typeof FROM_BLANK_DEBTS)[number];
  * the approved design live; every published permission is already on the
  * owner seat. The fixture still offers these shortcuts to older tests; a
  * from-blank journey that reaches one fails (DebtLedger.record).
+ *
+ * Retired by OWNER-JOURNEYS-3 (2026-12-20), the last line: every business
+ * step of both journeys (parties, each document with its lines, Open, Mark
+ * ready, Receive stock, Take entries from stock, Take from stock, Bill lines,
+ * the invoice date, each Issue and its preview) is done on a page of the
+ * deployed staff ERP (staff-record-pages.ts), each preview read from its page.
  */
 export const RETIRED_FROM_BLANK_DEBTS = Object.freeze([
   'operatorGrantsOwnerInstalledPermissions',
@@ -60,6 +65,7 @@ export const RETIRED_FROM_BLANK_DEBTS = Object.freeze([
   'serviceActivatesApprovedRelease',
   'serviceMaterializesApprovedStorage',
   'operatorGrantsPublishedPermission',
+  'serviceSendsOwnerCommand',
 ] as const);
 
 export type RetiredFromBlankDebt = (typeof RETIRED_FROM_BLANK_DEBTS)[number];
@@ -169,9 +175,10 @@ export async function operatorGrantsPublishedPermission(
   assert.equal(grant.rowCount, 1);
 }
 
-// The owner's record entry, stock posting or document issue is sent through
-// the in-process gateway under the owner's session, with a confirmation the
-// test obtains from the service, instead of a signed-in form request.
+// Retired: the owner does each step on its page (staff-record-pages.ts).
+// Older tests still send the owner's record entry, stock posting or document
+// issue through the in-process gateway, with a confirmation the test obtains
+// from the service, instead of a signed-in form request.
 export const serviceSendsOwnerCommand = via('serviceSendsOwnerCommand');
 
 // OWNER-JOURNEYS-2. Production's ERP process (`staff erp`, staff-main.ts)

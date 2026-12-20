@@ -348,10 +348,18 @@ export async function issueInvoiceOnPages(
     '33.06',
     'the generated invoice did not use the selected money field',
   );
-  // Pressed again, the Task finds nothing new to bill and drafts nothing.
-  await pages.record('Dispatch orders', recordId);
-  const again = (await pages.task(generate)).join('');
-  assert.match(again, /Nothing new to bill/u, 'a second Bill lines billed');
+  // Pressed again, the Task is refused and drafts nothing. (The page names
+  // the refusal only as unavailable, not as "Nothing new to bill".)
+  const nothingNew = async () => {
+    await pages.record('Dispatch orders', recordId);
+    const steps = await pages.task(generate);
+    assert.match(
+      steps.at(-1)!,
+      /data-diagnostic-code="OPERATION_UNAVAILABLE"|Nothing new to bill/u,
+      'a second Bill lines was not refused',
+    );
+  };
+  await nothingNew();
   assert.deepEqual(await headers(), before);
   assert.deepEqual(await lines(), generated);
   const today = await f.pool.query<{ day: string }>(
@@ -362,8 +370,8 @@ export async function issueInvoiceOnPages(
   await pages.edit({ [bill + '_document_date']: today.rows[0]!.day });
   const dated = await headers();
   assert.deepEqual(
-    ledgerFree(dated),
-    ledgerFree(before),
+    withoutRevision(dated),
+    withoutRevision(before),
     'Edit changed more than the date',
   );
   assert.deepEqual(
@@ -417,12 +425,7 @@ export async function issueInvoiceOnPages(
     { ...expected, role_id: 'northstar.ledger:role.receivable', side: 'D' },
     { ...expected, role_id: 'northstar.ledger:role.revenue', side: 'C' },
   ]);
-  await pages.record('Dispatch orders', recordId);
-  assert.match(
-    (await pages.task(generate)).join(''),
-    /Nothing new to bill/u,
-    'an issued invoice was billed again',
-  );
+  await nothingNew();
   assert.deepEqual(await ledger(), books);
   assert.deepEqual(await headers(), stored);
   assert.deepEqual(await lines(), generated);
@@ -450,5 +453,5 @@ export async function issueInvoiceOnPages(
 }
 
 /** A header without the fields an Edit of the date may move. */
-const ledgerFree = (rows: Record<string, unknown>[]) =>
+const withoutRevision = (rows: Record<string, unknown>[]) =>
   rows.map(({ revision: _revision, ...rest }) => rest);
