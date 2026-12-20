@@ -966,6 +966,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
   'saveStaffRole',
+  // POSTING-RULES-1/-2 (batch-246 review L5): the drafter drafts both; the
+  // Customize form is the listed follow-up POSTING-RULES-3 (a counted gap).
+  'addPostingRule',
+  'endPostingRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

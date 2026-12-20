@@ -537,3 +537,65 @@ test('no compiled caller-writable input contract admits a machine state field', 
         `${operation.operationId} admits machine state ${fieldId} as caller input`,
       );
 });
+
+/**
+ * POSTING-RULES-2 (batch-246 review item 5): for every state writer above,
+ * the check by which an owner's posting rule's post and reverse steps cannot
+ * be skipped or doubled. A writer added to either list without a line here
+ * reds; one that cannot be covered must be refused at save time first.
+ */
+export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
+  Object.freeze({
+    'packages/postgres-provider/src/module-runtime-interpreter.ts':
+      'The press: a named step calls platform.posting_rule_step after its write (postRuleStep); every write prepares through the freeze and lock. #runLinkedMove (B of a linked step) never posts: a linked step on a ruled move is refused at compile (linkedStepBypassesRule, linked-step-admission).',
+    'packages/postgres-provider/src/purchasing-order-lifecycle.ts':
+      'Engine-moved machine: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/fulfillment-lifecycle.ts':
+      'Engine-moved machine and choice fields: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/settlement-capability-executor.ts':
+      'Engine-moved machines: postingRule.kernelMoved.',
+    'packages/postgres-provider/src/inventory-posting-service.ts':
+      'Choice fields of types with no lifecycle machine: postingRule.step.',
+    'packages/postgres-provider/src/document-stock.ts':
+      'Moves only a stock documentPosting header: postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/stock-count-route.ts':
+      'Choice fields, no machine: postingRule.step.',
+    'packages/postgres-provider/src/open-item-capability-executor.ts':
+      'An open item machine admits no generic step: postingRule.step.',
+    'packages/postgres-provider/src/line-stock-draft.ts':
+      'Moves only slips and returns (stock documentPosting headers): postingRule.postedElsewhere.',
+    'packages/postgres-provider/src/line-stock-hold.ts':
+      'Moves hold rows (a choice field), never the owner record: no rule step.',
+    'packages/postgres-provider/src/fulfillment-projections.ts':
+      'Projection rows only.',
+    'packages/postgres-provider/src/received-quantity-projection.ts':
+      'Projection rows only.',
+    'packages/postgres-provider/src/goods-receipt.ts': 'Projection rows only.',
+    'packages/postgres-provider/src/module-storage-materializer.ts':
+      'Fills a new machine with its initial state, never the posted state: postingRule.postedInitial.',
+    'db/migrations/0117_hosted_card_collection.sql':
+      'Open items: postingRule.step.',
+    'db/migrations/0079_ledger_document_post.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0095_document_transition_occurrence.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0102_ledger_cost_objects.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0154_ledger_scheduled_reversals.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0127_customer_link_decisions.sql':
+      'Customer decision: postingRule.customerDecision and the compiler sentence.',
+    'db/migrations/0203_customer_decision_stock_moves.sql':
+      'Customer decision: postingRule.customerDecision and the compiler sentence.',
+  });
+
+test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {
+  assert.deepEqual(
+    Object.keys(POSTING_RULE_WRITER_CENSUS).sort(),
+    [
+      ...Object.keys(RECORD_STATE_WRITERS),
+      ...Object.keys(SQL_STATE_WRITERS),
+    ].sort(),
+    'a state writer has no posting-rule census line',
+  );
+});

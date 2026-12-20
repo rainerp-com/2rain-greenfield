@@ -5729,16 +5729,17 @@ function frozenValuesFor(
   // POSTING-RULES-2: and per query catalog, whose posting rules change
   // without the operation catalog.
   const versionKey: object | string = pinned.definitionDigest ?? definition;
-  const query = queryPayloadKey(view);
+  const ruled = pinnedPostingRules(view);
   let byQuery = frozenByCatalog.get(catalog);
   if (!byQuery) {
-    byQuery = new WeakMap();
+    byQuery = new Map();
     frozenByCatalog.set(catalog, byQuery);
   }
-  let byDefinition = byQuery.get(query);
+  let byDefinition = byQuery.get(ruled.key);
   if (!byDefinition) {
+    if (byQuery.size >= 32) byQuery.clear();
     byDefinition = new Map();
-    byQuery.set(query, byDefinition);
+    byQuery.set(ruled.key, byDefinition);
   }
   const known = byDefinition.get(versionKey);
   if (known) return known;
@@ -5751,7 +5752,7 @@ function frozenValuesFor(
         sets: use.sets ?? [],
       })),
     ),
-    catalogPostingRules(view.projections.query.payload),
+    ruled.rules,
   );
   if (byDefinition.size >= 32) byDefinition.clear();
   byDefinition.set(versionKey, frozen);
@@ -5761,18 +5762,32 @@ function frozenValuesFor(
 const NO_BLOCKS: LogicBlockDefinitionSlice = Object.freeze({});
 const frozenByCatalog = new WeakMap<
   object,
-  WeakMap<object, Map<object | string, ReadonlySet<string>>>
+  Map<string, Map<object | string, ReadonlySet<string>>>
 >();
-/** POSTING-RULES-2: the pinned query catalog as a cache key. */
-const NO_QUERY_CATALOG = Object.freeze({});
-function queryPayloadKey(
-  view: SemanticOperationExecutionRequest['view'],
-): object {
+/**
+ * POSTING-RULES-2: the pinned query catalog's posting rules and their
+ * content key (the rules change without the operation catalog; the payload
+ * object is not stable per release, so the key is the rules' own text).
+ */
+function pinnedPostingRules(view: SemanticOperationExecutionRequest['view']): {
+  readonly rules: readonly Record<string, unknown>[];
+  readonly key: string;
+} {
   const payload: unknown = view.projections.query.payload;
-  return typeof payload === 'object' && payload !== null
-    ? payload
-    : NO_QUERY_CATALOG;
+  if (typeof payload !== 'object' || payload === null)
+    return { rules: [], key: '[]' };
+  let known = postingRulesByPayload.get(payload);
+  if (!known) {
+    const rules = catalogPostingRules(payload);
+    known = { rules, key: JSON.stringify(rules) };
+    postingRulesByPayload.set(payload, known);
+  }
+  return known;
 }
+const postingRulesByPayload = new WeakMap<
+  object,
+  { readonly rules: readonly Record<string, unknown>[]; readonly key: string }
+>();
 /** Review L2: how many times the frozen set was computed (tests read it). */
 export const frozenValueComputations = { count: 0 };
 
@@ -5820,33 +5835,30 @@ function postedRulesFor(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const query = queryPayloadKey(view);
+  const ruled = pinnedPostingRules(view);
   let byQuery = postedRulesByCatalog.get(catalog);
   if (!byQuery) {
-    byQuery = new WeakMap();
+    byQuery = new Map();
     postedRulesByCatalog.set(catalog, byQuery);
   }
-  let byEntity = byQuery.get(query);
+  let byEntity = byQuery.get(ruled.key);
   if (!byEntity) {
+    if (byQuery.size >= 32) byQuery.clear();
     byEntity = new Map();
-    byQuery.set(query, byEntity);
+    byQuery.set(ruled.key, byEntity);
   }
   let rules = byEntity.get(entityId);
   if (!rules) {
     // POSTING-RULES-2 (review M1): an owner's posting rules hold their
     // records as a posted document holds its own.
-    rules = postedAmountRules(
-      catalog,
-      entityId,
-      catalogPostingRules(view.projections.query.payload),
-    );
+    rules = postedAmountRules(catalog, entityId, ruled.rules);
     byEntity.set(entityId, rules);
   }
   return rules;
 }
 const postedRulesByCatalog = new WeakMap<
   object,
-  WeakMap<object, Map<string, readonly PostedAmountRule[]>>
+  Map<string, Map<string, readonly PostedAmountRule[]>>
 >();
 
 /**

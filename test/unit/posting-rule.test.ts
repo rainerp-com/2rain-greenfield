@@ -750,10 +750,16 @@ test('a posting rule is in the one derivation of frozen values, active or ended 
     postedAmountRules(catalog, entity, given)
       .filter((r) => r.posted === posted)
       .map((r) => [r.relationId, r.postingRule]);
-  assert.deepEqual(ruled(JOB_TICKET), [[null, true]]);
-  assert.deepEqual(ruled(JOB_TICKET_LINES), [
-    ['northstar.app:relation.custom_job_ticket_lines_parent', true],
-  ]);
+  assert.deepEqual(
+    ruled(JOB_TICKET),
+    [[null, true]],
+    'a ruled record is not held in its posted state',
+  );
+  assert.deepEqual(
+    ruled(JOB_TICKET_LINES),
+    [['northstar.app:relation.custom_job_ticket_lines_parent', true]],
+    'the lines a ruled total reads do not follow their document',
+  );
   assert.deepEqual(ruled(JOB_TICKET_LINES, []), []);
 });
 
