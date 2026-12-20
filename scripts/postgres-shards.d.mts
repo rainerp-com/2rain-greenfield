@@ -19,3 +19,21 @@ export declare function inventoryAggregate(
   shards: readonly GeneralShard[],
 ): string;
 export declare function expandPostgresShardStep(workflow: string): string;
+export interface ShardTagMember {
+  readonly file: string;
+  readonly number: number;
+  readonly seconds: number;
+}
+export declare const BUILD_GENERAL_FILES: readonly string[];
+export declare function parseShardTag(
+  file: string,
+  source: string,
+): { readonly number: number; readonly seconds: number } | null;
+export declare function shardTag(member: {
+  readonly number: number;
+  readonly seconds: number;
+}): string;
+export declare function readShardTags(root: string): ShardTagMember[];
+export declare function buildShardNumbers(
+  shards: readonly GeneralShard[],
+): number[];

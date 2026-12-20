@@ -258,6 +258,7 @@ export const reachabilityProducers = [
     'test/unit/verification-cleanup-order.test.ts',
     'test/unit/fixed-asset-review.test.ts',
     'test/unit/prepared-template.test.ts',
+    'test/unit/pack-postgres-shards.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -18,7 +18,8 @@
 //   table-count         tenant-completeness.manifest.json `expectedTableCount`
 //   postgres-package    package.json test:postgres:<n> scripts and aggregates,
 //   postgres-run-matrix scripts/run-matrix.sh shard lines, and
-//   postgres-ci-matrix  the ci.yml PostgreSQL matrix (longest first): all from
+//   postgres-ci-matrix  the ci.yml PostgreSQL matrix (longest first) and the
+//                       shard that builds for the production smoke: all from
 //                       the file tags (scripts/postgres-shards.mjs, CI-SPEED-1)
 // A regenerate that would DROP a listed path or LOWER a count (a deleted test
 // file, a lowered CLASSIFIED) names each one and refuses, writing nothing,
@@ -34,6 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 import {
+  buildShardNumbers,
   ciMatrixOrder,
   inventoryAggregate,
   postgresAggregate,
@@ -371,6 +373,10 @@ export function regenRunMatrix(
 }
 
 const CI_MATRIX = /^( {8}shard:\n {10}\[\n)((?: {12}\d+,\n)+)( {10}\])$/mu;
+// CI-SPEED-2 (review L3): the build runs on the shard(s) holding a file that
+// needs it (BUILD_GENERAL_FILES), so its production smoke subtest runs.
+const CI_BUILD_STEP =
+  /^( {6}- name: Build the compiled application for the PostgreSQL production smoke test\n {8}if: )(matrix\.shard == \d+(?: \|\| matrix\.shard == \d+)*)(\n {8}run: corepack pnpm build)$/mu;
 
 /** ci.yml: the PostgreSQL matrix, the longest estimated shard first. */
 export function regenCiMatrix(
@@ -380,13 +386,23 @@ export function regenCiMatrix(
 ) {
   if (!CI_MATRIX.test(text))
     throw new Error(`${CI_WORKFLOW}: no PostgreSQL shard matrix block`);
-  return text.replace(
-    CI_MATRIX,
-    (_, open, __, close) =>
-      `${open}${ciMatrixOrder(shards)
-        .map((number) => `            ${String(number)},\n`)
-        .join('')}${close}`,
-  );
+  // A workflow without the build step (a fixture) keeps none.
+  const build = buildShardNumbers(shards);
+  if (CI_BUILD_STEP.test(text) && build.length === 0)
+    throw new Error('no general shard holds a file that needs the build');
+  return text
+    .replace(
+      CI_MATRIX,
+      (_, open, __, close) =>
+        `${open}${ciMatrixOrder(shards)
+          .map((number) => `            ${String(number)},\n`)
+          .join('')}${close}`,
+    )
+    .replace(
+      CI_BUILD_STEP,
+      (_, open, __, close) =>
+        `${open}${build.map((number) => `matrix.shard == ${String(number)}`).join(' || ')}${close}`,
+    );
 }
 
 const shardNumbers = (text, pattern) =>

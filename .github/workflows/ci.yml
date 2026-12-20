@@ -702,7 +702,6 @@ jobs:
             58,
             59,
             60,
-            61,
             62,
             63,
             64,
@@ -795,10 +794,11 @@ jobs:
             150,
             151,
             152,
+            1,
+            61,
             77,
             154,
             155,
-            1,
             148,
             153,
           ]
@@ -824,7 +824,7 @@ jobs:
         if: matrix.shard == 1
         run: corepack pnpm check:schema
       - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 3
+        if: matrix.shard == 61
         run: corepack pnpm build
       # CI-SPEED-1: one step runs whichever shard this job is; the shard's
       # files are its producer's (the `// postgres-suite:` tags).

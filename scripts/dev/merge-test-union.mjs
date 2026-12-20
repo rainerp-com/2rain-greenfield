@@ -8,7 +8,9 @@
 // shard and that ci.yml's matrix, the package aggregates and run-matrix.sh
 // all list exactly the tagged shards. Exit 1 on any difference.
 import { execFileSync } from 'node:child_process';
+import console from 'node:console';
 import { readFileSync } from 'node:fs';
+import process from 'node:process';
 import { readGeneralShards } from '../postgres-shards.mjs';
 
 const git = (...args) =>

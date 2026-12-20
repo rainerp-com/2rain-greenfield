@@ -10,8 +10,13 @@
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const TAG =
-  /^\/\/ postgres-suite: postgres-(\d+) \(estimate (\d+) s\)[ \t]*(?:\n|$)/u;
+// The same two patterns as test/helpers/postgres-suites.ts (the strict
+// parser every producer loads): a line that looks like a tag but is not
+// exactly one is refused here too, never skipped (CI-SPEED-2, review L5).
+const STRICT =
+  /^\/\/ postgres-suite: ([a-z0-9-]+)(?: \(estimate (\d+) s\))?[ \t]*$/gmu;
+const LOOSE = /^\s*\/\/\s*postgres-suite\b.*$/gmu;
+const GENERAL = /^postgres-([1-9]\d*)$/u;
 const TAGGABLE = [
   'test/postgres/**/*.test.ts',
   'test/performance/**/*.test.ts',
@@ -28,23 +33,80 @@ export const INVENTORY_GENERAL_FILES = Object.freeze([
   'test/postgres/composed-application-reversal.test.ts',
 ]);
 
-/** [{ number, seconds, files }] for every general shard, by number. */
-export function readGeneralShards(root) {
-  const shards = new Map();
+/**
+ * CI-SPEED-2 (review L3): the general-shard files whose test needs the
+ * production build (`dist/`). ci.yml builds on the shard that holds them;
+ * regen-shared writes that step's condition from the tags.
+ */
+export const BUILD_GENERAL_FILES = Object.freeze([
+  'test/postgres/document-templates.test.ts',
+]);
+
+/**
+ * Pure: a file's general-shard tag as { number, seconds }, null for a named
+ * suite or an untagged file outside test/postgres; refuses what the strict
+ * parser refuses, and a shard number with a leading zero.
+ */
+export function parseShardTag(file, source) {
+  const loose = [...source.matchAll(LOOSE)];
+  const strict = [...source.matchAll(STRICT)];
+  const refuse = (code, why) => {
+    throw new Error(`POSTGRES_SUITE_TAG_${code}: ${file} ${why}`);
+  };
+  if (loose.length !== strict.length)
+    refuse(
+      'MALFORMED',
+      'has a postgres-suite line that is not exactly one tag',
+    );
+  if (strict.length > 1) refuse('DUPLICATE', 'names more than one suite');
+  const match = strict[0];
+  if (match === undefined) {
+    if (file.startsWith('test/postgres/')) refuse('MISSING', 'has no tag');
+    return null;
+  }
+  if (match.index !== 0) refuse('NOT_FIRST', 'has its tag below line 1');
+  if (!/^postgres-\d+$/u.test(match[1])) return null;
+  const general = GENERAL.exec(match[1]);
+  if (!general) refuse('MALFORMED', `names ${match[1]} (leading zero)`);
+  if (match[2] === undefined) refuse('NO_ESTIMATE', 'has no estimate');
+  return { number: Number(general[1]), seconds: Number(match[2]) };
+}
+
+/** The tag line for a general-shard member. */
+export const shardTag = ({ number, seconds }) =>
+  `// postgres-suite: postgres-${String(number)} (estimate ${String(seconds)} s)`;
+
+/** [{ file, number, seconds }] for every general-shard file, by path. */
+export function readShardTags(root) {
   const files = new Set();
   for (const pattern of TAGGABLE)
     for (const file of globSync(pattern, { cwd: root }))
       files.add(file.split('\\').join('/'));
-  for (const file of [...files].sort()) {
-    const match = TAG.exec(readFileSync(join(root, file), 'utf8'));
-    if (!match) continue;
-    const number = Number(match[1]);
+  return [...files].sort().flatMap((file) => {
+    const tag = parseShardTag(file, readFileSync(join(root, file), 'utf8'));
+    return tag === null ? [] : [{ file, ...tag }];
+  });
+}
+
+/** [{ number, seconds, files }] for every general shard, by number. */
+export function readGeneralShards(root) {
+  const shards = new Map();
+  for (const { file, number, seconds } of readShardTags(root)) {
     const shard = shards.get(number) ?? { number, seconds: 0, files: [] };
-    shard.seconds += Number(match[2]);
+    shard.seconds += seconds;
     shard.files.push(file);
     shards.set(number, shard);
   }
   return [...shards.values()].sort((a, b) => a.number - b.number);
+}
+
+/** The general shards that hold a BUILD_GENERAL_FILES file, by number. */
+export function buildShardNumbers(shards) {
+  return shards
+    .filter((shard) =>
+      shard.files.some((file) => BUILD_GENERAL_FILES.includes(file)),
+    )
+    .map((shard) => shard.number);
 }
 
 /**
