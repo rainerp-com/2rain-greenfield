@@ -230,6 +230,16 @@
           "file": "test/unit/declare-permission-by-name-customize.test.ts",
           "name": "owner ruling 4: the mark covers every permission of the record type and its lines, nothing else; removing it restores the bytes",
           "expected": "the mark left a permission of the record type held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "owner ruling 4: a permission minted later for a marked record type is born marked",
+          "expected": "a permission minted after the mark was born held by \"all\""
+        },
+        {
+          "file": "test/unit/declare-permission-by-name-customize.test.ts",
+          "name": "the review card lists what the mark covers, names the roles that lose it, and says an unmark gives nobody anything at go-live",
+          "expected": "the card does not list Example create"
         }
       ]
     },
