@@ -26,7 +26,8 @@ import { check, type StaffRealm } from './staff-protocol.js';
  * realm's own tenant and environment only. Its swap and verification run on
  * the verifier login, as on the staff publish path; its storage worker runs on
  * the materializer login, checked here to be exactly that role and nothing more.
- * No ERP request reaches this object; only `activateApprovedAttempt` is used.
+ * No ERP request reaches this object; only `activateApprovedAttempt`,
+ * `reconcileServing` and `stageDraftedUpgrades` (OWNER-SEAT-3) are used.
  */
 export async function openStaffPublisher(
   databaseUrl: string,
@@ -142,6 +143,8 @@ export async function openStaffPublisher(
           return service.activateApprovedAttempt(attempt);
         },
         reconcileServing: () => service.reconcileServing(),
+        // OWNER-SEAT-3: drafted upgrades onto this release, staged for a decision.
+        stageDraftedUpgrades: () => service.stageDraftedUpgrades(),
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),
     };

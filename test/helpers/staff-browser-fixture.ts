@@ -174,6 +174,11 @@ export interface BrowserStaffFixture {
       noticeAfter?: number;
       /** `false` is the deployment's STAFF_WORKER_UPGRADES=hold. */
       upgrades?: boolean;
+      /**
+       * OWNER-SEAT-3: a worker deployed with these release files (a new
+       * platform release); its pass also stages drafted upgrades onto it.
+       */
+      release?: Parameters<typeof openStaffPublisher>[3];
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -497,12 +502,12 @@ export async function withStaffBrowser<T>(
               const reused = key && !options?.seams ? kept.get(key) : undefined;
               const cut =
                 !reused &&
-                (options?.seams || options?.logins) &&
+                (options?.seams || options?.logins || options?.release) &&
                 (await openStaffPublisher(
                   db('postgres'),
                   r,
                   verifier,
-                  {
+                  options.release ?? {
                     authored,
                     compiled,
                     acknowledgement: readUnboundPermissionAcknowledgementFor(

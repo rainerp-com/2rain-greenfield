@@ -56,6 +56,19 @@ const post=async(path,body)=>{
   if(!res.ok) throw new Error('Unable to verify this request. Open the page again to retry.');
   return res.json();
 };
+// OWNER-SEAT-3: a decision the verifier refused says why, in plain words.
+const reasons={'decision target unavailable':'the person can no longer be named or removed this way: their account or approval role changed after you reviewed it',
+  'reviewed decision changed':'the terms changed after you reviewed them',
+  'decision authority refused':'you no longer have the authority to make this decision',
+  'decision requires a separate approver':'nobody may decide about themself',
+  'release approver eligibility event must change current eligibility':'it would not change what this person may approve'};
+const notApplied=(reason)=>'Not applied, because '+(reasons[reason]||reason||'the decision was refused')+'. Review the decision again.';
+const recheck=async(proof)=>{
+  if(!status.textContent.startsWith('Confirmed. Decision reference '+proof))return;
+  const receipt=await post('/receipt',{reference:proof}).catch(()=>null);
+  if(receipt&&receipt.refusal==='not-applied'&&status.textContent.startsWith('Confirmed. Decision reference '+proof))
+    status.textContent=notApplied(receipt.reason)+' Decision reference '+proof;
+};
 form.addEventListener('submit',async event=>{
   event.preventDefault();
   takeFragment();status.replaceChildren();
@@ -96,10 +109,10 @@ form.addEventListener('submit',async event=>{
     }
     if(action==='receipt'){
       const receipt=await post('/receipt',{reference:fields.reference.trim()});
-      status.textContent=receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
+      status.textContent=receipt.refusal==='not-applied'?notApplied(receipt.reason):receipt.refusal==='role-ceiling-changed'?'You no longer have permission to assign this role. Ask someone with permission to review the assignment.':
         receipt.refusal==='review-required'?'The staff assignment changed. Review the current assignment and confirm again.':
         receipt.decidedAt?'Decision recorded '+receipt.decidedAt+
-        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Confirmation expired. Review the decision again.':'Awaiting decision processing.';
+        (receipt.attempts.length?' · Activation attempts '+receipt.attempts.join(', '):''):receipt.expired?'Not applied, because the confirmation expired before it was processed. Review the decision again.':'Awaiting decision processing.';
       return;
     }
     if(action==='company-roles'){
@@ -173,7 +186,11 @@ form.addEventListener('submit',async event=>{
       ? await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)})
       : await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
     const result=await post('/finish',{credential:credential.toJSON()});
-    if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;return;}
+    if(result.proof){reviewed=undefined;status.textContent='Confirmed. Decision reference '+result.proof;
+      // OWNER-SEAT-3: the staff worker applies it later; a refusal replaces this line.
+      if(form.elements.reference){form.elements.reference.value=result.proof;
+        for(const wait of [35000,95000])setTimeout(()=>recheck(result.proof),wait);}
+      return;}
     if(result.handoff){location.replace(document.body.dataset.erp+'/auth/callback#'+result.handoff);return;}
     if(result.enrolled){status.textContent='Passkey enrolled. ';const a=document.createElement('a');a.href=document.body.dataset.erp;a.textContent='Sign in to the ERP';status.append(a);return;}
     status.textContent=result.invite?'Hand this one-use enrollment link to the verified person.':action==='link-record'?'Record linked.':action==='unlink-record'?'Record unlinked.':'Account updated.';

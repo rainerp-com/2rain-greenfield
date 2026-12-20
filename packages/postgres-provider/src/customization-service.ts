@@ -593,6 +593,11 @@ export interface UpgradeRecord {
   readonly patchIds: readonly MintedUuid[];
 }
 
+/** OWNER-SEAT-3: one drafted upgrade the staff worker staged or could not. */
+export type UpgradeStaging =
+  | { upgradeId: MintedUuid; status: 'prepared'; preparationId: MintedUuid }
+  | { upgradeId: MintedUuid; status: 'refused'; code: string; message: string };
+
 export interface UpgradeReport extends ReplayDiagnostics {
   version: 'northstar.upgrade-report/v1';
   tenantId: string;
@@ -3278,7 +3283,9 @@ export class PostgresCustomizationService {
    * base, stored computations, calculation examples, admission), and the
    * same preparation is written, but no approval: a full approver other than
    * any author of a replayed patch decides it (`customize` decision kind) and
-   * the activation worker makes it live. Nothing in production calls this yet.
+   * the activation worker makes it live. OWNER-SEAT-3: the staff worker calls
+   * it through `stageDraftedUpgrades`; it returns the existing preparation of
+   * the same upgrade at the same live pointer and fence instead of a second.
    */
   async prepareUpgradeReview(
     upgradeId: string,
@@ -3287,6 +3294,46 @@ export class PostgresCustomizationService {
       status: 'prepared';
       preparationId: MintedUuid;
     }>;
+  }
+
+  /**
+   * OWNER-SEAT-3: the staff worker's staging step. Every drafted platform
+   * upgrade of the live release onto this service's own first-party release
+   * (the release the worker was deployed with) is staged for an independent
+   * staff decision through `prepareUpgradeReview`, so it appears on the
+   * decisions screen with no service call. A worker of another release
+   * stages nothing; a refused upgrade is reported with its reason.
+   */
+  async stageDraftedUpgrades(): Promise<readonly UpgradeStaging[]> {
+    const context = await this.#context();
+    const live = await readPointer(this.connection.runtimePool, context);
+    const base = await this.#releaseIdForRoot(
+      context,
+      this.#tip.compiled.releaseRoot,
+    );
+    if (!live.releaseId || !base) return [];
+    const results: UpgradeStaging[] = [];
+    for (const upgrade of await this.#upgrades(context)) {
+      if (
+        upgrade.sourceReleaseId !== live.releaseId ||
+        upgrade.baseReleaseId !== base ||
+        upgrade.candidateReleaseId === live.releaseId
+      )
+        continue;
+      try {
+        const staged = await this.prepareUpgradeReview(upgrade.upgradeId);
+        results.push({ upgradeId: upgrade.upgradeId, ...staged });
+      } catch (error) {
+        if (!(error instanceof CustomizationServiceRefusal)) throw error;
+        results.push({
+          upgradeId: upgrade.upgradeId,
+          status: 'refused',
+          code: error.code,
+          message: error.message,
+        });
+      }
+    }
+    return results;
   }
 
   async #approveOrStage(
@@ -3328,6 +3375,29 @@ export class PostgresCustomizationService {
           'CUSTOMIZE_DRAFT_STALE',
           'the live application changed after this change was drafted; draft it again',
         );
+      }
+      if (stage && upgrade) {
+        // OWNER-SEAT-3: one staged decision per upgrade, pointer and fence.
+        const existing = await admin.query<{ preparation_id: MintedUuid }>(
+          `SELECT preparation_id FROM platform.release_activation_preparations
+            WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3
+              AND expected_fence=$4 AND expected_release_id=$5
+              AND target_release_id=$6 AND reviewed_diff IS NOT NULL
+            ORDER BY created_at, preparation_id LIMIT 1`,
+          [
+            context.tenantId,
+            context.environmentId,
+            active.pointer.pointerId,
+            active.pointer.fence,
+            upgrade.sourceReleaseId,
+            upgrade.candidateReleaseId,
+          ],
+        );
+        if (existing.rows[0])
+          return {
+            status: 'prepared' as const,
+            preparationId: existing.rows[0].preparation_id,
+          };
       }
       const { parent, candidate } = upgrade
         ? await this.#reproduce(context, {

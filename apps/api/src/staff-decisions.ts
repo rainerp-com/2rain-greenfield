@@ -50,7 +50,11 @@ interface PendingDecision {
   decision_kind: string;
   company_id: string | null;
 }
-type StaffDecisionRefusal = 'review-required' | 'role-ceiling-changed';
+type StaffDecisionRefusal =
+  | 'review-required'
+  | 'role-ceiling-changed'
+  // OWNER-SEAT-3: a refused owner-seat decision, terminal, with its reason.
+  | 'not-applied';
 type ReleaseScope = Pick<StaffRealm, 'tenantId' | 'environmentId'>;
 
 function contextFor(realm: ReleaseScope, principalId: string) {
@@ -205,6 +209,7 @@ export async function applyStaffDecision(
     throw new Error('reviewed decision changed');
   if (outcome === 'role-ceiling-changed')
     throw new Error('decision authority refused');
+  if (outcome === 'not-applied') throw new Error('decision not applied');
   return outcome;
 }
 
@@ -268,6 +273,8 @@ export const ACTIVATION_NOTICE_AFTER = 5;
 export interface StaffPublisher {
   activateApprovedAttempt(attempt: string): Promise<unknown>;
   reconcileServing(): Promise<void>;
+  /** OWNER-SEAT-3: stage drafted platform upgrades for a staff decision. */
+  stageDraftedUpgrades?(): Promise<readonly unknown[]>;
 }
 
 /**
@@ -641,8 +648,11 @@ export function waitingReason(code: unknown): string {
 
 /**
  * One pass of the staff worker: apply pending passkey decisions, repair the
- * serving state (inventory scopes follow the verified pointer), then make the
- * independently approved designs live. `staff worker` runs it on its loop.
+ * serving state (inventory scopes follow the verified pointer), make the
+ * independently approved designs live, then (OWNER-SEAT-3) stage each drafted
+ * platform upgrade onto the worker's own release for a staff decision, once
+ * per upgrade, pointer and fence. A staging failure is reported in the pass
+ * and never blocks decisions or activations. `staff worker` runs it on its loop.
  */
 export async function runStaffWorkerPass(
   worker: ActivationWorker,
@@ -656,7 +666,14 @@ export async function runStaffWorkerPass(
   const activations = await runApprovedActivations(worker, realm);
   if (activations.some((outcome) => outcome.status === 'SWAPPED_VERIFIED'))
     await worker.publisher.reconcileServing();
-  return { decisions, activations };
+  const staged = worker.publisher.stageDraftedUpgrades
+    ? await worker.publisher
+        .stageDraftedUpgrades()
+        .catch((error: unknown) => [
+          { status: 'FAILED', reason: describeRefusal(error).reason },
+        ])
+    : [];
+  return { decisions, activations, staged };
 }
 
 export async function runDecisionVerifier(
