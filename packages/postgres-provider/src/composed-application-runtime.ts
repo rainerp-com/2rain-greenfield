@@ -178,6 +178,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly authenticateRequest?: AuthenticateRequest;
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: see `composeServingGateways`; default `'accept'`. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documents?: {
     readonly scanner?: DocumentScanner;
     readonly stagedScanner?: StagedDocumentScanner;

@@ -68,3 +68,19 @@ export function postgresConfirmationGrantStore(
     },
   });
 }
+
+/**
+ * TASKS-SURVIVE-2 (rulings 10 and 15): erase grant rows a day after they
+ * expire, on the workflow worker login, at most once a minute, in bounded
+ * batches. Returns nothing but a count to the database's caller.
+ */
+export function registerConfirmationGrantSweep(workerPool: Pool) {
+  let next = 0;
+  return {
+    async poll() {
+      if (Date.now() < next) return;
+      next = Date.now() + 60_000;
+      await workerPool.query('SELECT platform.confirmation_grant_sweep(500)');
+    },
+  };
+}

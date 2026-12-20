@@ -24,6 +24,8 @@ export async function withStockDocuments(
   valued = false,
   rails: false | 'enrol' | 'unmanaged' = false,
   effect: 'issue' | 'receive' = 'issue',
+  /** TASKS-SURVIVE-2: the runtime's confirmation grant setting. */
+  confirmationGrantRows?: 'issue',
 ) {
   const f = stockIssueApplication(withReturn, valued, !!rails, effect),
     slug =
@@ -46,6 +48,7 @@ export async function withStockDocuments(
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        ...(confirmationGrantRows ? { confirmationGrantRows } : {}),
       });
       try {
         await run(

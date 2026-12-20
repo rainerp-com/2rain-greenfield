@@ -1,4 +1,5 @@
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -73,6 +74,8 @@ export interface ComposedApplicationServerOptions {
    */
   readonly compiledApplication?: unknown;
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
@@ -281,6 +284,7 @@ export async function startComposedApplication(
           registerBookingDueWork,
           registerDiscussionInboxWork,
           registerScheduledReversalWork,
+          registerConfirmationGrantSweep,
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
@@ -460,6 +464,7 @@ export async function openComposedApplicationRuntime(
     ComposedApplicationServerOptions,
     | 'compiledApplication'
     | 'databaseUrl'
+    | 'confirmationGrantRows'
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
@@ -470,6 +475,9 @@ export async function openComposedApplicationRuntime(
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+    ...(options.confirmationGrantRows
+      ? { confirmationGrantRows: options.confirmationGrantRows }
+      : {}),
     async loadCompiledApplication() {
       compiledApplication =
         options.compiledApplication ?? (await readCompiledApplication());

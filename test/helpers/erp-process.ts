@@ -19,6 +19,8 @@ export interface ErpProcess {
 export async function startErpProcess(
   databaseUrl: string,
   tenantSlug: string,
+  /** TASKS-SURVIVE-2: the server's confirmation grant setting (default accept). */
+  confirmationGrantRows: 'accept' | 'issue' = 'accept',
 ): Promise<ErpProcess> {
   const child = spawn(
     process.execPath,
@@ -33,6 +35,7 @@ export async function startErpProcess(
         ...process.env,
         ERP_PROCESS_DATABASE_URL: databaseUrl,
         ERP_PROCESS_TENANT: tenantSlug,
+        ERP_PROCESS_CONFIRMATION_GRANTS: confirmationGrantRows,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
@@ -71,6 +74,9 @@ if (process.argv.includes('--serve-erp-process')) {
         port: 0,
         seedProfile: 'demo',
         tenantSlug: process.env.ERP_PROCESS_TENANT ?? 'order-entry',
+        ...(process.env.ERP_PROCESS_CONFIRMATION_GRANTS === 'issue'
+          ? { confirmationGrantRows: 'issue' as const }
+          : {}),
       });
       process.stdout.write(`ERP-PROCESS READY ${app.baseUrl}\n`);
     },

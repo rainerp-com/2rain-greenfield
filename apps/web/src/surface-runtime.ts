@@ -3470,10 +3470,13 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        fill.id,
-        preview.input,
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          fill.id,
+          preview.input,
+        ),
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -4205,10 +4208,13 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueOrdinaryGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        operation.operationId,
-        input,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operation.operationId,
+          input,
+        ),
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -6731,11 +6737,15 @@ async function submitPayment(
       !paymentAmountFits(amount, available, selected.balance, source.scale)
     )
       return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -6916,11 +6926,15 @@ async function submitUnapply(
     if (!rows) return denied();
     const line = rows.find((row) => row.recordId === applicationId);
     if (!line) return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -9201,14 +9215,17 @@ async function bookingSetTask(
               groupId: s.groupId,
               members,
             });
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        d.op.operationId,
-        {
-          recordId,
-          expectedRevision: owner.revision,
-          arguments: args as RuntimeViewContract.ImmutableJsonValue,
-        },
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          d.op.operationId,
+          {
+            recordId,
+            expectedRevision: owner.revision,
+            arguments: args as RuntimeViewContract.ImmutableJsonValue,
+          },
+        ),
       );
       const agreed =
         'calendar' in args

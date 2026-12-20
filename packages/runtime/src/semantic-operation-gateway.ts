@@ -1468,11 +1468,14 @@ export class SemanticOperationGateway {
     return {
       review,
       input,
-      grant: this.mediation.issueConfirmationGrant(
+      grant: await this.mediation.renderConfirmationGrant(
         view,
-        operationId,
-        input,
-        reviewedGrant,
+        this.mediation.issueConfirmationGrant(
+          view,
+          operationId,
+          input,
+          reviewedGrant,
+        ),
       ),
     };
   }
@@ -1701,11 +1704,14 @@ export class SemanticOperationGateway {
     });
     return {
       review,
-      grant: this.mediation.issueConfirmationGrant(
+      grant: await this.mediation.renderConfirmationGrant(
         view,
-        operationId,
-        review.input,
-        reviewedGrant,
+        this.mediation.issueConfirmationGrant(
+          view,
+          operationId,
+          review.input,
+          reviewedGrant,
+        ),
       ),
     };
   }

@@ -29,6 +29,18 @@ function setting(name: string) {
   return value;
 }
 
+/**
+ * TASKS-SURVIVE-2 (ruling 13): `STAFF_CONFIRMATION_GRANTS=issue` is the second
+ * deploy, after every ERP server accepts stored grants. Unset or `accept`
+ * leaves rendered grants as process tokens; anything else stops the ERP.
+ */
+function confirmationGrantRowsSetting(value: string | undefined) {
+  if (value === undefined || value === '' || value === 'accept') return {};
+  if (value !== 'issue')
+    throw new Error('STAFF_CONFIRMATION_GRANTS must be accept or issue');
+  return { confirmationGrantRows: 'issue' as const };
+}
+
 async function main() {
   const mode = process.argv[2];
   // The old setting stops every mode that reads or supervises it, before any
@@ -357,6 +369,7 @@ async function main() {
       ...(process.env.STAFF_APPROVAL_DATABASE_URL
         ? { approvalDatabaseUrl: process.env.STAFF_APPROVAL_DATABASE_URL }
         : {}),
+      ...confirmationGrantRowsSetting(process.env.STAFF_CONFIRMATION_GRANTS),
       ...(process.env.DOCUMENT_SCANNER_SOCKET ||
       process.env.DOCUMENT_SCANNER_POLICY_REVISION
         ? {
