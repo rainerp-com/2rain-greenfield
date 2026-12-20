@@ -320,7 +320,7 @@ test(
             'custom_priced_invoice_lines_action_note',
             invoice.line,
             { [field('priced_invoice_lines_item')]: 'Renamed' },
-          );
+          ).catch((error: { code?: string }) => ({ outcome: error.code }));
           assert.equal(
             noted.outcome,
             'succeeded',
@@ -441,7 +441,9 @@ test(
             jobRecord.recordId,
             task,
             { [field('freeze_job_lines_hours')]: '5' },
-          );
+          ).catch((error: { code?: string }) => ({
+            outcome: String(error.code),
+          }));
           assert.equal(
             refreshed.outcome,
             'decided',
