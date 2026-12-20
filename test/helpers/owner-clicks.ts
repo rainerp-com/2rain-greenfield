@@ -185,7 +185,7 @@ export function ownerClicks(page: Page, origin: string) {
         const own = element.cloneNode(true) as HTMLElement;
         for (const inner of Array.from(
           own.querySelectorAll(
-            'select, input, textarea, button, [aria-hidden="true"]',
+            'select, input, textarea, button, datalist, [aria-hidden="true"]',
           ),
         ))
           inner.remove();
@@ -400,7 +400,22 @@ export function ownerClicks(page: Page, origin: string) {
         await field.evaluate((element) => element instanceof HTMLSelectElement)
       )
         await field.selectOption({ label: value });
-      else await field.fill(value);
+      else if (await field.getAttribute('list')) {
+        // A long closed list is a box with the browser's own suggestion
+        // list, which Playwright cannot click. Picking the suggestion that
+        // reads `value` puts that suggestion's value in the box; so does
+        // this, and nothing else (the suggestion is found by its words).
+        const suggestion = page
+          .locator('datalist#' + (await field.getAttribute('list'))!)
+          .locator('option')
+          .filter({ hasText: exactly(value) });
+        assert.equal(
+          await suggestion.count(),
+          1,
+          label + ' suggests no "' + value + '"',
+        );
+        await field.fill((await suggestion.getAttribute('value')) ?? value);
+      } else await field.fill(value);
     },
 
     /**
