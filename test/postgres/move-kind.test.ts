@@ -281,23 +281,32 @@ test(
             },
           );
 
-          const job = await order('MK-3', '3');
+          const kept = await order('MK-3', '3');
           await t.test(
-            'marked: a declined Withdraw keeps the hold, an approved Withdraw releases it, and only Revive holds again',
+            'marked: a declined Withdraw keeps the hold while the record waits at Requested',
             async () => {
-              assert.equal(await move(job.recordId, 'submit'), 'succeeded');
-              assert.deepEqual(await holds(job.recordId), ['3']);
+              assert.equal(await move(kept.recordId, 'submit'), 'succeeded');
+              assert.deepEqual(await holds(kept.recordId), ['3']);
               assert.equal(
                 await requestAndDecide(
                   withdrawer,
-                  job.recordId,
+                  kept.recordId,
                   WITHDRAW,
                   'DECLINED',
                 ),
                 'decided',
               );
+              assert.deepEqual(await holds(kept.recordId), ['3']);
+              assert.deepEqual(await released(kept.recordId), []);
+            },
+          );
+
+          const job = await order('MK-5', '3');
+          await t.test(
+            'marked: an approved Withdraw releases although Revive leads back to Parts used, and only Revive holds again',
+            async () => {
+              assert.equal(await move(job.recordId, 'submit'), 'succeeded');
               assert.deepEqual(await holds(job.recordId), ['3']);
-              assert.deepEqual(await released(job.recordId), []);
               assert.equal(
                 await requestAndDecide(
                   withdrawer,
