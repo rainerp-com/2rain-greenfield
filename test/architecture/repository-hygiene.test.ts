@@ -179,6 +179,7 @@ const suiteDefinitions = [
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',
+      'test/unit/publish-speed-memos.test.ts',
       'test/unit/published-posting-requirements.test.ts',
       'test/unit/published-stock-access-read.test.ts',
       'test/unit/published-stock-access.test.ts',

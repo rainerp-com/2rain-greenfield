@@ -254,7 +254,7 @@ const lineStockBindingsByCatalog = new WeakMap<
   object,
   ReturnType<typeof lineStockBindings>
 >();
-function frozenLineStockBindings(
+export function frozenLineStockBindings(
   catalog: unknown,
 ): ReturnType<typeof lineStockBindings> {
   if (

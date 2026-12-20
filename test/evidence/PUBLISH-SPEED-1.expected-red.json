@@ -86,6 +86,40 @@
           "expected": "verification negative probe unexpectedly succeeded"
         }
       ]
+    },
+    {
+      "name": "publish-speed-parent-guards-memo-frozen-only",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A parent-aggregate guard list is reused only for a frozen catalog: an operation list changed in place is read again, so a write is never judged by a stale guard list.",
+      "original": "  if (Object.isFrozen(operations))\n    parentGuardsByCatalog.set(operations, guards);",
+      "replacement": "  parentGuardsByCatalog.set(operations, guards);",
+      "test": {
+        "files": ["test/unit/publish-speed-memos.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-speed-memos.test.ts",
+          "name": "PUBLISH-SPEED-1 memos: two frozen catalogs give two answers, the same frozen catalog the same object, and an unfrozen one is never stored",
+          "expected": "an unfrozen operation list mutated in place is read again"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-line-stock-memo-frozen-only",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "claim": "The line-stock bindings are reused only for a frozen payload: a payload changed in place is read again, so the waiting-slip check is never skipped on a stale empty answer.",
+      "original": "    catalog === null ||\n    !Object.isFrozen(catalog)\n  )",
+      "replacement": "    catalog === null\n  )",
+      "test": {
+        "files": ["test/unit/publish-speed-memos.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-speed-memos.test.ts",
+          "name": "PUBLISH-SPEED-1 memos: two frozen catalogs give two answers, the same frozen catalog the same object, and an unfrozen one is never stored",
+          "expected": "an unfrozen payload mutated in place is read again"
+        }
+      ]
     }
   ]
 }

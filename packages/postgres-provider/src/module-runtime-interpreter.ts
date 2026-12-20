@@ -3930,7 +3930,7 @@ type DatedBinding = CompiledResolvedValue & {
 // reuses one per release payload) has one answer; every write used to rescan
 // the whole catalog, which grows with the record types.
 const datedBindingsByCatalog = new WeakMap<object, readonly DatedBinding[]>();
-function datedBindings(catalog: unknown): readonly DatedBinding[] {
+export function datedBindings(catalog: unknown): readonly DatedBinding[] {
   const operations = parsePinnedOperationCatalog(catalog);
   const known = datedBindingsByCatalog.get(operations);
   if (known) return known;
