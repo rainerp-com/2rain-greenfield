@@ -238,11 +238,12 @@ export async function publishSupplyForSale(
       review.rows,
       [
         [
-          item,
-          f.locationId,
+          // UI-GAPS-1: the review names the item, location and request.
+          'Seal kit (PART-AX19)',
+          'North depot (NORTH)',
           '10',
           'EA',
-          request,
+          'Purchase 1',
           'CAD 2.5',
           'complete',
           'CAD 25.00',

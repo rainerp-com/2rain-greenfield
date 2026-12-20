@@ -37,6 +37,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 
 import {
   canonicalize,
@@ -2077,6 +2078,74 @@ test('an inactive legal-entity refusal keeps its provider subject at the web bou
   );
   assert.equal(executor.operationCalls.length, 0);
 });
+
+// UI-GAPS-1: a refusal the provider already words reaches the page in those
+// words; anything else keeps the ordinary diagnostic and shows no message.
+for (const [name, failure, shown] of [
+  [
+    'a Task engine sentence (Bill lines with nothing new)',
+    Object.assign(new Error('Nothing new to bill on Job 7.'), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    }),
+    'Nothing new to bill on Job 7.',
+  ],
+  [
+    'a stock posting refusal from the fixed sentence table',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+      'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+    ),
+    'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
+  ],
+  [
+    'a refusal named only by a key',
+    Object.assign(new Error('booking.endpointUnavailable'), {
+      code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    }),
+    null,
+  ],
+  [
+    'a stock refusal whose code has no sentence table',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_NEGATIVE',
+      'Item 4f2c held 3.00 at Bin 9.',
+    ),
+    null,
+  ],
+] as const) {
+  test(`UI-GAPS-1: ${name} on the page`, async () => {
+    const compiled = compileFixture();
+    const policy = new RecordingPolicy('ALLOW');
+    const executor = new InMemoryGenericExecutor(failure);
+    const view = await issuedView(
+      runtimeEntry(compiled, policy, {
+        a: identity(tenantA, environmentA, principalA),
+      }),
+      'a',
+    );
+    const response = await submitSurfaceRuntimeIntent(
+      view,
+      `/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}`,
+      {
+        idempotencyKey: randomUUID(),
+        operationId: `${FIXTURE_IDS.namespace}:operation.master_create`,
+        recordId: randomUUID(),
+        [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Refused',
+      },
+      semanticGateways(policy, executor),
+    );
+    assert.equal(response.statusCode, 422, response.html.slice(0, 800));
+    if (shown) {
+      assert.match(response.html, /data-plain-refusal/u);
+      assert.ok(response.html.includes(`<p>${shown}</p>`), response.html);
+      assert.doesNotMatch(response.html, /Save unavailable|plain language/u);
+    } else {
+      assert.doesNotMatch(response.html, /data-plain-refusal/u);
+      assert.ok(!response.html.includes(failure.message), response.html);
+      assert.doesNotMatch(response.html, /Bin 9|4f2c/u);
+    }
+  });
+}
 
 test('an unscoped create refuses a supplied URL operand beside its admitted twin', async () => {
   const compiled = compileFixture();
