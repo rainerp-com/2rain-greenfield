@@ -5396,7 +5396,7 @@ function renderBooleanControl(
   return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${option('true', 'Yes')}${option('false', 'No')}</select>`;
 }
 
-function renderEnumControl(
+export function renderEnumControl(
   options: readonly CompiledFieldOption[],
   name: string,
   kind: string,
@@ -5415,11 +5415,14 @@ function renderEnumControl(
     return `<select${kind} name="${name}" autocomplete="off"><option value=""></option>${chosen.join('')}</select>`;
   }
   const listId = `surface-field-options-${String(index)}`;
+  // OWNER-JOURNEYS-5: a person picks and reads the option's words, never its
+  // id; the form reader maps the words back (`enumChoiceFromWords`).
   const suggestions = options.map(
-    (option) =>
-      `<option value="${escapeHtml(option.optionId)}">${escapeHtml(option.label)}</option>`,
+    (option) => `<option value="${escapeHtml(option.label)}"></option>`,
   );
-  return `<input${kind} name="${name}" value="${renderInputValue(value)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
+  const shown =
+    options.find((option) => option.optionId === value)?.label ?? value;
+  return `<input${kind} name="${name}" value="${renderInputValue(shown)}" list="${listId}" autocomplete="off"><datalist id="${listId}">${suggestions.join('')}</datalist>`;
 }
 
 /** The kinds a generic form reads as an exact decimal. */

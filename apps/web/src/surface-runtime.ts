@@ -5632,7 +5632,7 @@ function fieldInput(
     const mutation = formFieldMutation(
       field,
       intent,
-      submission[`value:${fieldId}`],
+      enumChoiceFromWords(surface, fieldId, submission[`value:${fieldId}`]),
       submission[`${FORM_EMPTY_INTENT_PREFIX}${fieldId}`],
     );
     if (mutation.kind === 'nothing') continue;
@@ -5666,6 +5666,26 @@ function fieldInput(
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
   }
   return Object.freeze(Object.fromEntries(entries));
+}
+
+/**
+ * OWNER-JOURNEYS-5: a long closed list is a box with suggestions that show
+ * each option's words (`renderEnumControl`). Words that name exactly one
+ * option become that option; an option id is kept as posted (an older page),
+ * and anything else goes on to the provider, which refuses it by name.
+ */
+export function enumChoiceFromWords(
+  surface: Pick<CompiledSurfaceDefinition, 'fields'>,
+  fieldId: string,
+  raw: string | undefined,
+): string | undefined {
+  if (raw === undefined || raw === '') return raw;
+  const field = surface.fields?.find((entry) => entry.fieldId === fieldId);
+  if (field?.kind !== 'enumFieldType') return raw;
+  if (field.options.some((option) => option.optionId === raw)) return raw;
+  const words = raw.trim();
+  const named = field.options.filter((option) => option.label === words);
+  return named.length === 1 ? named[0]!.optionId : raw;
 }
 
 function formFieldMutation(

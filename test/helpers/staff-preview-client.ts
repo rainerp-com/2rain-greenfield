@@ -168,8 +168,12 @@ export async function createLocation(f: BrowserStaffFixture, handle: string) {
     form.set('empty:' + match[1]!, 'nothing');
     form.set('value:' + match[1]!, '');
   }
-  const type = 'northstar.app:option.warehouse';
-  assert.ok(html.includes(type), 'Location form must offer a warehouse');
+  // OWNER-JOURNEYS-5: the long Type list offers each option by its words.
+  const type = 'Warehouse';
+  assert.ok(
+    html.includes('<option value="Warehouse">'),
+    'Location form must offer a warehouse',
+  );
   for (const [key, value] of [
     ['location_code', 'NORTH'],
     ['location_name', 'North depot'],
