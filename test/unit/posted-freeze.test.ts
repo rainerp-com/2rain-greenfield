@@ -116,7 +116,10 @@ test("a posted document's lines and the records its frozen total reads follow it
     1,
     'POSTED-FREEZE-1 totals refresh: a line under a frozen total is not frozen',
   );
-  assert.ok(frozenValueIds(billed).has('x.y:field.piece_value'));
+  assert.ok(
+    frozenValueIds(billed).has('x.y:field.piece_value'),
+    'POSTED-FREEZE-1 closure: a value a frozen total sums is not frozen',
+  );
   // A total nothing posts or bills.
   const unbilled = [...catalog, totalOver('x.y:field.lines_note')];
   assert.deepEqual(pieceRules(unbilled), []);

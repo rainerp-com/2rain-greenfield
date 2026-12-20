@@ -101,6 +101,11 @@
           "file": "test/unit/posted-freeze.test.ts",
           "name": "the frozen values of an issued document come from its declarations and what computes them",
           "expected": "POSTED-FREEZE-1 closure: quantity is not frozen"
+        },
+        {
+          "file": "test/unit/posted-freeze.test.ts",
+          "name": "a posted document's lines and the records its frozen total reads follow it; a total nothing posts adds no rule",
+          "expected": "POSTED-FREEZE-1 closure: a value a frozen total sums is not frozen"
         }
       ]
     },
