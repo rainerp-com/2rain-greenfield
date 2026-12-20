@@ -636,16 +636,6 @@ test(
       );
       assert.equal(taken.outcome, 'succeeded', JSON.stringify(taken));
 
-      // The owner moves Take to Done only. Approve (Open to Parts used)
-      // now leaves the take steps from outside them: the change applies.
-      await f.live({
-        kind: 'extendLifecycle',
-        entity: ORDER,
-        states: [],
-        transitions: [],
-        stock: { lines: LINES, takeIn: ['Done'] },
-      });
-
       // Physical names from the released plan, for reads only.
       const physical = async (entityId: string, machine: string) =>
         (
@@ -681,11 +671,27 @@ test(
             `SELECT record_id::text AS id, "${slipTable.state}" AS state FROM north_star_module."${slipTable.tab}"`,
           )
         ).rows;
-      const [waiting] = await slip();
-      assert.ok(waiting, 'a slip was drafted');
-      assert.equal(
-        waiting.state,
-        `${NS}:state.custom_repair_order_lines_stock_slip_ready`,
+      const readied = await slip();
+      assert.deepEqual(
+        readied.map((r) => r.state),
+        [`${NS}:state.custom_repair_order_lines_stock_slip_ready`],
+        'Take readied one slip',
+      );
+      // The owner moves Take to Done only. Approve (Open to Parts used)
+      // now leaves the take steps from outside them: the change applies.
+      await f.live({
+        kind: 'extendLifecycle',
+        entity: ORDER,
+        states: [],
+        transitions: [],
+        stock: { lines: LINES, takeIn: ['Done'] },
+      });
+
+      const waiting = (await slip())[0]!;
+      assert.deepEqual(
+        waiting,
+        readied[0],
+        'publishing the take-step edit left the slip as it was',
       );
 
       // Staff issue the estimate to the customer, who opens it.
