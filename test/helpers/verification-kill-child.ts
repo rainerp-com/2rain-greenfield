@@ -19,7 +19,11 @@ import pg from 'pg';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { verificationCleanupFault } from '../../packages/postgres-provider/src/verification-cleanup-order.js';
+import {
+  cleanupReports,
+  verificationCleanupFault,
+  type CleanupReport,
+} from '../../packages/postgres-provider/src/verification-cleanup-order.js';
 import { startRuntime } from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { measuredFixture } from './measured-entry-fixture.js';
@@ -104,12 +108,16 @@ async function main(): Promise<void> {
       await opened.close();
     }
   } else {
-    const runtime = await verificationCleanupFault.run(fault, () =>
-      startRuntime(input.databaseUrl, input.slug, {
-        compiledApplication: measuredApplication(),
-      }),
+    const reports: CleanupReport[] = [];
+    const runtime = await cleanupReports.run(reports, () =>
+      verificationCleanupFault.run(fault, () =>
+        startRuntime(input.databaseUrl, input.slug, {
+          compiledApplication: measuredApplication(),
+        }),
+      ),
     );
-    process.stdout.write('STARTED\n');
+    // How many verifications this process ran (one cleanup report each).
+    process.stdout.write(`STARTED verified ${String(reports.length)}\n`);
     await runtime.close();
   }
   process.exit(0);

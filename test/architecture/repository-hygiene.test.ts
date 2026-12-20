@@ -246,6 +246,7 @@ const suiteDefinitions = [
       'test/unit/universal-calculations.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/verification-cleanup-order.test.ts',
+      'test/unit/verification-leftovers.test.ts',
       'test/unit/viewer-filters.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',

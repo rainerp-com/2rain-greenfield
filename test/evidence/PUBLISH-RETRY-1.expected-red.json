@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-RETRY-1",
+  "entries": [
+    {
+      "name": "publish-retry-1-leftovers-archived-first",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "A retry never admits a release while an earlier, unfinished attempt's probe records are live: they are archived before the scenarios start (a salted retry would otherwise pass its scenarios with them live).",
+      "original": "    if (!findings.leftovers.length) return;\n",
+      "replacement": "    return;\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-2.test.ts"],
+        "namePattern": "a first-party release whose verification was killed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-2.test.ts",
+          "name": "a first-party release whose verification was killed at start-up starts on the next start, its leftovers (an entered quantity among them) archived first",
+          "expected": "the restart did not archive the leftovers before its scenarios"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-later-change-touched",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "A record verification created that anyone else changed afterwards is never taken for a leftover (never archived); it is refused by name.",
+      "original": "        if (!byVerifier(doc, binding.principalId)) {\n",
+      "replacement": "        if (false) {\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a record verification created that a person changed afterwards is touched, not a leftover",
+          "expected": "a record a person changed after verification created it was taken for a leftover"
+        },
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a later change by the same principal acting for someone else (subject, approver or delegation) is someone else",
+          "expected": "a change made for someone else was not taken as touched"
+        },
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "an archive by someone else does not make a record clean",
+          "expected": "an archive by someone else was taken for a verification archive"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-person-record-never-leftover",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "A record a person created (its first change document not by the verification identity) is never a leftover, whatever release it was written under.",
+      "original": "        byVerifier(doc, binding.principalId) &&\n        binding.candidateReleaseIds.has(doc.releaseId),\n",
+      "replacement": "        binding.candidateReleaseIds.has(doc.releaseId),\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a record a person created is never a leftover, whatever release it was written under",
+          "expected": "a record a person created was taken for a leftover"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-two-starts-wait",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "Two processes starting on one database at once never verify one release twice at the same time: the release-scope lock makes one wait, and it then finds the release admitted.",
+      "original": "    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [\n",
+      "replacement": "    await client.query('SELECT hashtextextended($1, 0)', [\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-2.test.ts"],
+        "namePattern": "two processes starting on one database"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-2.test.ts",
+          "name": "two processes starting on one database at once verify each release once, one waiting for the other, with no probe record left live",
+          "expected": "a process starting at the same time failed|a release was verified by both processes|two verifications overlapped"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-unreadable-at-cleanup-refuses",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "A probe record readable during the scenarios but unreadable only at cleanup refuses the release (review M2: SALES-PARITY's control is now killed by batch 246's revision read first).",
+      "original": "    if (unreadable.length > 0) {\n      // Newest first, as the serial cleanup named them.\n      unreadable.sort((a, b) => b.at - a.at);\n      throw failure(\n        'VERIFICATION_PROBE_RECORD_UNREADABLE',\n        `verification could not read its probe records to archive them: ${unreadable.map((entry) => entry.reason).join('; ')}`,\n      );\n    }\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-numbering.test.ts"],
+        "namePattern": "unreadable only at cleanup"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-numbering.test.ts",
+          "name": "a probe record readable during the scenarios but unreadable only at cleanup refuses the release by name",
+          "expected": "a record unreadable only at cleanup did not refuse the release"
+        }
+      ]
+    }
+  ]
+}

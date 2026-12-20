@@ -85,7 +85,11 @@ test('a record a person created is never a leftover, whatever release it was wri
   const found = classify([
     doc('mine', 1, { executionPrincipalId: PERSON, initiatingHumanId: PERSON }),
   ]);
-  assert.deepEqual(found, { leftovers: [], touched: [], proven: [] });
+  assert.deepEqual(
+    found,
+    { leftovers: [], touched: [], proven: [] },
+    'a record a person created was taken for a leftover',
+  );
 });
 
 test('a record the verification identity wrote under a live (admitted) release is never a leftover', () => {
@@ -102,7 +106,11 @@ test('a record verification created that a person changed afterwards is touched,
       initiatingHumanId: PERSON,
     }),
   ]);
-  assert.deepEqual(found.leftovers, []);
+  assert.deepEqual(
+    found.leftovers,
+    [],
+    'a record a person changed after verification created it was taken for a leftover',
+  );
   assert.deepEqual(ids(found.touched), ['edited']);
   assert.match(found.touched[0]!.reason, /someone else/u);
 });
@@ -116,7 +124,11 @@ test('a later change by the same principal acting for someone else (subject, app
     { executionPrincipalKind: 'SERVICE' },
   ]) {
     const found = classify([doc('x', 1), doc('x', 2, extra)]);
-    assert.deepEqual(ids(found.touched), ['x'], JSON.stringify(extra));
+    assert.deepEqual(
+      ids(found.touched),
+      ['x'],
+      `a change made for someone else was not taken as touched: ${JSON.stringify(extra)}`,
+    );
     assert.deepEqual(found.leftovers, []);
   }
 });
@@ -181,7 +193,11 @@ test('an archive by someone else does not make a record clean', () => {
       initiatingHumanId: PERSON,
     }),
   ]);
-  assert.deepEqual(ids(found.touched), ['x']);
+  assert.deepEqual(
+    ids(found.touched),
+    ['x'],
+    'an archive by someone else was taken for a verification archive',
+  );
 });
 
 test('every refusal code of the family maps to a sentence, on the error or its cleanup error', () => {

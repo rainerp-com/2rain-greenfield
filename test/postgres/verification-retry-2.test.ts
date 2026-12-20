@@ -114,7 +114,11 @@ test(
         `the first-party release did not start again after a kill: ${started}`,
       );
       const recovery = reports.find((report) => report.leftovers !== undefined);
-      assert.equal(recovery?.leftovers, leftovers.length);
+      assert.equal(
+        recovery?.leftovers,
+        leftovers.length,
+        'the restart did not archive the leftovers before its scenarios',
+      );
       assert.ok(
         recovery.fixtureClears > 0,
         'no leftover with an entered quantity was cleared before its archive',
@@ -216,8 +220,16 @@ test(
       console.log(
         `${label} ${JSON.stringify({ a: a.output.slice(-300), b: b.output.slice(-300) })}`,
       );
-      assert.equal(a.code, 0, a.output.slice(-800));
-      assert.equal(b.code, 0, b.output.slice(-800));
+      assert.equal(
+        a.code,
+        0,
+        `a process starting at the same time failed: ${a.output.slice(-800)}`,
+      );
+      assert.equal(
+        b.code,
+        0,
+        `a process starting at the same time failed: ${b.output.slice(-800)}`,
+      );
       assert.match(a.output, /STARTED/u);
       assert.match(b.output, /STARTED/u);
       // Each release was verified once: one evidence row per release
@@ -231,7 +243,8 @@ test(
           GROUP BY 1`,
       );
       assert.ok(evidence.rows.length > 0);
-      for (const row of evidence.rows) assert.equal(row.n, 1);
+      for (const row of evidence.rows)
+        assert.equal(row.n, 1, 'one release has two evidence rows');
       // The two verifications did not overlap: each one's probe records were
       // all created after the previous one's last archive.
       assert.deepEqual(await liveSince(pool, from), []);
@@ -247,6 +260,21 @@ test(
         [from],
       );
       console.log(`${label} attempts ${JSON.stringify(attempts.rows)}`);
+      // One verification per release verified: the process that waited
+      // found the release admitted and verified nothing.
+      const ran = [a, b].map((child) =>
+        Number(/STARTED verified (\d+)/u.exec(child.output)?.[1] ?? NaN),
+      );
+      const verifiedNow = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM platform.release_verification_evidence
+          WHERE created_at >= $1::timestamptz AND result_count > 0`,
+        [from],
+      );
+      assert.equal(
+        ran[0]! + ran[1]!,
+        attempts.rows.length,
+        `a release was verified by both processes: ${JSON.stringify({ ran, attempts: attempts.rows, evidence: verifiedNow.rows })}`,
+      );
       for (let i = 1; i < attempts.rows.length; i++)
         assert.ok(
           attempts.rows[i]!.first > attempts.rows[i - 1]!.last,
