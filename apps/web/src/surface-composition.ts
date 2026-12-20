@@ -60,6 +60,7 @@ import {
 import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
+import { plainRefusalSentence } from './plain-refusals.js';
 import {
   actionBookingSlot,
   bookingCode,
@@ -115,7 +116,11 @@ import {
   WORK_LOG_READ_BINDING,
   type WorkLogReadRow,
 } from '../../../packages/canonical-model/src/work-log.js';
-import { messageAttributes, messageBody } from './message-render.js';
+import {
+  messageAttributes,
+  messageBody,
+  surfaceMessage,
+} from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
   RecordApprovalGateway,
@@ -259,6 +264,8 @@ interface TaskJournalNotice {
   readonly started: boolean;
   /** BATCH-249B (P2): touched in the last two minutes; no Dismiss. */
   readonly running: boolean;
+  /** BATCH-249E: its next step was refused, for certain: this sentence. */
+  readonly refusedReason: string | null;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -1022,6 +1029,7 @@ export async function loadSurfaceComposition(
             uncertain: journal.uncertain,
             started: journal.started,
             running: journal.running,
+            refusedReason: journal.refusedReason,
           })),
       )
       .catch(() => 'failed' as const);
@@ -2807,6 +2815,8 @@ interface TaskSession {
   journaled?: boolean;
   /** The run whose input was written and whose outcome was not recorded. */
   uncertainRun?: number;
+  /** BATCH-249E: names this process's last step-input write (a refusal). */
+  attempt?: string;
   /** TASKS-SURVIVE-3: rebuilt from its journal (Finish), not from memory. */
   resumed?: boolean;
 }
@@ -3199,6 +3209,27 @@ function typedRefusal(failure: unknown): boolean {
     workLogCode(failure) !== null ||
     /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(failure.message)
   );
+}
+
+/**
+ * BATCH-249E: the plain sentence a refused step's record-page notice gives:
+ * a field rule's message, a refusal that carries a plain sentence, or the
+ * catalog's sentence with the refusal code. Never a typed value.
+ */
+function taskRefusalSentence(
+  view: RequestRuntimeView,
+  operationId: string,
+  failure: unknown,
+): string {
+  const rule = validationRefusalForOperation(view, operationId, failure);
+  if (rule) return rule.message;
+  const plain = plainRefusalSentence(failure);
+  if (plain) return plain;
+  const ref = operationMessageRef(failure);
+  const message = surfaceMessage(ref.code);
+  return message.subject === 'refusalCode' && ref.subject
+    ? `${message.sentence} (${ref.subject}).`
+    : `${message.sentence}.`;
 }
 
 /**
@@ -3836,8 +3867,39 @@ async function submitTaskStage(
           () =>
             '<div role="alert" data-task-journal-refusal><p>Unfinished tasks on this record could not be checked, so this task was not started. Try again.</p></div>',
         );
+      // BATCH-249E: a refused Task never blocks. The starter's own is
+      // dismissed by starting again (the same audit line as Dismiss; what
+      // was typed is erased); another person's stays for them or an editor.
+      // Should its Dismiss fail (a Finish elsewhere has it running again),
+      // it blocks as a running one does.
+      const mine = journals.filter(
+        (journal) =>
+          journal.actionId === action.actionId &&
+          journal.refusedReason !== null &&
+          journal.startedByMe,
+      );
+      const name = mine.length
+        ? ((await gateways.viewer
+            ?.displayName(view as never)
+            .catch(() => null)) ?? null)
+        : null;
+      const dismissed = new Set<string>();
+      for (const journal of mine)
+        if (
+          await gateways.taskJournal
+            .dismiss(view, journal.journalId, false, name)
+            .then(
+              (result) => result !== null,
+              () => false,
+            )
+        )
+          dismissed.add(journal.journalId);
       const started = journals.find(
-        (journal) => journal.actionId === action.actionId && journal.started,
+        (journal) =>
+          journal.actionId === action.actionId &&
+          journal.started &&
+          !dismissed.has(journal.journalId) &&
+          !(journal.refusedReason !== null && !journal.startedByMe),
       );
       if (started)
         return taskDocument(
@@ -4658,11 +4720,13 @@ async function submitTaskStage(
         // TASKS-SURVIVE-1: the step's exact input is written before it runs;
         // one written earlier (a run that may have committed) is kept and used.
         if (current.journaled) {
+          current.attempt = randomUUID();
           input = (await gateways.taskJournal!.step(
             view,
             token!,
             current.next,
             input,
+            current.attempt,
           )) as Record<string, ImmutableJsonValue>;
           current.stepInputs[current.next] = input;
         }
@@ -4828,6 +4892,39 @@ async function submitTaskStage(
             .catch(() => undefined);
           current.journaled = false;
         }
+      }
+      // BATCH-249E: a step its own door refused, for certain as B1 defines
+      // it (a typed refusal from a door that writes its receipt with its
+      // business write; the database checks there is no receipt under the
+      // step's key and that this attempt wrote the step last), is recorded
+      // as refused in the write that follows the step. A refused Task is
+      // never "running": it is dismissed at once and does not stop a new
+      // Task on this record. Anything else stays unknown.
+      if (
+        current.journaled &&
+        invokedRun !== null &&
+        invokedRun === current.next &&
+        current.attempt &&
+        typedRefusal(failure)
+      ) {
+        const refusedOperation = parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ).find(
+          (candidate) =>
+            candidate.operationId ===
+            current.action.steps[current.plan![current.next]!.step]?.operation
+              .targetId,
+        );
+        if (refusedOperation && writesReceiptWithBusiness(refusedOperation))
+          await gateways
+            .taskJournal!.refused(
+              view,
+              token!,
+              current.next,
+              current.attempt,
+              taskRefusalSentence(view, refusedOperation.operationId, failure),
+            )
+            .catch(() => false);
       }
       // TASKS-SURVIVE-3 (M1): Finish binds what was confirmed; a step whose
       // record moved on since is refused by its own check, said plainly.
@@ -5295,6 +5392,7 @@ export interface TaskJournalGateway {
     token: string,
     run: number,
     input: ImmutableJsonValue,
+    attempt: string,
   ): Promise<ImmutableJsonValue>;
   /** Whether a write with this run's own request key committed. */
   committed(
@@ -5308,6 +5406,17 @@ export interface TaskJournalGateway {
     run: number,
     produced: ImmutableJsonValue,
   ): Promise<void>;
+  /**
+   * BATCH-249E: the step `attempt` wrote was refused by its own door; true
+   * when the database found the refusal certain and recorded it.
+   */
+  refused(
+    view: RequestRuntimeView,
+    token: string,
+    run: number,
+    attempt: string,
+    reason: string,
+  ): Promise<boolean>;
   close(view: RequestRuntimeView, token: string): Promise<void>;
   /** TASKS-SURVIVE-3 (M3): ends an unfinished Task; null when not allowed. */
   dismiss(
@@ -5340,6 +5449,7 @@ export interface TaskJournalGateway {
       readonly uncertain: boolean;
       readonly started: boolean;
       readonly running: boolean;
+      readonly refusedReason: string | null;
     }[]
   >;
 }
@@ -5416,11 +5526,16 @@ function renderTaskJournals(
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><button name="taskStage" value="finish">${h(`Finish ${journal.label}`)}</button></form>`
           : `<p>Only ${h(who)} can finish it.</p>`;
       // TASKS-SURVIVE-3 (M3): the starter, or anyone who may edit the record.
-      // BATCH-249B (P2): never while the Task may still be running.
+      // BATCH-249B (P2): never while the Task may still be running
+      // (BATCH-249E: a refused one is not running).
       const dismiss =
         !journal.running && (journal.startedByMe || mayEdit)
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><input type="hidden" name="taskJournal" value="${h(journal.journalId)}"><button class="secondary-action" name="taskStage" value="dismiss">${h(`Dismiss ${journal.label}`)}</button></form>`
           : '';
+      // BATCH-249E: a refused step says so, with its reason, what stays done
+      // and what was not done; starting the Task again is open to everyone.
+      if (journal.refusedReason !== null)
+        return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}" data-task-journal-refused><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and was refused at ${h(journal.remaining[0] ?? '')}: ${h(journal.refusedReason)}</p><p>Done, and staying done: ${list(journal.done)}.</p><p>Not done: ${list(journal.remaining)}.</p><p>${journal.startedByMe ? 'Starting it again dismisses this one first.' : 'It does not stop anyone starting it again.'}</p>${finish}${dismiss}</section>`;
       return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
     })
     .join('');
