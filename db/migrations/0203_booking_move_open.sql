@@ -27,8 +27,9 @@
 -- the owner and every owning ancestor (a line's header too, booking_endpoint_tree)
 -- before it writes. A booking racing the move either committed before this
 -- statement (and is seen) or waits and then meets the moved record. Under REPEATABLE
--- READ the snapshot could predate it, so the read refuses there
--- (booking.releaseNeedsReadCommitted). A missing tenant, environment or argument
+-- READ the snapshot could predate it, so the read refuses there (0196's guard,
+-- booking.releaseNeedsReadCommitted, run first on every read). A missing tenant,
+-- environment or argument
 -- refuses (booking.endpointUnavailable) instead of answering "nothing open".
 --
 -- No table, grant on a table or existing function changes (0196 is unchanged; its
@@ -46,8 +47,9 @@ DECLARE
   IF t IS NULL OR e IS NULL OR r IS NULL OR owner_id IS NULL OR owner_entity IS NULL OR state_field IS NULL
     OR to_state IS NULL OR cancelling IS NULL OR actor IS NULL OR jsonb_typeof(see) IS DISTINCT FROM 'object'
     THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
-  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'booking.releaseNeedsReadCommitted'; END IF;
-  -- Trigger 2: the released roles 0196 says are due on this move.
+  -- Trigger 2: the released roles 0196 says are due on this move. Called first
+  -- on every read, so 0196's own READ COMMITTED guard (booking.releaseNeedsReadCommitted)
+  -- is this read's guard too, for both triggers: one guard, not two.
   due := north_star_internal.booking_release_due(r, owner_entity, owner_id, state_field, to_state);
   -- Trigger 1: the record itself and each of its lines (one level of parentScopedChild).
   IF cancelling THEN

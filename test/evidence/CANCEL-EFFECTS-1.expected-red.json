@@ -64,7 +64,7 @@
         {
           "file": "test/postgres/cancel-effects-lines.test.ts",
           "name": "a line's open booking blocks Drop by its role's name; once cancelled, Drop goes ahead",
-          "expected": "Item unit (held)"
+          "expected": "Item unit \\(held\\)"
         }
       ]
     },
@@ -185,12 +185,12 @@
         {
           "file": "test/postgres/cancel-effects.test.ts",
           "name": "ruling 7: a person who may not see the visit's bookings learns only that an open booking blocks Drop",
-          "expected": "Equipment (held)"
+          "expected": "Equipment \\(held\\)"
         },
         {
           "file": "test/unit/cancel-effects.test.ts",
           "name": "ruling 7: someone who may not see bookings learns only that an open booking blocks the move",
-          "expected": "Equipment (confirmed)"
+          "expected": "Equipment \\(confirmed\\)"
         }
       ]
     },
