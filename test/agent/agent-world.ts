@@ -216,7 +216,7 @@ export async function withAgentWorlds<T>(
             worldOver(runtime, databaseName, url(databaseName), TENANT_SLUG),
             {
               compiledApplication,
-              preparedFrom,
+              ...(preparedFrom === undefined ? {} : { preparedFrom }),
               close: async () => {
                 await runtime.close();
                 await dropWorldDatabase(pool, databaseName);
