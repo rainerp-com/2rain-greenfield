@@ -173,6 +173,8 @@ test('the staff services command prints the refusal sentence the operator can ac
     {
       env: {
         PATH: process.env.PATH,
+        // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
+        ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
         STAFF_SERVICES: 'identity,erp,worker',
         STAFF_PUBLISHING_DATABASE_URL: 'postgresql://installer:hunter2@db/x',
       },
@@ -214,7 +216,13 @@ function supervise(environment: NodeJS.ProcessEnv) {
     process.execPath,
     ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'services'],
     {
-      env: { PATH: process.env.PATH, STAFF_SERVICES: 'worker', ...environment },
+      env: {
+        PATH: process.env.PATH,
+        // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
+        ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+        STAFF_SERVICES: 'worker',
+        ...environment,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -314,6 +322,10 @@ test('RELEASE-SIZE-1: the old single-file release setting stops the staff servic
         encoding: 'utf8',
         env: {
           PATH: process.env.PATH,
+          // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
+          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+          // TIME-ZONE-DATA-1: every staff mode checks its zone data first.
+          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
           ...realm,
           STAFF_SERVICES: 'worker',
           STAFF_COMPILED_APPLICATION_FILE: '/srv/erp/app.compiled.json',
