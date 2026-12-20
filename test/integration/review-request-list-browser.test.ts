@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { chromium, type Page } from '@playwright/test';
+import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
+
+// BATCH-250B (OWNER-JOURNEYS-5 review R4, R8). The Customize request list
+// fetches its own page while a request waits for the staff worker. A failed
+// answer is tried again a bounded number of times, then the list says it
+// stopped and to reload; a good answer replaces only the list, keeps the
+// keyboard on the same control of the same line, and announces the change
+// once in the section's own status line. Served by a plain HTTP server with
+// the page's real script; the browser's clock is driven by the test.
+
+const line = (title: string, status: string, words: string, waiting = '') =>
+  `<li data-review-request="${status}"><strong>${title}</strong>: ${words}${waiting ? ` <span data-review-waiting>Waiting for: ${waiting}</span>` : ''}${status === 'REQUESTED' || status === 'PREPARING' ? '<form method="post" action="/?customize=withdraw-review"><button type="submit" class="secondary-action">Withdraw</button></form>' : ''}</li>`;
+const page = (waiting: boolean, lines: string[]) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Customize</title><link rel="icon" href="data:,"></head><body><main><section class="panel" data-review-requests${waiting ? ' data-review-requests-waiting' : ''}><h2>Your review requests</h2><ul>${lines.join('')}</ul><p class="sr-only" role="status" data-review-requests-announce></p><p data-review-requests-stopped hidden></p></section></main><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`;
+
+const A = 'Arrivals: new record type and 3 more changes';
+const B = 'Source requests: new record type and 5 more changes';
+const first = page(true, [
+  line(A, 'REQUESTED', 'Sent.', 'the staff worker to prepare it for review.'),
+  line(B, 'APPROVED', 'Approved.', 'the staff worker to make it live.'),
+]);
+
+async function serve(answers: (() => { status: number; html: string })[]) {
+  let served = 0;
+  const server = createServer((request, response) => {
+    if (!request.url?.startsWith('/?')) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    const answer =
+      served === 0
+        ? { status: 200, html: first }
+        : (answers.shift()?.() ?? { status: 503, html: '' });
+    served++;
+    response.writeHead(answer.status, {
+      'content-type': 'text/html; charset=utf-8',
+    });
+    response.end(answer.html);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/?surface=x`;
+  return { server, url, served: () => served };
+}
+
+/** What a person reads in the first element `selector` names. */
+const read = (p: Page, selector: string, index = 0) =>
+  p.evaluate(
+    ([chosen, at]) =>
+      (
+        (
+          document.querySelectorAll(chosen as string)[at as number] as
+            HTMLElement | undefined
+        )?.innerText ?? ''
+      )
+        .replace(/\s+/gu, ' ')
+        .trim(),
+    [selector, index] as const,
+  );
+const shownAt = (p: Page, selector: string) =>
+  p.evaluate(
+    (chosen) => !(document.querySelector(chosen) as HTMLElement).hidden,
+    selector,
+  );
+
+/** Advance the page's clock by `ms`, then let its fetch answer land. */
+async function tick(p: Page, ms: number, served: () => number) {
+  const before = served();
+  await p.clock.runFor(ms);
+  for (let i = 0; i < 100 && served() === before; i++) await delay(20);
+  await delay(150);
+}
+
+test('the request list retries a failed answer, keeps focus, announces once, and stops with a sentence after five failures', async () => {
+  const browser = await chromium.launch({
+    ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+    args: ['--no-proxy-server'],
+  });
+  try {
+    // 1. Two failed answers (a 404 as a release switch once gave, then a
+    // network-level 500), then a good one: the list changes by itself.
+    {
+      const changed = page(true, [
+        line(
+          A,
+          'PREPARING',
+          'Being prepared.',
+          'the staff worker to finish preparing it for review.',
+        ),
+        line(B, 'APPROVED', 'Approved.', 'the staff worker to make it live.'),
+      ]);
+      const done = page(false, [
+        line(A, 'PREPARED', 'Ready on Decisions.', 'an approval on Decisions.'),
+        line(B, 'LIVE', 'Live: approved and made live by the staff worker.'),
+      ]);
+      const { server, url, served } = await serve([
+        () => ({ status: 404, html: '' }),
+        () => ({ status: 500, html: '' }),
+        () => ({ status: 200, html: changed }),
+        () => ({ status: 200, html: done }),
+      ]);
+      const p = await browser.newPage();
+      await p.clock.install();
+      await p.goto(url);
+      // The keyboard is on the first line's Withdraw.
+      await p.getByRole('button', { name: 'Withdraw' }).focus();
+      await tick(p, 4000, served); // 404
+      await tick(p, 4000, served); // 500, after a pause of 4 s
+      assert.equal(served(), 3);
+      assert.equal(await shownAt(p, '[data-review-requests-stopped]'), false);
+      await tick(p, 8000, served); // the good answer, after 8 s
+      assert.equal(served(), 4);
+      assert.match(await read(p, 'li'), /Being prepared\./u);
+      // Focus is back on the same control of the same line.
+      assert.deepEqual(
+        await p.evaluate(() => [
+          document.activeElement?.textContent,
+          document.activeElement?.closest('li')?.querySelector('strong')
+            ?.textContent,
+        ]),
+        ['Withdraw', A],
+      );
+      // One sentence for the one changed line; the section is no live region.
+      assert.equal(
+        await read(p, '[data-review-requests-announce]'),
+        `${A}: Being prepared. Waiting for: the staff worker to finish preparing it for review.`,
+      );
+      assert.equal(
+        await p.evaluate(
+          () => document.querySelectorAll('section[role="status"]').length,
+        ),
+        0,
+      );
+      await tick(p, 4000, served);
+      assert.equal(served(), 5);
+      assert.match(await read(p, 'li', 1), /Live: approved/u);
+      // Nothing waits any more: no further fetch.
+      await p.clock.runFor(60_000);
+      await delay(300);
+      assert.equal(served(), 5);
+      server.closeAllConnections();
+      server.close();
+    }
+    // 2. Every answer fails: five tries again, then the sentence, then quiet.
+    {
+      const { server, url, served } = await serve([]);
+      const p = await browser.newPage();
+      await p.clock.install();
+      await p.goto(url);
+      for (const pause of [4000, 4000, 8000, 12_000, 16_000, 20_000])
+        await tick(p, pause, served);
+      assert.equal(served(), 7, 'the first answer and six failed ones');
+      assert.equal(await shownAt(p, '[data-review-requests-stopped]'), true);
+      assert.equal(
+        await read(p, '[data-review-requests-stopped]'),
+        'This list stopped changing by itself after the server did not answer. Reload the page to see the latest.',
+      );
+      assert.equal(
+        await read(p, '[data-review-requests-announce]'),
+        'The list stopped changing by itself. Reload the page.',
+      );
+      await p.clock.runFor(10 * 60_000);
+      await delay(300);
+      assert.equal(served(), 7, 'it fetched again after it said it stopped');
+      server.closeAllConnections();
+      server.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

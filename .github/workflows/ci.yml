@@ -818,6 +818,8 @@ jobs:
             166,
             168,
             173,
+            175,
+            174,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

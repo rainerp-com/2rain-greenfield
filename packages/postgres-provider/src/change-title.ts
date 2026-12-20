@@ -53,6 +53,14 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
   return words && label ? label + ': ' + words : undefined;
 }
 
+/** "A", "A and B", "A, B and C", "A and 3 more" (more than three). */
+function recordTypeNames(names: readonly string[]): string {
+  if (names.length > 3)
+    return `${names[0]!} and ${String(names.length - 1)} more`;
+  if (names.length === 1) return names[0]!;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
+}
+
 /** The title of one change, from its parsed payload. */
 export function customizeChangeTitle(change: unknown): string {
   if (typeof change !== 'object' || change === null)
@@ -63,16 +71,28 @@ export function customizeChangeTitle(change: unknown): string {
       (member): member is Record<string, unknown> =>
         typeof member === 'object' && member !== null,
     );
-    // A design names the record type it creates, whatever else it carries.
-    const created = members.find((member) => member.kind === 'addRecordType');
-    const first = created ?? members.find((member) => memberTitle(member));
+    // BATCH-250B (OWNER-JOURNEYS-5 review R7): a design names every record
+    // type it creates (up to three by name, then "and N more"), whatever
+    // order they come in, and counts every other change it carries, so
+    // nothing in the set rides unseen under the first record type's name.
+    const created = members
+      .filter((member) => member.kind === 'addRecordType')
+      .map((member) => text(member.label) ?? 'Unnamed');
+    const more = (count: number) =>
+      count > 0
+        ? ` and ${String(count)} more ${count === 1 ? 'change' : 'changes'}`
+        : '';
+    if (created.length)
+      return (
+        recordTypeNames(created) +
+        (created.length === 1 ? ': new record type' : ': new record types') +
+        more(members.length - created.length)
+      );
+    const first = members.find((member) => memberTitle(member));
     const title = first && memberTitle(first);
     if (!title)
       return `${String(members.length)} ${members.length === 1 ? 'change' : 'changes'} together`;
-    const others = members.length - 1;
-    return created || others === 0
-      ? title
-      : `${title} and ${String(others)} more ${others === 1 ? 'change' : 'changes'}`;
+    return title + more(members.length - 1);
   }
   return memberTitle(record) ?? 'A change to the application';
 }

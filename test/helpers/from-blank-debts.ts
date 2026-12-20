@@ -226,13 +226,15 @@ export async function operatorGrantsPublishedPermission(
 // from the service, instead of a signed-in form request.
 export const serviceSendsOwnerCommand = via('serviceSendsOwnerCommand');
 
-// OWNER-JOURNEYS-2. Production's ERP process (`staff erp`, staff-main.ts)
-// opens the Builder without a draft writer: on the deployed product an owner
-// cannot yet save or submit a design. Save and Send for review exist only
-// where the test runs that service itself, as database superuser (the
-// installer-owned customization service), and hands its draft and submit
-// methods to the ERP listener. Counted once per save or submit it serves.
-// STAFF-APPROVAL-MERGE-1 gives production its own draft writer.
+// OWNER-JOURNEYS-2, corrected BATCH-250B (OWNER-JOURNEYS-4 review W2). As
+// deployed by default (`STAFF_ERP_DRAFTING=no-storage`, staff-main.ts) an
+// owner cannot yet send a design that adds a record type for review; these
+// journeys run with that setting on. Save and Send for review run on the
+// production drafting service (runtime login) inside the test's own ERP
+// listener, and the worker's request step after Send for review is run by
+// the fixture itself (`prepareRequested`, installer-owned publisher) unless
+// the deployment's worker process took it first. Counted once per save or
+// submit it serves. The click journeys (deployed processes) record none.
 export const fixtureHostsStaffDraftWriter = via('fixtureHostsStaffDraftWriter');
 
 // OWNER-JOURNEYS-4 (review H3). The designs are not clicked: the test

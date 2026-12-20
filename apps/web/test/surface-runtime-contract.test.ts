@@ -4474,6 +4474,13 @@ test('a waiting review request says what for, links to Decisions and changes by 
       requested,
       /data-review-requests data-review-requests-waiting>/u,
     );
+    // BATCH-250B (review R8): the list itself is no live region; its own
+    // status line announces a change, and a stopped list can say so.
+    assert.match(requested, /<section class="panel" data-review-requests /u);
+    assert.match(
+      requested,
+      /<\/ul><p class="sr-only" role="status" data-review-requests-announce><\/p><p data-review-requests-stopped hidden><\/p><\/section>/u,
+    );
     assert.match(
       requested,
       /<strong>Outgoing funds: new record type<\/strong>: Sent\. The staff worker prepares the review in a moment\. <span data-review-waiting>Waiting for: the staff worker to prepare it for review\. This list changes by itself\.<\/span>/u,

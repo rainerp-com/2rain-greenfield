@@ -131,15 +131,15 @@ test('with a second approver chosen by name, the owner’s design is approved by
         // The owner's design now waits for the second approver.
         const [design] = SUPPLY_DESIGNS;
         assert.ok(design?.kind === 'record');
-        await clickRecordDesign(o, design);
+        const title = await clickRecordDesign(o, design);
         // Once the second approver sees it pending (from their account menu,
         // no address typed), by the same words as the owner's request line,
         // the owner does not: they follow their line's link to Decisions.
         await openDecisionsFromAccount(second);
-        await pendingRow(second, design.name);
+        await pendingRow(second, title);
         await openDecisionsFromCustomize(
           o,
-          design.name,
+          title,
           'Ready for a reviewer on Decisions',
         );
         await page
@@ -160,8 +160,8 @@ test('with a second approver chosen by name, the owner’s design is approved by
           0,
           'the owner was offered their own change beside a second approver',
         );
-        await approveOnDecisions(second, design.name, false);
-        await waitUntilLive(o, design.name, design.entry);
+        await approveOnDecisions(second, title, false);
+        await waitUntilLive(o, title, design.entry, false);
         clock.mark('design approved by the second person and live');
 
         // Read only: the approval is the second person's, not an own one.
@@ -208,6 +208,8 @@ test('with a second approver chosen by name, the owner’s design is approved by
   }
   t.diagnostic(JSON.stringify(clock.seconds));
   t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
+  // BATCH-250B (review R5): the slowest page loads, for the record.
+  t.diagnostic('slowest steps: ' + JSON.stringify(clicks?.slowest()));
   assertDebts(debts, {
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,

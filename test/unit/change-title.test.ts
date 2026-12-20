@@ -25,12 +25,57 @@ const design = {
   ],
 };
 
-test('a design is named by its record type and "new record type"', () => {
-  assert.equal(customizeChangeTitle(design), 'Outgoing funds: new record type');
+test('a design is named by its record type and "new record type", and counts the rest', () => {
+  assert.equal(
+    customizeChangeTitle(design),
+    'Outgoing funds: new record type and 2 more changes',
+  );
   // Whatever order its members come in.
   assert.equal(
     customizeChangeTitle({ ...design, patches: [...design.patches].reverse() }),
+    'Outgoing funds: new record type and 2 more changes',
+  );
+  assert.equal(
+    customizeChangeTitle({ kind: 'changeSet', patches: [design.patches[0]] }),
     'Outgoing funds: new record type',
+  );
+});
+
+// BATCH-250B (review R7): every record type a set creates is named (the
+// first three, then "and N more"), and a staff role or any other change in
+// the same set is counted, never hidden under the first record type's name.
+test('a set creating several record types names each of them', () => {
+  const type = (label: string) => ({ kind: 'addRecordType', label });
+  assert.equal(
+    customizeChangeTitle({
+      kind: 'changeSet',
+      patches: [
+        type('Dispatch orders'),
+        { kind: 'addLink', label: 'Customer' },
+        type('Customer bill'),
+      ],
+    }),
+    'Dispatch orders and Customer bill: new record types and 1 more change',
+  );
+  assert.equal(
+    customizeChangeTitle({
+      kind: 'changeSet',
+      patches: [type('A'), type('B'), type('C')],
+    }),
+    'A, B and C: new record types',
+  );
+  assert.equal(
+    customizeChangeTitle({
+      kind: 'changeSet',
+      patches: [
+        type('A'),
+        type('B'),
+        type('C'),
+        type('D'),
+        { kind: 'saveStaffRole', role: { label: 'Picker' } },
+      ],
+    }),
+    'A and 3 more: new record types and 1 more change',
   );
 });
 
@@ -51,7 +96,7 @@ test('Customize and Decisions say the same words for the same change', () => {
   );
   assert.equal(
     customizeDecisionTitle(terms),
-    'Outgoing funds: new record type',
+    'Outgoing funds: new record type and 2 more changes',
   );
   // An upgrade's several patches read as one change set.
   assert.equal(
@@ -65,7 +110,7 @@ test('Customize and Decisions say the same words for the same change', () => {
         },
       ],
     }),
-    'Outgoing funds: new record type',
+    'Outgoing funds: new record type and 1 more change',
   );
   // Terms naming no patch leave the database's label in place.
   assert.equal(customizeDecisionTitle({ targets: [{ diff: 'x' }] }), undefined);

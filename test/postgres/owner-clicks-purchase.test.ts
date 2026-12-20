@@ -5,6 +5,7 @@ import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
   assertBrowserOnly,
+  booksOnScreen,
   clickedDocument,
   clickFirstLocation,
   clickProductAndParties,
@@ -19,6 +20,7 @@ import {
 import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
+  assertOwnApprovals,
   openDecisionsFromCustomize,
   clickBillDesign,
   clickRecordDesign,
@@ -86,13 +88,19 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
 
         // The four designs, each clicked, sent, approved alone and live.
         for (const design of PURCHASE_DESIGNS) {
-          if (design.kind === 'record') await clickRecordDesign(o, design);
-          else if (design.kind === 'bill') await clickBillDesign(o, design);
-          else await clickSettlementDesign(o, design);
-          await openDecisionsFromCustomize(o, design.name);
-          await approveOnDecisions(page, design.name, true);
-          await waitUntilLive(o, design.name, design.entry);
+          const title =
+            design.kind === 'record'
+              ? await clickRecordDesign(o, design)
+              : design.kind === 'bill'
+                ? await clickBillDesign(o, design)
+                : await clickSettlementDesign(o, design);
+          await openDecisionsFromCustomize(o, title);
+          await approveOnDecisions(page, title, true);
+          await waitUntilLive(o, title, design.entry);
         }
+        // BATCH-250B (review R3): read only, the designs' four approvals are
+        // the owner's own, the owner being the only person on Staff.
+        await assertOwnApprovals(f.pool, realm, 4);
         clock.mark('designs');
 
         // The company page: books start, chart, one cash account, stock books.
@@ -259,6 +267,12 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
         assert.match(await o.text(), /Applied 20\.00 CAD Balance 0\.00 CAD/u);
         clock.mark('payment and application');
 
+        // BATCH-250B: the owner reads the stock and the books on the
+        // product's own pages, by clicking (LEARN: printed first).
+        const onScreen = await booksOnScreen(o, 'Seal kit');
+        t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
+        clock.mark('books and stock on screen');
+
         // Stock, ledger and documents, with the exact amounts.
         assert.deepEqual(
           await stockMovements(f),
@@ -315,6 +329,8 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
   }
   t.diagnostic(JSON.stringify(clock.seconds));
   t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
+  // BATCH-250B (review R5): the slowest page loads, for the record.
+  t.diagnostic('slowest steps: ' + JSON.stringify(clicks?.slowest()));
   // OWNER-JOURNEYS-5: only the hosting company's two steps remain. The
   // draft writer the test hosted (fixtureHostsStaffDraftWriter), the posted
   // designs, the reviewer's stored id and the design chosen by stored id are

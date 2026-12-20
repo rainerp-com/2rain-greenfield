@@ -2650,7 +2650,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       const justSent = outcome === 'submitted';
       const requests =
         requested.length || justSent
-          ? `<section class="panel" role="status" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
+          ? // BATCH-250B (review R8): the section is not itself a live
+            // region; the script announces one short sentence per change in
+            // its own status line, and replaces only the list, keeping focus.
+            `<section class="panel" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
             requested
               .map(
                 (entry) =>
@@ -2669,7 +2672,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   }</li>`,
               )
               .join('') +
-            '</ul></section>'
+            '</ul><p class="sr-only" role="status" data-review-requests-announce></p><p data-review-requests-stopped hidden></p></section>'
           : '';
       const waiting = activationGiveUps.filter((entry) => entry.waiting);
       // OWNER-SEAT-3: a platform upgrade the staff worker could not put up

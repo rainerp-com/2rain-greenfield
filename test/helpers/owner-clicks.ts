@@ -35,6 +35,16 @@ import assert from 'node:assert/strict';
  */
 export type OwnerClicks = ReturnType<typeof ownerClicks>;
 
+/** How long any one step may take (OWNER-JOURNEYS-4's limit). */
+export const STEP_WAIT = 20_000;
+/**
+ * BATCH-250B (review R5): the Customize steps that compile the design
+ * (Preview record, Preview charge draft, Preview settlement or receipt,
+ * Save draft, Send for review) may take longer on a loaded machine; only
+ * they pass this.
+ */
+export const COMPILE_WAIT = 60_000;
+
 export interface ShownPreview {
   readonly title: string;
   readonly summary: string;
@@ -111,23 +121,30 @@ export function ownerClicks(
     );
     if (steps.length > 40) steps.shift();
   };
+  // BATCH-250B (OWNER-JOURNEYS-5 review R5): every step waits at most
+  // STEP_WAIT, as in OWNER-JOURNEYS-4; only the Customize steps that compile
+  // the design pass COMPILE_WAIT. The slowest steps are kept (`slowest`).
   const until = async (
     done: () => boolean | Promise<boolean>,
     what: string,
+    limit = STEP_WAIT,
   ) => {
-    // OWNER-JOURNEYS-5: a Customize preview or save compiles the design and
-    // can take tens of seconds on a loaded machine; 60 s, then it fails.
-    for (const deadline = Date.now() + 60_000; !(await done());) {
-      assert.ok(Date.now() < deadline, what + ' within 60 s');
+    for (const deadline = Date.now() + limit; !(await done());) {
+      assert.ok(
+        Date.now() < deadline,
+        what + ' within ' + String(limit / 1000) + ' s',
+      );
       await page.waitForTimeout(50);
     }
   };
   /** Every page load started has loaded; no script request is in flight. */
-  const settled = () =>
+  const settled = (limit = STEP_WAIT) =>
     until(
       () => loads >= pending() && inflight.size === 0,
       'the page did not settle',
+      limit,
     );
+  const timed: { step: string; ms: number }[] = [];
 
   const onConsole = (message: { type(): string; text(): string }) => {
     if (message.type() === 'error')
@@ -175,12 +192,18 @@ export function ownerClicks(
    * The page load a click starts (form posts, links): a new navigation
    * request after the click, and its load (counted, ruling 8b).
    */
-  const navigation = async (run: () => Promise<unknown>) => {
+  const navigation = async (run: () => Promise<unknown>, limit = STEP_WAIT) => {
     await settled();
     const before = pending();
+    const began = Date.now();
     await run();
-    await until(() => pending() > before, 'the click started no page load');
-    await settled();
+    await until(
+      () => pending() > before,
+      'the click started no page load',
+      limit,
+    );
+    await settled(limit);
+    timed.push({ step, ms: Date.now() - began });
     note('  shows ' + (await heading()));
   };
 
@@ -296,6 +319,20 @@ export function ownerClicks(
     takeRequests() {
       return sent.splice(0);
     },
+    /** The `count` slowest page loads of the journey, step and seconds. */
+    slowest(count = 8) {
+      return [...timed]
+        .sort((a, b) => b.ms - a.ms)
+        .slice(0, count)
+        .map((one) => (one.ms / 1000).toFixed(1) + 's ' + one.step);
+    },
+    /** The titles of every request line on Customize, as shown. */
+    async requestTitles() {
+      await settled();
+      return (
+        await main.locator('[data-review-request] > strong').allInnerTexts()
+      ).map(text);
+    },
     /** The last steps, with seconds, page loads and address, for a failure. */
     trace() {
       return [...steps, 'now at ' + page.url()];
@@ -389,8 +426,12 @@ export function ownerClicks(
       );
     },
 
-    /** Press the one button or link in the main region named `name`. */
-    async press(name: string) {
+    /**
+     * Press the one button or link in the main region named `name`; the page
+     * it loads must settle within `limit` (STEP_WAIT; COMPILE_WAIT only for
+     * the Customize steps that compile a design).
+     */
+    async press(name: string, limit = STEP_WAIT) {
       note('press ' + name);
       await settled();
       // By the text a person reads on it (an aria-label such as "Next
@@ -419,7 +460,7 @@ export function ownerClicks(
           .filter({ visible: true, hasText: exactly(name) }),
         '"' + name + '"',
       );
-      await navigation(() => control.click({ timeout: 60_000 }));
+      await navigation(() => control.click({ timeout: limit }), limit);
     },
 
     /**
@@ -715,6 +756,39 @@ export function ownerClicks(
         columns: (await step.locator('thead th').allInnerTexts()).map(text),
         rows,
       };
+    },
+
+    /**
+     * BATCH-250B: every table in the main region, each with its caption,
+     * headings and rows, as a person reads them.
+     */
+    async tables() {
+      await settled();
+      const found = main.locator('table');
+      const all: {
+        caption: string;
+        columns: string[];
+        rows: string[][];
+      }[] = [];
+      for (let t = 0; t < (await found.count()); t++) {
+        const table = found.nth(t);
+        const rows: string[][] = [];
+        const body = table.locator('tbody tr');
+        for (let r = 0; r < (await body.count()); r++)
+          rows.push(
+            (await body.nth(r).locator('td, th').allInnerTexts()).map(text),
+          );
+        all.push({
+          caption: text(
+            (await table.locator('caption').count())
+              ? await table.locator('caption').first().textContent()
+              : '',
+          ),
+          columns: (await table.locator('thead th').allInnerTexts()).map(text),
+          rows,
+        });
+      }
+      return all;
     },
 
     /**

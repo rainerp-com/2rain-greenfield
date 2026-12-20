@@ -996,7 +996,13 @@ async function handleRequest(
       else writeHtml(response, result);
     } catch {
       if (taskFragment) writeHtml(response, { html: '', statusCode: 500 });
-      else fallback();
+      else {
+        // BATCH-250B (OWNER-JOURNEYS-4 P1): a thrown error is a server error,
+        // not a 200; the fallback header still makes the page submit itself
+        // whole, and a watching journey fails on the 500.
+        response.setHeader(`${FRAGMENT_REQUEST_HEADER}-fallback`, 'page');
+        writeHtml(response, { html: '', statusCode: 500 });
+      }
     }
     return;
   }

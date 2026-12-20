@@ -12,7 +12,7 @@ export const CODE_FORMAT = 'Case-sensitive code (up to 32 characters)';
 export const DECIMAL_FORMAT = 'Exact decimal (38 digits, 18 decimal places)';
 export const MONEY_FORMAT = 'Money in the record’s currency';
 
-type Placed = { readonly entry: string };
+type Placed = { readonly entry: string; readonly title: string };
 export type ClickedDesign = Placed &
   (
     | ({ readonly kind: 'record' } & ClickedRecordDesign)
@@ -46,6 +46,7 @@ export const SUPPLY_DESIGNS: readonly ClickedDesign[] = [
     kind: 'record',
     entry: 'Source requests',
     name: 'Source requests',
+    title: '',
     header: { type: 'Party', name: 'Supplier' },
     lines: 'Entries',
     value: 'Requested',
@@ -62,6 +63,7 @@ export const SUPPLY_DESIGNS: readonly ClickedDesign[] = [
     kind: 'record',
     entry: 'Arrivals',
     name: 'Arrivals',
+    title: '',
     header: { type: 'Source requests', name: 'Source' },
     lines: 'Entries',
     value: 'Arrived',
@@ -77,6 +79,7 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
     kind: 'bill',
     entry: 'Supplier bill',
     name: 'Supplier bill',
+    title: '',
     receipt: 'Arrivals · Source requests',
     account: 'Party',
     product: 'Require a Product link to Item on each line',
@@ -90,6 +93,7 @@ export const PURCHASE_DESIGNS: readonly ClickedDesign[] = [
     button: 'Preview settlement',
     nameLabel: 'Payment record name',
     name: 'Outgoing funds',
+    title: '',
     targetLabel: 'Apply to',
     target: 'Pay supplier · Supplier bill · Party',
     prefixLabel: 'Number prefix',
@@ -109,6 +113,7 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
     kind: 'record',
     entry: 'Dispatch orders',
     name: 'Dispatch orders',
+    title: '',
     header: { type: 'Party', name: 'Customer' },
     lines: 'Entries',
     value: 'Requested',
@@ -129,6 +134,7 @@ export const SALE_DESIGNS: readonly ClickedDesign[] = [
     button: 'Preview receipt',
     nameLabel: 'Receipt record name',
     name: 'Customer receipt',
+    title: '',
     targetLabel: 'Invoice type',
     target: 'Customer bill · Party',
     prefixLabel: 'Receipt number prefix',

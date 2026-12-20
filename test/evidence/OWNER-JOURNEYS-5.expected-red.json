@@ -59,18 +59,18 @@
     {
       "name": "change-title-record-type-first",
       "file": "packages/postgres-provider/src/change-title.ts",
-      "claim": "A design is named by the record type it creates whatever order its members come in: were the title not to single out the created record type, it reads \"… and 2 more changes\" and the unit test fails.",
-      "original": "    const created = members.find((member) => member.kind === 'addRecordType');",
-      "replacement": "    const created = members.find((member) => member.kind === 'none');",
+      "claim": "A design's title names every record type it creates and counts every other change in it (BATCH-250B, review R7): were the title to name only the first record type, a set that also creates \"Customer bill\" reads \"Dispatch orders: new record type and 2 more changes\" and the unit test fails.",
+      "original": "      .filter((member) => member.kind === 'addRecordType')",
+      "replacement": "      .filter((member) => member.kind === 'addRecordType')\n      .slice(0, 1)",
       "test": {
         "files": ["test/unit/change-title.test.ts"],
-        "namePattern": "a design is named by its record type"
+        "namePattern": "a set creating several record types"
       },
       "kills": [
         {
           "file": "test/unit/change-title.test.ts",
-          "name": "a design is named by its record type and \"new record type\"",
-          "expected": "Outgoing funds: new record type and 2 more changes"
+          "name": "a set creating several record types names each of them",
+          "expected": "Dispatch orders and Customer bill: new record types and 1 more change"
         }
       ]
     }

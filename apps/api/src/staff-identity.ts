@@ -51,6 +51,11 @@ export function customizeDecisionTitle(terms: unknown): string | undefined {
     changes.length === 1 ? changes[0] : { kind: 'changeSet', patches: changes },
   );
 }
+/**
+ * BATCH-250B (OWNER-JOURNEYS-5 review R9): how many pending Customize rows one
+ * Decisions listing titles from their terms (one review read each).
+ */
+export const DECISION_TITLE_READS = 16;
 export async function scoped<T>(
   pool: pg.Pool,
   realm: StaffRealm,
@@ -536,8 +541,15 @@ export class StaffIdentity {
       // by the record type and what changes, from the same terms this
       // person's review shows (the database's own answer for this session,
       // so nothing beyond what they may review), never by its cut diff text.
+      // BATCH-250B (review R9): each read runs in a savepoint that is always
+      // rolled back, so the share lock it takes on the release pointer ends
+      // with that read (never held across the listing), and at most
+      // DECISION_TITLE_READS rows are titled per listing; the rest keep the
+      // database's label (the review still shows the full terms).
+      let titled = 0;
       for (const row of listed) {
         if (row.kind !== 'customize') continue;
+        if (titled++ >= DECISION_TITLE_READS) break;
         await c.query('SAVEPOINT change_title');
         try {
           const { rows: reviewed } = await c.query<{ terms: unknown }>(
@@ -553,10 +565,11 @@ export class StaffIdentity {
           );
           const title = customizeDecisionTitle(reviewed[0]?.terms);
           if (title) row.label = title;
-          await c.query('RELEASE SAVEPOINT change_title');
         } catch {
           // The row keeps the database's label; the review shows the terms.
+        } finally {
           await c.query('ROLLBACK TO SAVEPOINT change_title');
+          await c.query('RELEASE SAVEPOINT change_title');
         }
       }
       return listed;

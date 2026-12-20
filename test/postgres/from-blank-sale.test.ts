@@ -332,9 +332,11 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
   t.diagnostic('debts: ' + JSON.stringify(debts.counts()));
   // OWNER-JOURNEYS-4 (ruling 3): every step not done by the owner on a
   // page, by name and counted. The first two are the hosting company's.
-  // fixtureHostsStaffDraftWriter: on the deployed product an owner cannot
-  // yet save or submit a design; the test runs that service itself, as
-  // database superuser (one save and one submit per design).
+  // fixtureHostsStaffDraftWriter: save and Send for review run on the
+  // production drafting service inside the test's own ERP listener, and the
+  // fixture runs the worker's request step (one save and one submit per
+  // design); as deployed by default (no-storage) these designs could not be
+  // sent for review at all (from-blank-debts.ts).
   assertDebts(debts, {
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,

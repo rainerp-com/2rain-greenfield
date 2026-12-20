@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
-import type { OwnerClicks } from './owner-clicks.js';
+import type pg from 'pg';
+import { COMPILE_WAIT, type OwnerClicks } from './owner-clicks.js';
 
 /**
  * OWNER-JOURNEYS-5. The owner designs each record type on the Builder
@@ -14,6 +15,8 @@ import type { OwnerClicks } from './owner-clicks.js';
 /** A record type with lines (the Builder's "New record with lines"). */
 export interface ClickedRecordDesign {
   readonly name: string;
+  /** Its request line's and Decisions row's words (designTitlePattern). */
+  readonly title: string;
   readonly header?: { readonly type: string; readonly name: string };
   readonly lines: string;
   readonly value: string;
@@ -41,23 +44,37 @@ export async function openBuilder(o: OwnerClicks) {
 
 /**
  * The words that name a design on its request line on Customize and on its
- * row on Decisions (review round, ruling 4): the record type it creates and
- * what changes.
+ * row on Decisions (review round, ruling 4; BATCH-250B review R7): every
+ * record type it creates, then how many other changes it carries, e.g.
+ * "Outgoing funds: new record type and 2 more changes".
  */
-export const designTitle = (name: string) => name + ': new record type';
+const escaped = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+export const designTitlePattern = (name: string) =>
+  new RegExp(
+    '^' +
+      escaped(name) +
+      '(?:(?:, | and )[^:]+)?: new record types?(?: and \\d+ more changes?)?$',
+    'u',
+  );
 
 /**
  * Save draft, then Send for review, on the previewed design; then wait on
  * the design's request line, which changes by itself (review round, ruling
  * 6: nothing is reloaded, Decisions is not asked), until it says it is ready
- * on Decisions. What it waits for is said on the line.
+ * on Decisions. What it waits for is said on the line. The line's title is
+ * read as shown and must be exactly `title` (every record type the design
+ * creates and the count of its other changes); it is returned, so Decisions
+ * is searched by the same words.
  */
-async function saveAndSend(o: OwnerClicks, name: string) {
-  const title = designTitle(name);
-  await o.press('Save draft');
+async function saveAndSend(o: OwnerClicks, name: string, title: string) {
+  // LEARN-TITLES (temporary): an empty title takes the one shown.
+  if (title !== '')
+    assert.match(title, designTitlePattern(name), 'a malformed expected title');
+  await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
-  await o.press('Send for review');
+  await o.press('Send for review', COMPILE_WAIT);
   const sent = await o.text();
   assert.match(sent, /Sent for review/u, name + ' not sent: ' + sent);
   // The page was read before the change was sent: its list says the change
@@ -69,7 +86,26 @@ async function saveAndSend(o: OwnerClicks, name: string) {
   );
   let line: string | undefined;
   for (const deadline = Date.now() + 90_000; ;) {
-    line = await o.requestLine(title);
+    if (title === '') {
+      const learned = (await o.requestTitles()).find((one) =>
+        designTitlePattern(name).test(one),
+      );
+      if (learned) {
+        title = learned;
+        console.log('LEARNED TITLE ' + name + ' => ' + title);
+      }
+    }
+    line = title === '' ? undefined : await o.requestLine(title);
+    if (!line && title !== '') {
+      const shown = (await o.requestTitles()).filter((one) =>
+        designTitlePattern(name).test(one),
+      );
+      assert.deepEqual(
+        shown.filter((one) => one !== title),
+        [],
+        name + ': its request line is titled otherwise than ' + title,
+      );
+    }
     assert.ok(
       line || Date.now() < deadline,
       name + ': Customize shows no request line ' + title + ' within 90 s',
@@ -93,6 +129,7 @@ async function saveAndSend(o: OwnerClicks, name: string) {
     /Waiting for: an approval on Decisions\./u,
     name + ': the ready line does not say what it waits for: ' + line,
   );
+  return title;
 }
 
 export async function clickRecordDesign(
@@ -123,13 +160,14 @@ export async function clickRecordDesign(
     await o.fill('Linked record type', design.line.type, form());
     await o.fill('Link name', design.line.name, form());
   }
-  await o.press('Preview record');
+  await o.press('Preview record', COMPILE_WAIT);
   if (design.stock) {
     // The stock choices are offered once the record's links are previewed.
     await o.fill('Stock action', design.stock, form());
     // "Preview again after changing this choice": the slip limit and the
     // invoice are offered for the chosen stock action.
-    if (design.limit || design.invoice) await o.press('Preview record');
+    if (design.limit || design.invoice)
+      await o.press('Preview record', COMPILE_WAIT);
     if (design.limit)
       await o.fill(
         'Limit per slip (optional field name)',
@@ -142,9 +180,9 @@ export async function clickRecordDesign(
       await o.fill('Invoice amount per line', design.invoice.amount, form());
       await o.fill('Invoice number prefix', design.invoice.prefix, form());
     }
-    await o.press('Preview record');
+    await o.press('Preview record', COMPILE_WAIT);
   }
-  await saveAndSend(o, design.name);
+  return saveAndSend(o, design.name, design.title);
 }
 
 /** A supplier bill against a priced receipt (the Builder's charge form). */
@@ -152,6 +190,7 @@ export async function clickBillDesign(
   o: OwnerClicks,
   design: {
     readonly name: string;
+    readonly title: string;
     readonly receipt: string;
     readonly account: string;
     readonly product: string;
@@ -174,8 +213,8 @@ export async function clickBillDesign(
     design.comparison,
     form(),
   );
-  await o.press('Preview charge draft');
-  await saveAndSend(o, design.name);
+  await o.press('Preview charge draft', COMPILE_WAIT);
+  return saveAndSend(o, design.name, design.title);
 }
 
 /** A payment or receipt applied to a document type (settlement form). */
@@ -185,6 +224,7 @@ export async function clickSettlementDesign(
     readonly button: 'Preview settlement' | 'Preview receipt';
     readonly nameLabel: string;
     readonly name: string;
+    readonly title: string;
     readonly targetLabel: string;
     readonly target: string;
     readonly prefixLabel: string;
@@ -200,8 +240,8 @@ export async function clickSettlementDesign(
   await o.fill(design.targetLabel, design.target, form());
   await o.fill(design.prefixLabel, design.prefix, form());
   await o.fill('Payment application record name', design.application, form());
-  await o.press(design.button);
-  await saveAndSend(o, design.name);
+  await o.press(design.button, COMPILE_WAIT);
+  return saveAndSend(o, design.name, design.title);
 }
 
 /**
@@ -211,12 +251,12 @@ export async function clickSettlementDesign(
  */
 export async function openDecisionsFromCustomize(
   o: OwnerClicks,
-  name: string,
+  title: string,
   words:
     | 'Ready on Decisions'
     | 'Ready for a reviewer on Decisions' = 'Ready on Decisions',
 ) {
-  await o.followRequestLine(designTitle(name), words);
+  await o.followRequestLine(title, words);
 }
 
 /**
@@ -239,8 +279,7 @@ export async function openDecisionsFromAccount(page: Page) {
  * request line says so; a second approver who was told may look before the
  * worker is done, so the list is asked again (at most 90 s, a few times).
  */
-export async function pendingRow(page: Page, name: string) {
-  const title = designTitle(name);
+export async function pendingRow(page: Page, title: string) {
   const rows = page.getByRole('button').filter({ hasText: /^customize · / });
   const pick = rows.filter({
     hasText: new RegExp(
@@ -272,26 +311,56 @@ export async function pendingRow(page: Page, name: string) {
   return pick;
 }
 
+/** SOLE-OWNER-APPROVAL-1: the own-approval note, as the page shows it. */
+export const OWN_APPROVAL_NOTE =
+  'You are the only person who can approve changes, so you are approving your own change. Nobody else has checked it. To have a second person check changes, name a reviewer.';
+export const OWN_APPROVAL_HELP =
+  'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+/** What the request line says once the design is live. */
+export const LIVE_OWN =
+  'Live: approved by you, its author, as the owner and the only person who could approve changes, and made live by the staff worker.';
+export const LIVE_REVIEWED =
+  'Live: approved and made live by the staff worker.';
+
 /**
  * The approver, on Decisions, picks the design's row by its words, reviews
  * the exact terms and approves with the passkey. For the author who is the
  * only person who may approve, the button reads "Approve my own change" and
- * the review says so.
+ * the review says so in the sentences read here word for word (BATCH-250B,
+ * review R3).
  */
 export async function approveOnDecisions(
   page: Page,
-  name: string,
+  title: string,
   own: boolean,
 ) {
-  const pick = await pendingRow(page, name);
+  const pick = await pendingRow(page, title);
   await pick.click();
   await page.getByRole('button', { name: 'Review terms' }).click();
   await page
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
-  if (own) await page.locator('#terms [data-own-approval]').waitFor();
-  else
+  assert.equal(
+    (await page.locator('#terms h2').first().innerText()).trim(),
+    'customize · ' + title,
+    'the reviewed terms are not headed by the chosen design',
+  );
+  if (own) {
+    const note = page.locator('#terms [data-own-approval]');
+    await note.waitFor();
+    assert.equal(
+      (await note.innerText()).replace(/\s+/gu, ' ').trim(),
+      OWN_APPROVAL_NOTE,
+      'the own-approval note does not say the owner approves alone',
+    );
+    assert.equal(
+      (
+        await page.locator('#terms [data-own-approval-help]').innerText()
+      ).trim(),
+      OWN_APPROVAL_HELP,
+    );
+  } else
     assert.equal(
       await page.locator('#terms [data-own-approval]').count(),
       0,
@@ -307,40 +376,77 @@ export async function approveOnDecisions(
 }
 
 /**
- * The owner sees the design live. Back from Decisions on home (typed, as
- * home is), opened again until the record type's entry is in the sidebar
- * (the staff worker makes approved designs live within seconds). Customize
- * is not opened meanwhile: opened while the worker switches the release it
- * answered "Page not found" once (F4). Then Customize's request line says
- * Live, as it now does by itself.
+ * The owner sees the design live, waiting where the product says to wait
+ * (BATCH-250B, review R4): back from Decisions on home (typed, as home is),
+ * then Customize the owner's way, where the design's request line changes by
+ * itself (nothing is reloaded) from "Waiting for: the staff worker to make
+ * it live" to the Live sentence, read word for word (review R3). Then the
+ * record type's entry is in the sidebar.
  */
 export async function waitUntilLive(
   o: OwnerClicks,
-  name: string,
+  title: string,
   entry: string,
+  own = true,
 ) {
-  for (const deadline = Date.now() + 90_000; ;) {
-    await o.home();
-    if (await o.hasSidebarEntry(entry)) break;
-    assert.ok(Date.now() < deadline, entry + ' did not go live within 90 s');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-  }
   await openBuilder(o);
-  const title = designTitle(name);
-  // The verification after the switch may still be running: the line says
-  // what it waits for and changes by itself (nothing is reloaded).
-  for (const deadline = Date.now() + 60_000; ;) {
-    const line = await o.requestLine(title);
+  let line: string | undefined;
+  for (const deadline = Date.now() + 120_000; ;) {
+    line = await o.requestLine(title);
     if (/^\S.*?: Live: /u.test(line ?? '')) break;
     assert.match(
       line ?? '',
       /Waiting for: the staff worker to make it live\./u,
-      name + ': live in the sidebar; its request line says: ' + line,
+      title + ': approved; its request line says: ' + line,
     );
     assert.ok(
       Date.now() < deadline,
-      name + ': not Live on Customize in 60 s: ' + line,
+      title + ': not Live on Customize in 120 s: ' + line,
     );
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  assert.equal(
+    line,
+    title + ': ' + (own ? LIVE_OWN : LIVE_REVIEWED),
+    'the live request line does not say who approved it',
+  );
+  await o.home();
+  assert.ok(
+    await o.hasSidebarEntry(entry),
+    entry + ' is live on Customize but not in the sidebar',
+  );
+}
+
+/**
+ * BATCH-250B (review R3): read only, the release approvals of this company
+ * are `count` own approvals by the owner, the only person on Staff.
+ */
+export async function assertOwnApprovals(
+  pool: pg.Pool,
+  realm: { tenantId: string; environmentId: string },
+  count: number,
+) {
+  const people = await pool.query<{ name: string }>(
+    `SELECT display_name AS name FROM platform.staff_accounts
+      WHERE tenant_id=$1 AND environment_id=$2`,
+    [realm.tenantId, realm.environmentId],
+  );
+  assert.equal(people.rows.length, 1, 'the owner is not alone on Staff');
+  const { rows } = await pool.query<{ name: string; own: string | null }>(
+    `SELECT u.display_name AS name, a.staff_own_approval->>'reason' AS own
+       FROM platform.release_approvals a
+       JOIN platform.staff_accounts u
+         ON (u.tenant_id,u.environment_id,u.principal_id)
+          = (a.tenant_id,a.environment_id,a.approving_human_id::uuid)
+      WHERE a.tenant_id=$1 AND a.environment_id=$2`,
+    [realm.tenantId, realm.environmentId],
+  );
+  assert.deepEqual(
+    rows,
+    Array.from({ length: count }, () => ({
+      name: people.rows[0]!.name,
+      own: 'sole-owner',
+    })),
+    "the approvals are not the owner's own",
+  );
 }

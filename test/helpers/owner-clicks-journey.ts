@@ -292,3 +292,31 @@ export function companyToday() {
     timeZone: 'America/Edmonton',
   }).format(new Date());
 }
+
+/**
+ * BATCH-250B (OWNER-JOURNEYS-5 review, books and stock): what the owner reads
+ * on the product's own pages at the end of a cycle, opened by clicking: the
+ * stock on hand of `item` on "Stock by item", its value on "Inventory value",
+ * and the company's "Trial balance" report on the company page.
+ */
+export async function booksOnScreen(o: Clicks, item: string) {
+  await o.sidebar('Stock by item');
+  const stock = await o.table();
+  const stockRow = stock.rows.find((row) => row.includes(item));
+  await o.sidebar('Inventory value');
+  const value = await o.table();
+  const valueRow = value.rows.find((row) => row.includes(item));
+  await o.sidebar('Companies');
+  await o.open('DEFAULT');
+  await o.open('Trial balance');
+  const trial = await o.tables();
+  return {
+    stock:
+      stockRow &&
+      Object.fromEntries(stock.columns.map((c, i) => [c, stockRow[i] ?? ''])),
+    value:
+      valueRow &&
+      Object.fromEntries(value.columns.map((c, i) => [c, valueRow[i] ?? ''])),
+    trial,
+  };
+}
