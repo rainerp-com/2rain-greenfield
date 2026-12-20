@@ -17,6 +17,7 @@ import {
   type SandboxRunnerOptions,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // G18: a Customize action re-reproduces the recorded chain; the step cache
 // compiles only links whose inputs it has not compiled, and returns exactly
@@ -29,9 +30,7 @@ const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
 >;
 const tip = serializeRelease(
   parseCompiledApplication(
-    JSON.parse(
-      readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-    ) as unknown,
+    readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
   ).application,
 );
 const acknowledgement = readUnboundPermissionAcknowledgementFor(

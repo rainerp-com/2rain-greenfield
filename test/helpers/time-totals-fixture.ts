@@ -24,6 +24,7 @@ import {
   timeClockChain,
   TIME_NS,
 } from './time-clock-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const at = (local: string) => `${TIME_NS}:${local}`;
@@ -141,7 +142,7 @@ export function timeTotalsAuthored(
 export const readApp = () =>
   JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')) as Row;
 const readCompiled = () =>
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')) as Row;
+  readCompiledRelease('apps/web/release/app.compiled') as Row;
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
 /** The compiled release with the time totals. */

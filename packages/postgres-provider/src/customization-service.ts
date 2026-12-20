@@ -368,7 +368,7 @@ export class CustomizationServiceRefusal extends Error {
 
 export interface CustomizationServiceOptions {
   readonly acknowledgement: AcknowledgementInput;
-  /** The checked-in first-party lineage (`app.compiled.json`). */
+  /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
   readonly firstPartyAuthored: Readonly<Record<string, unknown>>;

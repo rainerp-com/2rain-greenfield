@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   compileApplicationRelease,
@@ -20,6 +19,7 @@ import { composedApplicationDefinition } from '../../packages/domain/src/app/bui
 import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 /** Stage an unrelated header and its child rows using the existing frozen document machine. */
 export function stockIssueFixture(
@@ -285,7 +285,7 @@ export function stockIssueApplication(
     }
   }
   const bootstrap = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   ).bootstrap;
   app.package.provenance = 'firstParty';
   const bytes = normalizedBytes(app);

@@ -27,6 +27,7 @@ import {
   partyRowSnapshot,
   setLatestForwardTransitionRecoveryMode,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // The advancement parent's reversal journey on a deployment of its own: the
 // same fresh install and the same storage-changing successor, reached through
@@ -38,8 +39,8 @@ test(
     await withEphemeralPostgres(
       'g2-1g-release-reversal',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const authoredApplication = JSON.parse(
           await readFile(authoredArtifactPath, 'utf8'),

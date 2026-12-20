@@ -66,6 +66,7 @@ import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -220,9 +221,7 @@ export async function withStaffBrowser<T>(
         '/postgres';
       const compiled: unknown =
         options.initial?.compiled ??
-        JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
-        );
+        readCompiledRelease('apps/web/release/app.compiled');
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;

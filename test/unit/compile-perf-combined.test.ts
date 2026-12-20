@@ -31,6 +31,7 @@ import {
   type SandboxRequest,
   type SandboxStep,
 } from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -38,9 +39,7 @@ const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,

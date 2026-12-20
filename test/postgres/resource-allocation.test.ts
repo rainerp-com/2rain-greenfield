@@ -44,6 +44,7 @@ import {
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 type World = AgentWorld & { close(): Promise<void> };
@@ -267,7 +268,7 @@ function allocationRelease() {
     const authored = applied(base, allocationChain(base));
     authored.package = base.package;
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

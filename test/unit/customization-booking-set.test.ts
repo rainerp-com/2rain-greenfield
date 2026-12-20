@@ -5,7 +5,6 @@
  * test/evidence/X17-S4B1.expected-red.json.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BOOKING_EXACT_SET_OPERATION_READER,
@@ -62,6 +61,7 @@ import {
   readBase,
   slotOf,
 } from '../helpers/resource-rows-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 // Lazy, so an expected-red mutation fails only the tests that reach it.
@@ -112,9 +112,7 @@ test('set publishes from members only and compiles', () => {
   );
   const authored = structuredClone(fx().published);
   authored.package = base.package;
-  const previous = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  );
+  const previous = readCompiledRelease('apps/web/release/app.compiled');
   const release = nextPlatformRelease(
     previous,
     authored,

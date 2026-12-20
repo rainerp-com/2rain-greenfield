@@ -26,11 +26,10 @@ import {
 } from '../../apps/web/src/surface-runtime.js';
 import { buildRoleGuide } from '../../packages/customization/src/learn-guide.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const lineage = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 );
 const guide = buildRoleGuide({
   release: lineage.applications.at(-1)!,

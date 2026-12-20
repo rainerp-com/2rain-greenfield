@@ -11,6 +11,7 @@
     "build": "tsc --project tsconfig.build.json",
     "preflight": "node scripts/preflight.mjs",
     "check:app-release": "node --import tsx apps/web/scripts/compile-app-release.ts --check",
+    "check:release-lineage": "node --import tsx apps/web/scripts/release-lineage-base.ts",
     "check:boundaries": "node --import tsx packages/dev-tooling/src/check-boundaries.ts",
     "check:language-coverage": "node --import tsx test/helpers/check-language-coverage.ts",
     "check:demo-release": "corepack pnpm --filter @north-star/web check:demo-release",
