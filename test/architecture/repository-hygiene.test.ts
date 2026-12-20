@@ -149,6 +149,7 @@ const suiteDefinitions = [
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/item-flow-customize.test.ts',
+      'test/unit/label-key.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/learn-guide.test.ts',

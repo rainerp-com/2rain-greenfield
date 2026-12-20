@@ -377,4 +377,20 @@ test('a record type whose table is taken by another shape gets a numbered identi
     { status: 'unchanged' },
     'a never-live table of the same shape keeps its identity (it is converged)',
   );
+  const third = chooseLabelKeys(
+    input(
+      set,
+      {
+        [vehicle.physicalTableName]: { [column(plateId)]: 'text' },
+        [physicalNameFor('table', `${vehicleId}_2`)]: { tenant_id: 'uuid' },
+      },
+      { candidate: [candidateAsset, vehicle] as never },
+    ),
+  );
+  assert.equal(
+    (third as { change: { patches: { key?: string }[] } }).change.patches[0]!
+      .key,
+    'vehicle_3',
+    'a table that exists is never chosen as a fresh identity',
+  );
 });

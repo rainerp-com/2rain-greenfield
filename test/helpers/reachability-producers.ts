@@ -273,6 +273,7 @@ export const reachabilityProducers = [
     'test/unit/posting-rule.test.ts',
     'test/unit/task-dismiss-edit.test.ts',
     'test/unit/retired-plan-cache.test.ts',
+    'test/unit/label-key.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

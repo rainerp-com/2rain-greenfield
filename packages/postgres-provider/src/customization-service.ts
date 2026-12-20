@@ -3201,7 +3201,6 @@ export class PostgresCustomizationService {
         message: `"${keys.label}" has been used too many times with other types; choose another name.`,
       };
     if (keys.status === 'keyed') {
-      parsed = { ...parsed, patch: keys.change };
       prepared = await prepare(keys.change);
       if (prepared.status !== 'prepared') return prepared;
     }
