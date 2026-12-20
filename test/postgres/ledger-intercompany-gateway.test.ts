@@ -350,14 +350,43 @@ test(
                 'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
                 [tenant, environment, oneCompany, role, a],
               );
+              // A second person: the same rights in company A, and journal
+              // read (no intercompany_post) in company B, so B's code
+              // resolves for them and only the step's own check stands.
+              const reader = randomUUID();
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [tenant, environment, reader, `ic_read_${reader.slice(0, 8)}`],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+                [
+                  tenant,
+                  environment,
+                  reader,
+                  'northstar.ledger:permission.journal_read',
+                  'northstar.ledger:capability.journal',
+                ],
+              );
+              const readsPartner = randomUUID();
+              for (const [member, scope] of [
+                [role, a],
+                [reader, b],
+              ] as const)
+                await pool.query(
+                  'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                  [tenant, environment, readsPartner, member, scope],
+                );
               const client = await runtime.connect();
               const owned = await pool.connect();
-              try {
+              const as = async (principal: string) => {
                 for (const c of [client, owned])
                   await c.query(
                     "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
-                    [tenant, environment, oneCompany],
+                    [tenant, environment, principal],
                   );
+              };
+              try {
                 const reviewed = async (args: Record<string, string>) =>
                   client
                     .query(
@@ -374,20 +403,24 @@ test(
                       () => 'admitted',
                       (error: unknown) => String((error as Error).message),
                     );
-                const outcomes = [
-                  await reviewed({ ...step, toAccountCode: 'NOPE' }),
-                  await reviewed(step),
-                  await reviewed({ ...step, counterpartyCode: 'NOSUCH' }),
-                ];
-                assert.deepEqual(
-                  outcomes,
-                  [
-                    'ledger.unavailable',
-                    'ledger.unavailable',
-                    'ledger.unavailable',
-                  ],
-                  `a one-company person learned whether a partner account code exists: ${outcomes.join(', ')}`,
-                );
+                for (const principal of [oneCompany, readsPartner]) {
+                  await as(principal);
+                  const outcomes = [
+                    await reviewed({ ...step, toAccountCode: 'NOPE' }),
+                    await reviewed(step),
+                    await reviewed({ ...step, counterpartyCode: 'NOSUCH' }),
+                  ];
+                  assert.deepEqual(
+                    outcomes,
+                    [
+                      'ledger.unavailable',
+                      'ledger.unavailable',
+                      'ledger.unavailable',
+                    ],
+                    `a one-company person learned whether a partner account code exists: ${outcomes.join(', ')}`,
+                  );
+                }
+                await as(oneCompany);
                 const resolved = async (code: string) =>
                   (
                     await owned.query<{ id: string | null }>(
@@ -406,8 +439,8 @@ test(
                 owned.release();
                 // Later subtests count who holds the intercompany permission.
                 await pool.query(
-                  'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE (tenant_id, environment_id, role_id) = ($1,$2,$3)',
-                  [tenant, environment, role],
+                  'UPDATE platform.current_policy_permission_grants SET revoked_at = clock_timestamp() WHERE (tenant_id, environment_id) = ($1,$2) AND role_id = ANY($3::uuid[])',
+                  [tenant, environment, [role, reader]],
                 );
               }
             },
