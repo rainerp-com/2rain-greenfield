@@ -174,7 +174,12 @@ export function classifyLeftovers(
   }
   leftovers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   return {
-    leftovers: leftovers.map(({ at: _at, ...record }) => record),
+    leftovers: leftovers.map((entry) => ({
+      entityId: entry.entityId,
+      recordId: entry.recordId,
+      releaseId: entry.releaseId,
+      legalEntityId: entry.legalEntityId,
+    })),
     touched,
     proven,
   };
