@@ -434,13 +434,17 @@ export class PostgresModuleStorageMaterializer {
         retired,
       );
       for (const element of prepared) {
-        await applyDdlElement(
-          client,
-          target.target,
-          element,
-          undefined,
-          inertPreparation,
-        );
+        try {
+          await applyDdlElement(
+            client,
+            target.target,
+            element,
+            undefined,
+            inertPreparation,
+          );
+        } catch (error) {
+          throw notConvergedRefusal(error, element, inertPreparation);
+        }
         await appendApplication(client, command, element, 'APPLIED', null);
       }
       await ensurePostedStockBalanceProjection(
@@ -1755,6 +1759,28 @@ const NO_INERT_PREPARATION: InertPreparation = Object.freeze({
   convergeTables: new Set<string>(),
   notConverged: new Map<string, string>(),
 });
+
+/**
+ * BATCH-250C: a refused change's table that is not converged (it held rows,
+ * the staff worker's admission probes among them, or it has another layout)
+ * keeps its stored columns, so the target's grants or indexes can name a
+ * column it lacks. That is the planned refusal with its plain next step, not
+ * a database error the worker would retry and finally refuse as INTERNAL.
+ */
+function notConvergedRefusal(
+  error: unknown,
+  element: StorageTransitionElement,
+  inert: InertPreparation,
+): unknown {
+  const reason = inert.notConverged.get(element.physicalObjectName);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (reason === undefined || (code !== '42703' && code !== '42804'))
+    return error;
+  return failure(
+    'INERT_STORAGE_CONFLICT',
+    `a change that never went live already stored this record type and it cannot be brought up to date (${reason}); give the record type another label`,
+  );
+}
 
 async function planInertPreparation(
   client: PoolClient,

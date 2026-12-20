@@ -409,7 +409,10 @@ export async function goLiveThroughAttempt(
   harness: Harness,
   staged: Staged,
   alreadyPrepared?: StagedPreparation,
-): Promise<void> {
+  /** BATCH-250C: the attempt runs its storage, then the go-live fails
+   *  before its swap (the pointer never moves). */
+  options: { readonly failBeforeSwap?: boolean } = {},
+): Promise<{ generationId: string }> {
   const { generationId, preparationId, prepared } =
     alreadyPrepared ?? (await prepareForAttempt(harness, staged));
   const pointer = await harness.admin.query<{
@@ -534,7 +537,8 @@ export async function goLiveThroughAttempt(
     generationId,
   });
   assert.equal(executed.disposition, 'READY_TO_SWAP');
-  await goLive(harness, staged);
+  if (!options.failBeforeSwap) await goLive(harness, staged);
+  return { generationId };
 }
 
 /** Prepare a staged release's storage: the generation row and its inert DDL

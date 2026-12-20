@@ -24,6 +24,7 @@ import type pg from 'pg';
 
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { type DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
+import { MODULE_STORAGE_MIGRATION_LOCK } from '../../packages/platform-runtime/src/module-storage-transition.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -140,7 +141,14 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         return { row, attempt: decided.attempt as string };
       };
       const goesLive = async (patch: string) => {
-        await approved(patch);
+        const { row } = await approved(patch);
+        // An approval the worker will still run is never settled.
+        assert.deepEqual(await pass(), []);
+        assert.equal(
+          (await generation(row.generation_id))?.state,
+          'PREPARED',
+          'the worker settled an approved go-live it was still going to run',
+        );
         assert.deepEqual(
           (await review.activations()).map((outcome) => outcome.status),
           ['SWAPPED_VERIFIED'],
@@ -266,11 +274,33 @@ test('a storage review whose go-live failed for good is settled by the worker; t
       );
       await goesLive(dock.patchId);
 
-      // 3. Item 6: a lapsed review released by the worker stays closed.
+      // 4. J2: while another preparation holds the one storage lock, the
+      // worker gives the claim back (no attempt spent) and prepares the
+      // review on its next pass.
       const tag = await drafted(
         choiceField('Tag state', 'entity.location', ['New', 'Used']),
       );
       await request(tag.patchId);
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          MODULE_STORAGE_MIGRATION_LOCK.key,
+        ]);
+        assert.deepEqual(
+          await pass(),
+          ['RETRY'],
+          'a busy storage lock refused the review instead of waiting',
+        );
+        const waiting = await requestRow(tag.patchId);
+        assert.equal(waiting.status, 'REQUESTED');
+        assert.equal(waiting.attempts, 0, 'a busy storage lock spent an attempt');
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+
+      // 3. Item 6: a lapsed review released by the worker stays closed.
       const tagPass = await pass();
       if (tagPass[0] === 'PREPARED') {
         const row = await requestRow(tag.patchId);
