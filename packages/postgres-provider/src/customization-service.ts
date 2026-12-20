@@ -22,6 +22,7 @@ import {
 } from './workflow-review.js';
 import { compileWorkflowUnattendedOperations } from './workflow-verification.js';
 import { verifiedGenerationsSql } from './verified-release-generation.js';
+import { workerLogDetail } from './worker-log-detail.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
@@ -603,7 +604,8 @@ export function staffReviewRequestSentence(
         ? 'Ready for a reviewer on Decisions.'
         : 'Ready for a reviewer, but nobody else can approve changes yet: the owner names a reviewer first.';
     case 'APPROVED':
-      return 'Approved. The staff worker makes it live.';
+      // HARDEN-1 r2 M1: the default composition starts no worker.
+      return 'Approved. The staff worker makes it live; nothing goes live while no staff worker runs, so if it stays here, ask whoever runs the staff worker to start it.';
     case 'WITHDRAWN':
       return 'Withdrawn.' + again;
     case 'EXPIRED':
@@ -4065,7 +4067,7 @@ export class PostgresCustomizationService {
       } catch (error) {
         console.error('STAFF_REVIEW_ORPHAN_NOT_RETIRED', {
           request: orphan.request_id,
-          error: error instanceof Error ? error.message : String(error),
+          error: workerLogDetail(error),
         });
       }
     const claimed = await call<{
@@ -4142,7 +4144,7 @@ export class PostgresCustomizationService {
         if (!code)
           console.error('STAFF_REVIEW_REQUEST_FAILED', {
             request: request.request_id,
-            error: error instanceof Error ? error.message : String(error),
+            error: workerLogDetail(error),
           });
       }
     }
@@ -4437,7 +4439,7 @@ export class PostgresCustomizationService {
           console.error('STAFF_REVIEW_NOT_REPRODUCIBLE', {
             request: request.request_id,
             code: error.code,
-            error: error.message,
+            error: workerLogDetail(error),
           });
           return 'NOT_REPRODUCIBLE';
         }
@@ -4655,7 +4657,7 @@ export class PostgresCustomizationService {
         // Review L2: the cause goes to the worker's log.
         console.error('STAFF_UPGRADE_STORAGE_LOGIN', {
           upgrade: upgrade.upgradeId,
-          error: error instanceof Error ? error.message : String(error),
+          error: workerLogDetail(error),
         });
         result = {
           upgradeId: upgrade.upgradeId,
@@ -4720,7 +4722,8 @@ export class PostgresCustomizationService {
                 code: 'CUSTOMIZE_UPGRADE_STAGING_FAILED',
                 message:
                   'an internal check stopped it; the details are in the staff worker log',
-                reason: error instanceof Error ? error.message : String(error),
+                // HARDEN-1 r2 (BATCH-248A port): logged, so redacted.
+                reason: workerLogDetail(error),
               };
         const tries = (same?.tries ?? 0) + 1;
         const notice = progress.storagePrepared ? 'later' : 'soon';
@@ -5289,12 +5292,16 @@ export class PostgresCustomizationService {
         client.query<{ patch: MintedUuid; self_approved: boolean }>(
           `SELECT coalesce(prep.staff_review_patch_id, a.customization_upgrade_id) AS patch,
                   (a.approving_human_id = a.initiating_human_id
-                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text) AS self_approved
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
+                   OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
              LEFT JOIN platform.customization_patches patch
                ON patch.tenant_id = a.tenant_id AND patch.environment_id = a.environment_id
               AND patch.patch_id = prep.staff_review_patch_id
+             LEFT JOIN platform.customization_upgrades upgrade
+               ON upgrade.tenant_id = a.tenant_id AND upgrade.environment_id = a.environment_id
+              AND upgrade.upgrade_id = a.customization_upgrade_id
             WHERE a.tenant_id = $1 AND a.environment_id = $2
               AND a.activation_attempt_id = $3::uuid AND a.staff_proof_id IS NOT NULL`,
           [context.tenantId, context.environmentId, activationAttemptId],
@@ -5308,6 +5315,9 @@ export class PostgresCustomizationService {
       );
     // OWNER-ACTIVATION-2 (L7): the approver is neither the release's maker nor
     // the change's author, here as well as in the worker's discovery.
+    // HARDEN-1: nor an upgrade's own author, which can differ from the
+    // candidate release's maker (an upgrade reuses a release already staged
+    // for its root, whoever staged it).
     if (found.rows[0]!.self_approved !== false)
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_NOT_APPROVED',

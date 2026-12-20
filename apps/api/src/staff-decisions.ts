@@ -1,4 +1,5 @@
 import { supportsWorkflowSdk } from '../../../packages/postgres-provider/src/workflow-sdk-version.js';
+import { workerLogDetail } from '@north-star/postgres-provider/worker-log-detail';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import {
@@ -317,8 +318,23 @@ export type ActivationResult =
       attempt: MintedUuid;
       status: 'REFUSED' | 'FAILED' | 'GAVE_UP';
       reason: string;
+      /** HARDEN-1 (L1): the worker log's redacted detail; never stored. */
+      detail?: string;
       failures: number;
     };
+
+/**
+ * HARDEN-1 (L1): what is stored, and shown on Customize, for an unexpected
+ * failure. The raw error stays in the worker's log only (`detail`), redacted.
+ */
+export const UNEXPECTED_ACTIVATION_FAILURE =
+  'An internal check stopped the switch. The details are in the staff worker log; contact support.';
+/** HARDEN-1 (L3): a give-up that could not be written; reported, never thrown. */
+export const GIVE_UP_NOT_RECORDED =
+  'the staff worker could not record that it gave this change up; it will try again on its next pass';
+/** HARDEN-1: a waiting notice that could not be written; reported, never thrown. */
+export const WAIT_NOT_RECORDED =
+  'the staff worker could not record that this change is waiting; it will try again on its next pass';
 
 /**
  * OWNER-ACTIVATION-1/2: one worker tick that makes independently approved staff
@@ -419,7 +435,20 @@ export async function runApprovedActivations(
     // OWNER-ACTIVATION-3 (D5): an attempt whose switch committed is never
     // given up; the worker keeps finishing it and the owner sees a notice.
     if (!swapped && failed && failed.count >= limit) {
-      await recordGiveUp(worker.verifier, system, attempt, failed);
+      // HARDEN-1 (L3): a give-up that cannot be written is reported and kept
+      // for the next pass; it never stops the pass for the other attempts.
+      try {
+        await recordGiveUp(worker.verifier, system, attempt, failed);
+      } catch (error) {
+        results.push({
+          attempt,
+          status: 'FAILED',
+          reason: GIVE_UP_NOT_RECORDED,
+          detail: workerLogDetail(error),
+          failures: failed.count,
+        });
+        continue;
+      }
       worker.failures.delete(attempt);
       results.push({
         attempt,
@@ -454,7 +483,7 @@ export async function runApprovedActivations(
         reason: swapped
           ? 'the committed switch did not verify'
           : 'the release went live without this attempt verifying',
-        owner: INTERNAL_FAILURE,
+        owner: UNEXPECTED_ACTIVATION_FAILURE,
       };
     } catch (error) {
       refusal = describeRefusal(error);
@@ -463,34 +492,52 @@ export async function runApprovedActivations(
       refusal.status === 'WAITING'
         ? (failed?.count ?? 0)
         : (failed?.count ?? 0) + 1;
+    const reason = refusal.reason.trim() || UNEXPECTED_ACTIVATION_FAILURE;
+    const owner = refusal.owner.trim() || UNEXPECTED_ACTIVATION_FAILURE;
     if (refusal.status !== 'WAITING')
-      worker.failures.set(attempt, {
-        count,
-        reason: refusal.reason,
-        owner: refusal.owner,
-      });
+      worker.failures.set(attempt, { count, reason, owner });
     // A condition that does not clear by itself (a refused login, a switch
     // that keeps failing to confirm) is shown to the owner, not only logged.
     const waited = (waits.get(attempt) ?? 0) + 1;
+    let notice: string | undefined;
     if (refusal.status === 'WAITING' || swapped) {
       waits.set(attempt, waited);
-      if (waited >= noticeAfter || (swapped && count >= limit))
-        await recordWait(
-          worker.verifier,
-          system,
-          attempt,
-          swapped,
-          waited,
-          refusal.owner,
-        );
+      if (waited >= noticeAfter || (swapped && count >= limit)) {
+        // HARDEN-1 (merge with OWNER-ACTIVATION-3): a waiting notice that
+        // cannot be written is reported like a give-up that cannot be
+        // written; it never stops the pass for the other attempts.
+        try {
+          await recordWait(
+            worker.verifier,
+            system,
+            attempt,
+            swapped,
+            waited,
+            owner,
+          );
+        } catch (error) {
+          notice = workerLogDetail(error);
+        }
+      }
     } else waits.delete(attempt);
+    if (notice !== undefined) {
+      results.push({
+        attempt,
+        status: 'FAILED',
+        reason: WAIT_NOT_RECORDED,
+        detail: notice,
+        failures: count,
+      });
+      continue;
+    }
     results.push(
       refusal.status === 'WAITING'
-        ? { attempt, status: 'WAITING', reason: refusal.reason }
+        ? { attempt, status: 'WAITING', reason }
         : {
             attempt,
             status: refusal.status,
-            reason: refusal.reason,
+            reason,
+            ...(refusal.detail !== undefined && { detail: refusal.detail }),
             failures: count,
           },
     );
@@ -504,10 +551,9 @@ type Refusal = {
   reason: string;
   /** A plain reason for the owner's Customize screen (review D7). */
   owner: string;
+  /** HARDEN-1 (L1): the redacted detail of an unexpected error; log only. */
+  detail?: string;
 };
-
-const INTERNAL_FAILURE =
-  'An internal check stopped the switch. The details are in the staff worker log; contact support.';
 
 const alreadyLive = (outcome: unknown) =>
   typeof outcome === 'object' &&
@@ -558,7 +604,8 @@ async function recordGiveUp(
     client.query(
       `INSERT INTO platform.staff_activation_give_ups
          (tenant_id, environment_id, activation_attempt_id, failures, reason)
-       VALUES ($1, $2, $3, $4, left($5, 2000)) ON CONFLICT DO NOTHING`,
+       VALUES ($1, $2, $3, $4, coalesce(nullif(btrim(left($5, 2000)), ''), 'no reason given'))
+       ON CONFLICT DO NOTHING`,
       [
         system.tenantId,
         system.environmentId,
@@ -618,8 +665,12 @@ function transient(code: unknown, message: string) {
   );
 }
 
+/** BATCH-248A: moved to the provider so its worker log lines use it too. */
+export { workerLogDetail };
+
 // A refusal is an error the publishing service or the storage worker raised
-// on purpose; anything else is unexpected and reported as FAILED.
+// on purpose; anything else is unexpected and reported as FAILED with a fixed
+// sentence (HARDEN-1, L1): its redacted detail goes to the worker's log only.
 export function describeRefusal(error: unknown): Refusal {
   const message = error instanceof Error ? error.message : String(error);
   const code =
@@ -638,7 +689,12 @@ export function describeRefusal(error: unknown): Refusal {
     const reason = String(code) + ': ' + message;
     return { status: 'REFUSED', reason, owner: reason };
   }
-  return { status: 'FAILED', reason: message, owner: INTERNAL_FAILURE };
+  return {
+    status: 'FAILED',
+    reason: UNEXPECTED_ACTIVATION_FAILURE,
+    owner: UNEXPECTED_ACTIVATION_FAILURE,
+    detail: workerLogDetail(error),
+  };
 }
 
 /** OWNER-ACTIVATION-3 (D2, D7): why a go-live is waiting, in plain words. */
@@ -680,9 +736,18 @@ export async function runStaffWorkerPass(
   const staged = worker.publisher.stageDraftedUpgrades
     ? await worker.publisher
         .stageDraftedUpgrades(worker.staging, worker.stagingClock)
-        .catch((error: unknown) => [
-          { status: 'FAILED', reason: describeRefusal(error).reason },
-        ])
+        .catch((error: unknown) => {
+          // HARDEN-1 r2 (BATCH-248A port): the fixed sentence for people and
+          // the redacted cause for the log, as every other FAILED outcome.
+          const refusal = describeRefusal(error);
+          return [
+            {
+              status: 'FAILED',
+              reason: refusal.reason,
+              ...(refusal.detail !== undefined && { detail: refusal.detail }),
+            },
+          ];
+        })
     : [];
   // STAFF-DRAFTS-1 (review R5): requested reviews last; each request is
   // handled in its own try/catch inside, and nothing here ends the pass.

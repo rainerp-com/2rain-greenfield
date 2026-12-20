@@ -255,6 +255,8 @@ export const reachabilityProducers = [
     'test/unit/verification-cleanup-order.test.ts',
     'test/unit/fixed-asset-review.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
+    'test/unit/linear-text.test.ts',
+    'test/unit/staff-activation-failure-text.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

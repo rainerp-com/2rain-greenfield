@@ -811,14 +811,13 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 1430;
+const CLASSIFIED = 1432;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 6 GRANT, 6 DO-block dynamic SQL, 2 DO-block data UPDATEs (0201),
- * 3 INSERT seed rows, 1 ALTER
- * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
- * EXCLUDE, an unnamed UNIQUE).
+ * round 1; recounted by HARDEN-1): 11 GRANT, 6 DO blocks (4 dynamic SQL,
+ * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
+ * 1 ALTER FUNCTION, 4 unnamed constraints (3 FOREIGN KEY, 1 UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
@@ -836,6 +835,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)

@@ -11,6 +11,7 @@ import {
   CompiledReleaseRefusal,
   compiledReleaseDirectoryFrom,
 } from '../../web/scripts/compiled-release-files.js';
+import { StaffServicesRefusal } from './staff-services.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -198,7 +199,8 @@ async function main() {
         },
       );
       closePublisher = opened.close;
-      const { runStaffWorkerPass } = await import('./staff-decisions.js');
+      const { runStaffWorkerPass, workerLogDetail } =
+        await import('./staff-decisions.js');
       const worker = {
         verifier,
         publisher: opened.publisher,
@@ -270,7 +272,7 @@ async function main() {
       verifier.on('error', (error) => {
         process.stderr.write(
           'STAFF_WORKER_CONNECTION_LOST ' +
-            JSON.stringify({ reason: error.message }) +
+            JSON.stringify({ reason: workerLogDetail(error) }) +
             '\n',
         );
       });
@@ -283,7 +285,7 @@ async function main() {
           held.on('error', (error) => {
             process.stderr.write(
               'STAFF_REVIEW_LISTEN_LOST ' +
-                JSON.stringify({ reason: error.message }) +
+                JSON.stringify({ reason: workerLogDetail(error) }) +
                 '\n',
             );
             if (listener === held) listener = undefined;
@@ -297,9 +299,7 @@ async function main() {
         } catch (error) {
           process.stderr.write(
             'STAFF_REVIEW_LISTEN_LOST ' +
-              JSON.stringify({
-                reason: error instanceof Error ? error.message : String(error),
-              }) +
+              JSON.stringify({ reason: workerLogDetail(error) }) +
               '\n',
           );
           if (client && listener !== client)
@@ -338,7 +338,7 @@ async function main() {
           process.stderr.write(
             'STAFF_WORKER_PASS_FAILED ' +
               JSON.stringify({
-                reason: error instanceof Error ? error.message : String(error),
+                reason: workerLogDetail(error),
                 retryInMilliseconds: delay,
               }) +
               '\n',
@@ -627,7 +627,10 @@ async function main() {
 }
 void main().catch((error: unknown) => {
   process.stderr.write(
-    error instanceof CompiledReleaseRefusal
+    // Named refusals carry sentences written for the operator (setting names,
+    // never values); anything else gets the fixed setup line.
+    error instanceof CompiledReleaseRefusal ||
+      error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
   );
