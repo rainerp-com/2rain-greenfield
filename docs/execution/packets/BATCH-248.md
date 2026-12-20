@@ -7,7 +7,7 @@ Branch `packet/BATCH-248` from `packet/BATCH-247` (`80fd6713b`). No migration of
 ## What is in it (one merge commit each, in this order)
 1. `packet/CI-SPEED-2` at `0f96a3bbd` (accepted): clean merge, no conflict (`35b8b6360`).
 2. `packet/BATCH-248A` at `e1297c042` (`0695a2218`): CI-SPEED-2's recipe.
-3. `packet/BATCH-248B` at `0e2588a7d` (`2f632222c`): the recipe with review M1. 248B already contains 248A's tip.
+3. `packet/BATCH-248B` at `0e2588a7d` (`2f632222c`): the recipe with review M1. 248B already contains 248A's tip. Its later tip `7b7e30a63` (one test file) merged clean in `a74080d41`.
 
 ## Hand-merged (everything else merged by git)
 - 248A and 248B: `ci.yml`, `package.json`, `scripts/run-matrix.sh`, `test-lock-observability.test.ts`, `reachability-producers.ts`, `repository-hygiene.test.ts` keep this side; `pack-postgres-shards` then `regen-shared` write every list (248A's three unit files and 248B's tests are listed by regen, not lost).
@@ -36,10 +36,14 @@ Branch `packet/BATCH-248` from `packet/BATCH-247` (`80fd6713b`). No migration of
 BATCH-248A, BATCH-248B, CI-SPEED-1, CI-SPEED-2, CODE-SCAN-CLEAN-1 (added), HARDEN-1, OWNER-SEAT-3, POSTED-FREEZE-1, SOLE-OWNER-APPROVAL-1, STAFF-APPROVAL-MERGE-1 (added), STAFF-DRAFTS-1 (added), STAFF-DRAFTS-DESIGN-1 (was "pending quick"), STORAGE-RETIRE-1 (added), UI-GAPS-1. OWNER-SEAT-2 already cites run 50594610357.
 
 ## Controls (test/evidence/BATCH-248.expected-red.json; 3/3 MUTATION_RED and restored, sandbox)
-`batch-248-smoke-skips-only-outside-ci`, `batch-248-packer-unknown-argument`, `batch-248-one-run-never-lowers` (unit). CI-SPEED-2's six re-run here: GATES_CIS2.
+`batch-248-smoke-skips-only-outside-ci`, `batch-248-packer-unknown-argument`, `batch-248-one-run-never-lowers` (unit). CI-SPEED-2's six re-run here after L3/L4: 6/6 MUTATION_RED and restored.
 
-## Gates on GATES_SHA (sandbox; Node 22.22.2, the pin, for unit/compiler/integration)
-GATES_BODY
+## Gates on `a74080d41` (sandbox; Node 22.22.2, the pin; the commit after it is this record only)
+- typecheck, `pnpm lint`, `pnpm format` (whole tree): exit 0. `regen-shared --check` current; `pack-postgres-shards --check` 0 moves (162 shards); expected-red validate OK (4545 entries, 402 manifests); union proof as above.
+- Whole unit suite (`pnpm test:unit`): compile-perf 5/5, core 2692/2692, walkthroughs 477/477.
+- `pnpm test:compiler` 235 pass, 1 skipped; `pnpm test:integration` 466 pass, 1 skipped (both on `134f8a23f`; since then only a PostgreSQL test file and this record changed).
+- test/architecture (all of it): 390/396. The 6 reds are sandbox-only and red on base `80fd6713b` too (same 6, run there): 3 container-guard tests (`docker ps` fails, no Docker), 1 lock-deadline test (same guard), 2 "cannot record its lease" tests (root can write the read-only lease file).
+- PostgreSQL (PostgreSQL 16, fake-docker): prepared-world-template 7/7 (185 s), document-templates 10/10 with 0 skipped after `pnpm build` (221 s), staff-published-assignment-part-3 1/1 (400 s), staff-owner-activation 1/1 (96 s), staff-supplier-confirm-negatives 1/1 (157 s), staff-second-approver 1/1 (289 s; 248B's late commit).
 
 ## To run on GitHub
 The full PR run. Specifically: shard 61 (document-templates' production smoke after the build step, first time with L2), 136 (prepared-world-template), 148, 77, 157-162 (248A/248B files), the three staff files above, and every control manifest (expected-red validate).
