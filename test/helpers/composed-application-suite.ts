@@ -99,10 +99,12 @@ import {
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_FILE,
   UNBOUND_PERMISSION_ACKNOWLEDGEMENT_VERSION,
 } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  readCompiledRelease,
+  writeCompiledRelease,
+} from '../../apps/web/scripts/compiled-release-files.js';
 
-export const compiledArtifactPath = resolve(
-  'apps/web/release/app.compiled.json',
-);
+export const compiledArtifactPath = resolve('apps/web/release/app.compiled');
 export const authoredArtifactPath = resolve(
   'apps/web/release/app.authored.json',
 );
@@ -5267,7 +5269,9 @@ export function assertSalesVerificationCoverage(
     parseCompiledApplication(compiledApplication).application.compiled,
   );
   for (const [local, count] of Object.entries({
-    reservation: 14,
+    // CUSTOM-RESERVATION-SOURCE-1: the held-for record and line, each a
+    // search exclusion.
+    reservation: 16,
     reservation_balance: 10,
     // SALES-PARITY: salesperson, terms, ship-to address and six ship-to lines,
     // then the tax code and two charges with codes and frozen rates;
@@ -5693,11 +5697,11 @@ export async function compileCandidateEnvelope(
     resolve(tmpdir(), 'northstar-app-release-advancement-'),
   );
   const authoredPath = resolve(directory, 'app.authored.json');
-  const compiledPath = resolve(directory, 'app.compiled.json');
+  const compiledPath = resolve(directory, 'app.compiled');
   try {
+    writeCompiledRelease(compiledPath, compiledApplication);
     await Promise.all([
       writeFile(authoredPath, JSON.stringify(candidateDefinition)),
-      writeFile(compiledPath, JSON.stringify(compiledApplication)),
       writeAcknowledgementBeside(authoredPath, candidateDefinition),
     ]);
     const environment = {
@@ -5717,9 +5721,7 @@ export async function compileCandidateEnvelope(
         timeout: 30_000,
       });
     }
-    const candidate = JSON.parse(
-      await readFile(compiledPath, 'utf8'),
-    ) as unknown;
+    const candidate = readCompiledRelease(compiledPath) as unknown;
     const previous = parseCompiledApplication(compiledApplication);
     assert.equal(
       parseCompiledApplication(candidate).applications.length,

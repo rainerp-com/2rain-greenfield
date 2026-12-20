@@ -149,3 +149,72 @@ export function linkChoice(
     repeat: target.repeat,
   };
 }
+
+/**
+ * BUILTIN-LINKS-2: drop ship. The owner adds a "Drop ship supplier" field to
+ * the built-in sales order; "Order from supplier" on a sales order raises one
+ * draft purchase order through the purchase order's own create, its lines
+ * copied (item and quantity; no price crosses).
+ */
+export const DROP = {
+  supplierField: `${NS}field.custom_sales_order_drop_ship_supplier`,
+  salesLines: `${NS}relation.sales_order_line_order`,
+  purchaseLines: `${NS}relation.purchase_order_line_order`,
+  operation: `${NS}operation.custom_sales_order_purchase_order_generate`,
+  /** The party rule on the sales order (an existing addValidation). */
+  partyRule: `${NS}rule.custom_sales_order_customer_party_id_equal_custom_sales_order_agreement_custom_agreement_customer_id`,
+} as const;
+
+/**
+ * The supplier is chosen with the ordinary record picker (search by name),
+ * as the purchase order's own supplier is; the field stores the party's ID
+ * (owner ruling 4).
+ */
+export function dropShipField() {
+  return {
+    kind: 'addField',
+    entity: LINKS.salesOrder,
+    field: { label: 'Drop ship supplier', type: 'text' },
+    pickFrom: `${NS}entity.party`,
+  };
+}
+
+/** The flat choice the form and the AI drafter submit for drop ship. */
+export function dropShipChoice(): Record<string, unknown> {
+  return {
+    kind: 'declareDocumentGeneration',
+    label: 'Order from supplier',
+    raiseFrom: LINKS.salesOrder,
+    creates: LINKS.purchaseOrder,
+    backLink: '',
+    copy: [
+      { from: DROP.supplierField, to: app('purchase_order_supplier_party_id') },
+      { from: app('sales_order_currency'), to: app('purchase_order_currency') },
+      { from: app('sales_order_notes'), to: app('purchase_order_notes') },
+    ],
+    copyLines: {
+      from: DROP.salesLines,
+      to: DROP.purchaseLines,
+      copy: [
+        {
+          from: app('sales_order_line_item_id'),
+          to: app('purchase_order_line_item_id'),
+        },
+        {
+          from: app('sales_order_line_ordered_quantity'),
+          to: app('purchase_order_line_ordered_quantity'),
+        },
+      ],
+    },
+    repeat: 'once',
+  };
+}
+
+/** The comparison the validation form submits for the party rule. */
+export const PARTY_RULE_INPUT = {
+  fieldId: app('sales_order_customer_party_id'),
+  operator: 'equal',
+  otherFieldId: custom('agreement_customer_id'),
+  relationId: LINKS.salesOrderAgreement,
+  message: 'This agreement belongs to another customer.',
+} as const;

@@ -7,7 +7,7 @@ import {
   assertBooksTaskDone,
   staffBooksForm,
 } from './staff-books-form.js';
-import { provisionStaffBookkeeper } from './staff-books-start.js';
+import { assertSeatedBookkeeper } from './staff-books-start.js';
 import { staffBillingCommands } from './staff-issued-invoice.js';
 import { checkStaffPostingReview } from './staff-payment-form.js';
 import type { planningSession } from './staff-planning-session.js';
@@ -104,36 +104,32 @@ export async function issueThroughForm(
 
 /**
  * The starter chart has two cash accounts. The owner marks one inactive on
- * the company page ("Put account") so payments post to the other; the books
- * permission is still a temporary operator grant.
+ * the company page ("Put account") so payments post to the other, under the
+ * install seat's books configuration.
  */
 export async function ownerRetiresAccount(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
   account: { code: string; kind: string; label: string },
 ) {
-  const setup = await provisionStaffBookkeeper(
+  // OWNER-SEAT-1: the install seat holds books configuration.
+  await assertSeatedBookkeeper(
     f.pool,
     f.realm,
     session.actor.principalId,
     f.company,
-    f.debts,
   );
-  try {
-    const sent = await staffBooksForm(f, session.handle).run(
-      f.company,
-      ACCOUNT_PUT_ACTION,
-      {
-        ...account,
-        active: 'no',
-        prior_label: account.label,
-        prior_active: 'yes',
-      },
-    );
-    assertBooksTaskDone(sent.confirmed.html, ACCOUNT_PUT_ACTION);
-  } finally {
-    await setup.revoke();
-  }
+  const sent = await staffBooksForm(f, session.handle).run(
+    f.company,
+    ACCOUNT_PUT_ACTION,
+    {
+      ...account,
+      active: 'no',
+      prior_label: account.label,
+      prior_active: 'yes',
+    },
+  );
+  assertBooksTaskDone(sent.confirmed.html, ACCOUNT_PUT_ACTION);
   const { rows } = await f.pool.query(
     `SELECT active FROM platform.ledger_accounts
       WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,$4)`,

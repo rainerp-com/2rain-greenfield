@@ -5,6 +5,7 @@
  * approves. This reads the import graph from source; it never loads it.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
@@ -15,9 +16,12 @@ const ROOT = process.cwd();
 const ENTRY = [
   'packages/postgres-provider/src/logic-block.ts',
   'packages/postgres-provider/src/logic-block-isolate-worker.ts',
+  'packages/postgres-provider/src/logic-block-binding.ts',
 ];
 const ALLOWED_FILES = new Set([
   'packages/postgres-provider/src/logic-block.ts',
+  'packages/postgres-provider/src/logic-block-runtime.ts',
+  'packages/postgres-provider/src/logic-block-binding.ts',
   'packages/postgres-provider/src/logic-block-compile.ts',
   'packages/postgres-provider/src/logic-block-isolate-worker.ts',
 ]);
@@ -74,6 +78,104 @@ function specifiers(file: string): string[] {
   return found;
 }
 
+/** Every source file and package reachable from `entry` by static import. */
+function graph(entry: readonly string[]) {
+  const seen = new Set<string>();
+  const packages = new Set<string>();
+  const queue = [...entry];
+  while (queue.length) {
+    const file = queue.shift()!;
+    if (seen.has(file) || !file.endsWith('.ts')) continue;
+    seen.add(file);
+    let found: string[];
+    try {
+      found = specifiers(file);
+    } catch {
+      continue;
+    }
+    for (const specifier of found) {
+      if (specifier.startsWith('<')) continue;
+      if (specifier.startsWith('.'))
+        queue.push(
+          relative(ROOT, resolve(ROOT, dirname(file), specifier)).replace(
+            /\.js$/u,
+            '.ts',
+          ),
+        );
+      else packages.add(specifier);
+    }
+  }
+  return { seen, packages };
+}
+
+const COMPILE_ONLY = [
+  'packages/postgres-provider/src/logic-block.ts',
+  'packages/postgres-provider/src/logic-block-compile.ts',
+];
+
+test('the serving process runs only the stored program: the save path never loads the logic block compiler', () => {
+  // SANDBOXED-LOGIC-2: tenant TypeScript is compiled in the sandbox child at
+  // drafting and approval; the record save path and the block runtime reach
+  // neither the compiler half nor the TypeScript package.
+  const runtime = graph([
+    'packages/postgres-provider/src/logic-block-runtime.ts',
+    'packages/postgres-provider/src/logic-block-binding.ts',
+  ]);
+  assert.ok(
+    !runtime.packages.has('typescript') &&
+      COMPILE_ONLY.every((file) => !runtime.seen.has(file)),
+    'the logic block runtime loads the compiler',
+  );
+  const save = graph([
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
+  ]);
+  assert.ok(
+    save.seen.has('packages/postgres-provider/src/logic-block-runtime.ts'),
+    'the record save path does not run approved blocks',
+  );
+  assert.deepEqual(
+    COMPILE_ONLY.filter((file) => save.seen.has(file)),
+    [],
+    'the record save path loads the logic block compiler',
+  );
+});
+
+test('a block runs only in the record save, before the write: never in the posting kernel', () => {
+  // SANDBOXED-LOGIC-2: the only callers of the block runtime outside the
+  // block engine are the record save hook; a posted amount is the stored,
+  // validated value the kernel reads, never a block's live output.
+  const callers = execFileSync(
+    'git',
+    [
+      'grep',
+      '-l',
+      '-E',
+      'evaluateApprovedLogicBlock|applyLogicBlockUses|evaluateCompiledLogicBlock|runLogicBlockIsolate',
+      '--',
+      'packages',
+      'apps',
+    ],
+    { cwd: ROOT, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter(Boolean)
+    .filter((file) => !ALLOWED_FILES.has(file));
+  assert.deepEqual(
+    callers,
+    ['packages/postgres-provider/src/module-runtime-interpreter.ts'],
+    'a logic block runs outside the record save',
+  );
+  for (const file of [
+    'packages/postgres-provider/src/inventory-posting-service.ts',
+    'packages/postgres-provider/src/stock-serializer.ts',
+  ])
+    assert.deepEqual(
+      specifiers(file).filter((specifier) => /logic-block/u.test(specifier)),
+      [],
+      'the posting kernel reaches logic block code',
+    );
+});
+
 test('the code that runs a logic block reaches nothing that reads, writes, posts or approves', () => {
   const seen = new Set<string>();
   const packages = new Set<string>();
@@ -106,5 +208,91 @@ test('the code that runs a logic block reaches nothing that reads, writes, posts
     [...packages].filter((name) => !ALLOWED_PACKAGES.has(name)),
     [],
     'logic block code imports a package beyond the pure engine',
+  );
+});
+
+/**
+ * SANDBOXED-LOGIC-2 second review (controls): approval re-checks every
+ * calculation use against the candidate it would make live, and refuses
+ * before the release is admitted or approved. In-process, a single draft's
+ * approval reproduces exactly the candidate the drafting check passed (a
+ * tampered draft fails lineage reproduction first), so the re-check guards
+ * drafts recorded by an earlier build and upgrade replays; its presence and
+ * order are read here from source.
+ */
+test('approval refuses a calculation use the candidate cannot meet before it admits or approves the release', () => {
+  const file = 'packages/postgres-provider/src/customization-service.ts';
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(ROOT, file), 'utf8'),
+    ts.ScriptTarget.ES2022,
+    true,
+  );
+  // OWNER-SEAT-2 moved the one approval body to `#approveOrStage`, which the
+  // direct approval and a staged upgrade share; neither may go around it.
+  const methods = new Map<string, ts.MethodDeclaration>();
+  const findMethods = (node: ts.Node) => {
+    if (ts.isMethodDeclaration(node) && node.body)
+      methods.set(node.name.getText(source), node);
+    ts.forEachChild(node, findMethods);
+  };
+  findMethods(source);
+  for (const entrance of ['approve', 'prepareUpgradeReview'])
+    assert.match(
+      methods.get(entrance)?.body?.getText(source) ?? '',
+      /^\{\s*return this\.#approveOrStage\(/u,
+      `${entrance} does not go straight to the shared approval body`,
+    );
+  const approve = methods.get('#approveOrStage');
+  assert.ok(approve?.body, 'no shared approval body');
+  let check: number | undefined;
+  let refusal: number | undefined;
+  let firstAdmission: number | undefined;
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'useIssues' &&
+      node.initializer &&
+      ts.isCallExpression(node.initializer) &&
+      node.initializer.expression.getText(source) === 'logicBlockUseIssues' &&
+      node.initializer.arguments.every((argument) =>
+        /\bcandidate\b/u.test(argument.getText(source)),
+      )
+    )
+      check = node.getStart(source);
+    if (
+      ts.isIfStatement(node) &&
+      node.expression.getText(source) === 'useIssues.length' &&
+      ts.isThrowStatement(node.thenStatement) &&
+      ts.isNewExpression(node.thenStatement.expression) &&
+      node.thenStatement.expression.expression.getText(source) ===
+        'CustomizationServiceRefusal' &&
+      node.thenStatement.expression.arguments?.[0]?.getText(source) ===
+        "'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'"
+    )
+      refusal = node.getStart(source);
+    if (
+      ts.isCallExpression(node) &&
+      [
+        'admit',
+        'approveReleaseWithoutStorageTransition',
+        'approveModuleRelease',
+      ].includes(node.expression.getText(source))
+    )
+      firstAdmission = Math.min(
+        firstAdmission ?? Number.POSITIVE_INFINITY,
+        node.getStart(source),
+      );
+    ts.forEachChild(node, visit);
+  };
+  visit(approve.body);
+  assert.ok(
+    check !== undefined && refusal !== undefined && check < refusal,
+    'approval did not re-check a calculation use it would make live',
+  );
+  assert.ok(
+    firstAdmission !== undefined && refusal < firstAdmission,
+    'approval admits or approves the release before re-checking its calculation uses',
   );
 });

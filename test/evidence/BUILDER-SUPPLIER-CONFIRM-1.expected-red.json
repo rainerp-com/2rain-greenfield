@@ -42,8 +42,8 @@
       "name": "supplier-confirm-other-author",
       "claim": "A confirmed AI-channel patch is admitted only for its own author.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "AND authored_by=$4 AND channel='conversationalAi' AND patch_kind='changeSet'",
-      "replacement": "AND (authored_by=$4 OR true) AND channel='conversationalAi' AND patch_kind='changeSet'",
+      "original": "AND authored_by=$4 AND channel='conversationalAi' AND patch_kind IN ('changeSet','saveStaffRole')",
+      "replacement": "AND (authored_by=$4 OR true) AND channel='conversationalAi' AND patch_kind IN ('changeSet','saveStaffRole')",
       "test": {
         "files": ["test/postgres/staff-supplier-confirm-negatives.test.ts"],
         "namePattern": "admits only the author"

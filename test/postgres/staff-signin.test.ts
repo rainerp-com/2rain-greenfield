@@ -240,7 +240,9 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       const relations = await pool.query<{ table_name: string }>(
         "SELECT table_name FROM information_schema.tables WHERE table_schema='platform' AND left(table_name,6)='staff_'",
       );
-      assert.equal(relations.rowCount, 14);
+      // Batch 245: OWNER-ACTIVATION-3's staff_activation_settings and
+      // staff_activation_waits are the fifteenth and sixteenth.
+      assert.equal(relations.rowCount, 16);
       for (const { table_name } of relations.rows) {
         assert.match(table_name, /^staff_[a-z_]+$/u);
         for (const role of [runtime, identity])

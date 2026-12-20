@@ -4,11 +4,12 @@ import { approveSubmittedField } from './staff-decision-checks.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
+  fixtureHostsStaffDraftWriter,
   fixtureSeedsFirstLocation,
-  operatorGrantsOwnerInstalledPermissions,
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
   serviceActivatesApprovedRelease,
+  serviceAppliesReviewerDecision,
   serviceMaterializesApprovedStorage,
 } from './from-blank-debts.js';
 import {
@@ -67,6 +68,7 @@ import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -140,11 +142,21 @@ export interface BrowserStaffFixture {
     approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
+    /** ROLE-PUBLISH-SIGNED-1: the AI drafter's own channel, for a staff actor. */
+    draftByAi: (
+      input: unknown,
+      actor: Parameters<PostgresCustomizationService['draft']>[3],
+    ) => ReturnType<PostgresCustomizationService['draft']>;
     prepare: PostgresCustomizationService['prepareStaffReview'];
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
       author: string,
-    ) => ReturnType<typeof approveSubmittedField>;
+    ) => Promise<
+      Awaited<ReturnType<typeof approveSubmittedField>> & {
+        /** OWNER-JOURNEYS-2: the staff worker process already made it live. */
+        live?: true;
+      }
+    >;
     activate: PostgresCustomizationService['activate'];
     /**
      * One pass of the deployed staff worker (`staff worker`): pending
@@ -163,6 +175,13 @@ export interface BrowserStaffFixture {
           ? S
           : never
         : never;
+      /** OWNER-ACTIVATION-3: a worker opened with these derived logins. */
+      logins?: { materializer?: string };
+      /** OWNER-ACTIVATION-3: waiting passes and the notice threshold. */
+      waits?: ActivationWorker['waits'];
+      noticeAfter?: number;
+      /** `false` is the deployment's STAFF_WORKER_UPGRADES=hold. */
+      upgrades?: boolean;
     }) => ReturnType<typeof runApprovedActivations>;
     /** A connection string for one login of the fixture database. */
     databaseUrl: (user: string) => string;
@@ -180,6 +199,8 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    /** OWNER-SEAT-1: no seeded location and no location-create role. */
+    blank?: boolean;
     debts?: DebtLedger;
     filteredListener?: {
       active: () => boolean;
@@ -207,9 +228,7 @@ export async function withStaffBrowser<T>(
         '/postgres';
       const compiled: unknown =
         options.initial?.compiled ??
-        JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
-        );
+        readCompiledRelease('apps/web/release/app.compiled');
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
@@ -239,53 +258,56 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
-        await fixtureSeedsFirstLocation(debts, async () => {
-          await pool.query(
-            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
-            seedRole,
-          );
-          await pool.query(
-            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-            [...seedRole, app.identity.principalId],
-          );
-          const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
-            (b) =>
-              b.resourceId === 'northstar.runtime:gateway.semantic-operation',
-          );
-          assert.ok(invoke);
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        // OWNER-SEAT-1: a blank company skips the installer's seeded
+        // location-create role and its location entirely.
+        if (!options.blank)
+          await fixtureSeedsFirstLocation(debts, async () => {
+            await pool.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+              seedRole,
+            );
+            await pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+              [...seedRole, app.identity.principalId],
+            );
+            const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+              (b) =>
+                b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+            );
+            assert.ok(invoke);
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
-            [...seedRole, invoke.permissionId, invoke.resourceId],
-          );
-          const created = await app.entry.run({ headers: {} }, (view) =>
-            app.operationGateway.invoke(
-              view,
-              {
-                confirmationGrant: null,
-                idempotencyKey: randomUUID(),
-                input: {
-                  recordId: locationId,
-                  relations: {},
-                  values: {
-                    'northstar.app:field.location_code': 'NORTH',
-                    'northstar.app:field.location_name': 'North depot',
-                    'northstar.app:field.location_type':
-                      'northstar.app:option.warehouse',
+              [...seedRole, invoke.permissionId, invoke.resourceId],
+            );
+            const created = await app.entry.run({ headers: {} }, (view) =>
+              app.operationGateway.invoke(
+                view,
+                {
+                  confirmationGrant: null,
+                  idempotencyKey: randomUUID(),
+                  input: {
+                    recordId: locationId,
+                    relations: {},
+                    values: {
+                      'northstar.app:field.location_code': 'NORTH',
+                      'northstar.app:field.location_name': 'North depot',
+                      'northstar.app:field.location_type':
+                        'northstar.app:option.warehouse',
+                    },
                   },
+                  operationId: 'northstar.app:operation.location_create',
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
                 },
-                operationId: 'northstar.app:operation.location_create',
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              },
-              app.operationMediation.issueInvocation(view, 'UI'),
-            ),
-          );
-          assert.equal(created.outcome, 'succeeded');
-          await pool.query(
-            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
-            seedRole,
-          );
-        });
+                app.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            );
+            assert.equal(created.outcome, 'succeeded');
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+              seedRole,
+            );
+          });
         installer = null;
       } finally {
         await app.close();
@@ -342,36 +364,44 @@ export async function withStaffBrowser<T>(
             contact: 'attended channel',
           }),
         );
-        const policy = currentPolicyBindingsFromPermissions(
-          parseNormalizedApplicationPackageJson(
-            parseCompiledApplication(compiled).application
-              .normalizedDefinitionBytes,
-          ).permissions,
+        // OWNER-SEAT-1: the install step seated the owner with the verified
+        // design's permissions; no fixture grant. A test that needs the owner
+        // without some permission revokes that seat row (sync never revives it).
+        const seat = await pool.query<{ permission_id: string }>(
+          `SELECT g.permission_id FROM platform.current_policy_permission_grants g
+             JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.revoked_at IS NULL`,
+          [tenantId, environmentId],
         );
-        await operatorGrantsOwnerInstalledPermissions(debts, async () => {
-          for (const binding of [
-            ...CURRENT_POLICY_RUNTIME_BINDINGS,
-            ...policy,
-          ]) {
-            if (
-              options.initial?.excludePermissions?.includes(
-                binding.permissionId,
-              )
-            )
-              continue;
-            await pool.query(
-              `INSERT INTO platform.current_policy_permission_grants
-        (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-        WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
-              [
-                tenantId,
-                environmentId,
-                binding.permissionId,
-                binding.resourceId,
-              ],
-            );
-          }
-        });
+        const seated = new Set(seat.rows.map((row) => row.permission_id));
+        for (const binding of [
+          ...CURRENT_POLICY_RUNTIME_BINDINGS,
+          ...currentPolicyBindingsFromPermissions(
+            parseNormalizedApplicationPackageJson(
+              parseCompiledApplication(compiled).application
+                .normalizedDefinitionBytes,
+            ).permissions.filter(
+              (permission) => permission.lifecycle === 'active',
+            ),
+          ),
+        ])
+          assert.ok(
+            seated.has(binding.permissionId),
+            'the install step did not seat the owner with ' +
+              binding.permissionId,
+          );
+        for (const excluded of options.initial?.excludePermissions ?? []) {
+          const revoked = await pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+               FROM platform.current_policy_roles r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3 AND g.revoked_at IS NULL`,
+            [tenantId, environmentId, excluded],
+          );
+          assert.equal(revoked.rowCount, 1, 'unseated ' + excluded);
+        }
         const idPool = new pg.Pool({
           ...connection,
           user: 'north_star_identity',
@@ -386,6 +416,8 @@ export async function withStaffBrowser<T>(
         let draftStaffPreview:
           PostgresCustomizationService['draftStaffPreview'] | undefined;
         let review: BrowserStaffFixture['review'];
+        let staffRoleHolderLosses:
+          PostgresCustomizationService['staffRoleHolderLosses'] | undefined;
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored =
@@ -420,9 +452,15 @@ export async function withStaffBrowser<T>(
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+          // OWNER-JOURNEYS-2: production's ERP process hosts no draft writer;
+          // its save and submit below are recorded at this one point.
+          const hosted = <T>(run: () => Promise<T>) =>
+            fixtureHostsStaffDraftWriter(debts, run);
           draftStaffPreview = async (...args) => {
             await review?.beforeWriter?.('save');
-            const result = await writer.service.draftStaffPreview(...args);
+            const result = await hosted(() =>
+              writer.service.draftStaffPreview(...args),
+            );
             if (result.status === 'drafted') saved ??= result;
             return result;
           };
@@ -455,41 +493,71 @@ export async function withStaffBrowser<T>(
           );
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
+          // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
+          // as the fixture, so consecutive passes share one publisher.
+          const kept = new Map<
+            string,
+            Awaited<ReturnType<typeof openStaffPublisher>>
+          >();
+          staffRoleHolderLosses = writer.service.staffRoleHolderLosses.bind(
+            writer.service,
+          );
           review = {
             databaseUrl: db,
-            activations: async (options) => {
-              const cut =
-                options?.seams &&
-                (await openStaffPublisher(
-                  db('postgres'),
-                  r,
-                  verifier,
-                  {
-                    authored,
-                    compiled,
-                    acknowledgement: readUnboundPermissionAcknowledgementFor(
-                      authoredPath,
-                      authored.package.packageId,
-                    ),
-                  },
-                  { seams: options.seams },
-                ));
-              try {
-                const worker = {
-                  verifier,
-                  publisher: (cut || published).publisher,
-                  failures: options?.failures ?? failures,
-                  ...(options?.retryLimit
-                    ? { retryLimit: options.retryLimit }
-                    : {}),
-                };
-                return options?.realm
-                  ? await runApprovedActivations(worker, options.realm)
-                  : (await runStaffWorkerPass(worker, r)).activations;
-              } finally {
-                await cut?.close();
-              }
-            },
+            // OWNER-JOURNEYS-2 review M1: an in-process worker pass applies
+            // passkey decisions and makes designs live, both retired steps.
+            activations: (options) =>
+              serviceAppliesReviewerDecision(debts, () =>
+                serviceActivatesApprovedRelease(debts, async () => {
+                  const key = options?.logins && JSON.stringify(options.logins);
+                  const reused =
+                    key && !options?.seams ? kept.get(key) : undefined;
+                  const cut =
+                    !reused &&
+                    (options?.seams || options?.logins) &&
+                    (await openStaffPublisher(
+                      db('postgres'),
+                      r,
+                      verifier,
+                      {
+                        authored,
+                        compiled,
+                        acknowledgement:
+                          readUnboundPermissionAcknowledgementFor(
+                            authoredPath,
+                            authored.package.packageId,
+                          ),
+                      },
+                      {
+                        ...(options.seams && { seams: options.seams }),
+                        ...(options.logins && { logins: options.logins }),
+                      },
+                    ));
+                  try {
+                    const worker = {
+                      verifier,
+                      publisher: (reused || cut || published).publisher,
+                      failures: options?.failures ?? failures,
+                      ...(options?.retryLimit
+                        ? { retryLimit: options.retryLimit }
+                        : {}),
+                      ...(options?.waits && { waits: options.waits }),
+                      ...(options?.noticeAfter && {
+                        noticeAfter: options.noticeAfter,
+                      }),
+                      ...(options?.upgrades === false && { upgrades: false }),
+                    };
+                    return options?.realm
+                      ? await runApprovedActivations(worker, options.realm)
+                      : (await runStaffWorkerPass(worker, r)).activations;
+                  } finally {
+                    if (cut && key && !options?.seams) {
+                      kept.set(key, cut);
+                      cleanup.push(() => cut.close());
+                    } else if (cut) await cut.close();
+                  }
+                }),
+              ),
             onClose: (close) => {
               cleanup.push(close);
             },
@@ -497,10 +565,20 @@ export async function withStaffBrowser<T>(
             runtime,
             approvals,
             saved: () => saved,
-            draft: writer.service.draftStaffPreview.bind(writer.service),
+            draft: (...args) =>
+              hosted(() => writer.service.draftStaffPreview(...args)),
+            draftByAi: (input, actor) =>
+              hosted(() =>
+                writer.service.draft(
+                  input,
+                  'conversationalAi',
+                  undefined,
+                  actor,
+                ),
+              ),
             prepare: async (...args) => {
               await review?.beforeWriter?.('submit');
-              return writer.service.prepareStaffReview(...args);
+              return hosted(() => writer.service.prepareStaffReview(...args));
             },
             approve: (target, author) =>
               fixtureFabricatesReviewer(debts, () =>
@@ -602,6 +680,7 @@ export async function withStaffBrowser<T>(
             identityCa: tls.cert,
             ...(draftStaffPreview ? { draftStaffPreview } : {}),
             ...(review && { prepareStaffReview: review.prepare }),
+            ...(staffRoleHolderLosses ? { staffRoleHolderLosses } : {}),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);
@@ -624,7 +703,7 @@ export async function withStaffBrowser<T>(
           spki,
           ca: tls.cert,
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
-          locationId,
+          locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(debts ? { debts } : {}),
           ...(review ? { review } : {}),

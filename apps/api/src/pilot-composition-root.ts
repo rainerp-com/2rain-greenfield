@@ -1,7 +1,12 @@
 import type { PostgresCustomizationService } from '@north-star/postgres-provider/customization-service';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
-import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import {
+  staffActivationSettings,
+  staffFieldPreview,
+} from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
@@ -49,6 +54,11 @@ export async function createPilotApplication(options: {
   /** Draft capability only. The ERP listener has no release administration credentials. */
   draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
   prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
+  /**
+   * ROLE-PUBLISH-SIGNED-1: counts for the role composer's narrowing preview.
+   * Required for the composer: without it no role composer is built.
+   */
+  staffRoleHolderLosses?: PostgresCustomizationService['staffRoleHolderLosses'];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -149,6 +159,7 @@ export async function createPilotApplication(options: {
       {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
+        activationSettings: staffActivationSettings(pool),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -173,6 +184,20 @@ export async function createPilotApplication(options: {
             }),
           }),
         }),
+        // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
+        // fix S1: it is composed only with the holder count, so its preview
+        // never says nobody loses anything without having counted.
+        ...(options.draftStaffPreview &&
+          options.staffRoleHolderLosses && {
+            roleDraft: staffRoleDraft(pool, queryGateway, {
+              key: options.rateKey,
+              write: options.draftStaffPreview,
+              ...(options.prepareStaffReview && {
+                submit: options.prepareStaffReview,
+              }),
+              losses: options.staffRoleHolderLosses,
+            }),
+          }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }
@@ -182,6 +207,8 @@ export async function createPilotApplication(options: {
         operationMediation,
         recordTemplates,
         recordApprovals,
+        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step.
+        taskInputReview: stockSetupTaskInputReview(pool),
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

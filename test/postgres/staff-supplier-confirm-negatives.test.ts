@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 120 s)
+// postgres-suite: postgres-145 (estimate 180 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -109,7 +109,9 @@ test('the supplier confirmation admits only the author, the exact saved change a
         payable: t.choice,
       });
 
-      // A second staff member holding the same author grant.
+      // A second staff member holding the same author grant (OWNER-SEAT-1:
+      // the author grant is a row of the owner seat, so they join that role;
+      // there is no separate preview-author role any more; batch 245).
       const otherPrincipal = randomUUID();
       await f.pool.query(
         "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Other author','attended','active')",
@@ -118,7 +120,7 @@ test('the supplier confirmation admits only the author, the exact saved change a
       const joined = await f.pool.query(
         `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
          SELECT tenant_id,environment_id,role_id,gen_random_uuid(),$3
-           FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND role_key='preview-author'`,
+           FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
         [tenantId, environmentId, otherPrincipal],
       );
       assert.equal(joined.rowCount, 1);

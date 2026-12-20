@@ -168,7 +168,7 @@ test('the watchdog stops a worker whose isolate never answers', async () => {
   const { executable } = compileLogicBlock(scalar('while (true) {}'));
   const started = performance.now();
   const run = await runLogicBlockIsolate(executable, '{"rate":1}', {
-    cpuMs: 60_000,
+    instructionBudget: 1_000_000_000,
     wallMs: 300,
   });
   assert.deepEqual(run, { kind: 'time-limit' });
@@ -210,6 +210,52 @@ test('the guest holds only pure language globals: no clock, randomness or host h
     '{}',
   );
   assert.deepEqual(callable, { kind: 'invalid-output' });
+});
+
+test('an engine abort and an output over the byte limit come back typed, and a loaded host never refuses a trivial block', async () => {
+  // SANDBOXED-LOGIC-2: deep nesting can abort the WASM runtime; the parent
+  // sees a typed failure, never a rejected promise.
+  const nested = await runLogicBlockIsolate(
+    "function compute(input) { return JSON.parse('['.repeat(200000) + ']'.repeat(200000)); }",
+    '{}',
+  );
+  assert.ok(
+    nested.kind === 'execution-failed' || nested.kind === 'invalid-output',
+    JSON.stringify(nested),
+  );
+  // Under 64 Ki UTF-16 units but over 64 KiB of UTF-8.
+  const wide = await runLogicBlockIsolate(
+    "function compute(input) { return { text: '\u20ac'.repeat(30000) }; }",
+    '{}',
+  );
+  assert.deepEqual(wide, { kind: 'invalid-output' });
+  // The limit counts guest work, not time: twenty trivial blocks at once
+  // (a loaded host) all finish, and a budget of nothing still runs one.
+  const busy = await Promise.all(
+    Array.from({ length: 20 }, () =>
+      runLogicBlockIsolate(
+        'function compute(input) { return { a: 1 }; }',
+        '{}',
+        {
+          wallMs: 30_000,
+        },
+      ),
+    ),
+  );
+  assert.ok(
+    busy.every((run) => run.kind === 'done'),
+    JSON.stringify(busy),
+  );
+  assert.equal(
+    (
+      await runLogicBlockIsolate(
+        'function compute(input) { return { a: 1 }; }',
+        '{}',
+        { instructionBudget: 0 },
+      )
+    ).kind,
+    'done',
+  );
 });
 
 test('compiling refuses the clock, randomness, globals, I/O, suppression and undeclared inputs', () => {

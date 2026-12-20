@@ -6,8 +6,8 @@
       "name": "ai-review-builder-channel-only",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "An AI draft identifier alone never suffices to submit the proposal for staff review.",
-      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
-      "replacement": "AND authored_by=$4 AND channel IN ('visualBuilder','conversationalAi') AND patch_kind IN ('addField','changeSet')",
+      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet','saveStaffRole')",
+      "replacement": "AND authored_by=$4 AND channel IN ('visualBuilder','conversationalAi') AND patch_kind IN ('addField','changeSet','saveStaffRole')",
       "test": {
         "files": ["test/postgres/staff-guided-refund-review.test.ts"],
         "namePattern": "a saved guided AI refund is refused by the signed-in staff review route"

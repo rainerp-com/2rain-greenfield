@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "packet": "BILLABLE-SOURCES-1",
+  "entries": [
+    {
+      "name": "billable-collect-consume-once",
+      "claim": "Repeated billing: every collected record is supplied as a consume-once row, so the press sees it as billed on any draft or issued invoice until that invoice is voided, and the index refuses a second live row. Supplied without consume_once, the press no longer recognises a billed record: re-presses collect it again (here stopped only by the draft-only key), and nothing would stop a record on an issued invoice being billed a second time.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "              consumeOnce: true,\n",
+      "replacement": "              consumeOnce: false,\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C2: a collected record is billed once: a second invoice for the same customer and period collects nothing, and a second live row is refused",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "openItem\\.notOpen"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C5: a record changed after it was collected holds the invoice until the next press replaces its line",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C7: a record on an issued invoice is never billed again by a later invoice",
+          "expected": "a record on an issued invoice is never billed again"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "openItem\\.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "openItem\\.supplyDuplicate|says plainly which draft holds the record"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-void-releases",
+      "claim": "A voided invoice leaves no record billed: the review counts only live (not released) rows, so a record freed by the void is collected again. Counting released rows keeps it billed forever.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        ).rows.filter((row) => !row.released))\n",
+      "replacement": "        ).rows)\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "Nothing new to collect for this customer and period"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "openItem\\.supplyWithdrawRefused"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C7: a record on an issued invoice is never billed again by a later invoice",
+          "expected": "openItem\\.supplyWithdrawRefused"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "supplyWithdrawRefused"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-customer-filter",
+      "claim": "Crossed customer: a press collects only records linked to the invoice's stored customer. Without the filter, another customer's approved records land on this customer's invoice.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                AND s.${plan.party} = $3::uuid\n",
+      "replacement": "                AND $3::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "4 !== 3"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3b: another customer's records never reach this customer's invoice",
+          "expected": "Nothing new to collect for this customer and period"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C2: a collected record is billed once: a second invoice for the same customer and period collects nothing, and a second live row is refused",
+          "expected": "refused by the consume-once index"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "openItem\\.notOpen"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C4: three deliveries in one month land on one invoice per customer",
+          "expected": "5 !== 3"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-half-even",
+      "claim": "Wrong amount: a line is quantity x price rounded half-even to the cent, and the issue posts exactly the line total (1.25 h x 10.10 = 12.62, posted 92.62 other income). Rounding a half up drafts and posts 12.63.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (twice > denominator || (twice === denominator && whole % 2n === 1n))\n",
+      "replacement": "  if (twice > denominator || twice === denominator)\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C1: approved time entries and consumed parts land on one invoice for the customer and period; 1.25 h x 10.10 is 12.62; issue posts exactly the line total",
+          "expected": "12\\.63"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C2: a collected record is billed once: a second invoice for the same customer and period collects nothing, and a second live row is refused",
+          "expected": "refused by the consume-once index"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C3: voiding the invoice frees its records; the next invoice collects them again",
+          "expected": "openItem\\.notOpen"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-archived-releases",
+      "claim": "Lost revenue, no message: a record collected onto a draft invoice that is later archived (or whose line is archived by hand) is released by the next press and collected there. Counting every live row on another invoice as billed strands it as billed forever.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "          const strand =\n            other.archived || other.documentArchived || !other.documentDraft;\n",
+      "replacement": "          const strand = false;\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C6: a record on a draft invoice that is later archived, or whose line is archived by hand, is released and collected by the next press; the restored draft bills nothing twice",
+          "expected": "a record stranded on an archived draft is collected again|Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "Nothing new to collect"
+        }
+      ]
+    },
+    {
+      "name": "billable-collect-confirmed",
+      "claim": "Bypassed approval: the shared binder refuses a compiled collect press a person does not confirm (confirmation none). Without the clause a package collects money with no person confirming.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')\n",
+      "replacement": "  if (decl.target.kind !== 'create' && op.confirmation === 'never-a-confirmation')\n",
+      "test": {
+        "files": ["test/unit/billable-sources-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billable-sources-customize.test.ts",
+          "name": "a compiled package cannot declare a collect button a person does not confirm",
+          "expected": "the shared binder refuses a collect press with confirmation none"
+        }
+      ]
+    },
+    {
+      "name": "collect-source-in-company",
+      "claim": "Crossed company: a press collects only records of the invoice's company. Without the company filter, another company's record linked to the same customer lands on this company's invoice.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "                AND s.${identifier(entity.legalEntity!.column)} = $4\n",
+      "replacement": "                AND $4::text IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R8: another company's records and another company's linked price never reach this company's invoice",
+          "expected": "another company's record is never collected here|pressed"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "packet": "CUSTOM-RESERVATION-SOURCE-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus (no corpus package declares a stock hold), test/unit/line-stock-hold.test.ts checks the optional hold on a Take binding: its place and release moves, the derived holding states, and the declaration rules apply, compile, activation and load share. test/postgres/line-stock-hold.test.ts runs it on PostgreSQL: a record's declared move holds stock for its open lines, nobody else can take it, and a release move or a confirmed slip frees it. Owed at MOVE-KIND-1 review (the base was red on this kind)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.hold.$presence"
+  ]
+}

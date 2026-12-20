@@ -6,7 +6,10 @@ import {
 import {
   DOCGEN_BILL_SURFACE_READER,
   DOCGEN_BUILT_IN_SURFACE_READER,
+  DOCGEN_COLLECT_SURFACE_READER,
+  DOCGEN_RATED_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
@@ -47,6 +50,7 @@ import {
 } from '../../canonical-model/src/record-import.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
@@ -1151,6 +1155,24 @@ export function lowerBaseProjectionPayloads(
         )
           ? DOCGEN_SHORTFALL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // BUILTIN-LINKS-2: the press checks each copied line's unit.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+        )
+          ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // BILLABLE-SOURCES-1: a collect generation needs its reader.
+        generations.some((g) => g.target.kind === 'collect')
+          ? DOCGEN_COLLECT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // RATED-SOURCES-1: a source priced by a calculation needs its reader.
+        generations.some(
+          (g) =>
+            g.target.kind === 'collect' &&
+            g.target.sources.some((src) => src.price.kind === 'calculated'),
+        )
+          ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -1732,6 +1754,8 @@ function operationCatalogPayload(
                     declaresJournalCostObject(operation) ||
                     declaresDocumentStock(operation) ||
                     reviewsStockTransfer(operation) ||
+                    // DEFERRED-REVENUE-1: the ledger's review supplies them.
+                    reviewsRecognition(operation) ||
                     'booking' in operation ||
                     // TIME-CLOCK: clock out carries its entry; clock in none.
                     'timeClock' in operation ||

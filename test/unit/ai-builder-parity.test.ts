@@ -52,6 +52,7 @@ import {
   drafterKindsOf,
   draftLineBilling,
   draftLinkedDocument,
+  draftMoveKinds,
   draftPatchFromRequest,
   lineBillingKey,
   parseCustomizationPatch,
@@ -66,6 +67,15 @@ import {
   docgenTypes,
   raiseRepairOrder,
 } from '../helpers/docgen-fixture.js';
+import { billableTypes } from '../helpers/billable-fixture.js';
+import {
+  RATED,
+  ratedFormulas,
+  ratedLinkedTypes,
+  ratedSources,
+  ratedTypes,
+} from '../helpers/rated-fixture.js';
+import { draftCollect } from '../../packages/customization/src/collect-draft.js';
 
 type Row = Record<string, unknown>;
 type Pair = { builder: unknown; ai: unknown };
@@ -116,6 +126,7 @@ const SCREEN_SPLITS: Readonly<
   declareDocumentGeneration: {
     create: 'documentGenerationSubmission(',
     bill: 'submission.billMapping',
+    collect: 'submission.collectInvoice',
   },
   declareCustomerLink: {
     view: "submission.kind === 'declareCustomerLink'",
@@ -608,6 +619,9 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     status: { exception: true },
   },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
+  // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
+  'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimelineViewRevision': {
     kind: 'addTimelineViewRevision',
     status: { via: 'draftTimelineViewFromInput' },
@@ -672,6 +686,17 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       ),
     })),
   },
+  // RESOURCE-ALLOCATION-1 (review fix): the screen's resource-plan form drafts
+  // through draftResourcePlanChange, which builds on draftResourceBlock, the
+  // function the drafter calls; the plan bytes are compared in
+  // test/unit/resource-allocation.test.ts, not here (batch 245).
+  'screen declareResourceBlock': {
+    kind: 'declareResourceBlock',
+    status: {
+      unmeasured:
+        'the screen wraps draftResourceBlock in draftResourcePlanChange; the drafter calls draftResourceBlock directly',
+    },
+  },
   'screen declareDocumentGeneration · create': {
     kind: 'declareDocumentGeneration',
     status: measured(async () => {
@@ -715,6 +740,41 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       };
     }),
   },
+  // RATED-SOURCES-1: the collect form and the drafter's collect choice.
+  'screen declareDocumentGeneration · collect': {
+    kind: 'declareDocumentGeneration',
+    status: measured(async () => {
+      const targets = targetsOf(
+        appliedOver(
+          appBase,
+          ...billableTypes(),
+          ratedTypes(),
+          ratedLinkedTypes(),
+          ratedFormulas(),
+        ),
+      );
+      const collect = {
+        invoice: RATED.invoice,
+        period: {
+          from: RATED.field('invoice_period_from'),
+          to: RATED.field('invoice_period_to'),
+        },
+        sources: ratedSources(),
+      };
+      return {
+        builder: draftCollect(
+          targets.collect ?? [],
+          'Collect billable',
+          collect,
+        ),
+        ai: await aiPatch(targets, 'declareDocumentGeneration', {
+          kind: 'declareDocumentGeneration',
+          label: 'Collect billable',
+          collect,
+        }),
+      };
+    }),
+  },
   'screen declareJournalCostObject': {
     kind: 'declareJournalCostObject',
     status: { member: true },
@@ -729,6 +789,23 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen declareLineStock': {
     kind: 'declareLineStock',
     status: { via: 'draftLineStock' },
+  },
+  // MOVE-KIND-1: "What a move means" drafts an extendLifecycle meaning;
+  // the drafter proposes the same member with the same labels.
+  'screen declareMoveKinds': {
+    kind: 'extendLifecycle',
+    status: measured(async () => {
+      const targets = linkFixture.targets;
+      const builder = draftMoveKinds(
+        targets.moveKinds ?? [],
+        ns + 'entity.custom_repair_estimate',
+        ['Turn down'],
+      );
+      return {
+        builder: parsed(builder),
+        ai: await aiPatch(targets, 'extendLifecycle', builder),
+      };
+    }),
   },
   'screen declareOpenItemPosting': {
     kind: 'declareOpenItemPosting',
@@ -871,7 +948,6 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
  * so the matrix has no builder variation for them.
  */
 const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
-  'declareResourceBlock',
   'declareResourceEligibility',
   'declareBookingClass',
   'declareBookableResource',
@@ -887,6 +963,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareBookingSet',
   'declareOpenItemCarryIn',
   'saveWorkflow',
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
+  // outside the enumerated builder option sets (batch 245).
+  'saveStaffRole',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
@@ -1019,5 +1098,6 @@ test('the counted gaps and unmeasured rows (closing one is a one-line status cha
     'staff receipt',
   ]);
   assert.equal(gaps.length, 16);
-  assert.equal(unmeasured.length, 9);
+  // Batch 245: + 'screen declareResourceBlock' (RESOURCE-ALLOCATION-1).
+  assert.equal(unmeasured.length, 10);
 });

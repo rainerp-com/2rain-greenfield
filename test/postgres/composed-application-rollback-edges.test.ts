@@ -1,6 +1,5 @@
 // postgres-suite: postgres-composed-relation-install
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { ReleaseReverseTransitionRefusal } from '../../packages/postgres-provider/src/release-reverse-transition-policy.js';
@@ -16,6 +15,7 @@ import {
   syntheticSourceChangingLineage,
   throughProfileSiblingHead,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // SPLIT OUT of "composed product activates through the kernel" by `LANG-ADOPT-v5`,
 // and the split is that test's own standing instruction rather than a new idea:
@@ -49,8 +49,8 @@ test(
     await withEphemeralPostgres(
       'rollback-edge-profile-only',
       async ({ connection }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const databaseUrl = connectionUrl(connection);
         const tenantSlug = 'composed-tenant-b';
@@ -116,8 +116,8 @@ test(
     await withEphemeralPostgres(
       'rollback-edge-source-changing',
       async ({ connection }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const databaseUrl = connectionUrl(connection);
         const tenantSlug = 'composed-tenant-b';

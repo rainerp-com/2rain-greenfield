@@ -1,17 +1,17 @@
-import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
 
 import type * as QuickJS from 'quickjs-emscripten';
 
 /**
  * SANDBOXED-LOGIC-1: one evaluation of one logic block in a fresh QuickJS
- * context with a fixed WASM memory, a 4 MiB guest heap, a bounded stack and a
- * CPU deadline. The guest keeps only the pure language globals (no clock, no
+ * context with a fixed WASM memory, a 4 MiB guest heap, a bounded stack and
+ * an instruction budget (SANDBOXED-LOGIC-2; it replaced a wall-clock CPU
+ * deadline that a loaded host could hit with a trivial block). The guest keeps only the pure language globals (no clock, no
  * randomness, no host object of any kind); it receives a deep-frozen copy of
  * its projected input and its result leaves only as canonical JSON.
  */
 const data = workerData as {
-  readonly cpuMs: number;
+  readonly instructionBudget: number;
   readonly engine: string;
   readonly executable: string;
   readonly input: string;
@@ -95,7 +95,8 @@ function program(executable: string, input: string): string {
         if (depth > 8) throw rejectOutput;
         if (value === null || typeof value === 'boolean') return stringify(value);
         if (typeof value === 'string') return quote(value);
-        if (typeof value === 'number' && isInteger(value) && !is(value, -0)) return stringify(value);
+        // SANDBOXED-LOGIC-2 (review S4): -0 (Math.round(-0.4), 0 * -1) is 0.
+        if (typeof value === 'number' && isInteger(value)) return is(value, -0) ? '0' : stringify(value);
         if (typeof value !== 'object') throw rejectOutput;
         const own = keys(value);
         if (array(value)) {
@@ -124,22 +125,31 @@ function program(executable: string, input: string): string {
         return result + '}';
       }
 
-      const input = deepFreeze(parse(${JSON.stringify(input)}));
-      let output;
-      try {
-        const compute = createFunction(${JSON.stringify(`'use strict';\n${executable}\nreturn compute;`)})();
-        output = compute(input);
-      } catch (error) {
-        return '{"kind":"execution-failed"}';
-      }
-      let encoded;
-      try {
-        encoded = encode(output, 0);
-      } catch (error) {
-        return '{"kind":"invalid-output"}';
-      }
-      if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"invalid-output"}';
-      return '{"kind":"done","output":' + stringify(encoded) + '}';
+      // The hardening above is the platform's; only what follows is metered.
+      return () => {
+        let input;
+        try {
+          input = deepFreeze(parse(${JSON.stringify(input)}));
+        } catch (error) {
+          return '{"kind":"execution-failed"}';
+        }
+        let output;
+        try {
+          const compute = createFunction(${JSON.stringify(`'use strict';\n${executable}\nreturn compute;`)})();
+          output = compute(input);
+        } catch (error) {
+          return '{"kind":"execution-failed"}';
+        }
+        let encoded;
+        try {
+          encoded = encode(output, 0);
+        } catch (error) {
+          return '{"kind":"invalid-output"}';
+        }
+        // UTF-16 units never exceed UTF-8 bytes; the host counts the bytes.
+        if (encoded.length > ${data.maximumOutputBytes}) return '{"kind":"invalid-output"}';
+        return '{"kind":"done","output":' + stringify(encoded) + '}';
+      };
     })();
   `;
 }
@@ -152,11 +162,11 @@ function newGuestRuntime(): QuickJS.QuickJSRuntime {
 }
 
 // fix-243: V8 compiles the engine's WASM functions on their first call, which
-// on a slow runner took most of the guest's CPU window before one guest
+// on a slow runner took much of an evaluation's time before one guest
 // instruction ran. A fixed trivial block runs through the same prelude in a
-// separate runtime that is then discarded, before the guest's runtime exists
-// and before its clock starts. The guest's runtime, context, limits and
-// deadline are exactly as before; no guest code or input reaches the warm-up.
+// separate runtime that is then discarded, before the guest's runtime exists.
+// The guest's runtime, context, limits and instruction budget are its own; no
+// guest code or input reaches the warm-up, and the warm-up spends no budget.
 {
   const warm = newGuestRuntime();
   const context = warm.newContext();
@@ -173,7 +183,13 @@ function newGuestRuntime(): QuickJS.QuickJSRuntime {
       result.error.dispose();
       throw new Error('Logic block engine warm-up failed');
     }
+    const ran = context.callFunction(result.value, context.undefined);
     result.value.dispose();
+    if (ran.error) {
+      ran.error.dispose();
+      throw new Error('Logic block engine warm-up failed');
+    }
+    ran.value.dispose();
   } finally {
     context.dispose();
     warm.dispose();
@@ -185,29 +201,44 @@ const guest = runtime.newContext();
 
 try {
   const source = program(data.executable, data.input);
-  const deadline = performance.now() + data.cpuMs;
+  // SANDBOXED-LOGIC-2: the limit is an instruction budget, not a clock.
+  // QuickJS calls the interrupt handler after a fixed count of guest
+  // operations, so counting those calls meters guest work alone: a loaded
+  // host never refuses a trivial block, and a block that fits the budget fits
+  // it on every run. The parent's wall-clock watchdog stays as the backstop.
+  let ticks = 0;
+  let metering = false;
   let interrupted = false;
   runtime.setInterruptHandler(() => {
-    interrupted = performance.now() >= deadline;
+    if (metering) ticks += 1;
+    interrupted = ticks > data.instructionBudget;
     return interrupted;
   });
   parentPort!.postMessage({ kind: 'ready' });
-  const result = guest.evalCode(source, 'logic-block.js', { type: 'global' });
+  const prepared = guest.evalCode(source, 'logic-block.js', { type: 'global' });
   let outcome: string;
-  if (result.error) {
-    // Reading a guest exception can invoke its conversion hooks.
-    result.error.dispose();
-    outcome = interrupted
-      ? '{"kind":"cpu-limit"}'
-      : '{"kind":"execution-failed"}';
+  if (prepared.error) {
+    prepared.error.dispose();
+    outcome = '{"kind":"execution-failed"}';
   } else {
-    try {
-      outcome =
-        interrupted || performance.now() >= deadline
+    metering = true;
+    const result = guest.callFunction(prepared.value, guest.undefined);
+    metering = false;
+    prepared.value.dispose();
+    if (result.error) {
+      // Reading a guest exception can invoke its conversion hooks.
+      result.error.dispose();
+      outcome = interrupted
+        ? '{"kind":"cpu-limit"}'
+        : '{"kind":"execution-failed"}';
+    } else {
+      try {
+        outcome = interrupted
           ? '{"kind":"cpu-limit"}'
           : guest.getString(result.value);
-    } finally {
-      result.value.dispose();
+      } finally {
+        result.value.dispose();
+      }
     }
   }
   parentPort!.postMessage({ kind: 'outcome', outcome });

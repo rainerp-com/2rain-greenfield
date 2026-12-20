@@ -71,12 +71,13 @@ import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const base: Base = JSON.parse(readFileSync(file, 'utf8'));
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   file,
@@ -1138,6 +1139,23 @@ const cases = {
     ...retiredAction({ ...limit, kind: 'unNarrowPermission' }),
     prefix: [limit],
   },
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission.
+  saveStaffRole: retirement(
+    'permissions',
+    'permissionId',
+    id('permission.inventory_transaction_read'),
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'count-desk',
+        label: 'Count desk',
+        applicationPermissions: [
+          id('permission.inventory_transaction_create'),
+          id('permission.inventory_transaction_read'),
+        ],
+      },
+    },
+  ),
   saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
     kind: 'saveWorkflow',
     workflow: {
@@ -1569,7 +1587,7 @@ test('booking rules replay active and retired over label edits, a new field and 
     );
     const missing = retiredRuleField(
       declaration,
-      declaration.choices!.predicate.fieldId,
+      declaration.choices!.predicate!.fieldId,
     ).conflict;
     assert.equal(
       replayCustomizationPatches(missing, [declaration, retirement]).status,

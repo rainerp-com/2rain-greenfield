@@ -30,6 +30,7 @@ import * as customization from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { withoutDocumentPosting } from './without-document-posting.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 export const ORDER = `${NS}:entity.custom_work_order`;
@@ -212,7 +213,7 @@ export function workOrderAuthored(
 export function compileWorkOrders(authored: Authored): CompileResult {
   const authoredPath = resolve('apps/web/release/app.authored.json');
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const normalized = normalizeApplicationPackage({
     ...authored,
@@ -255,7 +256,7 @@ export function compileWorkOrders(authored: Authored): CompileResult {
 /** The installable compiled application for one fixture package. */
 export function workOrderApplication(authored: Authored) {
   const { bootstrap } = parseCompiledApplication(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
   );
   const compiled = compileWorkOrders(authored);
   assert.ok(

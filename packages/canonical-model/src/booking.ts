@@ -6,6 +6,7 @@ import {
 export {
   BookingOperationBinding,
   BookingResourceBlocks,
+  BookingResourcePlan,
   BookingResourceEligibility,
 } from './booking-binding-schema.js';
 import {
@@ -69,6 +70,16 @@ export const BOOKING_EXACT_SET_OPERATION_READER = 44;
  * that carries a state limit needs the executor and `booking_apply` that
  * evaluate it; an older reader would ignore the limit silently. */
 export const BOOKING_STATE_LIMIT_OPERATION_READER = 110;
+/** RESOURCE-ALLOCATION-1: a limited role whose Hold carries
+ * `releaseOutsideStates` refuses its owner's move out of the allowed states
+ * while a booking in the role is live; a runtime below this rung would run the
+ * move and strand the booking, so a release declaring one asks for it. */
+export const BOOKING_RELEASE_OPERATION_READER = 131;
+/** RESOURCE-ALLOCATION-1 (review fix): a unit Hold carrying `resourcePlan`
+ * (working calendar, days off, capacity, overbooking) needs the booking
+ * writer's plan trigger (migration 0197); an older runtime would book outside
+ * the calendar or past the capacity silently. */
+export const BOOKING_PLAN_OPERATION_READER = 132;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -105,6 +116,72 @@ export function hasBookingStateLimit(value: unknown): boolean {
       bookingStateLimit(op.precondition) !== null,
   );
 }
+/** Any active booking operation of a definition or catalog that asks its
+ * owner to release the role outside the allowed states. */
+export function hasBookingRelease(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.releaseOutsideStates !== undefined,
+  );
+}
+
+/** Any operation of a definition or catalog carrying a resource plan. */
+export function hasBookingPlan(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      (op.booking.resourcePlan !== undefined ||
+        op.booking.overbook !== undefined),
+  );
+}
+
+export interface BookingReleaseGuard {
+  readonly slotId: string;
+  readonly holdOperationId: string;
+  readonly stateFieldId: string;
+  readonly states: readonly string[];
+}
+
+/**
+ * RESOURCE-ALLOCATION-1: the roles of `ownerEntity` whose Hold carries
+ * `releaseOutsideStates` and a state limit, read from a pinned catalog. A move
+ * of the owner to a state of `stateFieldId` outside `states` must find no
+ * live booking in `slotId` (the interpreter asks the booking writer's tables).
+ */
+export function bookingReleaseGuards(
+  catalog: unknown,
+  ownerEntity: string,
+): readonly BookingReleaseGuard[] {
+  if (!record(catalog) || !Array.isArray(catalog.operations)) return [];
+  const guards: BookingReleaseGuard[] = [];
+  for (const op of catalog.operations as unknown[]) {
+    if (
+      !record(op) ||
+      op.lifecycle !== 'active' ||
+      !record(op.booking) ||
+      op.booking.releaseOutsideStates !== true ||
+      op.booking.ownerEntity !== ownerEntity ||
+      typeof op.booking.slotId !== 'string' ||
+      typeof op.operationId !== 'string'
+    )
+      continue;
+    const limit = bookingStateLimit(op.precondition);
+    if (!limit) continue;
+    guards.push({
+      slotId: op.booking.slotId,
+      holdOperationId: op.operationId,
+      stateFieldId: limit.fieldId,
+      states: limit.states,
+    });
+  }
+  return guards;
+}
+
 export function hasBookingExactSet(value: unknown): boolean {
   return bookingCatalogTerms(value).some(
     ([, b]) => record(b) && b.bindingVersion === 'booking.exactSet/v1',
@@ -376,6 +453,7 @@ export function bookingDeclarationProblem(
 ): string | undefined {
   const configs = new Map<string, string>();
   const holdConditions = new Map<string, string>();
+  const resourcePlans = new Map<string, string>();
   const resourcePredicates = new Map<string, string>();
   const exactRevisions = new Map<string, string>();
   const setPermissions = new Map<string, string>();
@@ -479,6 +557,37 @@ export function bookingDeclarationProblem(
       )
     )
       return operation.operationId;
+    // RESOURCE-ALLOCATION-1: the release rule rides a limited unit or pool
+    // role's Hold only; without the limit it would name no states to leave.
+    if (
+      b.releaseOutsideStates &&
+      (b.bindingVersion !== 'booking.commitment/v1' ||
+        b.operation !== 'hold' ||
+        b.kind === 'class' ||
+        !bookingStateLimit(operation.precondition))
+    )
+      return operation.operationId;
+    // RESOURCE-ALLOCATION-1 (review fix): a plan rides a named resource's
+    // Hold only; an Overbook Hold carries the plan it may exceed, with a
+    // capacity to exceed. Every Hold of one resource type agrees on the plan.
+    if (
+      (b.resourcePlan || b.overbook) &&
+      (b.bindingVersion !== 'booking.commitment/v1' ||
+        b.operation !== 'hold' ||
+        b.kind !== 'unit' ||
+        (b.overbook && !b.resourcePlan?.capacityFieldId))
+    )
+      return operation.operationId;
+    if (operation.lifecycle === 'active' && b.resourcePlan) {
+      const signature = JSON.stringify({
+        ...b.resourcePlan,
+        overbook: undefined,
+      });
+      const seen = resourcePlans.get(b.resourceEntity);
+      if (seen !== undefined && seen !== signature)
+        return operation.operationId;
+      resourcePlans.set(b.resourceEntity, signature);
+    }
     if (
       operation.lifecycle === 'active' &&
       b.bindingVersion === 'booking.commitment/v1' &&

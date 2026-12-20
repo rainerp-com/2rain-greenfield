@@ -523,7 +523,7 @@
         {
           "file": "test/postgres/ledger-journal-core.test.ts",
           "name": "a writer waiting on a close re-reads closed-through and refuses",
-          "expected": "a writer posted into a period closed while it waited: admitted"
+          "expected": "a writer posted into a period closed while it waited: admitted|the second session never waited on a lock"
         }
       ]
     },

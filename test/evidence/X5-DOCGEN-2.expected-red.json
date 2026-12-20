@@ -276,8 +276,8 @@
       "name": "docgen2-binder-confirmation-none",
       "claim": "D7 (unconfirmed money): the shared binder refuses a compiled bill whose operation is not humanRequired; without the clause a package bills with no person confirming.",
       "file": "packages/canonical-model/src/document-generation.ts",
-      "original": "  if (decl.target.kind === 'bill' && op.confirmation !== 'humanRequired')\n",
-      "replacement": "  if (decl.target.kind === 'bill' && op.confirmation === 'never-a-confirmation')\n",
+      "original": "  if (decl.target.kind !== 'create' && op.confirmation !== 'humanRequired')\n",
+      "replacement": "  if (decl.target.kind !== 'create' && op.confirmation === 'never-a-confirmation')\n",
       "test": {
         "files": ["test/unit/docgen-bill-customize.test.ts"]
       },

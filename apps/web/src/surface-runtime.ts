@@ -85,6 +85,7 @@ import {
   compositionValueResolver,
   allowedStates,
   type CompositionData,
+  type TaskInputReviewGateway,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -265,6 +266,7 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
+import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -377,6 +379,7 @@ type FieldPreviewRequest = {
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
+  role?: StaffRoleChoice;
   base: string;
   label: string;
   save?: string;
@@ -437,6 +440,26 @@ export interface SurfaceRuntimeGateways {
     },
     refund?: StaffRefundChoice,
   ) => Promise<StaffRefundResult | null>;
+  /** OWNER-ACTIVATION-3: the owner's go-live setting (staff hosts only). */
+  readonly activationSettings?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    change?: 'automatic' | 'hold',
+  ) => Promise<{
+    readonly upgrades: 'automatic' | 'hold';
+    readonly version: number;
+    readonly owner: boolean;
+  } | null>;
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
+  readonly roleDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    role?: StaffRoleChoice,
+  ) => Promise<StaffRoleResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -468,6 +491,8 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
@@ -497,6 +522,8 @@ export interface SurfaceRuntimeGateways {
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
         }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
@@ -513,6 +540,8 @@ export interface SurfaceRuntimeGateways {
       }
   >;
   readonly recordApprovals?: RecordApprovalGateway;
+  /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
+  readonly taskInputReview?: TaskInputReviewGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -1994,9 +2023,11 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          // A refund previews no field: the field gateway checks access only.
+          // A refund or role previews no field: the field gateway checks
+          // access only.
           ...(reads.preview &&
-            !reads.preview.refund && {
+            !reads.preview.refund &&
+            !reads.preview.role && {
               label: reads.preview.label,
               ...(reads.preview.document && {
                 document: reads.preview.document,
@@ -2212,10 +2243,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const save = reads.preview?.refund ? undefined : reads.preview?.save;
-          const review = reads.preview?.refund
-            ? undefined
-            : reads.preview?.review;
+          const own = reads.preview?.refund || reads.preview?.role;
+          const save = own ? undefined : reads.preview?.save;
+          const review = own ? undefined : reads.preview?.review;
           if (review !== undefined) {
             const submit = draft?.submit;
             if (!submit || save !== undefined)
@@ -2377,6 +2407,87 @@ async function renderSurfaceRuntimeWithDataInContext(
               fieldPreview: {
                 ...data.fieldPreview,
                 refund: {
+                  choices: shown.choices,
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                },
+              },
+            };
+          }
+        }
+        // ROLE-PUBLISH-SIGNED-1: a role is rebuilt by its provider for this
+        // record's active Builder pair. Only its own token can save it.
+        const roleRequest = reads.preview?.role;
+        if (
+          gateways.roleDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || roleRequest)
+        ) {
+          const shown = await gateways.roleDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            roleRequest,
+          );
+          if (roleRequest) {
+            if (
+              !shown ||
+              (shown.status === 'preview' &&
+                (shown.role.label !== roleRequest.label ||
+                  JSON.stringify(
+                    shown.role.permissions.map((p) => p.permissionId),
+                  ) !== JSON.stringify([...roleRequest.permissionIds].sort())))
+            )
+              return renderApplicationDiagnostic(409, {
+                code: 'FIELD_PREVIEW_STALE',
+              });
+            const roleSave = reads.preview?.save;
+            const roleReview = reads.preview?.review;
+            const roleDraft =
+              shown.status === 'preview' ? shown.draft : undefined;
+            const submitRole = roleDraft?.submit;
+            if (roleReview !== undefined) {
+              if (!submitRole || roleSave !== undefined)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => submitRole(roleReview);
+            } else if (roleSave !== undefined) {
+              if (!roleDraft)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => roleDraft.save(roleSave);
+            }
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                invalid: shown.status === 'invalid',
+                role: {
+                  choices: shown.choices,
+                  request: roleRequest,
+                  ...(shown.status === 'preview' && { terms: shown.role }),
+                  ...(roleDraft &&
+                    roleSave === undefined &&
+                    roleReview === undefined && {
+                      offer: roleDraft.token,
+                    }),
+                },
+              },
+            };
+            statusCode = shown.status === 'invalid' ? 422 : statusCode;
+          } else if (shown?.choices.length) {
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                role: {
                   choices: shown.choices,
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),

@@ -1,3 +1,4 @@
+import { roundHalfUp } from '../../canonical-model/src/costing/rational.js';
 import { parseExact } from './commercial-amounts.js';
 
 export type QuantityRefusal =
@@ -78,19 +79,29 @@ function scaled(units: bigint, scale: number): string {
   return (units < 0n ? '-' : '') + whole + (fraction ? '.' + fraction : '');
 }
 
-/**
- * The cost of one stock unit from a price per entered unit. A conversion
- * multiplies the entered quantity by n/d, so the price divides by n/d:
- * one case of 24 at 24.00 is 1.00 each. The result is rounded half-even to
- * the stored cost's scale and accepted only while the line keeps its value:
- * stock quantity x stock cost, rounded half-even to the entered price's
- * scale, must equal entered quantity x entered price at that scale. A
- * three-pack at 10.00 stored at two places (3.33 each, 9.99) refuses
- * instead of losing a cent; at nine places it keeps 10.00.
- */
 /** The most minor-unit places any ISO 4217 currency uses. */
 const MINOR_UNIT_LIMIT = 4;
 
+/**
+ * The cost of one stock unit from a price per entered unit. A conversion
+ * multiplies the entered quantity by n/d, so the price divides by n/d:
+ * one case of 24 at 24.00 is 1.00 each. The cost is rounded once to the
+ * stored cost's scale, to the nearest (half-even), and is accepted only
+ * while the line keeps its value: stock quantity x stock cost must round
+ * exactly as entered quantity x entered price does, half-up as the
+ * receipt's posting rounds (`freezeReceiptCosts`), at every minor unit from
+ * 0 to 4 places that the stock cost can hold and at the entered price's own
+ * places. Only when the nearest cost fails that and the other neighbour at
+ * the same scale passes is the other neighbour stored (a three-pack at
+ * 10.15 keeps 3.383333333333333334, since ...333 x 3 would round to 10.1).
+ *
+ * The remainder below the stored cost's last place (one case of 12 at
+ * 10.00 is 0.833333333333333333 each, 12 x that = 9.999999999999999996)
+ * stays in the exact value fact; the receipt's one rounding per document
+ * and currency books 10.00, so no cent moves. A stock cost of 2 to 4
+ * places compares at its own places, so a price that does not divide
+ * evenly refuses there (a three-pack at 10.00 at two places: 9.99).
+ */
 export function exactUnitCost(
   enteredPrice: unknown,
   enteredQuantity: string,
@@ -118,26 +129,47 @@ export function exactUnitCost(
   )
     return { refusal: 'UNIT_COST_NOT_EXACT' };
   const s = bounds.scale;
-  const baseCost = halfEven(
-    price.units * BigInt(denominator) * 10n ** BigInt(s),
-    10n ** BigInt(price.scale) * BigInt(numerator),
-  );
-  const magnitude = baseCost < 0n ? -baseCost : baseCost;
-  if (magnitude >= 10n ** BigInt(bounds.precision))
-    return { refusal: 'UNIT_QUANTITY_OUT_OF_RANGE' };
+  const exactUnits = price.units * BigInt(denominator) * 10n ** BigInt(s);
+  const divisor = 10n ** BigInt(price.scale) * BigInt(numerator);
+  const nearest = halfEven(exactUnits, divisor);
   // The line value is compared at least as finely as any currency's minor
   // unit (four places at most, ISO 4217) that the stock cost can hold, so a
   // coarse entered price field cannot hide a lost cent; an entered price
   // finer still is compared at its own places.
   const p = Math.max(bounds.enteredScale, Math.min(s, MINOR_UNIT_LIMIT));
-  const kept = halfEven(
-    base.units * baseCost * 10n ** BigInt(p),
-    10n ** BigInt(base.scale + s),
-  );
-  const owed = halfEven(
-    entered.units * price.units * 10n ** BigInt(p),
-    10n ** BigInt(entered.scale + price.scale),
-  );
+  const owedAt = (place: number) =>
+    roundHalfUp({
+      n: entered.units * price.units * 10n ** BigInt(place),
+      d: 10n ** BigInt(entered.scale + price.scale),
+    });
+  const keptAt = (cost: bigint, place: number) =>
+    roundHalfUp({
+      n: base.units * cost * 10n ** BigInt(place),
+      d: 10n ** BigInt(base.scale + s),
+    });
+  // The first place at which stock quantity x cost rounds away from the
+  // entered line value, or undefined when it rounds the same at all.
+  const apart = (cost: bigint) => {
+    for (let place = 0; place <= p; place++)
+      if (keptAt(cost, place) !== owedAt(place)) return place;
+    return undefined;
+  };
+  const other =
+    nearest * divisor === exactUnits
+      ? nearest
+      : nearest * divisor < exactUnits
+        ? nearest + 1n
+        : nearest - 1n;
+  const baseCost =
+    apart(nearest) === undefined || apart(other) !== undefined
+      ? nearest
+      : other;
+  const magnitude = baseCost < 0n ? -baseCost : baseCost;
+  if (magnitude >= 10n ** BigInt(bounds.precision))
+    return { refusal: 'UNIT_QUANTITY_OUT_OF_RANGE' };
+  const place = apart(baseCost) ?? p;
+  const kept = keptAt(baseCost, place);
+  const owed = owedAt(place);
   if (kept !== owed) return { refusal: 'UNIT_COST_NOT_EXACT' };
   return { baseCost: scaled(baseCost, s) };
 }

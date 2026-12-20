@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 
@@ -72,11 +71,12 @@ export async function governedProjection<T>(familyId: string): Promise<{
 }
 
 async function governedHead(): Promise<ReleaseArtifacts> {
-  const release = JSON.parse(
-    await readFile(
-      resolve(__dirname, '../../apps/web/release/app.compiled.json'),
-      'utf8',
-    ),
+  // Loaded when used: Playwright loads this helper as CommonJS, and a static
+  // import there is a require that cannot map `.js` to the TypeScript source.
+  const { readCompiledRelease } =
+    await import('../../apps/web/scripts/compiled-release-files.js');
+  const release = readCompiledRelease(
+    resolve(__dirname, '../../apps/web/release/app.compiled'),
   ) as { application?: ReleaseArtifacts; applications?: ReleaseArtifacts[] };
   const head = release.applications?.at(-1) ?? release.application;
   assert.ok(head);

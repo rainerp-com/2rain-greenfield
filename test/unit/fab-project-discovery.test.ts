@@ -43,6 +43,7 @@ import {
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const NS = 'northstar.app';
 const ent = (local: string) => `${NS}:entity.custom_${local}`;
@@ -55,9 +56,7 @@ const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,

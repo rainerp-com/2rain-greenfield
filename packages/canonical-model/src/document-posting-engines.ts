@@ -28,7 +28,11 @@ import {
 } from './open-item.js';
 import {
   hasLineStock,
+  hasLineStockHold,
+  hasLineStockTakeIn,
   hasLineStockLimit,
+  LINE_STOCK_HOLD_OPERATION_READER,
+  LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
 } from './line-stock.js';
@@ -43,6 +47,10 @@ import {
   ORDER_ACTION_OPERATION_READER,
 } from './order-action.js';
 import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
+import {
+  declaresRecognition,
+  RECOGNITION_OPERATION_READER,
+} from './recognition.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
@@ -50,11 +58,22 @@ import {
   DIVISION_OPERATION_READER,
 } from './derived-division.js';
 import {
+  CALCULATION_OPERATION_READER,
+  declaresCalculation,
+} from './derived-calculation.js';
+import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_PLAN_OPERATION_READER,
+  BOOKING_RELEASE_OPERATION_READER,
+  hasBookingPlan,
+  hasBookingRelease,
   hasBookingStateLimit,
 } from './booking.js';
 import {
   declaresHeaderReads,
+  declaresLinkReads,
+  declaresStoredTotalReads,
+  LINK_READ_OPERATION_READER,
   HEADER_READ_OPERATION_READER,
 } from './header-reads.js';
 import {
@@ -93,7 +112,9 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
 } from './inventory-document-posting.js';
 import {
+  declaresStockCostObject,
   documentPostingCatalogTerms,
+  STOCK_COST_OBJECT_OPERATION_READER,
   type DocumentPostingEngine,
 } from './document-posting.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
@@ -181,6 +202,10 @@ export function postingOperationReaderFloors(
     declared.push(QUANTITY_PRICE_OPERATION_READER);
   if (hasLineStockLimit(revision))
     declared.push(LINE_STOCK_LIMIT_OPERATION_READER);
+  if (hasLineStockHold(revision))
+    declared.push(LINE_STOCK_HOLD_OPERATION_READER);
+  if (hasLineStockTakeIn(revision))
+    declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
@@ -205,6 +230,15 @@ export function postingOperationReaderFloors(
   // line's rules or its half-even rounding.
   if (declaresLinePricing(revision))
     declared.push(LINE_PRICING_OPERATION_READER);
+  // UNIVERSAL-CALCULATIONS-1: a runtime below rung 134 cannot read a least,
+  // greatest, round, if/else or day-count term.
+  if (declaresCalculation(revision))
+    declared.push(CALCULATION_OPERATION_READER);
+  // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
+  // that reads a record its record links to.
+  // Ruling 3: or a stored formula over a total of its record's lines.
+  if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
+    declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
@@ -225,6 +259,13 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
+  // RESOURCE-ALLOCATION-1: a runtime below this rung would let a record leave
+  // its bookable states with a live booking.
+  if (hasBookingRelease(revision))
+    declared.push(BOOKING_RELEASE_OPERATION_READER);
+  // RESOURCE-ALLOCATION-1 (review fix): a runtime below this rung would book
+  // outside a resource's calendar or past its capacity.
+  if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
@@ -233,10 +274,18 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
+  // issue's cost without the record it names.
+  if (declaresStockCostObject(revision))
+    declared.push(STOCK_COST_OBJECT_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))
     declared.push(TARGET_ISSUE_OPERATION_READER);
+  // DEFERRED-REVENUE-1: a runtime below rung 133 would credit a line to be
+  // recognized over time straight to its income role.
+  if (declaresRecognition(revision))
+    declared.push(RECOGNITION_OPERATION_READER);
   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.

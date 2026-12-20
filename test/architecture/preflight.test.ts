@@ -67,12 +67,14 @@ test('a release or migration change without the replay snapshot warns with the r
   const snapshot =
     'test/postgres/fresh-tenant-full-replay-schema.snapshot.json';
   assert.match(
-    replaySnapshotWarning(changed('apps/web/release/app.compiled.json')) ?? '',
+    replaySnapshotWarning(
+      changed('apps/web/release/app.compiled/index.json'),
+    ) ?? '',
     /generate-fresh-tenant-full-replay-schema/u,
   );
   assert.equal(
     replaySnapshotWarning(
-      changed('apps/web/release/app.compiled.json', snapshot),
+      changed('apps/web/release/app.compiled/index.json', snapshot),
     ),
     undefined,
   );
@@ -147,8 +149,10 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
       'declarations',
       'language-coverage',
       'schema-snapshot',
+      'file-sizes',
       'records',
       'app-release',
+      'release-lineage',
       'expected-red',
       'hygiene',
       'reachability',
@@ -169,6 +173,10 @@ test('preflight runs every check the lanes keep failing on, each with a remedy',
   );
   assert.match(commands.get('records') ?? '', /scripts\/check-records\.sh$/u);
   assert.match(commands.get('app-release') ?? '', /check:app-release$/u);
+  assert.match(
+    commands.get('release-lineage') ?? '',
+    /check:release-lineage$/u,
+  );
   assert.match(
     commands.get('expected-red') ?? '',
     /scripts\/check-expected-red\.sh$/u,
@@ -399,7 +407,7 @@ test('the schema-snapshot step fails on a migration alone and only warns on a re
   const migration = run(['db/migrations/0042_x.sql']);
   assert.equal(migration.ok, false);
   assert.match(migration.output, /db\/schema\.snapshot\.json did not/u);
-  const release = run(['apps/web/release/app.compiled.json']);
+  const release = run(['apps/web/release/app.compiled/index.json']);
   assert.equal(release.ok, true);
   assert.match(release.output, /^WARNING: /u);
   assert.deepEqual(run(['README.md']), { ok: true, output: '' });

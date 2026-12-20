@@ -749,6 +749,9 @@ const stateDefinition = z.strictObject({
 const authoredStateDefinition = stateDefinition.extend({
   terminal: z.boolean().optional(),
 });
+/** MOVE-KIND-1: the declared meanings a lifecycle move can carry. */
+export const TRANSITION_MEANINGS = ['cancels'] as const;
+export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -771,6 +774,11 @@ const transitionDefinition = z.strictObject({
     .min(1)
     .max(1)
     .optional(),
+  // MOVE-KIND-1: what the move means, declared by the owner, never read from
+  // its label. `cancels`: the record's work will not go ahead. Absent stays
+  // absent, so every existing transition keeps its bytes; more kinds join
+  // the enum later.
+  meaning: z.enum(TRANSITION_MEANINGS).optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
@@ -3218,15 +3226,37 @@ const changeApprovalDefinition = z.strictObject({
 // by declaring, on that create, the header and line fields a button may fill
 // (an allow-list) and the fields the server stamps with the press instant.
 // Read by the document-generation binder only; never projected.
+// BUILTIN-LINKS-2 (review S1): a line table's quantity, the item it counts
+// and the unit it is counted in: a stored unit field of the line, or the
+// item's own (base) unit read from the item. A button never copies the
+// number without its unit (document-generation.ts `lineQuantityProblem`).
+const lineQuantity = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  itemFieldId: CanonicalIdSchema,
+  unit: z.union([
+    z.strictObject({ fieldId: CanonicalIdSchema }),
+    z.strictObject({ itemBaseUnitFieldId: CanonicalIdSchema }),
+  ]),
+});
 const generationTarget = z.strictObject({
   fields: z.array(CanonicalIdSchema).min(1).max(32),
   lines: z
     .strictObject({
       relation: CanonicalIdSchema,
       fields: z.array(CanonicalIdSchema).min(1).max(32),
+      quantity: lineQuantity.optional(),
     })
     .optional(),
   stamp: z.array(CanonicalIdSchema).min(1).max(4).optional(),
+});
+// BUILTIN-LINKS-2 (review S1): a first-party module admits its record type
+// as the SOURCE of a Raise by declaring, on its own get, what a button must
+// know to read its lines: the line table and its quantity. Read by the
+// document-generation binder only; never projected.
+const generationSource = z.strictObject({
+  lines: z
+    .strictObject({ relation: CanonicalIdSchema, quantity: lineQuantity })
+    .optional(),
 });
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
@@ -3366,6 +3396,7 @@ const normalizedV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   normalizedV4AggregateQueryDefinition,
 ]);
@@ -3375,6 +3406,7 @@ const authoredV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   authoredV4AggregateQueryDefinition,
 ]);

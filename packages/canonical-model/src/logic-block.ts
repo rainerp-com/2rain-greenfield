@@ -30,11 +30,36 @@ export const LOGIC_BLOCK_LIMITS = Object.freeze({
 });
 
 const portKey = z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/u);
-const portLabel = z.string().trim().min(1).max(80);
+/**
+ * SANDBOXED-LOGIC-2: control, line-separator and bidirectional-formatting
+ * characters, which could make author text pose as a platform line in the
+ * reviewer's view. Refused in every label; a description keeps only `\n`.
+ */
+export const LOGIC_BLOCK_UNSAFE_TEXT =
+  /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const portLabel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine(
+    (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text),
+    'A label is one line without control or text-direction characters',
+  );
 const scalarPort = z.strictObject({
   key: portKey,
   label: portLabel,
   type: z.enum(LOGIC_BLOCK_SCALAR_TYPES),
+});
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 1): an optional input receives `null` when
+ * the field it reads is empty, instead of refusing the save. Only a top-level
+ * input may be optional (an output or a list column refuses the key), and
+ * the block must carry an example with that input `null`, so the reviewer
+ * sees what it gives for an empty field.
+ */
+const inputScalarPort = scalarPort.extend({
+  optional: z.literal(true).optional(),
 });
 const rowsPort = z.strictObject({
   key: portKey,
@@ -46,14 +71,17 @@ const rowsPort = z.strictObject({
     .max(LOGIC_BLOCK_LIMITS.columns)
     .refine(uniqueKeys, 'Column keys must be unique'),
 });
-export const LogicBlockPortSchema = z.union([scalarPort, rowsPort]);
+export const LogicBlockPortSchema = z.union([inputScalarPort, rowsPort]);
 export type LogicBlockPort = z.infer<typeof LogicBlockPortSchema>;
 
-const ports = z
-  .array(LogicBlockPortSchema)
-  .min(1)
-  .max(LOGIC_BLOCK_LIMITS.ports)
-  .refine(uniqueKeys, 'Port keys must be unique');
+const portList = <T extends z.ZodType<{ key: string }>>(port: T) =>
+  z
+    .array(port)
+    .min(1)
+    .max(LOGIC_BLOCK_LIMITS.ports)
+    .refine(uniqueKeys, 'Port keys must be unique');
+const inputPorts = portList(LogicBlockPortSchema);
+const outputPorts = portList(z.union([scalarPort, rowsPort]));
 
 const values = z.record(z.string(), z.json());
 export const LogicBlockExampleSchema = z.strictObject({
@@ -63,14 +91,77 @@ export const LogicBlockExampleSchema = z.strictObject({
 });
 export type LogicBlockExample = z.infer<typeof LogicBlockExampleSchema>;
 
+/** The canonical ID shape (schemas.ts imports this module, so it is restated). */
+const recordId = z
+  .string()
+  .min(5)
+  .max(180)
+  .regex(
+    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
+  );
+const decimals = z.int().min(0).max(18);
+
+/**
+ * SANDBOXED-LOGIC-2: where an approved block is used. On a save (create or
+ * update) of a record of `entityId`, the platform reads each bound input from
+ * the record as the save leaves it, runs the block, re-validates each value
+ * against its field (type, scale, precision, length, choices) and the bounds
+ * declared here, and only then stores it with the rest of the save:
+ *
+ * - `sets` with `when: 'always'` is a calculated field (a price input is one
+ *   bound to a money or decimal field); `when: 'whenEmpty'` is a default,
+ *   applied on create when the field was left empty;
+ * - `guards` names a yes-or-no output; `false` refuses the save with its
+ *   message (a condition).
+ *
+ * An integer bound with `decimals: n` is that many places: 12345 with
+ * `decimals: 2` is 123.45. A block never writes: its values join the save's
+ * own change and pass every check that change passes; posting reads only the
+ * stored, validated value.
+ */
+export const LogicBlockUseSchema = z.strictObject({
+  entityId: recordId,
+  inputs: z
+    .array(
+      z.strictObject({
+        port: portKey,
+        fieldId: recordId,
+        decimals: decimals.optional(),
+      }),
+    )
+    .max(LOGIC_BLOCK_LIMITS.ports),
+  sets: z
+    .array(
+      z.strictObject({
+        port: portKey,
+        fieldId: recordId,
+        when: z.enum(['always', 'whenEmpty']),
+        decimals: decimals.optional(),
+        minimum: z.int().optional(),
+        maximum: z.int().optional(),
+      }),
+    )
+    .max(LOGIC_BLOCK_LIMITS.ports),
+  guards: z.array(z.strictObject({ port: portKey, message: portLabel })).max(8),
+});
+export type LogicBlockUse = z.infer<typeof LogicBlockUseSchema>;
+
 export const LogicBlockDefinitionSchema = z
   .strictObject({
     logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
     label: portLabel,
     /** What it calculates, in plain language, for the reviewer. */
-    description: z.string().trim().min(1).max(2000),
-    inputs: ports,
-    outputs: ports,
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .refine(
+        (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
+        'A description holds no control or text-direction characters',
+      ),
+    inputs: inputPorts,
+    outputs: outputPorts,
     /** The statements inside `function compute(input: Input): Output { ... }`. */
     body: z
       .string()
@@ -83,8 +174,44 @@ export const LogicBlockDefinitionSchema = z
       .array(LogicBlockExampleSchema)
       .min(1)
       .max(LOGIC_BLOCK_LIMITS.examples),
+    /** SANDBOXED-LOGIC-2: where the platform uses it (see `LogicBlockUseSchema`). */
+    uses: z.array(LogicBlockUseSchema).min(1).max(8).optional(),
+    /**
+     * SANDBOXED-LOGIC-2: the executable the platform compiled from `body` in
+     * the sandbox at drafting. Whatever an author sends is replaced at
+     * drafting; approval recompiles and refuses any difference; the serving
+     * process runs only this and never compiles.
+     */
+    compiled: z
+      .strictObject({
+        executable: z
+          .string()
+          .min(1)
+          .max(256 * 1024),
+      })
+      .optional(),
   })
   .superRefine((block, context) => {
+    for (const port of block.inputs)
+      if (
+        port.type !== 'rows' &&
+        port.optional &&
+        !block.examples.some((example) => example.input[port.key] === null)
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['examples'],
+          message: `${port.key} is optional, so an example must show what the calculation gives when it is empty (null)`,
+        });
+    (block.uses ?? []).forEach((use, index) => {
+      const problem = logicBlockUseProblem(block, use);
+      if (problem)
+        context.addIssue({
+          code: 'custom',
+          path: ['uses', index],
+          message: problem,
+        });
+    });
     block.examples.forEach((example, index) => {
       for (const [side, declared] of [
         ['input', block.inputs],
@@ -185,6 +312,8 @@ export function logicBlockValuesProblem(
     if (!Object.hasOwn(value, port.key)) return `${port.key} is missing`;
     const entry = value[port.key];
     if (port.type !== 'rows') {
+      // SANDBOXED-LOGIC-2: an optional input is null when its field is empty.
+      if (port.optional && entry === null) continue;
       const problem = scalarProblem(port.type, entry);
       if (problem) return `${port.key} ${problem}`;
       continue;
@@ -220,4 +349,59 @@ export function projectLogicBlockInput(
         : entry;
   }
   return projected;
+}
+
+/**
+ * SANDBOXED-LOGIC-2: null when `use` binds every input port to a field, each
+ * set to a scalar output and each guard to a yes-or-no output; the reason
+ * otherwise. A bound field is named once on each side.
+ */
+export function logicBlockUseProblem(
+  block: {
+    readonly inputs: readonly LogicBlockPort[];
+    readonly outputs: readonly LogicBlockPort[];
+  },
+  use: LogicBlockUse,
+): string | null {
+  const bound = new Set(use.inputs.map(({ port }) => port));
+  if (bound.size !== use.inputs.length) return 'an input is bound twice';
+  for (const port of block.inputs) {
+    if (port.type === 'rows')
+      return `${port.key} is a list; a list input cannot be read from a record yet`;
+    if (!bound.has(port.key)) return `${port.key} is not read from a field`;
+  }
+  for (const { port } of use.inputs)
+    if (!block.inputs.some(({ key }) => key === port))
+      return `${port} is not an input`;
+  const targets = new Set(use.sets.map(({ fieldId }) => fieldId));
+  if (targets.size !== use.sets.length) return 'a field is set twice';
+  for (const set of use.sets) {
+    const output = block.outputs.find(({ key }) => key === set.port);
+    if (!output || output.type === 'rows')
+      return `${set.port} is not a single output`;
+    if (
+      (set.decimals !== undefined ||
+        set.minimum !== undefined ||
+        set.maximum !== undefined) &&
+      output.type !== 'integer'
+    )
+      return `${set.port} is not a whole number, so it has no places or bounds`;
+    if (
+      set.minimum !== undefined &&
+      set.maximum !== undefined &&
+      set.minimum > set.maximum
+    )
+      return `${set.port} has a minimum above its maximum`;
+  }
+  for (const input of use.inputs) {
+    const port = block.inputs.find(({ key }) => key === input.port);
+    if (input.decimals !== undefined && port?.type !== 'integer')
+      return `${input.port} is not a whole number, so it has no places`;
+  }
+  for (const guard of use.guards)
+    if (block.outputs.find(({ key }) => key === guard.port)?.type !== 'boolean')
+      return `${guard.port} is not a yes-or-no output`;
+  if (!use.sets.length && !use.guards.length)
+    return 'a use sets a field or guards the save';
+  return null;
 }

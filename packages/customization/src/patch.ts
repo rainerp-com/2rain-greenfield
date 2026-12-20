@@ -201,6 +201,8 @@ const declareLifecycle = z.strictObject({
         label,
         from: label,
         to: label,
+        // MOVE-KIND-1: the owner says the move cancels the record.
+        cancels: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -229,12 +231,37 @@ const extendLifecycle = z
       )
       .max(MAXIMUM_LIFECYCLE_STATES - 2),
     transitions: z
-      .array(z.strictObject({ label, from: label, to: label }))
+      .array(
+        z.strictObject({
+          label,
+          from: label,
+          to: label,
+          cancels: z.literal(true).optional(),
+        }),
+      )
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
+    /**
+     * MOVE-KIND-1: say (or take back, `cancels: false`) that an existing
+     * action, by its label, cancels the record. The only change an
+     * extension makes to an existing action.
+     */
+    meanings: z
+      .array(z.strictObject({ action: label, cancels: z.boolean() }))
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+      .optional(),
   })
-  .refine((value) => value.states.length + value.transitions.length > 0, {
-    message: 'an extension adds at least one state or action',
-  });
+  .refine(
+    (value) =>
+      value.states.length +
+        value.transitions.length +
+        (value.meanings?.length ?? 0) >
+      0,
+    {
+      message:
+        'an extension adds at least one state or action, or says what an action means',
+    },
+  );
 
 /**
  * X30-APPROVAL-BLOCK (X11): put the approval block on, or take it off
@@ -667,6 +694,25 @@ const singlePatchKinds = [
     }),
     roleKey: OperationRoleKeySchema,
   }),
+  // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
+  // definition declares. A new role key adds a role; an existing selectable
+  // role key replaces its selection. Either way it is a reviewed release, and
+  // a changed selection is a new role version that no one holds until an
+  // owner assigns it again.
+  z.strictObject({
+    kind: z.literal('saveStaffRole'),
+    role: z.strictObject({
+      roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label,
+      applicationPermissions: z
+        .array(canonicalId)
+        .min(1)
+        .max(2048)
+        .refine((ids) => new Set(ids).size === ids.length, {
+          message: 'Each permission is selected once',
+        }),
+    }),
+  }),
   z.strictObject({
     kind: z.literal('unNarrowPermission'),
     target: z.strictObject({
@@ -805,6 +851,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
   'saveLogicBlock',
   'changeSet',

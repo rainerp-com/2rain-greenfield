@@ -71,6 +71,10 @@ export async function superviseStaffServices(
   const entry = fileURLToPath(new URL('./staff-main.ts', import.meta.url));
   let stopping = false;
   const running = new Map<StaffService, ChildProcess>();
+  // OWNER-ACTIVATION-3: a pending restart keeps the supervisor alive (its timer
+  // is not un-ref'd), so the last child exiting is restarted rather than ending
+  // the supervisor; a stop clears the pending restarts instead.
+  const restarts = new Set<NodeJS.Timeout>();
   const exited: Promise<void>[] = [];
   const start = (service: StaffService, backoff: number) => {
     const started = Date.now();
@@ -94,9 +98,11 @@ export async function superviseStaffServices(
           process.stderr.write(
             `STAFF_SERVICE_EXITED ${JSON.stringify({ service, code, signal, restartInMilliseconds: backoff })}\n`,
           );
-          setTimeout(() => {
+          const timer = setTimeout(() => {
+            restarts.delete(timer);
             if (!stopping) start(service, next);
-          }, backoff).unref();
+          }, backoff);
+          restarts.add(timer);
         });
       }),
     );
@@ -107,6 +113,8 @@ export async function superviseStaffServices(
     for (const signal of ['SIGINT', 'SIGTERM'] as const)
       process.once(signal, () => {
         stopping = true;
+        for (const timer of restarts) clearTimeout(timer);
+        restarts.clear();
         for (const child of running.values()) child.kill('SIGTERM');
         resolve();
       });

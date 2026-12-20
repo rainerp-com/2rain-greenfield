@@ -2,9 +2,16 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  logicBlockCycleProblems,
+  logicBlockTargetProblems,
+  logicBlockTotalProblems,
+  logicBlockUseFieldProblem,
   logicBlockValuesProblem,
+  type LogicBlockCatalogOperation,
   type LogicBlockDefinition,
+  type LogicBlockUseField,
 } from '@north-star/canonical-model';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   runSandboxRequest,
   type SandboxRunnerOptions,
@@ -34,6 +41,11 @@ const ResponseSchema = z.discriminatedUnion('status', [
         }),
       )
       .max(16),
+    executable: z
+      .string()
+      .min(1)
+      .max(256 * 1024)
+      .optional(),
   }),
 ]);
 
@@ -81,9 +93,27 @@ export async function verifyLogicBlockInSandbox(
     };
   });
   return Object.freeze({
-    status: examples.every(({ passed }) => passed) ? 'passed' : 'failed',
+    status:
+      examples.every(({ passed }) => passed) && response.executable
+        ? 'passed'
+        : 'failed',
     examples,
+    ...(response.executable ? { executable: response.executable } : {}),
   });
+}
+
+/**
+ * SANDBOXED-LOGIC-2: the block as drafting records it: its examples passed in
+ * the sandbox and `compiled` holds what its body compiled to there, replacing
+ * anything the author sent. The serving process runs only this executable.
+ */
+export function withCompiledLogicBlock(
+  block: LogicBlockDefinition,
+  check: LogicBlockCheck,
+): LogicBlockDefinition {
+  if (check.status !== 'passed' || !check.executable)
+    throw new Error('Only a passed check carries a compiled calculation');
+  return { ...block, compiled: { executable: check.executable } };
 }
 
 /**
@@ -112,6 +142,75 @@ export async function changedLogicBlockIssues(
         (issue) => `“${block.label}”: ${issue}`,
       ),
     );
+    // SANDBOXED-LOGIC-2: the stored program must be exactly what the
+    // reviewed body compiles to, so the code the reviewer read is the code
+    // that runs.
+    if (
+      check.status !== 'refused' &&
+      block.compiled?.executable !== check.executable
+    )
+      issues.push(
+        `“${block.label}”: its stored program is not what its code compiles to.`,
+      );
   }
+  return issues;
+}
+
+/**
+ * SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): every use of every
+ * block in a compiled candidate, checked against the candidate itself: each
+ * port meets its field and no block targets a field the platform computes,
+ * numbers, moves or writes. Drafting and approval refuse a candidate with
+ * any issue; the write hook runs the same target check on the pinned release.
+ */
+export function logicBlockUseIssues(
+  normalized: object,
+  operationCatalogPayload: unknown,
+): string[] {
+  const definition = normalized as {
+    readonly logicBlocks?: readonly LogicBlockDefinition[];
+    readonly fields?: readonly LogicBlockUseField[];
+  };
+  const blocks = (definition.logicBlocks ?? []).filter(
+    (block) => block.uses?.length,
+  );
+  if (!blocks.length) return [];
+  const operations = parsePinnedOperationCatalog(
+    operationCatalogPayload,
+  ) as unknown as readonly LogicBlockCatalogOperation[];
+  const fieldOf = (fieldId: string) =>
+    definition.fields?.find(
+      (field) => field.fieldId === fieldId && field.lifecycle !== 'retired',
+    );
+  const issues: string[] = [];
+  for (const block of blocks) {
+    for (const use of block.uses ?? []) {
+      const problem = logicBlockUseFieldProblem(block, use, fieldOf);
+      if (problem) issues.push(`“${block.label}”: ${problem}.`);
+    }
+    issues.push(...logicBlockTargetProblems(operations, block, fieldOf));
+  }
+  // Review N1: no calculation reads a value the platform calculates from a
+  // field a calculation on the same record type sets.
+  issues.push(
+    ...logicBlockCycleProblems(
+      operations,
+      blocks.flatMap((block) =>
+        (block.uses ?? []).map((use) => ({ block, use })),
+      ),
+      fieldOf,
+    ),
+  );
+  // CALCULATIONS-JOINT-1: nor does one let a line write change what the lines
+  // or a formula with a linked value read.
+  issues.push(
+    ...logicBlockTotalProblems(
+      operations,
+      blocks.flatMap((block) =>
+        (block.uses ?? []).map((use) => ({ block, use })),
+      ),
+      fieldOf,
+    ),
+  );
   return issues;
 }

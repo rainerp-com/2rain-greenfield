@@ -3,6 +3,7 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { field } from './staff-preview-client.js';
+import { unseatOwner } from './staff-books-start.js';
 
 const ns = 'northstar.app:';
 const charge = ns + 'entity.custom_cost_check';
@@ -34,6 +35,9 @@ export async function authorizeChargeSource(
   session: Session,
 ) {
   const { builder, handle, visit, active } = session;
+  // OWNER-SEAT-1: the verified design's receipt-line read is on the owner
+  // seat; unseat it to observe the Builder without it (disclosed state).
+  await unseatOwner(f.pool, f.realm, receiptLineRead);
   const hidden = await visit(builder);
   assert.equal(hidden.status, 200);
   assert.ok(

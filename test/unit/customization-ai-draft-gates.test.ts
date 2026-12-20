@@ -124,6 +124,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LINE_STOCK_INVALID: false,
   // BOM-1: the drafter emits declareLineFill as a choice over listed offers.
   CUSTOMIZE_LINE_FILL_INVALID: true,
+  // SANDBOXED-LOGIC-2: the drafter rebinds a use to a field it can meet.
+  CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: true,
   // BOM-3a: the drafter emits declareStructure directly (design §8).
   CUSTOMIZE_STRUCTURE_INVALID: true,
   // BOM-5: the drafter does not emit declareItemFlow yet (BOM-6b).

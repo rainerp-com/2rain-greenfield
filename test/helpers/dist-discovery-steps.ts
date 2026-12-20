@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const NS = 'northstar.app';
 export const ent = (local: string) => `${NS}:entity.custom_${local}`;
@@ -25,9 +26,7 @@ export const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 export const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 export const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -265,19 +264,27 @@ export const STEPS: readonly Step[] = [
       lifecycle(ent('customer_return'), ['Requested', 'Approved', 'Received', 'Credited', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected'], ['Receive', 'Approved', 'Received'], ['Credit', 'Received', 'Credited']]),
       { kind: 'requireApproval', entity: ent('customer_return'), action: 'Approve' },
     ] }) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter; this variant is not drafted (its catalog lists only record types apply accepts).
-  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Customer return\'s lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.', keep: false,
+  // Re-recorded (APPROVAL-COMPOSES-1 review fix): a return with staff approval takes the line-stock change only with take steps reached through the approval (Approved, Received), so nothing moves before the approval; without steps apply refuses. This row is NOT met: Take takes goods OUT; putting returned goods back IN by receipt is the receive side, still open (a listed follow-up).
+  { id: 'S08 receiving the returned goods puts them back in stock (a stock move from the return)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('customer_return'), lines: rel('customer_return_lines_parent'), noun: 'goods',
       item: rel('customer_return_lines_item'), quantity: fld('customer_return_lines_quantity'), location: { on: 'header', link: rel('customer_return_return_to') },
-      take: { when: 'button' }, costing: 'quantityOnly' }) },
+      take: { when: 'button', inStates: [`${NS}:state.custom_customer_return_approved`, `${NS}:state.custom_customer_return_received`] }, costing: 'quantityOnly' }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
   { id: 'S09 the return raises a customer credit (a credit note from the return)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise credit', source: ent('customer_return'),
       target: { kind: 'create', entity: fp('entity', 'customer_credit'), backLink: rel('customer_return_customer'), header: [] } }) },
-  // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter raises only from a listed company-owned record type).
-  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to raise from.', keep: false,
-    build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
-      target: { kind: 'create', entity: PO, backLink: rel('x'), header: [] } }) },
+  // BUILTIN-LINKS-2 closed: the built-in sale order is a Raise source (by shape); its lines are copied into the purchase order's own create, each line's unit checked against its item at the press, the supplier from a field the owner added and fills with the party picker.
+  // Review fix (announce 6): drafted; test/unit/builtin-links-2.test.ts has the scripted drafter draft this button byte for byte with the screen form.
+  { id: 'S10 drop ship: a sale order line raises a purchase order to the supplier', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => ({ kind: 'changeSet', patches: [
+      { ...addField(SO, { label: 'Drop ship supplier', type: 'text' }), pickFrom: fp('entity', 'party') },
+      { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
+        target: { kind: 'create', entity: PO,
+          header: [{ from: fld('sales_order_drop_ship_supplier'), to: fp('field', 'purchase_order_supplier_party_id') }, { from: fp('field', 'sales_order_currency'), to: fp('field', 'purchase_order_currency') }],
+          lines: { from: fp('relation', 'sales_order_line_order'), to: fp('relation', 'purchase_order_line_order'),
+            map: [{ from: fp('field', 'sales_order_line_item_id'), to: fp('field', 'purchase_order_line_item_id') }, { from: fp('field', 'sales_order_line_ordered_quantity'), to: fp('field', 'purchase_order_line_ordered_quantity') }] },
+          repeat: 'once' } },
+    ] }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
   { id: 'S11 special order: a custom Special order record raises a purchase order', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Release, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: ent('release'),

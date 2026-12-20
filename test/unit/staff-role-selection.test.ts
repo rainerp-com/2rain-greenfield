@@ -16,18 +16,21 @@ import {
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { staffRoleGrants } from '../../packages/customization/src/learn-guide.js';
 import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
 import {
+  composeStaffRole,
+  staffRoleChoices,
   proposeStaffRole,
   type StaffRole,
   type StaffRoleProposal,
 } from '../../packages/customization/src/staff-role-selection.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Model = VersionedNormalizedApplicationPackage;
 const ns = 'northstar.app:';
 const release = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).applications.at(-1)!;
 const releasedBytes = release.normalizedDefinitionBytes;
 /** A private copy: the parser caches and shares its result. */
@@ -326,5 +329,126 @@ test('refuses a definition without a released role list or not in v6', () => {
       },
     ),
     { status: 'refused', reason: 'definition.notV6' },
+  );
+});
+
+// ROLE-PUBLISH-SIGNED-1: the generic Customize change and the signed-in
+// composer that builds it. Both read the released application definition.
+const authored = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Record<string, unknown>;
+const saveRole = (applicationPermissions: string[], roleKey = 'count-desk') =>
+  CustomizationPatchSchema.parse({
+    kind: 'saveStaffRole',
+    role: { roleKey, label: 'Count desk', applicationPermissions },
+  });
+
+test('a saved staff role may contain only permissions the definition declares', () => {
+  const declared = applyCustomizationPatches(authored, [
+    saveRole([
+      ns + 'permission.inventory_transaction_read',
+      ns + 'permission.inventory_transaction_create',
+    ]),
+  ]);
+  assert.equal(declared.status, 'applied', JSON.stringify(declared));
+  assert.deepEqual(
+    (declared.status === 'applied'
+      ? (declared.authored.staffRoles as StaffRole[])
+      : []
+    ).find((role) => role.roleKey === 'count-desk'),
+    {
+      roleKey: 'count-desk',
+      label: 'Count desk',
+      applicationPermissions: [
+        ns + 'permission.inventory_transaction_create',
+        ns + 'permission.inventory_transaction_read',
+      ],
+      manageStaff: false,
+    },
+  );
+  for (const undeclared of [
+    ns + 'permission.inventory_transaction_approve_all',
+    'northstar.runtime:permission.staff_company_manage',
+  ]) {
+    const refused = applyCustomizationPatches(authored, [
+      saveRole([ns + 'permission.inventory_transaction_read', undeclared]),
+    ]);
+    assert.equal(
+      refused.status,
+      'refused',
+      'an undeclared permission was accepted: ' + undeclared,
+    );
+    assert.equal(
+      refused.status === 'refused' && refused.code,
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+    );
+  }
+  // Admin (all permissions, staff management) is never rewritten here.
+  const admin = applyCustomizationPatches(authored, [
+    saveRole([ns + 'permission.inventory_transaction_read'], 'admin'),
+  ]);
+  assert.equal(admin.status, 'refused');
+});
+
+test('the composer offers and accepts only declared permissions the author holds', () => {
+  const model = released();
+  const held = new Set([
+    ns + 'permission.inventory_transaction_create',
+    ns + 'permission.inventory_transaction_read',
+    'northstar.runtime:permission.staff_company_manage',
+  ]);
+  assert.deepEqual(
+    staffRoleChoices(model, held).map((choice) => choice.permissionId),
+    [
+      ns + 'permission.inventory_transaction_create',
+      ns + 'permission.inventory_transaction_read',
+    ],
+  );
+  const composed = composeStaffRole(model, held, {
+    label: ' Stock count desk ',
+    permissionIds: [
+      ns + 'permission.inventory_transaction_read',
+      ns + 'permission.inventory_transaction_create',
+    ],
+  });
+  assert.equal(composed.status, 'proposed', JSON.stringify(composed));
+  assert.deepEqual(composed.status === 'proposed' && composed.change, {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'stock-count-desk',
+      label: 'Stock count desk',
+      applicationPermissions: [
+        ns + 'permission.inventory_transaction_create',
+        ns + 'permission.inventory_transaction_read',
+      ],
+    },
+  });
+  const reason = (ids: string[], label = 'Desk') => {
+    const result = composeStaffRole(model, held, {
+      label,
+      permissionIds: ids,
+    });
+    return result.status === 'refused' ? result.reason : result.status;
+  };
+  assert.equal(
+    reason([ns + 'permission.inventory_transaction_update']),
+    'selection.notDelegable',
+  );
+  assert.equal(
+    reason([ns + 'permission.inventory_transaction_approve_all']),
+    'selection.unknown',
+  );
+  assert.equal(
+    reason(['northstar.runtime:permission.staff_company_manage']),
+    'selection.unknown',
+  );
+  assert.equal(reason([]), 'selection.empty');
+  assert.equal(
+    reason([ns + 'permission.inventory_transaction_read'], 'Admin'),
+    'role.notSelectable',
+  );
+  assert.equal(
+    reason([ns + 'permission.inventory_transaction_read'], 'mechanic driver'),
+    'proposed',
   );
 });

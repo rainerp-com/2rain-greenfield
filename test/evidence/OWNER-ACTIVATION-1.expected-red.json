@@ -114,7 +114,7 @@
       "name": "worker-retries-past-limit",
       "claim": "An attempt that keeps failing without a terminal outcome is retried at most retryLimit times, then recorded GAVE_UP and not retried.",
       "file": "apps/api/src/staff-decisions.ts",
-      "original": "    if (failed && failed.count >= limit) {",
+      "original": "    if (!swapped && failed && failed.count >= limit) {",
       "replacement": "    if (false) {",
       "test": {
         "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],

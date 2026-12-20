@@ -6,7 +6,7 @@ import { reviewStockBooksSelection } from '../../packages/postgres-provider/src/
 
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffStartBooks,
   staffPutAccounts,
   type StaffAccountChoice,
@@ -29,13 +29,7 @@ export async function prepareStockAccounts(
     receiveOnly?: boolean;
   },
 ) {
-  const setup = await provisionStaffBookkeeper(
-    f.pool,
-    f.realm,
-    principal,
-    f.company,
-    f.debts,
-  );
+  await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   try {
     const accounts = await staffStartBooks(
       f,
@@ -86,7 +80,7 @@ export async function prepareStockAccounts(
     await check(selected, accounts.inventory_asset);
     return selected;
   } finally {
-    await setup.revoke();
+    // OWNER-SEAT-1: nothing to revoke; the install seat holds the grant.
   }
 }
 
