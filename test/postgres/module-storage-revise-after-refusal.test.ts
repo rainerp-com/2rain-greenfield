@@ -154,7 +154,7 @@ test('a choice option refused, then another option proposed instead, goes live',
         FIXTURE_IDS.optionIds.owner,
         roleOptionId('Paused'),
       ].toSorted(),
-      'the live check keeps every option, live or abandoned (the union)',
+      'the live check keeps every option, live or abandoned, as the union',
     );
 
     // The check is exact: an option no plan names, hand-added to the union,

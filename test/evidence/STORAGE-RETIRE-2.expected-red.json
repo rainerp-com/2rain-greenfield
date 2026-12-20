@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/module-storage-revise-after-refusal.test.ts",
           "name": "a choice option refused, then another option proposed instead, goes live",
-          "expected": "the live check keeps every option, live or abandoned (the union)"
+          "expected": "the live check keeps every option, live or abandoned, as the union"
         }
       ]
     },
