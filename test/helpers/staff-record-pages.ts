@@ -377,6 +377,22 @@ export async function staffPages(
       'the page offers no single "' + label + '" button on ' + here,
     );
     const button = buttons.first();
+    // A command kept behind the page's "More" menu: open the menu first,
+    // as a person does (a native <details>, no script needed).
+    if (!(await button.isVisible())) {
+      const menus = p.locator('main details').filter({
+        has: p.locator('button').filter({
+          hasText: new RegExp('^\\s*' + escaped(label) + '\\s*$', 'u'),
+        }),
+      });
+      for (let i = 0; i < (await menus.count()); i++)
+        if (
+          !(await menus
+            .nth(i)
+            .evaluate((element) => (element as HTMLDetailsElement).open))
+        )
+          await menus.nth(i).locator('summary').first().click();
+    }
     const owner = await button.evaluate((b) => {
       const form = (b as HTMLButtonElement).form;
       return form ? Array.from(document.forms).indexOf(form) : -1;
