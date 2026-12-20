@@ -44,6 +44,10 @@ export declare function regenCiMatrix(
   text?: string,
   shards?: readonly import('./postgres-shards.mjs').GeneralShard[],
 ): string;
+export declare function regenUnitCiMatrix(
+  text: string,
+  producersText?: string,
+): string;
 export declare class RemovalRefusal extends Error {
   readonly removals: string[];
 }

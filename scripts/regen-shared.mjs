@@ -21,6 +21,9 @@
 //   postgres-ci-matrix  the ci.yml PostgreSQL matrix (longest first) and the
 //                       shard that builds for the production smoke: all from
 //                       the file tags (scripts/postgres-shards.mjs, CI-SPEED-1)
+//   unit-ci-matrix      the ci.yml `unit` matrix: one part per `unit-<n>`
+//                       producer (scripts/unit-parts.mjs, CI-SPEED-4); a suite
+//                       with `parts` places a new file in its lightest part
 // A regenerate that would DROP a listed path or LOWER a count (a deleted test
 // file, a lowered CLASSIFIED) names each one and refuses, writing nothing,
 // unless --accept-removals is given. Additions and increases stay automatic.
@@ -44,6 +47,13 @@ import {
 } from './postgres-shards.mjs';
 import { renumberMigrations } from './renumber-migrations.mjs';
 import { renumberRungs, RUNTIME_FILE } from './renumber-rungs.mjs';
+import {
+  CI_PART_MATRIX,
+  ESTIMATES as UNIT_PART_ESTIMATES,
+  PART_ID,
+  placeNewFiles,
+  readEstimates,
+} from './unit-parts.mjs';
 import {
   RenumberRefusal,
   renumberingAllowed,
@@ -133,10 +143,12 @@ export function readSuites(text) {
   const array = unwrap(findVariable(file, 'suiteDefinitions').initializer);
   return array.elements.map((element) => {
     const excluded = property(element, 'excludedFiles');
+    const parts = property(element, 'parts');
     return {
       discoveryPattern: property(element, 'discoveryPattern').text,
       excludedFiles: excluded ? strings(excluded) : [],
       expectedFiles: property(element, 'expectedFiles'),
+      parts: parts ? strings(parts) : undefined,
       script: property(element, 'script').text,
     };
   });
@@ -195,27 +207,43 @@ export function regenProducers(
   hygiene = read(root, HYGIENE),
 ) {
   const suites = readSuites(hygiene);
-  const edits = [];
-  for (const producer of readProducers(text)) {
-    if (producer.files.some(isGlob)) continue;
-    const suite = suites.find((entry) => entry.script === producer.script);
-    if (!suite) continue;
+  const producers = readProducers(text);
+  const lists = new Map();
+  for (const suite of suites) {
+    const scripts = suite.parts ?? [suite.script];
+    const group = producers.filter(
+      (producer) =>
+        scripts.includes(producer.script) && !producer.files.some(isGlob),
+    );
+    if (group.length === 0) continue;
     const discovered = discover(root, suite);
     const present = new Set(discovered);
-    const kept = producer.files.filter((path) => present.has(path));
-    const named = new Set(kept);
-    const next = [...kept, ...discovered.filter((path) => !named.has(path))];
-    edits.push([
-      producer.argv.getStart(),
-      producer.argv.end,
-      formatArray(
-        producer.argv,
-        text,
-        next,
-        indentOf(text, producer.argv.getStart()),
-      ),
-    ]);
+    const kept = group.map((producer) =>
+      producer.files.filter((path) => present.has(path)),
+    );
+    const named = new Set(kept.flat());
+    const added = discovered.filter((path) => !named.has(path));
+    // CI-SPEED-4: a suite run as parts places each new file in its lightest
+    // part (scripts/unit-parts.mjs); a single producer appends, sorted.
+    const next = suite.parts
+      ? placeNewFiles(
+          kept,
+          added,
+          readEstimates(read(root, UNIT_PART_ESTIMATES)),
+        )
+      : kept.map((files) => [...files, ...added]);
+    group.forEach((producer, index) => lists.set(producer, next[index]));
   }
+  const edits = [...lists].map(([producer, files]) => [
+    producer.argv.getStart(),
+    producer.argv.end,
+    formatArray(
+      producer.argv,
+      text,
+      files,
+      indentOf(text, producer.argv.getStart()),
+    ),
+  ]);
   return splice(text, edits);
 }
 
@@ -405,6 +433,25 @@ export function regenCiMatrix(
     );
 }
 
+/** ci.yml: the `unit` matrix lists every `unit-<n>` producer, by number. */
+export function regenUnitCiMatrix(
+  text,
+  producersText = read(process.cwd(), PRODUCERS),
+) {
+  if (!CI_PART_MATRIX.test(text)) return text;
+  const numbers = readProducers(producersText)
+    .map((producer) => PART_ID.exec(producer.id)?.[1])
+    .filter((number) => number !== undefined)
+    .map(Number)
+    .sort((a, b) => a - b);
+  if (numbers.length === 0)
+    throw new Error(`${PRODUCERS}: the unit matrix has no unit-<n> producer`);
+  return text.replace(
+    CI_PART_MATRIX,
+    (_, open, __, close) => `${open}${numbers.map(String).join(', ')}${close}`,
+  );
+}
+
 const shardNumbers = (text, pattern) =>
   [...text.matchAll(pattern)].map((match) => match[1]);
 
@@ -489,6 +536,14 @@ const LOSSES = {
       shardNumbers(block(after), pattern),
     );
   },
+  'unit-ci-matrix': (before, after) => {
+    const parts = (text) => CI_PART_MATRIX.exec(text)?.[2].split(', ') ?? [];
+    return listed(
+      `${CI_WORKFLOW} unit matrix part`,
+      parts(before),
+      parts(after),
+    );
+  },
 };
 
 /** Order matters: producers feed package.json. */
@@ -534,6 +589,15 @@ export const GENERATORS = Object.freeze([
     name: 'postgres-ci-matrix',
     path: CI_WORKFLOW,
     run: (root) => regenCiMatrix(root),
+  },
+  {
+    name: 'unit-ci-matrix',
+    path: CI_WORKFLOW,
+    run: (root, computed) =>
+      regenUnitCiMatrix(
+        computed.get(CI_WORKFLOW) ?? read(root, CI_WORKFLOW),
+        computed.get(PRODUCERS) ?? read(root, PRODUCERS),
+      ),
   },
 ]);
 
