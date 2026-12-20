@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "OWNER-JOURNEYS-4",
+  "entries": [
+    {
+      "name": "purchase-click-wrong-amount",
+      "file": "test/postgres/owner-clicks-purchase.test.ts",
+      "claim": "A wrong amount shown on a page is caught before it is confirmed: an arrival entered at CAD 5 shows CAD 25.00 on the Receive stock page the owner reads, and the purchase click-through fails there, before stock or money moves.",
+      "original": "        cost: '4',\n",
+      "replacement": "        cost: '5',\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner clicks through a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner clicks through a purchase in a browser",
+          "expected": "the receipt page did not show five units at the actual price"
+        }
+      ]
+    },
+    {
+      "name": "sale-click-missing-posting",
+      "file": "test/postgres/owner-clicks-sale.test.ts",
+      "claim": "A missing posting is caught: when Take from stock is never confirmed on its page, the sale click-through finds no shipment of 6 in stock.",
+      "original": "      await o.press('Confirm Take from stock');\n      assert.match(await o.text(), /Take from stock complete\\./u);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/owner-clicks-sale.test.ts"],
+        "namePattern": "an owner clicks through a sale"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-sale.test.ts",
+          "name": "an owner clicks through a sale in a browser",
+          "expected": "Take from stock did not post one shipment of 6 worth CAD 15"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-disabled-button",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "A disabled button is never pressed: when the record page renders its step and command buttons disabled, the purchase click-through refuses to press Open instead of submitting the form behind the page.",
+      "original": "<button type=\"submit\" data-action-id=\"${escapeHtml(operation.operationId)}\"${next ?",
+      "replacement": "<button type=\"submit\" disabled data-action-id=\"${escapeHtml(operation.operationId)}\"${next ?",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner clicks through a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner clicks through a purchase in a browser",
+          "expected": "\"Open\" is disabled"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-swapped-headings",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Debit and credit cannot be swapped unnoticed: when the issue preview labels its debit column Credit and its credit column Debit, the purchase click-through fails on the bill's preview headings before it is confirmed.",
+      "original": "            `Debit ${currency}`,\n            `Credit ${currency}`,\n",
+      "replacement": "            `Credit ${currency}`,\n            `Debit ${currency}`,\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner clicks through a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner clicks through a purchase in a browser",
+          "expected": "the preview headings changed: a value could be read under the wrong heading"
+        }
+      ]
+    },
+    {
+      "name": "purchase-click-request-beside-browser",
+      "file": "test/postgres/owner-clicks-purchase.test.ts",
+      "claim": "A step sent beside the browser is caught: one signed-in request the test sends itself after the designs are live (the Node transport, not the owner's Chromium) fails the purchase click-through.",
+      "original": "      await o.home();\n",
+      "replacement": "      await o.home();\n      await visit('/');\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-purchase.test.ts"],
+        "namePattern": "an owner clicks through a purchase"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-purchase.test.ts",
+          "name": "an owner clicks through a purchase in a browser",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    }
+  ]
+}

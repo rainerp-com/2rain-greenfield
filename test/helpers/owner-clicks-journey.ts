@@ -34,7 +34,7 @@ export async function stockMovements(f: BrowserStaffFixture) {
   }>(
     `SELECT m.source_record_id::text AS record,
             trim_scale(m.quantity_delta)::text AS quantity,
-            trim_scale(c.minor_delta / 10 ^ c.minor_scale)::text AS value
+            trim_scale(c.minor_delta / power(10::numeric, c.minor_scale))::text AS value
        FROM platform.inventory_movement_facts m
        LEFT JOIN platform.inventory_cost_components c
          USING (tenant_id, environment_id, company_id, movement_id)

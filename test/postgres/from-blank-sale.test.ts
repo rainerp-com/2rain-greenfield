@@ -17,7 +17,7 @@ import {
   ownerOnlySession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
-import { createMaterial, field } from '../helpers/staff-preview-client.js';
+import { field } from '../helpers/staff-preview-client.js';
 import {
   assertColumns,
   assertShownRows,
@@ -174,7 +174,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
 
       clock.mark('books setup');
       // Receive 10 units at CAD 2.50.
-      const item = await createMaterial(f, handle);
+      const item = await pages.createItem();
       const check = stockList(f, visit, item);
       await books.check('receipt', await incoming(books, item, check, pages));
 

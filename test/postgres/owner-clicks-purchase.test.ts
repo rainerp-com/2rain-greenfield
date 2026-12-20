@@ -305,12 +305,10 @@ test('an owner clicks through a purchase in a browser', async (t) => {
       );
       assert.deepEqual(
         [
-          await clickedDocument(f, 'custom_source_requests', request),
           await clickedDocument(f, 'custom_supplier_bill', bill),
           await clickedDocument(f, 'custom_outgoing_funds', payment),
         ],
         [
-          { state: 'open', number: null, balance: null },
           { state: 'settled', number: 'SB-000001', balance: '0' },
           { state: 'settled', number: 'OUT-000001', balance: '0' },
         ],

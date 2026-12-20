@@ -43,7 +43,9 @@ export async function storePostedReceipt(
   // signed-in pages; the receipt preview is read from its page.
   pages?: StaffPages,
 ) {
-  const item = await createMaterial(f, handle);
+  const item = pages
+    ? await pages.createItem()
+    : await createMaterial(f, handle);
   const operationId = ns + 'operation.' + receipt + '_action_receive_stock';
   let selected: { asset: string; clearing: string } | undefined;
   let owned: Record<string, string> | undefined;

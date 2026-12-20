@@ -190,19 +190,15 @@ export function ownerClicks(page: Page, origin: string) {
       const sidebar = page.getByRole('navigation', {
         name: 'Release navigation',
       });
-      const entry = sidebar
-        .locator('a')
-        .filter({
-          hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
-        });
+      const entry = sidebar.locator('a').filter({
+        hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
+      });
       assert.equal(await entry.count(), 1, 'the sidebar has no ' + name);
       // `has` is matched inside each group, so it is not rooted at the nav.
       const groups = sidebar.locator('details').filter({
-        has: page
-          .locator('a')
-          .filter({
-            hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
-          }),
+        has: page.locator('a').filter({
+          hasText: new RegExp('^\\s*' + escaped(name) + '\\s*›?\\s*$', 'u'),
+        }),
       });
       for (let i = 0; i < (await groups.count()); i++) {
         const group = groups.nth(i);
@@ -370,12 +366,22 @@ export function ownerClicks(page: Page, origin: string) {
       };
     },
 
-    /** The headings and rows of the first table in the main region. */
-    async table(caption?: string) {
-      const tables = caption
-        ? main.locator('table').filter({ hasText: caption })
-        : main.locator('table');
-      const table = tables.first();
+    /**
+     * The headings and rows of a table in the main region: the one in the
+     * section headed `heading` when given, else the first.
+     */
+    async table(heading?: string) {
+      const table = (
+        heading
+          ? main
+              .locator('section')
+              .filter({
+                has: page.getByRole('heading', { name: heading, exact: true }),
+              })
+              .last()
+              .locator('table')
+          : main.locator('table')
+      ).first();
       const rows: string[][] = [];
       const body = table.locator('tbody tr');
       for (let r = 0; r < (await body.count()); r++)

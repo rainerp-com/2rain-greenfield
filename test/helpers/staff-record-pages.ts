@@ -552,7 +552,20 @@ export async function staffPages(
     );
   };
 
+  /**
+   * OWNER-JOURNEYS-4 (review B2): the product on the Items list's New form,
+   * the same values the older assembled post sends.
+   */
+  const createItem = () =>
+    createRecord('Items', {
+      item_sku: 'PART-AX19',
+      item_name: 'Seal kit',
+      item_base_unit: 'EA',
+      item_inventory_policy: ns + 'option.item_inventory_policy_stocked',
+    });
+
   return {
+    createItem,
     open,
     follow,
     list,

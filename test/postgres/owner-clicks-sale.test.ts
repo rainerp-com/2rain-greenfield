@@ -269,6 +269,14 @@ test('an owner clicks through a sale in a browser', async (t) => {
       );
       await o.press('Confirm Take from stock');
       assert.match(await o.text(), /Take from stock complete\./u);
+      assert.deepEqual(
+        await stockMovements(f),
+        [
+          { record: supply.arrival, quantity: '10', value: '25' },
+          { record: slip, quantity: '-6', value: '-15' },
+        ],
+        'Take from stock did not post one shipment of 6 worth CAD 15',
+      );
       clock.mark('order and ship');
 
       // Bill lines, the invoice's date, Issue.
