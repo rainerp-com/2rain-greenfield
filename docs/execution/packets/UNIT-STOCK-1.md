@@ -48,5 +48,5 @@ None: no silent-harm claim is made by a docs-only STOP.
 Nothing to test yet. To see the gap today: `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/combined-business-rental.test.ts` — the unit goes out and back and the inventory movement count is unchanged (it asserts that, as gap G12).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"UNIT-STOCK-1","base":"8a690eff148c7e27dee5ed241e3f23f01d728a65","head":"8a690eff148c7e27dee5ed241e3f23f01d728a65","changedPaths":[],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"UNIT-STOCK-1","base":"8a690eff148c7e27dee5ed241e3f23f01d728a65","head":"7f818ec652a668f4da733eb5ada641ccab372d0d","changedPaths":["docs/execution/packets/UNIT-STOCK-1.md"],"symbols":[]}
 ```
