@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "packet": "BILLING-MANY-1",
+  "entries": [
+    {
+      "name": "bm1-sibling-drafts-not-offered",
+      "claim": "A second binding's charges are drafted onto the open draft invoice its sibling binding drafted for the same record, customer, currency and company, either order (silent harm: one agreement billed on two invoices, the second binding's charges split off the first).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            for (const sibling of siblingsOf(plan)) {",
+      "replacement": "            for (const sibling of siblingsOf(plan).slice(0, 0)) {",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
+          "expected": "share one fee note"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the second binding first: the first binding’s charges join its draft",
+          "expected": "share one fee note"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
+          "expected": "share one fee note"
+        }
+      ]
+    },
+    {
+      "name": "bm1-binding-name-not-in-ids",
+      "claim": "A named binding derives its own query, grant, action and field IDs from its name, so it is written beside the first binding, never in its place or dropped as a duplicate.",
+      "file": "packages/customization/src/billing-binding.ts",
+      "original": "  stem: string = bindingStem(patch.billedType, patch.binding),",
+      "replacement": "  stem: string = bindingStem(patch.billedType),",
+      "test": {
+        "files": ["test/unit/billing-many-bindings.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "bm1-binding-coverage-forgotten",
+      "claim": "Generate run again on either binding, before or after Issue, drafts nothing new: each binding's review reads what that binding already billed (silent harm: a period or fee billed twice).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          const prior = coverageEvidence(\n            coverage,",
+      "replacement": "          const prior = coverageEvidence(\n            { ...coverage, lines: [] },",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
+          "expected": "twice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-started-day-prorated",
+      "claim": "Under the plan's stated rule (wholeStarted, the default), a part-used day bills whole, in exact fractions to the cent (silent harm: a time quantity rounded the wrong way, under-billing every partial day).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  return shortest && component.partialTime === 'prorateShortestTail';",
+      "replacement": "  return shortest;",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a started day bills whole, as the plan states (never rounded down)",
+          "expected": "rounded the wrong way"
+        }
+      ]
+    },
+    {
+      "name": "bm1-line-role-from-other-binding",
+      "claim": "Each binding's drafted line carries the posting role its own binding names, so Issue posts the fee to other income and the time to revenue (silent harm: an invoice line posted to the wrong account when classifications are read from the record's other binding).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                ...(roleId !== undefined && { roleId }),",
+      "replacement": "                ...(roleId !== undefined && {\n                  roleId:\n                    siblingsOf(plan)[0]?.bindings?.drafts?.lines?.[0]?.roleId ??\n                    roleId,\n                }),",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
+          "expected": "wrong account"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the second binding first: the first binding’s charges join its draft",
+          "expected": "other_income"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
+          "expected": "other_income"
+        }
+      ]
+    }
+  ]
+}

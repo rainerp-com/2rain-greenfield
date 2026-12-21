@@ -122,7 +122,9 @@ export function ratePlanBindingTargets(
     const stem = `.custom_${bindingStem(entityId)}`;
     const at = quote.indexOf(stem);
     const rest = at < 0 ? '' : quote.slice(at + stem.length);
-    const name = rest.startsWith('_') ? rest.slice(1, -'_billing_quote'.length) : '';
+    const name = rest.startsWith('_')
+      ? rest.slice(1, -'_billing_quote'.length)
+      : '';
     const entry = billed.get(entityId) ?? { names: [] };
     entry.names.push(name);
     const interval = b.agreedInterval as Row | undefined;
@@ -300,9 +302,7 @@ export function draftRatePlanBinding(
     (t) => t.entityId === choice.billedType,
   );
   if (!type)
-    throw new Error(
-      'Choose a listed company-owned record type you built.',
-    );
+    throw new Error('Choose a listed company-owned record type you built.');
   // BILLING-MANY-1: a billed type takes another binding only under a new
   // name, on the same customer and invoice type as its others.
   if (type.boundAs?.includes(choice.binding ?? ''))

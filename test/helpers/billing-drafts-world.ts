@@ -26,6 +26,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   billingDraftsApplication,
   billingDraftsAuthored,
+  FEES_PLAN,
   WEEKLY_PLAN,
   type BillingDraftsOptions,
 } from './billing-drafts-fixture.js';
@@ -204,6 +205,8 @@ export interface BillingDraftsWorld {
     changes: Partial<BillingDraftsOptions>,
   ) => Promise<void>;
   readonly generate: (recordId: string) => Promise<string>;
+  /** BILLING-MANY-1: Generate fees charges, the second binding's action. */
+  readonly generateFees: (recordId: string) => Promise<string>;
   /** The released quote query's explanation for one agreement. */
   readonly readQuote: (recordId: string) => Promise<{
     readonly status: string;
@@ -421,6 +424,40 @@ export async function withBillingDraftsWorld(
           );
         };
         await publishRates();
+        // BILLING-MANY-1: the fees binding's prices, through its own action.
+        if (options.fees?.rates) {
+          const publisher = await agreement({
+            customer: await account('Fee Holder'),
+          });
+          const fees = BillingPlanSchema.parse(
+            billingDraftsAuthored(options).authored.billingPlans.find(
+              (p: { id: string }) => p.id === FEES_PLAN,
+            ),
+          );
+          succeeded(
+            await world.invoke('custom_agreement_update', {
+              recordId: publisher.recordId,
+              expectedRevision: publisher.revision,
+              patch: {
+                [field('agreement_fees_billing_proposal')]: JSON.stringify({
+                  schemaVersion: 'northstar.billing-rate-table/v1',
+                  version: 'a',
+                  currency: 'CAD',
+                  selector: { kind: 'base' },
+                  planDigest: compileRatePlan(fees).digest,
+                  effectiveFrom: '2020-01-01T00:00:00.000Z',
+                  values: options.fees.rates,
+                }),
+              },
+            }),
+          );
+          succeeded(
+            await world.invoke('custom_agreement_fees_billing_publish', {
+              recordId: publisher.recordId,
+              expectedRevision: publisher.revision + 1,
+            }),
+          );
+        }
         await body({
           pool,
           tenant,
@@ -551,6 +588,13 @@ export async function withBillingDraftsWorld(
           generate: async (recordId) =>
             outcome(
               world.invoke('custom_agreement_billing_generate', {
+                recordId,
+                expectedRevision: await revisionOf(agreements, recordId),
+              }),
+            ),
+          generateFees: async (recordId) =>
+            outcome(
+              world.invoke('custom_agreement_fees_billing_generate', {
                 recordId,
                 expectedRevision: await revisionOf(agreements, recordId),
               }),

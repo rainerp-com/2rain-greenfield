@@ -82,6 +82,51 @@ export const weeklyPlanMember = () => ({
   ratePlan: weeklyPlan,
 });
 
+/**
+ * BILLING-MANY-1: a second plan on the agreement, bound under the name
+ * "fees": a one-off cleaning fee at the agreed start, drafted onto the same
+ * fee note as the time charges.
+ */
+export const FEES_PLAN = 'agreement-fees';
+export const FEES_GENERATE = operation('agreement_fees_billing_generate');
+export const feesPlan = {
+  schemaVersion: 'v6',
+  id: FEES_PLAN,
+  version: '1',
+  currency: 'CAD',
+  serviceUnit: 'agreement',
+  schedule: { kind: 'fixedDays', days: 7 },
+  slots: [{ kind: 'money', id: 'cleaning', currency: 'CAD', scale: 2 }],
+  components: [
+    {
+      id: 'cleaning',
+      kind: 'fixed',
+      base: 'enrollment',
+      stage: 'afterCapBeforeTax',
+      taxClassification: 'standard',
+      amount: 'cleaning',
+      occurrence: { kind: 'oneOff', at: 'serviceStart' },
+    },
+  ],
+};
+/** The fees binding: the agreement's customer and dates, named "fees". */
+export function bindFeesMember(options: BillingDraftsOptions = {}) {
+  const first = bindRatePlanMember(options);
+  return {
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    binding: 'fees',
+    plan: { id: FEES_PLAN, version: '1' },
+    billedType: first.billedType,
+    roles: first.roles,
+    source: { kind: 'agreedInterval' },
+    drafts: {
+      documentType: NOTE,
+      ...(options.fees?.lines && { lines: options.fees.lines }),
+    },
+  };
+}
+
 /** BILLING-SUPPLY-SEAM: a damage waiver, 10 percent of the time line. */
 export const WAIVER = 'waiver';
 // A percentage is a calculation v5 key, which states timing on time; the
@@ -185,6 +230,15 @@ export interface BillingDraftsOptions {
   readonly lines?: readonly unknown[];
   /** BILLING-BINDINGS 1a: bind through the Customize member bindRatePlan. */
   readonly member?: boolean;
+  /**
+   * BILLING-MANY-1: also bind the fees plan as a second, named binding
+   * (`member` implied), with these drafted lines.
+   */
+  readonly fees?: {
+    readonly lines?: readonly unknown[];
+    /** The fees plan's published rate table values (published at install). */
+    readonly rates?: Readonly<Record<string, string>>;
+  };
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
   /**
@@ -397,9 +451,20 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...slotted.permissionBindings];
   }
   if (options.unbound) return withPostingMap(authored, bindings, options);
-  if (options.member || options.possession) {
+  if (options.member || options.possession || options.fees) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+      ...(options.fees
+        ? [
+            {
+              kind: 'addRatePlanVersion',
+              schemaVersion: 'v6',
+              ratePlan: feesPlan,
+            },
+            bindFeesMember(options),
+          ]
+        : []
+      ).map((patch) => customization.CustomizationPatchSchema.parse(patch)),
       ...(options.possession?.pickup ? pickupPatches() : []).map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),
