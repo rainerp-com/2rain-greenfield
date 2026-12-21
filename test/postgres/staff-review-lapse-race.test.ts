@@ -95,6 +95,30 @@ test('an approval and a lapse in two sessions: never both', async () => {
           [row.generation_id],
         );
       };
+      /** The worker's release step, in its own company's session scope (the
+       *  function answers no other company, BATCH-250C review S6). */
+      const releaseAsWorker = async (row: {
+        request_id: string;
+        generation_id: string;
+      }) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `SELECT set_config('north_star.tenant_id', $1, true),
+                    set_config('north_star.environment_id', $2, true)`,
+            [tenantId, environmentId],
+          );
+          const { rows } = await client.query<{ released: boolean }>(
+            `SELECT platform.staff_review_generation_released($1,$2,$3,$4) AS released`,
+            [tenantId, environmentId, row.request_id, row.generation_id],
+          );
+          await client.query('COMMIT');
+          return rows[0]!.released;
+        } finally {
+          client.release();
+        }
+      };
       const generationState = async (generation: string) =>
         (
           await pool.query<{ state: string }>(
@@ -119,20 +143,7 @@ test('an approval and a lapse in two sessions: never both', async () => {
         textField('Seal log note', 'entity.party'),
       );
       await lapse(lapsedFirst);
-      assert.equal(
-        (
-          await pool.query<{ released: boolean }>(
-            `SELECT platform.staff_review_generation_released($1,$2,$3,$4) AS released`,
-            [
-              tenantId,
-              environmentId,
-              lapsedFirst.request_id,
-              lapsedFirst.generation_id,
-            ],
-          )
-        ).rows[0]!.released,
-        true,
-      );
+      assert.equal(await releaseAsWorker(lapsedFirst), true);
       assert.equal(await generationState(lapsedFirst.generation_id), 'EXPIRED');
       await assert.rejects(
         review.approve(lapsedFirst.preparation_id as never, owner.principalId),
@@ -194,10 +205,7 @@ test('an approval and a lapse in two sessions: never both', async () => {
             WHERE a.preparation_id = $1::uuid`,
           [approvedFirst.preparation_id, held.preparation_id],
         );
-        released = pool.query(
-          `SELECT platform.staff_review_generation_released($1,$2,$3,$4) AS released`,
-          [tenantId, environmentId, held.request_id, held.generation_id],
-        );
+        released = releaseAsWorker(held);
         // The release must be waiting on the request row now.
         await new Promise((resolve) => setTimeout(resolve, 500));
         await holder.query('COMMIT');

@@ -454,12 +454,19 @@ test('no choice option is abandoned while an in-flight plan cannot be read (S4)'
       v1A.compiled,
     );
     await expire(harness, await prepare(harness, refusedC));
-    // B's design admitting C (with a field of its own, so its release bytes
-    // are its own) entered go-live and failed: READY_TO_SWAP, no root. Its
-    // plan can no longer be read.
+    // B's design admitting C (the option's label is its own, so its release
+    // bytes are its own; the option ID, and so the storage, are A's) entered
+    // go-live and failed: READY_TO_SWAP, no root. Its plan can no longer be
+    // read.
+    const designB = withRoleOptions(ordinaryModuleV1(), ['Crated']) as {
+      fields: Array<{ fieldType: { options?: Array<{ label: string }> } }>;
+    };
+    for (const field of designB.fields)
+      for (const option of field.fieldType.options ?? [])
+        if (option.label === 'Crated') option.label = 'Crated (B)';
     const stagedC = await stage(
       other,
-      withFields(withRoleOptions(ordinaryModuleV1(), ['Crated']), [memo]),
+      designB as Record<string, unknown>,
       v1B.compiled,
     );
     const inFlight = await prepareForAttempt(other, stagedC);

@@ -67,6 +67,11 @@
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "a failed go-live that added a choice check to a live table inside its attempt is named, never accounted (item 3)",
           "expected": "a go-live that added a choice check to a live table and failed was accounted as refused storage"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
+          "expected": "a sibling generation accounted a failed go-live that tightened a live table"
         }
       ]
     },
@@ -83,7 +88,7 @@
         {
           "file": "test/postgres/staff-settle-failed-go-live.test.ts",
           "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
-          "expected": "still blocks every storage review"
+          "expected": "the worker did not settle a review whose approved go-live can never run"
         }
       ]
     },
@@ -106,7 +111,7 @@
     },
     {
       "name": "settled-go-live-no-root",
-      "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root; the next storage review is refused as catalog drift.",
+      "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root (fix round 1: asserted on the reader itself, before the next review's pass result).",
       "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
       "original": "     AND NOT (\n       preparation.staff_review_patch_id IS NOT NULL\n",
       "replacement": "     AND NOT (\n       false\n",
@@ -117,7 +122,7 @@
         {
           "file": "test/postgres/staff-settle-failed-go-live.test.ts",
           "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
-          "expected": "still blocks every storage review"
+          "expected": "a settled go-live is still a live root"
         }
       ]
     },
@@ -220,6 +225,108 @@
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "no choice option is abandoned while an in-flight plan cannot be read (S4)",
           "expected": "an option an unreadable in-flight design may admit was treated as abandoned"
+        }
+      ]
+    },
+    {
+      "name": "busy-storage-lock-go-live-waits",
+      "claim": "Fix round 1 (review J2, go-live half): a busy storage lock while an approved change goes live (MIGRATION_LOCK_TIMEOUT) is a WAIT: no attempt is spent, so lock contention alone never gives the approval up, and settle never ends it. The mutant counts it as a refusal; a worker whose retry limit is 1 reports it REFUSED and then gives it up.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  'MIGRATION_LOCK_TIMEOUT',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a busy storage lock during go-live spent an attempt"
+        }
+      ]
+    },
+    {
+      "name": "settle-waits-for-switch",
+      "claim": "Fix round 1 (review S3): the settle takes the company's pointer FOR SHARE first; a switch holds it FOR UPDATE until it commits its swap receipt and history, so the settle reads that switch as committed and never expires a generation that just went live. The mutant takes no pointer lock; the settle runs while a switch holds the pointer.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "  PERFORM 1 FROM platform.active_release_pointers ptr\n    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the settle did not wait for a switch holding the pointer"
+        }
+      ]
+    },
+    {
+      "name": "settle-tells-the-owner",
+      "claim": "Fix round 1 (review S5): settling an approved change records why it did not go live as a give-up row, which the drafting screen's notices show (marked as lapsed, not as refused). The mutant writes nothing; an approved change quietly never goes live.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "  IF settled = 1 THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a settled approved change tells nobody it did not go live"
+        }
+      ]
+    },
+    {
+      "name": "settle-list-own-company",
+      "claim": "Fix round 1 (review S6): the settle list answers only the caller's own company (its session scope), as the readers do. The mutant drops the scope comparison; a caller scoped to another company lists this company's settle-able review.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the settle list answered for a company other than the caller's own"
+        }
+      ]
+    },
+    {
+      "name": "settle-own-company",
+      "claim": "Fix round 1 (review S6): the settle step changes only the caller's own company (its session scope); an unset scope changes nothing. The mutant drops the guard; a caller scoped to another company expires this company's failed go-live.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN\n    RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "a settle scoped to another company changed this company's review"
+        }
+      ]
+    },
+    {
+      "name": "settle-never-a-switched-attempt",
+      "claim": "Review section 3: an attempt whose outcome says its switch committed (SWAPPED, cut before its verification) is never settled, even once its approval lapsed (CONSUMED counts as dead). The fixture writes that outcome alone, with no swap receipt or history, so this guard alone holds it. The mutant drops the guard; the worker expires the generation of a go-live that switched.",
+      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "original": "           AND o.pointer_outcome NOT IN ('NOT_ATTEMPTED','NOT_SWAPPED'))\n",
+      "replacement": "           AND false)\n",
+      "test": {
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-settle-failed-go-live.test.ts",
+          "name": "a storage review whose go-live failed for good is settled by the worker; the next storage review is prepared",
+          "expected": "the worker settled a go-live whose outcome says its switch committed"
         }
       ]
     }
