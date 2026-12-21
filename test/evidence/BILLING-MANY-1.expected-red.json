@@ -38,7 +38,28 @@
       "test": {
         "files": ["test/unit/billing-many-bindings.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second, named binding applies beside the first with its own IDs, prices and Generate",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "both bindings compile into one application",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses another customer in plain words",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses a second binding under a name already used",
+          "expected": "already bills under rate plan agreement-weekly"
+        }
+      ]
     },
     {
       "name": "bm1-binding-coverage-forgotten",

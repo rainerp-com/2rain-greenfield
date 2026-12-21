@@ -166,7 +166,7 @@ for (const refusal of REFUSALS)
 
 test('refuses a second binding under a name already used', () => {
   const r = bindOver(withTimeBinding(), bindFeesMember(OPTIONS));
-  assert.ok(r.status === 'applied');
+  assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
   const more = customization.applyCustomizationPatches(r.authored as Authored, [
     parse({
       kind: 'addRatePlanVersion',
