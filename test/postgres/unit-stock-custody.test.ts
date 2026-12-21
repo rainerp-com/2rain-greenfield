@@ -1,0 +1,580 @@
+// postgres-suite: postgres-60 (estimate 60 s)
+/**
+ * UNIT-STOCK-1 slice 1 (ruling K1): the confirmed Hand over of a bookable unit
+ * that is also stock moves it from its location to its "out" location, and the
+ * confirmed Return brings it back, each in the one transaction that changes the
+ * booking. Fixture release: test/helpers/unit-stock-fixture.ts.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  COMPANY,
+  NS,
+  seededId,
+  withAgentWorlds,
+  type AgentWorld,
+} from '../agent/agent-world.js';
+import { NAMES, openingStock } from '../agent/arrange.js';
+import { statusValue } from '../helpers/booking-rule-fixture.js';
+import {
+  MOVE,
+  MOVE_PERMISSION,
+  RETURN,
+  START,
+  unitStockRelease,
+} from '../helpers/unit-stock-fixture.js';
+
+const item = seededId(NAMES.notebook);
+const shelf = seededId(NAMES.calgary);
+const ROUNDS = 20;
+type Booking = { bookingId: string; revision: number; state: string };
+
+let world!: AgentWorld;
+let admin!: pg.Pool;
+let finish!: () => void;
+let running!: Promise<unknown>;
+let zone = '';
+let storage!: StorageTargetPayloadV1;
+before(async () => {
+  await new Promise<void>((ready, failed) => {
+    running = withAgentWorlds('unit-stock-custody', async (worlds) => {
+      const own = await worlds.fresh('unit-stock', unitStockRelease());
+      world = own;
+      admin = new pg.Pool({ connectionString: own.databaseUrl });
+      try {
+        zone = (
+          await admin.query<{ time_zone: string }>(
+            'SELECT time_zone FROM platform.inventory_tenant_calendars',
+          )
+        ).rows[0]!.time_zone;
+        storage = (
+          await admin.query<{ plan: StorageTargetPayloadV1 }>(
+            'SELECT north_star_internal.inventory_stock_plan(tenant_id,environment_id,release_id) AS plan FROM platform.active_release_pointers LIMIT 1',
+          )
+        ).rows[0]!.plan;
+        ready();
+        await new Promise<void>((done) => (finish = done));
+      } finally {
+        await admin.end();
+        await own.close();
+      }
+    }).catch(failed);
+  });
+});
+after(async () => {
+  finish?.();
+  await running;
+});
+
+/** Wall time in the business zone, as a person types it. */
+const local = (hours: number) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+      .formatToParts(new Date(Date.now() + hours * 3_600_000))
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+};
+// Items and locations are the tenant's; a unit and its stock are a company's.
+const location = async (name: string) => {
+  const recordId = randomUUID();
+  await world.invoke('location_create', {
+    recordId,
+    values: {
+      [`${NS}:field.location_code`]: `L-${recordId.slice(0, 8)}`,
+      [`${NS}:field.location_name`]: name,
+      [`${NS}:field.location_type`]: `${NS}:option.warehouse`,
+    },
+    relations: {},
+  });
+  return recordId;
+};
+const unitOf = async (from: string, out: string) =>
+  (
+    await world.create(
+      'custom_equipment',
+      { name: `U-${randomUUID().slice(0, 6)}`, status: statusValue('ready') },
+      {
+        stock_item: item,
+        available_at: from,
+        out_at: out,
+      },
+    )
+  ).recordId;
+
+const table = (local: string) =>
+  'north_star_module.' +
+  pg.escapeIdentifier(
+    storage.entities.find((e) => e.entityId === `${NS}:entity.${local}`)!
+      .physicalTableName,
+  );
+const onHand = async (at: string) => {
+  const movement = storage.entities.find((e) => e.factStorage)!;
+  const c = movement.factStorage!.fieldColumns;
+  const { rows } = await admin.query<{ n: string }>(
+    `SELECT coalesce(sum(${pg.escapeIdentifier(c.quantityDelta!)}),0)::float8::text AS n FROM ${table('inventory_movement')}
+      WHERE legal_entity_id=$1 AND ${pg.escapeIdentifier(c.itemId!)}=$2 AND ${pg.escapeIdentifier(c.locationId!)}=$3`,
+    [COMPANY, item, at],
+  );
+  return Number(rows[0]!.n);
+};
+const transfers = async (booking: string) =>
+  (
+    await admin.query<{ phase: string; effect: string; location: string }>(
+      `SELECT g.reviewed#>>'{custody,phase}' AS phase, m.effect, m.location_id::text AS location
+         FROM platform.inventory_document_grants g JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+        WHERE g.consumed_at IS NOT NULL AND g.reviewed#>>'{custody,bookingId}'=$1 ORDER BY phase DESC, effect DESC`,
+      [booking],
+    )
+  ).rows;
+const booked = async (booking: string) =>
+  (
+    await admin.query<{ state: string; revision: number }>(
+      'SELECT state,revision FROM platform.booking_commitments WHERE booking_id=$1',
+      [booking],
+    )
+  ).rows[0]!;
+
+/** A visit whose booking of `unit` is confirmed and covers this moment. */
+async function confirmedVisit(unit: string) {
+  const visit = (await world.create('custom_visit', { name: 'Visit' }))
+    .recordId;
+  const press = async (
+    verb: string,
+    args: Record<string, ImmutableJsonValue>,
+    options: { idempotencyKey?: string } = {},
+  ) =>
+    (
+      await world.invoke(
+        `custom_visit_rental_${verb}`,
+        {
+          recordId: visit,
+          expectedRevision: (await world.read('custom_visit', visit)).revision,
+          arguments: args,
+        },
+        options,
+      )
+    ).capabilityResult as unknown as Booking;
+  const held = await press('hold', {
+    resourceId: unit,
+    quantity: '1',
+    interval: { kind: 'now', end: local(6) },
+  });
+  const confirmed = await press('confirm', {
+    bookingId: held.bookingId,
+    bookingRevision: held.revision,
+  });
+  const bookingId = held.bookingId;
+  return {
+    visit,
+    bookingId,
+    revision: confirmed.revision,
+    press,
+    handOver: (idempotencyKey = randomUUID(), revision = confirmed.revision) =>
+      press(
+        'start',
+        { bookingId, bookingRevision: revision, reason: null },
+        { idempotencyKey },
+      ),
+    giveBack: (revision: number, idempotencyKey = randomUUID()) =>
+      press(
+        'return',
+        { bookingId, bookingRevision: revision, reason: null },
+        { idempotencyKey },
+      ),
+  };
+}
+async function stockedUnit() {
+  const from = await location('Yard');
+  const out = await location('Out with customers');
+  const unit = await unitOf(from, out);
+  await openingStock(world, item, from, '1');
+  return { from, out, unit };
+}
+const sides = async (s: { from: string; out: string }) => [
+  await onHand(s.from),
+  await onHand(s.out),
+];
+
+test('a hand-over moves the unit to its out location; the return brings it back to where it left, whatever its fields say now', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  assert.deepEqual(await sides(s), [1, 0]);
+  const out = await v.handOver();
+  assert.equal(out.state, 'inUse');
+  assert.deepEqual(await sides(s), [0, 1], 'the hand-over moved no stock');
+  assert.deepEqual(await transfers(v.bookingId), [
+    { phase: 'out', effect: 'transferOut', location: s.from },
+    { phase: 'out', effect: 'transferIn', location: s.out },
+  ]);
+  // The unit's own locations are edited while it is out.
+  const elsewhere = await location('Another yard');
+  await world.invoke('custom_equipment_update', {
+    recordId: s.unit,
+    expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
+    patch: {},
+    relations: { [`${NS}:relation.custom_equipment_available_at`]: elsewhere },
+  });
+  const back = await v.giveBack(out.revision);
+  assert.equal(back.state, 'returned');
+  assert.equal(
+    await onHand(elsewhere),
+    0,
+    'the return landed at the location the unit names now',
+  );
+  assert.deepEqual(await sides(s), [1, 0], 'the return lands where it left');
+});
+
+test('the same request twice, at once and after the unit was edited, is one pair of movements and one answer', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  const key = randomUUID();
+  const settled = await Promise.allSettled([v.handOver(key), v.handOver(key)]);
+  const answers = settled.flatMap((r) =>
+    r.status === 'fulfilled' ? [r.value] : [],
+  );
+  assert.equal(answers.length, 2, JSON.stringify(settled));
+  await world.invoke('custom_equipment_update', {
+    recordId: s.unit,
+    expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
+    patch: { [`${NS}:field.custom_equipment_name`]: 'Renamed' },
+  });
+  answers.push(await v.handOver(key));
+  for (const answer of answers) assert.deepEqual(answer, answers[0]);
+  assert.equal(
+    (await transfers(v.bookingId)).length,
+    2,
+    'a retried hand-over must keep one pair of movements',
+  );
+  assert.deepEqual(await sides(s), [0, 1]);
+  // The return's retry, after the booking closed.
+  const returnKey = randomUUID();
+  const back = await v.giveBack(answers[0]!.revision, returnKey);
+  assert.deepEqual(await v.giveBack(answers[0]!.revision, returnKey), back);
+  assert.equal((await transfers(v.bookingId)).length, 4);
+  assert.deepEqual(await sides(s), [1, 0]);
+});
+
+test('a unit already out is not handed over again, and a unit not out is not returned; both in words, neither moves stock', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  await assert.rejects(v.giveBack(v.revision), {
+    message: 'booking.invalidState',
+  });
+  assert.deepEqual(await sides(s), [1, 0], 'a refused return moved stock');
+  const out = await v.handOver();
+  await assert.rejects(
+    v.handOver(randomUUID(), out.revision),
+    { message: 'booking.invalidStart' },
+    'a second hand-over of a unit already out',
+  );
+  assert.deepEqual(await sides(s), [0, 1], 'a refused booking moved stock');
+  assert.equal((await transfers(v.bookingId)).length, 2);
+});
+
+test('a unit that is not in stock where it should be stays booked and unspent; nothing is half done', async () => {
+  const from = await location('Empty yard');
+  const out = await location('Out');
+  const unit = await unitOf(from, out);
+  const v = await confirmedVisit(unit);
+  const key = randomUUID();
+  await assert.rejects(v.handOver(key), { code: 'INVENTORY_STOCK_NEGATIVE' });
+  assert.deepEqual(
+    await booked(v.bookingId),
+    { state: 'confirmed', revision: v.revision },
+    'a stock refusal left the unit handed over',
+  );
+  const spent = await admin.query<{ booking: number; stock: number }>(
+    `SELECT (SELECT count(*)::int FROM platform.booking_approval_grants WHERE request_key=$1 AND consumed) AS booking,
+            (SELECT count(*)::int FROM platform.inventory_document_grants WHERE reviewed#>>'{custody,requestKey}'=$1::text AND consumed_at IS NOT NULL) AS stock`,
+    [key],
+  );
+  assert.deepEqual(spent.rows, [{ booking: 0, stock: 0 }]);
+  // The stock arrives; the same person presses again.
+  await openingStock(world, item, from, '1');
+  assert.equal((await v.handOver()).state, 'inUse');
+  assert.equal(await onHand(out), 1);
+});
+
+test('no other door commits half of it: a booking event without its transfer, or a transfer without its booking event', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  // What a linked step, an import or a direct call does: the booking engine
+  // alone, with a genuine approval.
+  const alone = async (operationId: string, revision: number) => {
+    const scope = (
+      await admin.query<{ t: string; e: string; r: string; f: string }>(
+        'SELECT tenant_id AS t,environment_id AS e,release_id AS r,fence::text AS f FROM platform.active_release_pointers LIMIT 1',
+      )
+    ).rows[0]!;
+    const principal = (
+      await admin.query<{ p: string }>(
+        'SELECT principal_id AS p FROM platform.booking_approval_grants LIMIT 1',
+      )
+    ).rows[0]!.p;
+    const epoch = (
+      await admin.query<{ v: string }>(
+        'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
+        [scope.t, scope.e],
+      )
+    ).rows[0]!.v;
+    const [grant, key, request] = [randomUUID(), randomUUID(), randomUUID()];
+    const visit = await world.read('custom_visit', v.visit);
+    const input = {
+      recordId: v.visit,
+      expectedOwnerRevision: visit.revision,
+      bookingId: v.bookingId,
+      bookingRevision: revision,
+      expectedRevision: revision,
+      reason: null,
+    };
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      for (const [name, value] of [
+        ['tenant_id', scope.t],
+        ['environment_id', scope.e],
+        ['principal_id', principal],
+        ['request_id', request],
+      ])
+        await client.query('SELECT set_config($1,$2,true)', [
+          `north_star.${name}`,
+          value,
+        ]);
+      await client.query(
+        'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+        [
+          grant,
+          scope.t,
+          scope.e,
+          principal,
+          principal,
+          scope.r,
+          scope.f,
+          operationId,
+          key,
+          input,
+          'UI',
+        ],
+      );
+      const { rows } = await client.query<{ a: { state?: string } }>(
+        'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
+        [
+          scope.r,
+          scope.f,
+          operationId,
+          key,
+          input,
+          {
+            executionPrincipal: { kind: 'HUMAN', principalId: principal },
+            initiatingHumanId: principal,
+            approvingHumanId: principal,
+            approvalGrantId: grant,
+            requestId: request,
+            channel: 'UI',
+            policyVersion: 'northstar.current-policy/' + epoch,
+          },
+        ],
+      );
+      assert.equal(
+        rows[0]!.a.state,
+        operationId === START ? 'inUse' : 'returned',
+        JSON.stringify(rows[0]),
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+  await assert.rejects(
+    alone(START, v.revision),
+    { message: 'booking.stockTransferRequired' },
+    'a hand-over that moved no stock was committed',
+  );
+  assert.equal((await booked(v.bookingId)).state, 'confirmed');
+  const out = await v.handOver();
+  await assert.rejects(
+    alone(RETURN, out.revision),
+    { message: 'booking.stockTransferRequired' },
+    'a return that moved no stock was committed',
+  );
+  assert.deepEqual(await sides(s), [0, 1]);
+  // The other half alone: a grant for a booking that never went out is spent.
+  const other = await confirmedVisit((await stockedUnit()).unit);
+  const client = await admin.connect();
+  try {
+    await client.query('BEGIN');
+    const forged = randomUUID();
+    await client.query(
+      `INSERT INTO platform.inventory_document_grants
+       SELECT (jsonb_populate_record(NULL::platform.inventory_document_grants,to_jsonb(g)||jsonb_build_object('grant_id',$1::text,
+         'invocation_id',NULL,'transaction_id',NULL,'consumed_at',NULL,
+         'reviewed',jsonb_set(g.reviewed,'{custody,bookingId}',to_jsonb($2::text))))).*
+         FROM platform.inventory_document_grants g WHERE g.consumed_at IS NOT NULL AND g.reviewed#>>'{custody,bookingId}'=$3`,
+      [forged, other.bookingId, v.bookingId],
+    );
+    await client.query(
+      'UPDATE platform.inventory_document_grants SET consumed_at=now(),invocation_id=gen_random_uuid(),transaction_id=gen_random_uuid() WHERE grant_id=$1',
+      [forged],
+    );
+    await assert.rejects(client.query('COMMIT'), {
+      message: 'inventory.documentIncomplete',
+    });
+  } finally {
+    client.release();
+  }
+});
+
+test('handing over needs the stock permission as well as the hand-over permission', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  const revoked = await admin.query<{ role_id: string }>(
+    `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+      WHERE permission_id=$1 AND revoked_at IS NULL RETURNING role_id`,
+    [MOVE_PERMISSION],
+  );
+  assert.ok(revoked.rowCount, `no role held ${MOVE_PERMISSION}`);
+  await assert.rejects(
+    v.handOver(),
+    { message: 'booking.stockNotPermitted' },
+    'a person without the stock permission moved stock',
+  );
+  assert.deepEqual(await sides(s), [1, 0]);
+  assert.equal((await booked(v.bookingId)).state, 'confirmed');
+  await admin.query(
+    `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1 AND role_id=ANY($2)`,
+    [MOVE_PERMISSION, revoked.rows.map((r) => r.role_id)],
+  );
+  assert.equal((await v.handOver()).state, 'inUse');
+  // The stock operation is never a button of its own.
+  await assert.rejects(
+    world.invoke(MOVE.split(':operation.')[1]!, {
+      recordId: s.unit,
+      expectedRevision: 1,
+      arguments: { company: COMPANY, lineSetDigest: '0'.repeat(64) },
+    }),
+  );
+  assert.deepEqual(await sides(s), [0, 1]);
+});
+
+const deadlocks = async () =>
+  Number(
+    (
+      await admin.query<{ n: string }>(
+        'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname=current_database()',
+      )
+    ).rows[0]!.n,
+  );
+
+test(`hand-over against a Hold on the same unit, ${String(ROUNDS)} rounds: both finish, no deadlock`, async () => {
+  const start = await deadlocks();
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const s = await stockedUnit();
+    const v = await confirmedVisit(s.unit);
+    const next = await world.create('custom_visit', { name: 'Next' });
+    const [out, hold] = await Promise.allSettled([
+      v.handOver(),
+      world.invoke('custom_visit_rental_hold', {
+        recordId: next.recordId,
+        expectedRevision: next.revision,
+        arguments: {
+          resourceId: s.unit,
+          quantity: '1',
+          interval: { kind: 'time', start: local(30), end: local(36) },
+        },
+      }),
+    ]);
+    assert.equal(
+      out.status,
+      'fulfilled',
+      String((out as { reason?: unknown }).reason),
+    );
+    assert.equal(
+      hold.status,
+      'fulfilled',
+      String((hold as { reason?: unknown }).reason),
+    );
+    assert.deepEqual(await sides(s), [0, 1]);
+  }
+  assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
+});
+
+test(`hand-over against a stock count of the same item and location, ${String(ROUNDS)} rounds: stock stays whole, no deadlock`, async () => {
+  const start = await deadlocks();
+  let counted = 0;
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const s = await stockedUnit();
+    const v = await confirmedVisit(s.unit);
+    const count = await world.create('stock_count', {
+      kind: `${NS}:option.stock_count_kind_initial`,
+      state: `${NS}:option.stock_count_state_draft`,
+      location_id: s.from,
+      counted_at: new Date().toISOString(),
+      reason_code: 'PHYSICAL_COUNT',
+      reason_narrative: 'Raced by a hand-over',
+      count_type: `${NS}:option.stock_count_count_type_cycle`,
+      counting_mode: `${NS}:option.stock_count_counting_mode_open`,
+    });
+    const step = async (action: string) =>
+      world.invoke(`stock_count_${action}`, {
+        recordId: count.recordId,
+        expectedRevision: (await world.read('stock_count', count.recordId))
+          .revision,
+      });
+    await step('start');
+    const line = (
+      await world.list(`${NS}:query.stock_count_line_list`, {
+        parentScope: {
+          recordId: count.recordId,
+          relationId: `${NS}:relation.stock_count_line_session`,
+        },
+      })
+    )[0]!;
+    // The person finds two on the shelf: the count adds one.
+    await world.invoke('stock_count_line_update', {
+      recordId: line.recordId,
+      expectedRevision: line.revision,
+      patch: { [`${NS}:field.stock_count_line_physical_quantity`]: '2' },
+    });
+    await step('review');
+    const [out, posted] = await Promise.allSettled([
+      v.handOver(),
+      step('post'),
+    ]);
+    assert.equal(
+      out.status,
+      'fulfilled',
+      String((out as { reason?: unknown }).reason),
+    );
+    // A count that lost the race refuses as stale; it never posts over it.
+    if (posted.status === 'fulfilled') counted += 1;
+    else
+      assert.match(
+        String((posted.reason as { code?: string }).code),
+        /^INVENTORY_/u,
+        String(posted.reason),
+      );
+    assert.deepEqual(await sides(s), [
+      posted.status === 'fulfilled' ? 1 : 0,
+      1,
+    ]);
+  }
+  assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
+  assert.ok(counted >= 0);
+});
