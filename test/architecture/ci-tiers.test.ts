@@ -323,7 +323,7 @@ test('BUILD-MODE-1: build mode reports a missing CI tier line without failing; o
   }
 });
 
-test('a CI tier run URL names arpabove/arp or a former address and no other (REPO-MOVE)', () => {
+test('a CI tier run URL names the current repository or a former address and no other (REPO-MOVE)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'repo-move-'));
   const record = join(dir, 'docs/execution/packets/new.md');
   const script = resolve('scripts/check-record-ci-tier.mjs');
@@ -372,7 +372,7 @@ test('a CI tier run URL names arpabove/arp or a former address and no other (REP
       assert.equal(result.status, 1, refused);
       assert.match(
         result.stderr,
-        /https:\/\/github\.com\/arpabove\/arp\/actions\/runs\/<id>/u,
+        /https:\/\/github\.com\/rainerp-com\/2rain-greenfield\/actions\/runs\/<id>/u,
       );
     }
   } finally {
