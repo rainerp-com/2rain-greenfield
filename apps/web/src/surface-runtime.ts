@@ -141,9 +141,7 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
-import {
-  APPROVAL_READ_UNAVAILABLE_SENTENCE,
-} from '../../../packages/runtime/src/record-approvals.js';
+import { APPROVAL_READ_UNAVAILABLE_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
