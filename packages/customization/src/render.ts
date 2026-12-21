@@ -5,6 +5,7 @@ import {
 import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { bindingNameOf, bindingWords } from './billing-binding.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -2327,6 +2328,13 @@ function billingBindingSentence(
     (q) => q.queryId === b.evidenceQueryId,
   );
   const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  // BILLING-MANY-1: a named binding is named, and the plans that bill the
+  // same record type beside it are said below.
+  const name = bindingNameOf(billed, b.quoteQueryId);
+  const beside = (to.billingPlans ?? []).filter(
+    (p) =>
+      p.id !== plan.id && p.bindings?.evidenceQueryId === b.evidenceQueryId,
+  );
   const interval = b.agreedInterval;
   // BILLING-BINDINGS 1b: possession bills the hand-over to its return on
   // the tracked slot, within the agreed dates' cycles. One booking with use
@@ -2339,7 +2347,7 @@ function billingBindingSentence(
         .find((booking) => booking?.slotId === possession.subjectId)
     : undefined;
   const parts = [
-    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+    `Bills “${label(to.entities, 'entityId', billed)}”${name ? ` as “${bindingWords(name)}”` : ''} under rate plan “${plan.id}” version ${plan.version}` +
       (possession
         ? `, from the hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return (one booking per “${label(to.entities, 'entityId', billed)}”)`
         : '') +
@@ -2377,9 +2385,36 @@ function billingBindingSentence(
           : `An early return bills to the return${term}.`,
     );
   }
-  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  // The labels the actions carry, so the approver reads the real buttons.
+  const action = (id: string, usual: string) =>
+    String(
+      (to.operations as readonly Json[] | undefined)?.find(
+        (op) => op.operationId === id,
+      )?.label ?? usual,
+    );
+  const actions = [
+    action(b.publishOperationId, 'Publish prices'),
+    action(b.overrideOperationId, 'Override price'),
+    action(b.assignmentOperationId, 'Assign price'),
+  ];
   const drafts = b.drafts;
-  if (drafts) actions.push('Generate charges');
+  const generate =
+    drafts && action(drafts.generateOperationId, 'Generate charges');
+  // One Generate per record type: a binding beside one that drafts joins it.
+  const together = beside.filter(
+    (p) =>
+      drafts &&
+      p.bindings!.drafts?.generateOperationId === drafts.generateOperationId,
+  );
+  // The binding that made Generate is the one its action reads back.
+  const generates = (to.operations as readonly Json[] | undefined)?.find(
+    (op) => op.operationId === drafts?.generateOperationId,
+  );
+  const joins =
+    together.length > 0 &&
+    generates !== undefined &&
+    target(generates.readBack) !== b.quoteQueryId;
+  if (generate && !joins) actions.push(generate);
   const listed = (names: readonly string[]) =>
     names.length < 2
       ? names.join('')
@@ -2401,6 +2436,7 @@ function billingBindingSentence(
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
+    if (joins) adds += `; “${generate!}” drafts these charges too`;
     adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
     // The two fields Generate cannot fill become optional (design §1.1): the
     // invoice's name (its first field) and its lines' line number. Each is
@@ -2440,6 +2476,31 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
+  if (beside.length) {
+    const billedLabel = label(to.entities, 'entityId', billed);
+    const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
+    parts.push(
+      `“${billedLabel}” is also billed by rate plan ${plans(beside)}.`,
+    );
+    if (drafts && together.length)
+      parts.push(
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is.`,
+      );
+    const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
+    if (quoted.length && quoted.length <= beside.length)
+      parts.push(
+        `Rate plan ${plans(quoted)} only quotes: its charges are never drafted.`,
+      );
+    if (
+      together.length &&
+      [plan, ...together].some((p) =>
+        p.components.some((c) => 'timing' in c && c.timing?.when === 'advance'),
+      )
+    )
+      parts.push(
+        'An invoice posts only once every charge on it is earned, so a charge billed in advance holds back the others on that invoice.',
+      );
+  }
   // When each charge bills: one clause per component (bindRatePlan writes
   // timing with the binding). Absent timing is arrears.
   for (const c of plan.components) {

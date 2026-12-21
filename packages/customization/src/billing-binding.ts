@@ -52,13 +52,15 @@ export type RecordedBindingIds = z.infer<typeof RecordedBindingIdsSchema>;
 /**
  * BILLING-MANY-1: a binding's name on its record type. A record type may
  * carry several named bindings (a time-based rate plan and line charges,
- * say), each its own plan, quote, prices and Generate, drafting onto one
- * invoice. Absent is the record type's first binding, whose bytes and IDs
- * are unchanged. Lower case words joined by underscores.
+ * say), each its own plan, quote and prices; the record type's ONE Generate
+ * charges drafts all of them onto one invoice. Absent is the record type's
+ * first binding, whose bytes and IDs are unchanged. Lower case words joined
+ * by underscores. At most 23 characters: "<name> billing proposal" is the
+ * terms field's label, and a field ID keeps 40 characters of a label.
  */
 export const BindingNameSchema = z
   .string()
-  .max(24)
+  .max(23)
   .regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u);
 
 export const BindRatePlanSchema = z.strictObject({
@@ -162,7 +164,109 @@ export function bindingWords(binding: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The IDs a binding derives from its stem (and, with drafts, Generate's). */
+/**
+ * The name a bound plan carries on its record type, read back from the quote
+ * query ID its name derived ('' is the unnamed, first binding).
+ */
+export function bindingNameOf(entityId: string, quoteQueryId: string): string {
+  const stem = `.custom_${bindingStem(entityId)}`;
+  const at = quoteQueryId.indexOf(stem);
+  const rest = at < 0 ? '' : quoteQueryId.slice(at + stem.length);
+  return rest.startsWith('_') ? rest.slice(1, -'_billing_quote'.length) : '';
+}
+
+/** What one binding of a record type bills, for the double-billing check. */
+export interface BilledWork {
+  readonly planId: string;
+  /** It has a time component. */
+  readonly time: boolean;
+  /** The meter streams its components rate. */
+  readonly streams: readonly string[];
+  /** Possession of this tracked slot; absent reads the agreed dates. */
+  readonly slotId?: string;
+}
+
+/** The work of an authored plan, by its components and (once bound) source. */
+export function billedWork(
+  plan: {
+    readonly id?: unknown;
+    readonly components?: unknown;
+    readonly bindings?: unknown;
+  },
+  slotId: string | undefined = boundSlot(plan.bindings),
+): BilledWork {
+  const components = (
+    Array.isArray(plan.components) ? plan.components : []
+  ) as readonly { readonly kind?: unknown; readonly streamId?: unknown }[];
+  return {
+    planId: String(plan.id),
+    time: components.some((c) => c.kind === 'time'),
+    streams: [
+      ...new Set(
+        components
+          .filter((c) => c.kind === 'meter')
+          .map((c) => String(c.streamId)),
+      ),
+    ].sort(),
+    ...(slotId !== undefined && { slotId }),
+  };
+}
+
+function boundSlot(bindings: unknown): string | undefined {
+  const source = (
+    bindings as
+      | {
+          readonly arrearsSource?: {
+            readonly kind?: string;
+            readonly subjectId?: string;
+            readonly slotId?: string;
+          };
+        }
+      | undefined
+  )?.arrearsSource;
+  return source?.kind === 'evidenceQuery'
+    ? source.subjectId
+    : source?.kind === 'bookingActuals'
+      ? source.slotId
+      : undefined;
+}
+
+/**
+ * BILLING-MANY-1 fix round 1 (D1; ADR-0083, "Which service is billable"):
+ * two bindings of one record type must never rate the same time or the same
+ * meter. Coverage and the "never twice" key are kept per plan, so nothing
+ * later would catch it. The one safe pair is possession of two DIFFERENT
+ * tracked slots: two units, each its own time. Apply and the drafter the
+ * screen and the AI share both ask here.
+ */
+export function billedTwiceProblem(
+  label: string,
+  next: BilledWork,
+  others: readonly BilledWork[],
+): string | null {
+  for (const other of others) {
+    const twoSlots =
+      next.slotId !== undefined &&
+      other.slotId !== undefined &&
+      next.slotId !== other.slotId;
+    if (next.time && other.time && !twoSlots)
+      return `${label}'s time is already billed by rate plan ${other.planId}; a second time charge would bill the same days twice. Put both rates in one plan.`;
+    const stream = next.streams.find((s) => other.streams.includes(s));
+    if (stream !== undefined)
+      return `${label}'s meter ${stream} is already billed by rate plan ${other.planId}; a second charge on it would bill the same readings twice.`;
+  }
+  return null;
+}
+
+/** One Generate drafts every binding onto one invoice, which has one currency. */
+export const otherCurrency = (label: string, currency: string) =>
+  `Every binding on ${label} drafts onto one invoice in one currency; its other binding charges in ${currency}.`;
+
+/**
+ * The IDs a binding derives from its stem. With drafts, Generate's IDs carry
+ * the record type's own stem, never the binding's name: a record type has ONE
+ * Generate charges (and one grant), which drafts every binding.
+ */
 export function deriveBindingIds(
   patch: Pick<BindRatePlan, 'billedType' | 'drafts'> & {
     readonly source?: BindRatePlan['source'];
@@ -171,8 +275,10 @@ export function deriveBindingIds(
   stem: string = bindingStem(patch.billedType, patch.binding),
 ): RecordedBindingIds {
   const { namespace } = parts(patch.billedType);
-  const ns = (kind: string, suffix: string) =>
-    `${namespace}:${kind}.custom_${stem}_${suffix}`;
+  const ns = (kind: string, suffix: string, of: string = stem) =>
+    `${namespace}:${kind}.custom_${of}_${suffix}`;
+  const typeStem =
+    patch.binding === undefined ? stem : bindingStem(patch.billedType);
   return RecordedBindingIdsSchema.parse({
     stem,
     quoteQueryId: ns('query', 'billing_quote'),
@@ -188,8 +294,8 @@ export function deriveBindingIds(
       usageQueryId: ownerBookingsIds(patch.billedType).queryId,
     }),
     ...(patch.drafts && {
-      generateOperationId: ns('operation', 'billing_generate'),
-      generatePermissionId: ns('permission', 'billing_generate'),
+      generateOperationId: ns('operation', 'billing_generate', typeStem),
+      generatePermissionId: ns('permission', 'billing_generate', typeStem),
     }),
   });
 }

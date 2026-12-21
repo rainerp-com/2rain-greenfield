@@ -7,7 +7,11 @@ import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isTenantId, localOf } from './apply/shared.js';
 import {
   BindRatePlanSchema,
-  bindingStem,
+  billedTwiceProblem,
+  billedWork,
+  bindingNameOf,
+  otherCurrency,
+  type BilledWork,
   type BindRatePlan,
 } from './billing-binding.js';
 import { bookingSetTargets } from './booking-set.js';
@@ -48,6 +52,10 @@ export interface RatePlanBindingTargets {
     readonly version: string;
     readonly serviceUnit: string;
     readonly components: readonly string[];
+    /** BILLING-MANY-1: what it would bill and in which currency, listed once
+     * a record type is billed: no two bindings rate the same time or meter. */
+    readonly bills?: BilledWork;
+    readonly currency?: string;
   }[];
   readonly billedTypes: readonly {
     readonly entityId: string;
@@ -71,6 +79,9 @@ export interface RatePlanBindingTargets {
     readonly boundAs?: readonly string[];
     readonly boundCustomer?: string;
     readonly boundInvoice?: string;
+    readonly boundCurrency?: string;
+    /** What each of its bindings bills already. */
+    readonly bound?: readonly BilledWork[];
   }[];
   readonly invoices: readonly {
     readonly entityId: string;
@@ -109,7 +120,13 @@ export function ratePlanBindingTargets(
   );
   const billed = new Map<
     string,
-    { names: string[]; customer?: string; invoice?: string }
+    {
+      names: string[];
+      work: BilledWork[];
+      customer?: string;
+      invoice?: string;
+      currency?: string;
+    }
   >();
   for (const p of plans) {
     const b = p.bindings as Row | undefined;
@@ -118,19 +135,16 @@ export function ratePlanBindingTargets(
     const query = rows(source, 'queries').find((q) => q.queryId === queryId);
     if (!query) continue;
     const entityId = String(targetOf(query.sourceEntity));
-    const quote = String(b.quoteQueryId);
-    const stem = `.custom_${bindingStem(entityId)}`;
-    const at = quote.indexOf(stem);
-    const rest = at < 0 ? '' : quote.slice(at + stem.length);
-    const name = rest.startsWith('_')
-      ? rest.slice(1, -'_billing_quote'.length)
-      : '';
-    const entry = billed.get(entityId) ?? { names: [] };
-    entry.names.push(name);
+    const entry = billed.get(entityId) ?? { names: [], work: [] };
+    entry.names.push(bindingNameOf(entityId, String(b.quoteQueryId)));
+    entry.work.push(billedWork(p));
     const interval = b.agreedInterval as Row | undefined;
     if (interval) entry.customer = String(interval.customerFieldId);
     const drafts = b.drafts as Row | undefined;
-    if (drafts) entry.invoice = String(drafts.documentEntityId);
+    if (drafts) {
+      entry.invoice = String(drafts.documentEntityId);
+      entry.currency = String(p.currency);
+    }
     billed.set(entityId, entry);
   }
   const relations = rows(source, 'relations').filter(active);
@@ -210,7 +224,11 @@ export function ratePlanBindingTargets(
           ...(bound.customer !== undefined && {
             boundCustomer: bound.customer,
           }),
-          ...(bound.invoice !== undefined && { boundInvoice: bound.invoice }),
+          ...(bound.invoice !== undefined && {
+            boundInvoice: bound.invoice,
+            boundCurrency: bound.currency!,
+          }),
+          bound: bound.work,
         }),
       };
     })
@@ -276,6 +294,10 @@ export function ratePlanBindingTargets(
         version: String(p.version),
         serviceUnit: String(p.serviceUnit),
         components: rows(p, 'components').map((c) => String(c.id)),
+        ...(billed.size && {
+          bills: billedWork(p),
+          currency: String(p.currency),
+        }),
       })),
     billedTypes,
     invoices,
@@ -303,8 +325,23 @@ export function draftRatePlanBinding(
   );
   if (!type)
     throw new Error('Choose a listed company-owned record type you built.');
-  // BILLING-MANY-1: a billed type takes another binding only under a new
-  // name, on the same customer and invoice type as its others.
+  // BILLING-MANY-1: a billed type takes another binding only for other work
+  // than its bindings bill already (apply's own check, before the advice to
+  // name it), under a new name, on the same customer and invoice type.
+  const twice =
+    type.bound &&
+    plan.bills &&
+    billedTwiceProblem(
+      type.label,
+      {
+        ...plan.bills,
+        ...(choice.source.kind === 'bookingPossession' && {
+          slotId: choice.source.slotId,
+        }),
+      },
+      type.bound,
+    );
+  if (twice) throw new Error(twice);
   if (type.boundAs?.includes(choice.binding ?? ''))
     throw new Error(
       choice.binding === undefined
@@ -326,6 +363,13 @@ export function draftRatePlanBinding(
     throw new Error(
       `Every binding on ${type.label} drafts onto one invoice type; choose the one its other binding drafts onto.`,
     );
+  if (
+    choice.drafts !== undefined &&
+    type.boundCurrency !== undefined &&
+    plan.currency !== undefined &&
+    plan.currency !== type.boundCurrency
+  )
+    throw new Error(otherCurrency(type.label, type.boundCurrency));
   const listed = (choices: readonly BindingChoice[], value: string) =>
     choices.some((c) => c.id === value);
   const customer = type.customers.find((c) => c.id === choice.roles.customer);
