@@ -202,7 +202,7 @@ test(
             ).rows;
           const recordPage = (recordId: string) => {
             const url = new URL('/', app.baseUrl);
-            url.searchParams.set('surface', `${NS}:surface.custom_quote_record`);
+            url.searchParams.set('surface', `${NS}:surface.custom_quote_detail`);
             url.searchParams.set('record', recordId);
             url.searchParams.set(
               `${NS}:parameter.custom_quote_get_legal_entity_scope`,
@@ -319,19 +319,24 @@ test(
                 'the request records the approver named when it was asked',
               );
               // The buyer holds the decider permission (the demo roles get
-              // every new permission) but is not the named approver.
-              assert.equal(
-                formOf(await page('buyer', recordId), approvalId),
-                false,
-                'the record page offers the decision to a person who is not named',
-              );
+              // every new permission) but is not in the named role.
               await press('buyer', approvalId, 'APPROVED');
               assert.equal(
                 (await row(approvalId)).status,
                 'PENDING',
                 'OWNER-APPROVER-1 not-named: a holder of the decider permission who is not the named approver decided',
               );
+              assert.equal(
+                formOf(await page('buyer', recordId), approvalId),
+                false,
+                'the record page offers the decision to a person who is not named',
+              );
               const html = await page('manager', recordId);
+              if (process.env.NAMED_APPROVER_DUMP)
+                (await import('node:fs')).writeFileSync(
+                  process.env.NAMED_APPROVER_DUMP,
+                  html,
+                );
               assert.ok(
                 formOf(html, approvalId),
                 'the named approver sees the request and its form on the record page',
@@ -412,7 +417,7 @@ test(
               // tenant-wide staff-owner role.
               await pool.query(
                 `INSERT INTO platform.staff_accounts (tenant_id, environment_id, principal_id, user_handle, display_name, recovery_contact, status)
-                 VALUES ($1, $2, $3, gen_random_bytes(32), 'Owner', 'attended handoff', 'active')`,
+                 VALUES ($1, $2, $3, decode(md5(random()::text) || md5(random()::text), 'hex'), 'Owner', 'attended handoff', 'active')`,
                 [tenantId, environmentId, owner.principalId],
               );
               const seat =

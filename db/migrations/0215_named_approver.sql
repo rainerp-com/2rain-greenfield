@@ -192,7 +192,7 @@ DECLARE
      legal_entity_id, operation_id, transition_id, target_type, target_id, target_digest,
      staged_input, arguments_digest, release_id, pointer_fence, decider_permission_id,
      decider_resource_id, requester_may_decide, image_digest, requested_by,
-     approver_role_key, approver_principal_id)
+     approver_role_key)
   VALUES (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
           created, p_kind, p_record_type, p_record, p_legal_entity, p_operation, p_transition,
           p_target_type, p_target, p_target_digest, p_staged_input, p_arguments_digest,
@@ -226,8 +226,8 @@ DECLARE
      AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity
    FOR UPDATE;
   IF NOT FOUND THEN RETURN 'notDecidable'; END IF;
-  basis := north_star_internal.move_approval_qualifies(
-    principal, target, p_decider_excluded, p_approver_role);
+  -- Rule 1: the approver of the caller's release, never the row's.
+  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);
   IF basis IS NULL THEN RETURN 'notDecidable'; END IF;
   IF basis = 'selfRefused' THEN RETURN 'selfRefused'; END IF;
   IF target.status = 'APPROVED' AND (p_decision = 'DECLINED' OR north_star_internal.move_approval_named(

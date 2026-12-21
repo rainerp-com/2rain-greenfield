@@ -198,7 +198,7 @@ test(
                 }),
               );
               const recordPage = new URL('/', app.baseUrl);
-              recordPage.searchParams.set('surface', `${NS}:surface.${ORDER}_record`);
+              recordPage.searchParams.set('surface', `${NS}:surface.${ORDER}_detail`);
               recordPage.searchParams.set('record', order);
               recordPage.searchParams.set(
                 `${NS}:parameter.${ORDER}_get_legal_entity_scope`,
