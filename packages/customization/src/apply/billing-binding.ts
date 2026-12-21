@@ -44,6 +44,7 @@ import {
 } from '../../../canonical-model/src/engine-role-source.js';
 import { canonicalZone } from '../../../canonical-model/src/date-time-field.js';
 import {
+  bindingWords,
   deriveBindingIds,
   type BindRatePlan,
   type RecordedBindingIds,
@@ -244,12 +245,42 @@ export function bindRatePlan(
     return invalid(
       "Timing is part of the plan's price; add a new version of the plan with it.",
     );
+  // BILLING-MANY-1: a record type may carry several named bindings, each
+  // under its own plan; a second binding under the same name (the first is
+  // unnamed) or the same plan is still refused. Every binding on one type
+  // reads one customer and drafts onto one invoice type, so their charges
+  // share one invoice.
+  const named = (patch.ids ?? deriveBindingIds(patch)).quoteQueryId;
+  const siblings: Json[] = [];
   for (const other of plans) {
     if (!other.bindings) continue;
     const bills = billedTypeOf(authored, other);
-    if (other.id === patch.plan.id || bills?.entityId === patch.billedType)
+    const sibling = bills?.entityId === patch.billedType;
+    if (
+      other.id === patch.plan.id ||
+      (sibling && (other.bindings as Json).quoteQueryId === named)
+    )
       return invalid(
-        `${bills?.label ?? billedLabel} already bills under rate plan ${String(other.id)}. Changing a binding is not available yet.`,
+        other.id !== patch.plan.id && patch.binding === undefined
+          ? `${bills?.label ?? billedLabel} already bills under rate plan ${String(other.id)}. Name this binding, such as "fees", to bill it a second way.`
+          : `${bills?.label ?? billedLabel} already bills under rate plan ${String(other.id)}${patch.binding === undefined ? '' : ` as "${patch.binding}"`}. Changing a binding is not available yet.`,
+      );
+    if (sibling) siblings.push(other.bindings as Json);
+  }
+  for (const sibling of siblings) {
+    const interval = sibling.agreedInterval as Json | undefined;
+    const drafted = (sibling.drafts as Json | undefined)?.documentEntityId;
+    if (interval?.customerFieldId !== patch.roles.customer)
+      return invalid(
+        `Every binding on ${billedLabel} bills the same customer; choose the customer its other binding reads.`,
+      );
+    if (
+      drafted !== undefined &&
+      patch.drafts !== undefined &&
+      drafted !== patch.drafts.documentType
+    )
+      return invalid(
+        `Every binding on ${billedLabel} drafts onto one invoice type; choose the one its other binding drafts onto.`,
       );
   }
 
@@ -413,7 +444,13 @@ export function bindRatePlan(
       {
         kind: 'addField',
         entity: patch.billedType,
-        field: { label: 'Billing proposal', type: 'text' },
+        field: {
+          label:
+            patch.binding === undefined
+              ? 'Billing proposal'
+              : `${bindingWords(patch.binding)} billing proposal`,
+          type: 'text',
+        },
         screens: 'record',
       },
       previous,
@@ -422,7 +459,7 @@ export function bindRatePlan(
     const created = rows(work, 'fields').at(-1)!;
     if (created.fieldId !== ids.termsFieldId)
       return invalid(
-        `Billing proposal on ${billedLabel} must have the ID ${ids.termsFieldId}.`,
+        `${String(created.label)} on ${billedLabel} must have the ID ${ids.termsFieldId}.`,
       );
     (created.fieldType as Json).maximumLength = 4000;
   }
@@ -545,10 +582,14 @@ export function bindRatePlan(
       ...find(workPermissions, 'permissionId', String(create.permissionId)),
       permissionId: ids.generatePermissionId!,
     });
+    const generateLabel =
+      patch.binding === undefined
+        ? 'Generate charges'
+        : `Generate ${bindingWords(patch.binding).toLowerCase()} charges`;
     const generate: Json = {
       ...workUpdate,
       operationId: ids.generateOperationId!,
-      label: 'Generate charges',
+      label: generateLabel,
       tier: 'o1',
       confirmation: 'humanRequired',
       permission: ref('permissionReference', ids.generatePermissionId!),
@@ -581,12 +622,15 @@ export function bindRatePlan(
       );
     if (actions.length >= RECORD_ACTION_DISPLAY_LIMIT)
       return invalid(
-        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; Generate charges needs one more.`,
+        `The ${billedLabel} page already shows ${String(RECORD_ACTION_DISPLAY_LIMIT)} actions; ${generateLabel} needs one more.`,
       );
     actions.push({
       actionId: taskId,
-      label: 'Generate charges',
-      description: `Draft this ${billedLabel}'s charges onto a new ${document.label}.`,
+      label: generateLabel,
+      description:
+        patch.binding === undefined
+          ? `Draft this ${billedLabel}'s charges onto a new ${document.label}.`
+          : `Draft this ${billedLabel}'s ${bindingWords(patch.binding).toLowerCase()} charges onto its open draft ${document.label}, or a new one.`,
       orderKey: nextOrder(actions),
       conditions: [],
       inputs: [],

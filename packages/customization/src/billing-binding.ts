@@ -49,9 +49,23 @@ export const RecordedBindingIdsSchema = z.strictObject({
 });
 export type RecordedBindingIds = z.infer<typeof RecordedBindingIdsSchema>;
 
+/**
+ * BILLING-MANY-1: a binding's name on its record type. A record type may
+ * carry several named bindings (a time-based rate plan and line charges,
+ * say), each its own plan, quote, prices and Generate, drafting onto one
+ * invoice. Absent is the record type's first binding, whose bytes and IDs
+ * are unchanged. Lower case words joined by underscores.
+ */
+export const BindingNameSchema = z
+  .string()
+  .max(24)
+  .regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u);
+
 export const BindRatePlanSchema = z.strictObject({
   kind: z.literal('bindRatePlan'),
   schemaVersion: z.literal('v6'),
+  /** BILLING-MANY-1: this binding's name, when the type has another. */
+  binding: BindingNameSchema.optional(),
   /** A rate plan version added earlier (addRatePlanVersion). */
   plan: z.strictObject({ id: key, version: key }),
   /** A company-owned record type the owner built (not a line table). */
@@ -133,17 +147,28 @@ function parts(entityId: string) {
   return { namespace, local };
 }
 
-/** The stem every derived ID carries: the billed type's local, unprefixed. */
-export function bindingStem(billedType: string): string {
-  return parts(billedType).local.replace(/^custom_/u, '');
+/**
+ * The stem every derived ID carries: the billed type's local, unprefixed,
+ * and with a named binding (BILLING-MANY-1) its name after it.
+ */
+export function bindingStem(billedType: string, binding?: string): string {
+  const stem = parts(billedType).local.replace(/^custom_/u, '');
+  return binding === undefined ? stem : `${stem}_${binding}`;
+}
+
+/** The words a named binding shows the owner: "line_fees" is "Line fees". */
+export function bindingWords(binding: string): string {
+  const words = binding.replace(/_/gu, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The IDs a binding derives from its stem (and, with drafts, Generate's). */
 export function deriveBindingIds(
   patch: Pick<BindRatePlan, 'billedType' | 'drafts'> & {
     readonly source?: BindRatePlan['source'];
+    readonly binding?: string | undefined;
   },
-  stem: string = bindingStem(patch.billedType),
+  stem: string = bindingStem(patch.billedType, patch.binding),
 ): RecordedBindingIds {
   const { namespace } = parts(patch.billedType);
   const ns = (kind: string, suffix: string) =>

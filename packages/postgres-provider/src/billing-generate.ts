@@ -206,6 +206,19 @@ function generateExecutor(
       scopeColumn: identifier(entity.legalEntity!.column),
     };
   };
+  /**
+   * BILLING-MANY-1: the other bound plans that bill the same record type
+   * (the same evidence query) and draft onto the same invoice type.
+   */
+  const siblingsOf = (plan: (typeof plans)[number]) =>
+    plans.filter(
+      (p) =>
+        p !== plan &&
+        p.id !== plan.id &&
+        p.bindings?.drafts?.documentEntityId ===
+          plan.bindings?.drafts?.documentEntityId &&
+        p.bindings?.evidenceQueryId === plan.bindings?.evidenceQueryId,
+    );
   const replays = new WeakSet<object>();
   return {
     capabilityId: BILLING_GENERATE_CAPABILITY,
@@ -558,6 +571,45 @@ function generateExecutor(
                 currency: now.currency,
                 companyId: now.company,
               });
+            }
+            // BILLING-MANY-1: the record's other bindings (each its own plan
+            // and coverage, drafting onto the same invoice type) offer their
+            // live drafts after this plan's own, so every binding's charges
+            // share one invoice. Their coverage is read, never locked or
+            // written: the draft header is held and rechecked by the
+            // document core before any line is added to it.
+            for (const sibling of siblingsOf(plan)) {
+              const theirs = (
+                await client.query<{ state: StoredCoverage }>(
+                  'SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state',
+                  [company, entity.entityId, recordId, sibling.id],
+                )
+              ).rows[0]!.state.lines.filter(
+                (line) => !line.issued && !line.released,
+              );
+              const now = await suppliedLineStates(
+                client,
+                storage,
+                issued,
+                tenantScope,
+                theirs.map((line) => line.lineId),
+              );
+              for (const line of theirs) {
+                const state = now.get(line.lineId);
+                if (
+                  !state ||
+                  !state.documentDraft ||
+                  state.documentArchived ||
+                  candidates.has(line.documentId)
+                )
+                  continue;
+                candidates.set(line.documentId, {
+                  documentId: line.documentId,
+                  counterpartyId: state.counterpartyId,
+                  currency: state.currency,
+                  companyId: state.company,
+                });
+              }
             }
             const lines = set.lines.map((line) => ({
               ...line,

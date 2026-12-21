@@ -5,7 +5,11 @@ import type { z } from 'zod';
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isTenantId, localOf } from './apply/shared.js';
-import { BindRatePlanSchema, type BindRatePlan } from './billing-binding.js';
+import {
+  BindRatePlanSchema,
+  bindingStem,
+  type BindRatePlan,
+} from './billing-binding.js';
 import { bookingSetTargets } from './booking-set.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
@@ -59,6 +63,14 @@ export interface RatePlanBindingTargets {
     readonly texts: readonly BindingChoice[];
     /** Tracked roles it owns: billing from possession reads them. */
     readonly slots: readonly BindingChoice[];
+    /**
+     * BILLING-MANY-1: the names its bindings already use ('' is the first,
+     * unnamed one), present only once it is billed; a new binding names
+     * another, reads the same customer and drafts onto the same invoice.
+     */
+    readonly boundAs?: readonly string[];
+    readonly boundCustomer?: string;
+    readonly boundInvoice?: string;
   }[];
   readonly invoices: readonly {
     readonly entityId: string;
@@ -90,19 +102,35 @@ export function ratePlanBindingTargets(
   const label = (id: string) => String(entities.get(id)?.label ?? id);
   const has = (key: string, idKey: string, value: string) =>
     rows(source, key).some((r) => r[idKey] === value);
-  // R3: one binding per plan id and per billed record type.
+  // R3: one binding per plan id; BILLING-MANY-1: several per billed record
+  // type, each under its own name.
   const boundPlanIds = new Set(
     plans.filter((p) => p.bindings).map((p) => String(p.id)),
   );
-  const billed = new Set(
-    plans.flatMap((p) => {
-      const b = p.bindings as Row | undefined;
-      if (!b) return [];
-      const queryId = String(b.evidenceQueryId ?? b.quoteQueryId);
-      const query = rows(source, 'queries').find((q) => q.queryId === queryId);
-      return query ? [String(targetOf(query.sourceEntity))] : [];
-    }),
-  );
+  const billed = new Map<
+    string,
+    { names: string[]; customer?: string; invoice?: string }
+  >();
+  for (const p of plans) {
+    const b = p.bindings as Row | undefined;
+    if (!b) continue;
+    const queryId = String(b.evidenceQueryId ?? b.quoteQueryId);
+    const query = rows(source, 'queries').find((q) => q.queryId === queryId);
+    if (!query) continue;
+    const entityId = String(targetOf(query.sourceEntity));
+    const quote = String(b.quoteQueryId);
+    const stem = `.custom_${bindingStem(entityId)}`;
+    const at = quote.indexOf(stem);
+    const rest = at < 0 ? '' : quote.slice(at + stem.length);
+    const name = rest.startsWith('_') ? rest.slice(1, -'_billing_quote'.length) : '';
+    const entry = billed.get(entityId) ?? { names: [] };
+    entry.names.push(name);
+    const interval = b.agreedInterval as Row | undefined;
+    if (interval) entry.customer = String(interval.customerFieldId);
+    const drafts = b.drafts as Row | undefined;
+    if (drafts) entry.invoice = String(drafts.documentEntityId);
+    billed.set(entityId, entry);
+  }
   const relations = rows(source, 'relations').filter(active);
   const fields = rows(source, 'fields').filter(active);
   const linkLabel = relationLabels(source);
@@ -123,7 +151,6 @@ export function ratePlanBindingTargets(
         isTenantId(entityId) &&
         e.companyOwnership === 'entityOwned' &&
         !isLine(entityId) &&
-        !billed.has(entityId) &&
         has('queries', 'queryId', generated('query', 'get')) &&
         has('permissions', 'permissionId', generated('permission', 'read')) &&
         has('permissions', 'permissionId', generated('permission', 'update')) &&
@@ -132,6 +159,7 @@ export function ratePlanBindingTargets(
     })
     .map((e) => {
       const entityId = String(e.entityId);
+      const bound = billed.get(entityId);
       const own = fields.filter((f) => targetOf(f.entity) === entityId);
       const choose = (keep: (f: Row, type: Row) => boolean) =>
         own
@@ -175,6 +203,13 @@ export function ratePlanBindingTargets(
         slots: (slots.find((s) => s.entityId === entityId)?.roles ?? [])
           .filter((r) => r.fulfilment === 'tracked')
           .map((r) => ({ id: r.slotId, label: r.roleLabel })),
+        ...(bound && {
+          boundAs: [...bound.names].sort(),
+          ...(bound.customer !== undefined && {
+            boundCustomer: bound.customer,
+          }),
+          ...(bound.invoice !== undefined && { boundInvoice: bound.invoice }),
+        }),
       };
     })
     // A customer and a currency read different fields: a type whose only
@@ -266,7 +301,30 @@ export function draftRatePlanBinding(
   );
   if (!type)
     throw new Error(
-      'Choose a listed company-owned record type you built that no rate plan bills yet.',
+      'Choose a listed company-owned record type you built.',
+    );
+  // BILLING-MANY-1: a billed type takes another binding only under a new
+  // name, on the same customer and invoice type as its others.
+  if (type.boundAs?.includes(choice.binding ?? ''))
+    throw new Error(
+      choice.binding === undefined
+        ? `${type.label} is billed already; name this binding, such as "fees", to bill it a second way.`
+        : `${type.label} already has a binding named "${choice.binding}"; choose another name.`,
+    );
+  if (
+    type.boundCustomer !== undefined &&
+    choice.roles.customer !== type.boundCustomer
+  )
+    throw new Error(
+      `Every binding on ${type.label} bills the same customer; choose the customer its other binding reads.`,
+    );
+  if (
+    type.boundInvoice !== undefined &&
+    choice.drafts !== undefined &&
+    choice.drafts.documentType !== type.boundInvoice
+  )
+    throw new Error(
+      `Every binding on ${type.label} drafts onto one invoice type; choose the one its other binding drafts onto.`,
     );
   const listed = (choices: readonly BindingChoice[], value: string) =>
     choices.some((c) => c.id === value);
@@ -380,6 +438,7 @@ export function draftRatePlanBinding(
   return {
     kind: 'bindRatePlan',
     schemaVersion: 'v6',
+    ...(choice.binding !== undefined && { binding: choice.binding }),
     plan: { id: plan.id, version: plan.version },
     billedType: type.entityId,
     roles: {
