@@ -312,11 +312,10 @@ export class PostgresMoveApprovalService {
       const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
       if (narrowing.deny) return [];
       const requester = requesterNarrowing(view, operation);
-      const [approverRole, approverPerson] = approverArguments(approval);
+      const [approverRole] = approverArguments(approval);
       return [
         {
           approver_role: approverRole,
-          approver_person: approverPerson,
           operation: operation.operationId,
           record_type: headerType,
           permission: approval.deciderPermissionId,
@@ -914,7 +913,7 @@ export class PostgresMoveApprovalService {
         `SELECT north_star_internal.move_approval_request(
            $1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9, $10::jsonb, $11,
            $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[],
-           $21, $22::uuid)::text AS id`,
+           $21)::text AS id`,
         [
           row.kind,
           row.recordType,
@@ -1054,7 +1053,7 @@ export class PostgresMoveApprovalService {
       }>(
         `SELECT north_star_internal.move_approval_decide(
          $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
-         $12::text[], $13, $14::uuid) AS outcome`,
+         $12::text[], $13) AS outcome`,
         [
           input.approvalId,
           entity.entityId,
@@ -1132,7 +1131,7 @@ export class PostgresMoveApprovalService {
       );
       if (narrowing.deny) return null;
       const read = await client.query<{ staged: ApprovalReview | null }>(
-        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[], $6, $7::uuid) AS staged',
+        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[], $6) AS staged',
         [
           input.approvalId,
           entity.entityId,

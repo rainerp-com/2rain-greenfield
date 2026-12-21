@@ -62,15 +62,15 @@ function deciderPermission(
 
 /**
  * OWNER-APPROVER-1: the approver the owner names, as stored on the approval.
- * A role is one of this application's staff roles (one the owner made); a
- * person is one principal. It narrows the decider permission, never grants it.
+ * It is one of this application's staff roles (one the owner made; a person is
+ * named by a role assigned to them). It narrows the decider permission, never
+ * grants it.
  */
 function namedApprover(
   authored: Json,
   approver: NonNullable<Patch['approver']>,
 ): Json | Outcome {
   if (
-    approver.kind === 'role' &&
     !list(authored, 'staffRoles').some(
       (role) => role.roleKey === approver.roleKey,
     )
@@ -79,9 +79,7 @@ function namedApprover(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `There is no staff role ${approver.roleKey} to name as the approver; make the role first.`,
     );
-  return approver.kind === 'role'
-    ? { kind: 'role', roleKey: approver.roleKey }
-    : { kind: 'person', principalId: approver.principalId };
+  return { kind: 'role', roleKey: approver.roleKey };
 }
 
 const isOutcome = (value: Json | Outcome): value is Outcome =>

@@ -754,23 +754,15 @@ const authoredStateDefinition = stateDefinition.extend({
 export const TRANSITION_MEANINGS = ['cancels'] as const;
 export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
 // OWNER-APPROVER-1: the approver the owner names for an approval: one of the
-// staff roles the definition declares, or one person. It narrows the decider
-// permission (a holder of the permission who is not the named approver cannot
-// decide); it never grants it. Absent, every holder decides, as before.
-export const ApprovalApproverSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('role'),
-    roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
-  }),
-  z.strictObject({
-    kind: z.literal('person'),
-    principalId: z
-      .string()
-      .regex(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
-      ),
-  }),
-]);
+// staff roles the definition declares (a role the owner made; one person is
+// named by a role assigned to that person alone, since a release never carries
+// a principal identity). It narrows the decider permission (a holder of the
+// permission outside the named role cannot decide); it never grants it.
+// Absent, every holder decides, as before.
+export const ApprovalApproverSchema = z.strictObject({
+  kind: z.literal('role'),
+  roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+});
 export type ApprovalApprover = z.infer<typeof ApprovalApproverSchema>;
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.

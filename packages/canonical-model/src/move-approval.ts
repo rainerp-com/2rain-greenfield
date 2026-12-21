@@ -27,11 +27,13 @@ export const CHANGE_APPROVAL_STALE = 'MODULE_CHANGE_APPROVAL_STALE';
 
 /**
  * OWNER-APPROVER-1: who the owner named to decide: one staff role the
- * definition declares, or one person. It narrows the decider permission.
+ * definition declares. It narrows the decider permission. (A release carries
+ * no principal identity, so one person is named by a role assigned to them.)
  */
-export type CompiledApprover =
-  | { readonly kind: 'role'; readonly roleKey: string }
-  | { readonly kind: 'person'; readonly principalId: string };
+export interface CompiledApprover {
+  readonly kind: 'role';
+  readonly roleKey: string;
+}
 
 /** The compiled form a transition effect carries when approval is declared. */
 export interface CompiledMoveApproval {
@@ -277,29 +279,24 @@ export function compiledApprovalBindings(revision: BindingSource): {
     }
     return { permissionId, resourceId: entityId };
   };
-  // OWNER-APPROVER-1: a role approver names a staff role this definition
-  // declares (a role the owner made); a person is one principal.
+  // OWNER-APPROVER-1: the approver names a staff role this definition
+  // declares (a role the owner made).
   const approverOf = (
     approver: CompiledApprover | undefined,
     subject: string,
   ): { approver?: CompiledApprover } | null => {
     if (!approver) return {};
     if (
-      approver.kind === 'role' &&
+      approver.kind !== 'role' ||
       !revision.staffRoles?.some((role) => role.roleKey === approver.roleKey)
     ) {
       refuse(
         subject,
-        "An approval's named approver is a staff role of this application, or one person.",
+        "An approval's named approver is a staff role of this application.",
       );
       return null;
     }
-    return {
-      approver:
-        approver.kind === 'role'
-          ? { kind: 'role', roleKey: approver.roleKey }
-          : { kind: 'person', principalId: approver.principalId },
-    };
+    return { approver: { kind: 'role', roleKey: approver.roleKey } };
   };
   for (const machine of machines)
     for (const transition of machine.transitions) {

@@ -330,8 +330,8 @@ const requireApproval = z
     whileIn: z.array(label).min(1).max(12).optional(),
     requesterMayDecide: z.boolean().optional(),
     // OWNER-APPROVER-1: the approver the owner names (a staff role of this
-    // application, or one person). Given on an approval that already exists,
-    // it changes who approves and nothing else.
+    // application). Given on an approval that already exists, it changes who
+    // approves and nothing else.
     approver: ApprovalApproverSchema.optional(),
     required: z.boolean().optional(),
   })

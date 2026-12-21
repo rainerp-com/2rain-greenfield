@@ -83,12 +83,6 @@ export const COMBINED_BUSINESS_GAPS: readonly CombinedBusinessGap[] =
       line: 'The rental out and back bills nothing: the rental configuration keeps no rate-plan binding (each was a one-binding-per-record-type probe), so no block turns the booked or agreed time into invoice lines.',
     },
     {
-      id: 'G11-rental-approval',
-      step: 'rental',
-      seenIn: RENTAL,
-      line: "The quote's approval needs a second person holding the decider right, and the shard asks and decides through the approval service as two demo actors, not through a reviewer the owner named.",
-    },
-    {
       id: 'G12-rental-not-stock',
       step: 'rental',
       seenIn: RENTAL,

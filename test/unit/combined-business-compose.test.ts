@@ -176,7 +176,6 @@ test('the gap list is frozen: one plain line each, observed by a named test', ()
       'G08-labour-rate',
       'G09-job-stock',
       'G10-rental-charges',
-      'G11-rental-approval',
       'G12-rental-not-stock',
     ],
   );

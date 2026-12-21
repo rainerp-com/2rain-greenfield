@@ -4205,29 +4205,14 @@ function assertCompiledApprover(
   approver: unknown,
   invalid: (message: string) => Error,
 ): void {
-  if (!isRecord(approver))
-    throw invalid('an approval names its approver as a role or a person');
-  if (approver.kind === 'role') {
-    assertExactKeys(approver, ['kind', 'roleKey'], invalid);
-    if (
-      typeof approver.roleKey !== 'string' ||
-      !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
-    )
-      throw invalid('an approver role names a staff role key');
-    return;
-  }
-  if (approver.kind === 'person') {
-    assertExactKeys(approver, ['kind', 'principalId'], invalid);
-    if (
-      typeof approver.principalId !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
-        approver.principalId,
-      )
-    )
-      throw invalid('an approver person names one principal');
-    return;
-  }
-  throw invalid('an approval names its approver as a role or a person');
+  if (!isRecord(approver) || approver.kind !== 'role')
+    throw invalid('an approval names its approver as a staff role');
+  assertExactKeys(approver, ['kind', 'roleKey'], invalid);
+  if (
+    typeof approver.roleKey !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
+  )
+    throw invalid('an approver role names a staff role key');
 }
 
 function assertExactKeys(
