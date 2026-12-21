@@ -494,6 +494,7 @@ test('pay rate list: a holder sees every rate of the company, nobody else any', 
       ['Ben Okafor', '2031-05-13', '41.50', 'CAD', 'Ana Ruiz', 'corrected'],
       ['Ben Okafor', '2031-05-01', '40.00', 'CAD', 'Ana Ruiz', 'earlier'],
     ],
+    'the list says which rate is in force today',
   );
   const other = await rateList(w, w.ana.actor, elsewhere);
   assert.deepEqual(

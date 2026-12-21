@@ -65,6 +65,11 @@
           "file": "test/postgres/labour-cost.test.ts",
           "name": "labour cost: by-name rates, valued per work day, all or nothing",
           "expected": "a later rate leaves the 6 May entry at its own rate"
+        },
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "the list says which rate is in force today"
         }
       ]
     },
