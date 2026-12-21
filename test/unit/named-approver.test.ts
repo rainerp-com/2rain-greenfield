@@ -7,7 +7,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import { moveApprovalProblem } from '../../packages/compiler/src/move-approvals.js';
+import {
+  applyCustomizationPatches,
+  renderReleaseDiff,
+} from '../../packages/customization/src/index.js';
+import { changeKindEffects } from '../../packages/customization/src/change-member.js';
+import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
+import { approvalDeciderSentence } from '../../packages/runtime/src/record-approvals.js';
 import { compiledApprovalBindings } from '../../packages/canonical-model/src/move-approval.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -26,6 +33,7 @@ const base = [
   {
     kind: 'addRecordType',
     label: 'Service job',
+    companyOwnership: 'entityOwned',
     fields: [{ label: 'Name', type: 'text' }],
   },
   {
@@ -97,6 +105,8 @@ test('the owner names a staff role as the approver, and changes it; only the app
       .status,
     'unsupported',
   );
+  const again = outcome(role('job-desk'), name('job-desk'), name('job-desk'));
+  assert.match(JSON.stringify(again), /already the approver/u);
   // A role the application does not declare is refused by name.
   const unknown = outcome(name('nobody'));
   assert.notEqual(unknown.status, 'applied');
@@ -169,4 +179,178 @@ test('the catalog reader takes a named role and refuses any other approver shape
     'job-desk',
   ])
     assert.notEqual(parse(malformed), 'parsed', JSON.stringify(malformed));
+});
+
+const read = `${NS}:permission.custom_service_job_read`;
+const update = `${NS}:permission.custom_service_job_update`;
+const editsRight = `${NS}:permission.custom_service_job_approve_changes`;
+const roleWith = (
+  roleKey: string,
+  label: string,
+  applicationPermissions: readonly string[],
+) => ({
+  kind: 'saveStaffRole',
+  role: { roleKey, label, applicationPermissions },
+});
+const edits = {
+  kind: 'requireApproval',
+  entity: job,
+  changes: true,
+  whileIn: ['Done'],
+};
+const normalized = (...patches: readonly unknown[]) => {
+  const applied = outcome(...patches);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  return normalizeApplicationPackage(applied.authored as never) as never;
+};
+
+test('an approver nobody could ever be does not compile, on any later release either', () => {
+  const problem = (...patches: readonly unknown[]) =>
+    moveApprovalProblem(normalized(...patches))?.rule ?? null;
+  const able = roleWith('job-desk', 'Job desk', [decider, read]);
+  assert.equal(problem(able, name('job-desk')), null);
+  // The Approve right, the view, and for edits the right to edit.
+  assert.match(
+    problem(roleWith('job-desk', 'Job desk', [read]), name('job-desk'))!,
+    /“Job desk” is named as the approver of “Service job” but may not “Approve Complete”/u,
+  );
+  assert.match(
+    problem(roleWith('job-desk', 'Job desk', [decider]), name('job-desk'))!,
+    /may not .*custom_service_job_read/u,
+  );
+  const approver = { kind: 'role', roleKey: 'job-desk' };
+  const editors = [editsRight, read];
+  assert.match(
+    problem(edits, roleWith('job-desk', 'Job desk', editors), {
+      ...edits,
+      approver,
+    })!,
+    /may not .*custom_service_job_update/u,
+  );
+  assert.equal(
+    problem(edits, roleWith('job-desk', 'Job desk', [...editors, update]), {
+      ...edits,
+      approver,
+    }),
+    null,
+  );
+  // A later role change that takes the right away is caught by that release.
+  assert.match(
+    problem(able, name('job-desk'), roleWith('job-desk', 'Job desk', [read]))!,
+    /may not “Approve Complete”/u,
+  );
+  // “All permissions” does not hold a right given by name only.
+  assert.equal(problem(name('admin')), null);
+  const named = structuredClone(outcome(name('admin')).authored);
+  for (const permission of named.permissions as Json[])
+    if (permission.permissionId === decider) permission.byNameOnly = true;
+  assert.match(
+    moveApprovalProblem(normalizeApplicationPackage(named as never) as never)
+      ?.rule ?? '',
+    /may not “Approve Complete”/u,
+  );
+  // A type shared between companies: roles are given per company.
+  const shared = structuredClone(outcome(able, name('job-desk')).authored);
+  for (const entity of shared.entities as Json[])
+    if (entity.entityId === job) entity.companyOwnership = 'tenantShared';
+  assert.match(
+    moveApprovalProblem(normalizeApplicationPackage(shared as never) as never)
+      ?.rule ?? '',
+    /shared between companies/u,
+  );
+});
+
+test('the design reviewer reads who approves, put on, changed and taken off', () => {
+  const desk = roleWith('job-desk', 'Job desk', [decider, read]);
+  const lead = roleWith('job-lead', 'Job lead', [decider, read]);
+  const said = (before: readonly unknown[], after: readonly unknown[]) => {
+    const { text } = renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalized(...before),
+      storage: [],
+      to: normalized(...after),
+    });
+    assert.doesNotMatch(
+      text,
+      /No change a person would see/u,
+      'OWNER-APPROVER-1 render: a change of who approves reads as nothing',
+    );
+    return text;
+  };
+  const off = { ...base[2], required: false };
+  const on = [desk, lead, name('job-desk')];
+  assert.match(
+    said(on, [...on, name('job-lead')]),
+    /Service job "Complete": decided by the staff role "Job lead" \(was the staff role "Job desk"\)\. Only people given that role/u,
+  );
+  assert.match(
+    said([desk, lead], on),
+    /"Complete": decided by the staff role "Job desk" \(was anyone who may "Approve Complete"\)/u,
+  );
+  assert.match(
+    said(on, [desk, lead]),
+    /no longer decided by the staff role "Job desk" only; anyone who may "Approve Complete" decides/u,
+  );
+  assert.match(
+    said([off], []),
+    /"Complete": now needs an approval, decided by anyone who may "Approve Complete"/u,
+  );
+  assert.match(
+    said([], [off]),
+    /"Complete": no longer needs an approval \(was decided by anyone who may "Approve Complete"\)/u,
+  );
+  assert.match(
+    said([], [off, { ...base[2], requesterMayDecide: true }]),
+    /the person who asked may now decide their own request/u,
+  );
+  assert.match(
+    said([], [edits]),
+    /Service job edits: now needs an approval while in "Done"/u,
+  );
+  assert.deepEqual(changeKindEffects('requireApproval'), [
+    'permission',
+    'lifecycle',
+  ]);
+  assert.equal(
+    customizeChangeTitle(name('job-desk')),
+    'Approval of Complete: who approves',
+  );
+  assert.equal(customizeChangeTitle(edits), 'Approval of edits: now needed');
+});
+
+test('a request’s history says who decides and who did', () => {
+  const asked = { requestedBy: 'a', decidedBy: null, companyName: 'North' };
+  assert.equal(
+    approvalDeciderSentence({
+      ...asked,
+      status: 'PENDING',
+      approver: { label: 'Job desk', deciders: [], nobody: true },
+    }),
+    'Nobody can approve this now: no one in North holds “Job desk”.',
+  );
+  assert.equal(
+    approvalDeciderSentence({
+      ...asked,
+      status: 'CONSUMED',
+      decidedBy: 'a',
+      soleOwnerDecision: {
+        departures: [
+          {
+            person: 'b',
+            name: 'Ana',
+            how: 'deactivated',
+            by: 'a',
+            byName: 'Olive',
+            at: '2026-12-20T10:00:00Z',
+          },
+        ],
+      },
+    }),
+    'Approved by the person who asked; nobody else checked it. Lost the right to approve in the last 30 days: Ana (deactivated by Olive, 2026-12-20).',
+  );
+  assert.equal(
+    approvalDeciderSentence({ ...asked, status: 'PENDING' }),
+    null,
+    'an approval with no named approver says nothing new',
+  );
 });

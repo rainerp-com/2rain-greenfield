@@ -22,6 +22,7 @@ import pg from 'pg';
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { withStaffOwner } from '../helpers/staff-role-assignment.js';
 import { ids, q } from '../agent/arrange.js';
 import { COMBINED_BUSINESS_GAPS } from '../helpers/combined-business-gaps.js';
 import {
@@ -34,6 +35,7 @@ const rel = (local: string) => `${NS}:relation.custom_${local}`;
 const ORDER = 'custom_rental_order';
 const APPROVE = `${NS}:operation.${ORDER}_action_approve`;
 const APPROVE_RIGHT = `${NS}:permission.${ORDER}_approve_approve`;
+const READ_RIGHT = `${NS}:permission.${ORDER}_read`;
 
 /** Wall-clock minutes in the company's business calendar (America/Edmonton). */
 function civil(at: Date): string {
@@ -151,7 +153,7 @@ test(
               role: {
                 roleKey: 'rental-desk',
                 label: 'Rental desk',
-                applicationPermissions: [APPROVE_RIGHT],
+                applicationPermissions: [APPROVE_RIGHT, READ_RIGHT],
               },
             } as Parameters<typeof w.customize.draft>[0]);
             await publish({
@@ -160,10 +162,9 @@ test(
               action: 'Approve',
               approver: { kind: 'role', roleKey: 'rental-desk' },
             } as Parameters<typeof w.customize.draft>[0]);
-            // Disclosed fixture (gap G03 / first grant): the owner's passkey
-            // assignment of the published role has no page in this demo
-            // deployment, so the role's membership for the manager is a
-            // policy row.
+            // The owner gives the manager that role in the company, by a signed
+            // staff decision. Disclosed fixtures: the accounts and the owner's
+            // session are rows, and the manager and buyer act by demo cookie.
             const [tenantId, environmentId, managerId] = await viewAs(
               'manager',
               async (view) => [
@@ -172,34 +173,14 @@ test(
                 view.principalId,
               ],
             );
-            const admin = new pg.Pool({ ...w.database.connection, max: 1 });
+            const admin = new pg.Pool({ ...w.database.connection, max: 2 });
             try {
-              const roleId = randomUUID();
-              await admin.query(
-                `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
-                 VALUES ($1, $2, $3, $4)`,
-                [
-                  tenantId,
-                  environmentId,
-                  roleId,
-                  `staff-business:rental-desk:${roleId}`,
-                ],
-              );
-              await admin.query(
-                `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
-                 VALUES ($1, $2, $3, $4, $5)`,
-                [
-                  tenantId,
-                  environmentId,
-                  roleId,
-                  APPROVE_RIGHT,
-                  `${NS}:entity.${ORDER}`,
-                ],
-              );
-              await admin.query(
-                `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
-                 VALUES ($1, $2, $3, $4, $5, NULL)`,
-                [tenantId, environmentId, randomUUID(), managerId, roleId],
+              await withStaffOwner(
+                admin,
+                w.database.connection,
+                { tenantId, environmentId },
+                async ({ account, give }) =>
+                  give(await account('Mo Manager', managerId), 'Rental desk'),
               );
               // The employee asks, through the record approvals gateway.
               const approvalId = await viewAs('buyer', async (view) =>
@@ -264,6 +245,9 @@ test(
             } finally {
               await admin.end();
             }
+            // Still a gap: no form in Customize puts an approval on or names its
+            // approver (the drafts above were made without clicks).
+            observed.add('G11-rental-approval');
             await move('approve', order);
             await move('accept', order);
             await move('reserve', order);
