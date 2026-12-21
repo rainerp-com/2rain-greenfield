@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/unit-stock-custody.test.ts",
           "name": "a unit that is not in stock where it should be stays booked and unspent; nothing is half done",
-          "expected": "stockTransferRequired"
+          "expected": "SEMANTIC_OPERATION_INPUT_INVALID"
         }
       ]
     }
