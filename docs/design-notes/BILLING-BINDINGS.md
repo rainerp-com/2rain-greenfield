@@ -269,7 +269,7 @@ mirrors their checks only to give the owner a sentence; a disagreement is a bug 
 | R1 | plan id/version absent | `Choose a rate plan version you added.` | — |
 | R2 | billed type not live, not tenant-built, not company-owned | `Choose a company-owned record type you built.` | quote scope `exactlyOne` |
 | R3 | type already bills under a plan, or this plan id is already bound (any version) | `{type} already bills under rate plan {id}. Changing a binding is not available yet.` (BILLING-MANY-1: on the type, only the same name; an unnamed second one is told to name itself) | `owners.has` / `publishers.has` |
-| R3b | BILLING-MANY-1: time beside time, or the same meter stream, on one type (possession of two different slots excepted) | `{type}'s time is already billed by rate plan {id}; a second time charge would bill the same days twice. Put both rates in one plan.` | — |
+| R3b | BILLING-MANY-1: time beside time (two different slots too), the same meter stream, or a fixed fee under a component ID already bound (ADR-0083), on one type | `{type}'s time is already billed by rate plan {id}; a second time charge would bill the same days twice. Put both rates in one plan.` | — |
 | R4 | customer not a required link or required text; with drafts, not a required link to the document's counterparty type | `Choose a required customer link to the {type} the invoice is addressed to.` | `BILLING_SOURCE_FIELDS_REQUIRED` / `BILLING_DRAFT_TARGET_INVALID` |
 | R5 | currency not a currency field; start/end not date-times | `Choose a currency field and a start and end date-time on {type}.` | `BILLING_SOURCE_FIELDS_REQUIRED` |
 | R6 | quantity beside possession (1b) | `Booking possession bills the quantity booked; remove the quantity field.` | — |
@@ -322,9 +322,14 @@ Rolling the release back to before the binding: the Generate and terms operation
 catalog; drafts already supplied stay ordinary drafts of the document type; the issue fence is the
 open-item core's and is engine-neutral, so an issue of a supplied line still compares source revisions
 (and, in 1b, the use cursor). Coverage rows remain; rolling forward again reuses them (same plan id) —
-nothing billed twice. Rolling back and then binding a **different** plan id on that type refuses
-Generate `billing.coverageUnknown` (`billing-generate.ts:370-373`) until the old coverage is released:
-loud, never a double bill. The member adds one text field and no table; a planner refusal of it is a
+nothing billed twice. The plan id itself may stay declared (its plan was added by an earlier release), so
+Generate counts coverage as known only under a plan the live release **binds** to that record type
+(BILLING-MANY-1 fix round 2; before it, a declared plan was enough and the same days were billed twice).
+Rolling back and then binding a **different** plan id on that type therefore refuses Generate
+`billing.coverageUnknown`, naming the old plan, on each record that still holds drafted or issued charges
+under it, and drafts nothing. A record the old plan never billed bills normally. The way out, record by
+record, is to void the invoice that carries the old charges (a draft is issued first, then voided); the
+next Generate bills the record once under the new plan. The member adds one text field and no table; a planner refusal of it is a
 re-baseline.
 
 ## 6. Reader rungs
@@ -501,10 +506,11 @@ These survive a release rollback and, once a tenant exists, a lineage reset woul
 owner should know them before slice 1a merges:
 1. **The persisted member shape.** `bindRatePlan` v6 with its recorded `stem` and `ids` is replayed
    forever; later slices may only add optional keys or union variants (§2.1).
-2. **One plan id per record type.** Once Generate writes coverage rows, they are keyed by plan id
-   (`billing_coverage_lock(company, entity, record, plan.id)`); a different plan id on that type later
-   refuses Generate `billing.coverageUnknown` until the old coverage is released
-   (`billing-generate.ts:370-373`).
+2. **Coverage belongs to a plan id.** Once Generate writes coverage rows, they are keyed by plan id
+   (`billing_coverage_lock(company, entity, record, plan.id)`). Several plans may be bound to one type at
+   once (BILLING-MANY-1), each with its own coverage. But a plan that is no longer bound to the type,
+   declared or not, leaves its charges behind: every record holding drafted or issued charges under it
+   refuses Generate `billing.coverageUnknown` until they are voided (§5.3).
 3. **The generated permission IDs.** Once slice 2b lets staff roles list them, renaming them would
    silently drop those grants.
 4. **Binding bytes enter the price digest.** The plan digest covers its bindings except `drafts.lines`

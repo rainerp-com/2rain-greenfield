@@ -142,7 +142,7 @@ A), carried pins (re-priced week), negative refusal (negative or dropped credit)
 3. Pins store their customer; another customer starts with none, or refuses while an issued line is live (4.3).
 4. A draft is reused only for the same counterparty, currency and company (`reusableDraft`; 4.5).
 5. Issue refuses a supplied draft row outside the issued line set and marks only that set (5).
-6. Live coverage under a plan id absent from the active release refuses `billing.coverageUnknown` (4.2).
+6. Live coverage under a plan id the active release does not bind to the record type refuses `billing.coverageUnknown` (4.2).
 7. The idempotence key is unique among live DRAFT lines only (3).
 8. A released period is re-billed under its own label (4.7); ADR-0083 amended.
 9. The periodMeter claim is narrowed to one cycle per reading pair (7).
