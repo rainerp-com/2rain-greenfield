@@ -6,8 +6,8 @@
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
       "file": "db/migrations/0215_unit_stock_custody.sql",
-      "original": "THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;\n  RETURN NULL; END $$;",
-      "replacement": "THEN NULL; END IF;\n  RETURN NULL; END $$;",
+      "original": "THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
+      "replacement": "THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
         "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer\\,\\ or\\ a\\ transfer\\ without\\ its\\ booking\\ event)$"
