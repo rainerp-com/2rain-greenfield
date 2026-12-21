@@ -92,6 +92,43 @@ test('no role with all permissions holds a pay-rate permission', async () => {
   }
 });
 
+test('pay rates leave the record type as it was, and marking it leaves them by name', () => {
+  const authored = labourCostAuthored(base);
+  const others = rows(authored, 'permissions').filter(
+    (p) =>
+      (p.resource as Json | undefined)?.targetId === repairOrderId &&
+      p.permissionId !== RATE_READ &&
+      p.permissionId !== RATE_ADD,
+  );
+  assert.ok(others.length >= 4);
+  for (const p of others)
+    assert.equal(p.byNameOnly, undefined, String(p.permissionId));
+  const read = 'northstar.app:permission.custom_repair_order_read';
+  const mark = (m: 'byName' | 'all') =>
+    customization.CustomizationPatchSchema.parse({
+      kind: 'declarePermissionByName',
+      permission: read,
+      mark: m,
+    });
+  for (const chain of [[mark('byName')]]) {
+    const after = labourCostAuthored(base, [
+      ...labourCostChain(base),
+      ...chain,
+    ]);
+    for (const id of [RATE_READ, RATE_ADD])
+      assert.equal(
+        rows(after, 'permissions').find((p) => p.permissionId === id)
+          ?.byNameOnly,
+        true,
+        id,
+      );
+    assert.equal(
+      timeClockDeclarationProblem(normalizeApplicationPackage(after) as never),
+      null,
+    );
+  }
+});
+
 test('the compiler refuses pay rates whose read any full role would hold', () => {
   const authored = labourCostAuthored(base);
   for (const id of [RATE_READ, RATE_ADD]) {

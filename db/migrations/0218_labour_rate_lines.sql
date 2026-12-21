@@ -78,7 +78,7 @@ REVOKE ALL ON FUNCTION north_star_internal.labour_rates_readable(uuid,uuid,uuid,
 -- from the pinned release's Add a pay rate, never from a request: NULL when
 -- the record type has none. It never raises for a viewer, so a page never
 -- fails on it.
-CREATE FUNCTION platform.labour_cost_for_record(
+CREATE FUNCTION north_star_internal.labour_cost_for_record(
   r uuid, entity text, record uuid, company uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
@@ -119,8 +119,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'missing',(SELECT count(*) FROM counted WHERE rate IS NULL),
       'totals',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',currency,
           'amount',to_char(amount,'FM999999999999990.00'),'entries',entries) ORDER BY currency) FROM totals),'[]'::jsonb))); END $$;
-REVOKE ALL ON FUNCTION platform.labour_cost_for_record(uuid,text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.labour_cost_for_record(uuid,text,uuid,uuid) TO north_star_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.labour_cost_for_record(uuid,text,uuid,uuid) FROM PUBLIC;
+-- Read inside the record read, as ledger_record_pl is (module runtime role).
+GRANT EXECUTE ON FUNCTION north_star_internal.labour_cost_for_record(uuid,text,uuid,uuid) TO north_star_module_runtime;
 
 -- The trust rows and receipt of one added line (time_evidence's shape). The
 -- event and change document name the line and its date only, never the rate.
