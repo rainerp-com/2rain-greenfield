@@ -8,6 +8,7 @@ import type { RegisteredReport } from '../../canonical-model/src/declared-report
 import { previewReportIndexes } from './report-index-build.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
 import { projectionBinding } from './serving-gateways.js';
+import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
 import { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
@@ -589,8 +590,10 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
   NOT_REPRODUCIBLE:
     'the staff worker could not rebuild and verify it exactly as saved',
   KIND_NOT_ADMITTED: 'this kind of change cannot be reviewed this way yet',
+  // STORAGE-RETIRE-2 (review F8): the plain next step; the worker log keeps
+  // the materializer's reason, which this screen never shows.
   STORAGE_REFUSED:
-    'its storage could not be prepared (for example, a calculated value on a record type that already holds records)',
+    'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
@@ -611,6 +614,16 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   });
 
 /** The status line's sentence for one request (ruling 4). */
+/**
+ * FIELD-ID-CHOICE-1 (review F4): a field or record type whose label was used
+ * before with another type needs a new internal name, and the other parts of
+ * the same change still name it by its label. One plain sentence, shown
+ * before any part's own.
+ */
+export function labelKeyTwoStepsSentence(label: string): string {
+  return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
+}
+
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
@@ -3171,47 +3184,109 @@ export class PostgresCustomizationService {
       parsed = again;
       reuse = resolved.report;
     }
-    const admitted = await this.#admitChange(context, active, parsed.patch);
-    if (admitted.status !== 'admitted') return admitted;
-    const { workflowReview, change } = admitted;
-    await this.#assertCurrentBase(context, active);
-    const reproduced = await this.#reproduce(context, active);
-    const provisional = preparePatchForRecording(
-      change,
-      parseNormalizedApplicationPackageJson(
-        reproduced.candidate.normalizedDefinitionBytes,
-      ),
-    );
-    // PUBLISH-SET-1: a set too large to record is refused before compiling.
-    const tooLarge = oversizedChange(provisional);
-    if (tooLarge) return tooLarge;
-    const compiled = await this.#compile(
-      [...(await this.#readPatches(context, active.chain)), provisional],
-      await this.#loadRelease(context, active.baseReleaseId),
-      reproduced.candidate,
-      active.chain.length,
-      false,
-      undefined,
-      await this.#origins(
-        context,
-        active.chain,
-        this.#tip.compiled.releaseRoot,
+    // FIELD-ID-CHOICE-1: admitted and compiled as sent; when an added
+    // field's or record type's label identity is taken by storage of another
+    // shape no live item holds, once more with the key chosen here (stored in
+    // the change, never chosen again).
+    const prepare = async (input: CustomizationPatch) => {
+      const admitted = await this.#admitChange(context, active, input);
+      if (admitted.status !== 'admitted') return admitted;
+      await this.#assertCurrentBase(context, active);
+      const reproduced = await this.#reproduce(context, active);
+      const provisional = preparePatchForRecording(
+        admitted.change,
+        parseNormalizedApplicationPackageJson(
+          reproduced.candidate.normalizedDefinitionBytes,
+        ),
+      );
+      // PUBLISH-SET-1: a set too large to record is refused before compiling.
+      const tooLarge = oversizedChange(provisional);
+      if (tooLarge) return tooLarge;
+      const compiled = await this.#compile(
+        [...(await this.#readPatches(context, active.chain)), provisional],
+        await this.#loadRelease(context, active.baseReleaseId),
+        reproduced.candidate,
+        active.chain.length,
         false,
-      ),
-      undefined,
-      undefined,
-      true,
+        undefined,
+        await this.#origins(
+          context,
+          active.chain,
+          this.#tip.compiled.releaseRoot,
+          false,
+        ),
+        undefined,
+        undefined,
+        true,
+      );
+      if (compiled.status !== 'compiled') return compiled;
+      const step = compiled.steps.at(-1)!;
+      const candidate = parseSerializedRelease(step.release);
+      return {
+        status: 'prepared' as const,
+        workflowReview: admitted.workflowReview,
+        change: admitted.change,
+        provisional,
+        step,
+        candidate,
+        normalized: parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        live: reproduced.candidate,
+      };
+    };
+    // Review F2: a change compiled once is not compiled again (the record
+    // type compiled under a number to compare is the one then stored).
+    let last: {
+      readonly bytes: string;
+      readonly outcome: Awaited<ReturnType<typeof prepare>>;
+    } | null = null;
+    const prepareOnce = async (input: CustomizationPatch) => {
+      const bytes = JSON.stringify(input);
+      if (last?.bytes !== bytes)
+        last = { bytes, outcome: await prepare(input) };
+      return last.outcome;
+    };
+    let prepared = await prepareOnce(parsed.patch);
+    if (prepared.status !== 'prepared') return prepared;
+    const keys = await chooseLabelKeysFromCatalog(
+      this.connection.runtimePool,
+      parsed.patch,
+      prepared.normalized,
+      prepared.candidate,
+      prepared.live,
+      async (keyed) => {
+        const under = await prepareOnce(keyed);
+        return under.status === 'prepared'
+          ? under.candidate
+          : { refusal: under };
+      },
     );
-    if (compiled.status !== 'compiled') return compiled;
-    const { steps } = compiled;
-    const step = steps.at(-1)!;
-    const candidate = parseSerializedRelease(step.release);
-    const normalized = parseNormalizedApplicationPackageJson(
-      candidate.normalizedDefinitionBytes,
-    );
+    if (keys.status === 'notCompiled') return keys.refusal;
+    // Review F4: the one plain sentence, before any member's own.
+    if (keys.status === 'twoSteps')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        message: labelKeyTwoStepsSentence(keys.label),
+      };
+    if (keys.status === 'exhausted')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DUPLICATE_LABEL',
+        message: `"${keys.label}" has been used too many times with other types; choose another name.`,
+      };
+    if (keys.status === 'keyed') {
+      prepared = await prepareOnce(keys.change);
+      if (prepared.status !== 'prepared') return prepared;
+    }
+    const { workflowReview, change, provisional, step, candidate, normalized } =
+      prepared;
+    // LABOUR-COST-1: compared with the live release after the label keys are
+    // chosen, so it reads the change that is recorded.
     const opened = openedByName(
       parseNormalizedApplicationPackageJson(
-        reproduced.candidate.normalizedDefinitionBytes,
+        prepared.live.normalizedDefinitionBytes,
       ),
       normalized,
     );
@@ -4218,12 +4293,13 @@ export class PostgresCustomizationService {
       );
     // STAFF-APPROVAL-MERGE-1 (review N3): each orphan in its own try/catch;
     // the SQL marks it released only once its generation is gone or terminal.
+    // STORAGE-RETIRE-2 (review F2): the same SQL expires the generation, under
+    // the request rows' lock and only while no approval holds them.
     for (const orphan of await call<{
       request_id: string;
       generation_id: string;
     }>('SELECT * FROM platform.staff_review_generations_to_release($1,$2)', []))
       try {
-        await this.#retireGeneration(orphan.generation_id);
         await call(
           'SELECT platform.staff_review_generation_released($1,$2,$3,$4)',
           [orphan.request_id, orphan.generation_id],

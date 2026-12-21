@@ -118,6 +118,7 @@ export const reachabilityProducers = [
     'test/unit/approval-read-state.test.ts',
     'test/unit/change-title.test.ts',
     'test/unit/from-blank-debts.test.ts',
+    'test/unit/retired-plan-cache.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -291,6 +292,7 @@ export const reachabilityProducers = [
     'test/unit/task-journal-refused-missing.test.ts',
     'test/unit/declare-permission-by-name-customize.test.ts',
     'test/unit/decisions-title-reads.test.ts',
+    'test/unit/label-key.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

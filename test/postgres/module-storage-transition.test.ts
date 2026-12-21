@@ -1464,7 +1464,8 @@ test('compiled module materialization is isolated, convergent, and provenance-cl
                   AND routine.proname LIKE 'module_storage_read_%'
                 ORDER BY routine.proname`,
             );
-            assert.equal(functions.rows.length, 5);
+            // STORAGE-RETIRE-2 adds module_storage_read_ever_active_releases.
+            assert.equal(functions.rows.length, 6);
             for (const reader of functions.rows) {
               assert.equal(reader.security_definer, true, reader.name);
               assert.deepEqual(reader.search_path, [
