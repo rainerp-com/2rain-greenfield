@@ -51,11 +51,6 @@
         },
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
-          "name": "a binding added while the first’s draft is open joins that fee note",
-          "expected": "210.00"
-        },
-        {
-          "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
           "expected": "left undrafted"
         },
@@ -166,6 +161,46 @@
           "file": "test/unit/billing-many-bindings.test.ts",
           "name": "a second, named binding applies beside the first with its own IDs and prices, and joins its one Generate",
           "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "both bindings compile into one application",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses another customer in plain words",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses a second binding under a name already used",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "possession of two different tracked slots binds twice (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "another currency is refused: one Generate drafts onto one invoice (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a shared Generate raises the reader floor; two plans of one record type may not have two Generates",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a binding name has at most 23 characters, and at the limit it binds, on the longest record type too",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "the preview names the binding, its real buttons, the other plan and the shared invoice",
+          "expected": "already bills under rate plan agreement-weekly"
         }
       ]
     },
@@ -221,11 +256,6 @@
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "a binding whose prices are not published yet: nothing is drafted and the refusal names it; published, one press drafts both",
-          "expected": "other_income"
-        },
-        {
-          "file": "test/postgres/billing-many-bindings.test.ts",
-          "name": "a binding added while the first’s draft is open joins that fee note",
           "expected": "other_income"
         },
         {

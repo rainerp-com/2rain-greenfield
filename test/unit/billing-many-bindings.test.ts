@@ -500,7 +500,7 @@ test('the preview names the binding, its real buttons, the other plan and the sh
     }).text;
   const base = withTimeBinding();
   const r = bindOver(base, bindFeesMember(OPTIONS));
-  assert.ok(r.status === 'applied');
+  assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
   const text = render(base, r.authored as Authored);
   for (const sentence of [
     'Bills “Agreement” as “Fees” under rate plan “agreement-fees” version 1',

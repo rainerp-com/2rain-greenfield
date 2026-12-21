@@ -107,8 +107,10 @@ test(
           async () => {
             const hire = await w.service('Alder');
             const refused = await w.generate(hire.hire.recordId);
+            const drafted = await hire.lines();
+            await w.publishFees();
             assert.deepEqual(
-              await hire.lines(),
+              drafted,
               [],
               'when one binding cannot be drafted, nothing may be (its charge would be missed without a word)',
             );
@@ -116,7 +118,6 @@ test(
               refused,
               /Nothing was drafted\. The charges under rate plan “agreement-fees” cannot be drafted: no price is published for it yet\./u,
             );
-            await w.publishFees();
             assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
             assert.deepEqual(summary(await hire.lines()), [
               ['210.00', role('revenue')],
