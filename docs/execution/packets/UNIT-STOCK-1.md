@@ -1,8 +1,8 @@
 # UNIT-STOCK-1 — handing over a unit that is also stock moves its stock, in one step (gap G12, slice 1)
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: IN PROGRESS (fix round 1: controls and final gates still running)
 CI tier: pending full
-Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0219_unit_stock_custody.sql` (provisional: batch 250 also takes 0215-0217; it had to be contiguous here). Reader rung 141 (provisional). No table, role, permission, table grant or EXECUTE grant added.
+Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined with `origin/packet/BATCH-250` 684cb5e83, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0219_unit_stock_custody.sql`. Migration number, reader rung 142 and test shards 180 and 181 are provisional. No table, role, permission, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds
 - Existed: a tracked booking's Hand over / Return (`booking_apply`) and the stock kernel's transfer (`#post`), each in its own transaction. A rented unit was a record, not stock.
@@ -18,28 +18,25 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ru
 5. Neither half commits alone, and a transfer of another company, unit or person never satisfies a booking.
 6. Hand over against a Hold on the same unit, and against a stock count of the same item and location: 20 rounds each, no deadlock (PostgreSQL's own counter, so a hidden retry would show).
 7. The compiler refuses, in words: a pool, a kit, set or class member, a second Hand over or Return, an unlinked role that can hand the same unit over, exchange, quantity change, use correction, import, and a linked step onto such a role. The booking engine refuses the four commands again.
-
 8. A company enrolled in stock accounting is refused the hand-over whole, in words (tested), until slice 2 gives it a neutral transfer. The operator reconciliation reads the unit's transfers as consistent (tested).
+9. In a company not in stock accounting, a hand-over changes no cost: takes and put-backs of the unit's own item and of another item cost the same with a unit out, after it came back, and for a take made before it left.
 
 ## Ruling items checked (Reasoning 9)
 `#post` runs READ COMMITTED (`booking_apply` raises otherwise, and it ran). The kernel sets `north_star.request_id`, and the call is outside the module role. A lock timeout is "try again" with both halves rolled back (tested by holding the unit's diary for 15 s). The booking takes the policy epoch after its rows, and the kernel takes it (a share lock) after the booking.
 
-## Controls (`test/evidence/UNIT-STOCK-1.expected-red.json`)
-`unit-stock-pairing`, `-refused-booking`, `-return-destination`, `-replay`, `-company`, `-permission`, `-one-connection` (ruling items a to g): 7/7 red, each restored green. Read them with one caution: the database's own checks stand behind the kernel's, so for (b), (c) and (g) the mutant does not commit the harm; it is refused later, with a message that does not help the person. (a), (e) and (f) show the harm itself, and (d) shows the retry losing its answer. Older controls re-pointed with the same mutation and all run red: 12 to 0215 (`booking-*`, `steward`, `swap-target-company`, `allocation-other-company-resource`, `document-receive-*`, `x9-terminal-source`) and `document-post-posted-unreachable` to its helper.
-
-## Gates (lane, Node 22.22.2)
-GATES_UNITS
-PostgreSQL (sandbox, fake docker), 12 files, 169/169: `unit-stock-custody` 14/14 (285 to 447 s), `document-stock-issue` 13, `document-stock-return` 10, `document-stock-valued` 2, `booking-commitments` 41, `booking-class-reservation` 35, `booking-slot-tracked` 2, `booking-start-guard` 4, `linked-step` 14, `linked-step-return` 7, `inventory-stock-count` 15, `inventory-stock-counts` 12.
-
+## Controls and gates
+Fix round 1 runs are still in progress; results replace this line before the final push.
 ## Not verified
-Full CI. Any screen: nothing in this slice is reachable by clicking. A lineage upgrade of a live release that adds or removes the link (only a fresh install of the linked release was run). The unit rule for an owner whose negative-stock setting allows negatives: the hand-over then follows that setting.
+Full CI. Any screen: nothing in this slice is reachable by clicking. A live release that adds the link (a release that links the role was installed fresh; a release that removes the link was installed over it, tested). The unit rule for an owner whose negative-stock setting allows negatives: the hand-over then follows that setting.
 
 ## Test it yourself
 ```
+export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu
 PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/unit-stock-custody.test.ts
+PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/unit-stock-costs.test.ts
 node --import tsx --test test/unit/unit-stock-compile.test.ts
 ```
-In plain terms: the first test puts one unit in stock in a yard, books it, hands it over and reads the stock: yard 0, out 1. It moves the unit's record to another yard while it is out, takes it back, and reads yard 1, out 0. There is nothing to click yet; the form is slice 2.
+In plain terms: the first test puts one unit in stock in a yard, books it, hands it over and reads the stock: yard 0, out 1. It moves the unit's record to another yard while it is out, takes it back, and reads yard 1, out 0. The second takes costed stock and puts it back with and without a unit out, and compares the money. There is nothing to click yet; the form is slice 2.
 
 ## Decisions (one line each)
 1. The link is found in SQL from the release that wrote the booking event, not from a stamp on the event: a stamp could be forgotten, this cannot. (The ruling said stamp.)
@@ -51,5 +48,16 @@ In plain terms: the first test puts one unit in stock in a yard, books it, hands
 7. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; older controls follow the code they mutate.
 8. `booking.tryAgain` had no sentence for people; it has one now, with four new ones for stock.
 
+## Fix round 1 (review of 678ffe035, REVISE)
+- Item 1, fixed: `inventory_book_history` (0166, whole) checks a unit's transfer against its own document grant. The legacy branch is unchanged. Three older controls follow it to 0219, mutations unchanged.
+- Item 2, fixed: another role may not hand over, import as in use, exchange or correct the use of a stock unit; one compile test per verb.
+- Section 3, fixed: a moved lock set (40001) is "try again"; a stated time finer than a millisecond is cut to the millisecond for both halves; `currentUnit` checks both locations as it checks the item; the database compares an out line with the unit's own item and locations.
+- That comparison is `inventory_custody_declared`, asked once in `inventory_finish_document`, not in `inventory_custody_movements`: that one is asked again on a retry, after the unit may have been edited.
+- Lock cycle with a bookable item: Customize offers only custom records as owners, and those already lock before the item; an authored owner sorting after it could deadlock. The item now takes its place in the endpoints' order (`booking_lock_endpoint_plans`, 0059, whole; one new index). Its older control `booking-endpoint-lock-order` follows to 0219.
+- Removed stock link while a unit is out: a true sentence, not a refusal at publish, which would enter release activation (another lane's topic) and pass 60 lines. The unit stays out until a release links the role again.
+- `inventory_document_matches` with IS NOT DISTINCT FROM: accepted; the table CHECK and `inventory_reviewed_movements` cover the case.
+- Editing a unit's location without moving its stock makes the next hand-over draw from the new location (refused if none is there); a return goes to the old one. Inherent to quantity-only custody.
+- Section 4, fixed: the missing-booking-event test keeps the genuine receipt, audit and movements; each company equality has its own proof and control. Leftover markers replaced.
+
 ## Follow-ups
-Slice 2: Customize field, drafter parity, owner journey, valuation control, G12 retired; it must also decide hand-overs in a company with stock accounting on (a neutral transfer, as an ordinary transfer is). Slice 3: pools and partial returns. Slice 4: a linked step that carries a stock hand-over (design read first).
+Slice 2: Customize field, drafter parity, owner journey, valuation control, G12 retired. Slice 2 REQUIREMENTS: (i) in a company with stock accounting, write a `neutralTransfer` outcome for every unit transfer, or `stock_ship_relief` refuses every later issue of the item; (ii) the confirmation shows and binds item, from and to (today the executor re-reads once if they changed after review); (iii) refuse, at publish, removing the link while a linked unit is out. Slice 3: pools and partial returns. Slice 4: a linked step that carries a stock hand-over (design read first).
