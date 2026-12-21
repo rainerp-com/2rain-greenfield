@@ -95,7 +95,7 @@ import {
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
-} from './record-approval-card.js';
+} from './surface-composition.js';
 import {
   bookingRefusal,
   refusalCode,
