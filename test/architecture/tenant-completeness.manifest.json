@@ -828,6 +828,12 @@
     },
     {
       "schema": "platform",
+      "table": "labour_rate_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "work_log_entries",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

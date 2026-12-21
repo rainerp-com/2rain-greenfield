@@ -382,6 +382,26 @@ export function labourRateRead(
   return null;
 }
 
+/**
+ * The pay-rate permissions of a definition: the rate read and the add
+ * permission of every Add a pay rate. Each stands on its own: holding one
+ * says nothing about reading the record type.
+ */
+export function payRatePermissionIds(value: unknown): ReadonlySet<string> {
+  return new Set(
+    rows(value, 'operations').flatMap((operation) =>
+      record(operation.timeClock) && operation.timeClock.operation === 'setRate'
+        ? [
+            String(operation.timeClock.rateReadPermission),
+            ...(record(operation.permission)
+              ? [String(operation.permission.targetId)]
+              : []),
+          ]
+        : [],
+    ),
+  );
+}
+
 /** Whether a definition or catalog carries an Add a pay rate. */
 export function hasLabourRates(value: unknown): boolean {
   return rows(value, 'operations').some(

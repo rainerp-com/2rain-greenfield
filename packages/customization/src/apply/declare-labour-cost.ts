@@ -30,12 +30,13 @@ import {
  * - The Task on the record page: person, from date, rate per hour, currency.
  *
  * Labour itself is computed per read on the record's Profit and loss panel,
- * only for a viewer who may read the rate of every entry on the record.
+ * only for a viewer who may read the rate of every entry on the record. The
+ * page's Pay rates list shows the rates to a holder of the read permission.
  */
 export const LABOUR_COST_SENTENCES = {
   notOffered:
     'Pay rates need a record type you built that records time and is a cost object.',
-  person: 'Choose the record type people are linked to as workers.',
+  person: 'Choose the record type sign-ins are linked to as workers.',
   declared: '{Type} already has pay rates.',
   taken: '{Type} already has a member this change did not create ({id}).',
   pageFull:
@@ -115,11 +116,17 @@ export function labourCostHosts(authored: Readonly<Json>) {
   );
 }
 
-/** The record types a person can be (any active type with a list to pick from). */
+/**
+ * The record types a person can be: the type sign-ins are linked to (a time
+ * entry carries that record, so a rate of any other type would match none),
+ * when it has a list to pick from.
+ */
 export function labourCostPeople(authored: Readonly<Json>) {
   return list(authored, 'entities').filter(
     (entity) =>
-      active(entity) && linkTarget(authored, String(entity.entityId)) !== null,
+      active(entity) &&
+      Boolean(entity.accountLinkTarget) &&
+      linkTarget(authored, String(entity.entityId)) !== null,
   );
 }
 
@@ -300,13 +307,4 @@ export function applyLabourCost(
     ],
   });
   return null;
-}
-
-/** The review card's sentences for a new declaration. */
-export function labourCostSentences(type: string): readonly string[] {
-  return [
-    `Adds to the ${type} page: Add a pay rate (person, from date, rate per hour, currency).`,
-    `New permissions given by name only: See ${type} pay rates; Add ${type} pay rates. No role with all permissions receives them; the owner does.`,
-    `The ${type} Profit and loss shows Labour (not posted) and Margin after labour only to people who may see the pay rate of every time entry on it. Posted margin is unchanged for everyone.`,
-  ];
 }

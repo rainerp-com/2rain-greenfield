@@ -1,3 +1,4 @@
+import { payRatePermissionIds } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import type { PermissionByNameOffer } from '../change-kinds/declare-permission-by-name.js';
 import {
@@ -118,30 +119,11 @@ const active = (permission: Json) => permission.lifecycle !== 'retired';
  * The viewing permission that carries the mark for a record type: the read
  * permission of an owner-built record type that is not itself a lines table.
  */
-/**
- * LABOUR-COST-2: the pay-rate pair of a time block (the rate read and the
- * add permission of its Add a pay rate). Each is given by name only on its
- * own, always: it is never a record type's viewing permission (an anchor),
- * and no mark or unmark of the record type covers it.
- */
-function payRatePermissions(authored: Readonly<Json>): ReadonlySet<string> {
-  return new Set(
-    list(authored as Json, 'operations').flatMap((op) => {
-      const binding = op.timeClock as Json | undefined;
-      return binding?.operation === 'setRate'
-        ? [
-            String(binding.rateReadPermission),
-            String(target(op.permission) ?? ''),
-          ]
-        : [];
-    }),
-  );
-}
-
 function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
   return (
     active(permission) &&
-    !payRatePermissions(authored).has(String(permission.permissionId)) &&
+    // LABOUR-COST-2: a pay-rate permission stands on its own, never an anchor.
+    !payRatePermissionIds(authored).has(String(permission.permissionId)) &&
     permission.action === 'read' &&
     isTenantId(String(permission.permissionId)) &&
     isTenantId(target(permission.resource)) &&
@@ -158,7 +140,7 @@ function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
  */
 export function byNameFamily(authored: Readonly<Json>, anchor: Json): Json[] {
   const entities = familyEntities(authored, target(anchor.resource));
-  const payRates = payRatePermissions(authored);
+  const payRates = payRatePermissionIds(authored);
   return list(authored as Json, 'permissions').filter(
     (permission) =>
       active(permission) &&

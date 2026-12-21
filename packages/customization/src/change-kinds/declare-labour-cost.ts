@@ -65,7 +65,7 @@ export const labourCostKind = defineChangeKind({
   drafter: {
     input: LabourCostPatch,
     guidance:
-      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. It posts nothing to the ledger and runs no payroll.',
+      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. A holder of the see permission also gets a Pay rates list on the record page (person, from date, rate, who added it, which is in force). `worker` is always the record type sign-ins are linked to, as listed. It posts nothing to the ledger and runs no payroll.',
     examples: [
       {
         kind: 'declareLabourCost',
@@ -79,7 +79,7 @@ export const labourCostKind = defineChangeKind({
     fields: [
       {
         name: 'worker',
-        label: 'People are',
+        label: 'People are (the record type sign-ins are linked to)',
         control: 'select',
         required: true,
         options: (offer) =>

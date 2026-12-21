@@ -169,6 +169,8 @@ export interface SemanticRecordDto {
         readonly entries: number;
         /** Of them, entries with no rate in force on their work day. */
         readonly missing: number;
+        /** Clocks still running on the record, not in any figure. */
+        readonly running: number;
         readonly totals: readonly {
           readonly currency: string;
           readonly amount: string;

@@ -3588,16 +3588,15 @@ function decimalMinus(a: string, b: string): string {
   };
   const x = parse(a);
   const y = parse(b);
-  const scale = Math.max(x.fraction.length, y.fraction.length, 2);
+  const scale = Math.max(x.fraction.length, y.fraction.length);
   const big = (p: ReturnType<typeof parse>) =>
     (p.negative ? -1n : 1n) * BigInt(p.whole + p.fraction.padEnd(scale, '0'));
   const diff = big(x) - big(y);
   const digits = (diff < 0n ? -diff : diff).toString().padStart(scale + 1, '0');
   return (
     (diff < 0n ? '-' : '') +
-    digits.slice(0, -scale) +
-    '.' +
-    digits.slice(-scale)
+    digits.slice(0, digits.length - scale) +
+    (scale > 0 ? '.' + digits.slice(-scale) : '')
   );
 }
 
@@ -3626,6 +3625,16 @@ export function renderLabourCost(
               ' time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown.',
       ) +
       '</p>';
+  const running = labour.running
+    ? '<p class="labour-cost-running">' +
+      escapeHtml(
+        labour.running === 1
+          ? '1 clock is still running on this record: its time is not in labour or margin after labour yet.'
+          : String(labour.running) +
+              ' clocks are still running on this record: their time is not in labour or margin after labour yet.',
+      ) +
+      '</p>'
+    : '';
   if (!labour.totals.length)
     return (
       '<div class="labour-cost">' +
@@ -3633,25 +3642,38 @@ export function renderLabourCost(
         ? '<p>Labour (not posted): no ended time entries.</p>'
         : '') +
       missing +
+      running +
       '</div>'
     );
+  // A currency with a posted margin and no labour keeps its row, so the
+  // posted margin never drops out beside a figure in another currency.
+  const shown = [
+    ...labour.totals,
+    ...(totals ?? [])
+      .filter((m) => !labour.totals.some((t) => t.currency === m.currency))
+      .map((m) => ({ currency: m.currency, amount: null })),
+  ].sort((a, b) => (a.currency < b.currency ? -1 : 1));
   return (
     '<div class="labour-cost">' +
     htmlTable(
       'Labour',
       ['Currency', 'Labour (not posted)', 'Margin after labour'],
-      labour.totals.map((t) => {
+      shown.map((t) => {
         const margin = totals?.find((m) => m.currency === t.currency)?.margin;
         return [
           t.currency,
-          t.amount,
+          t.amount ?? 'None',
           complete && totals
-            ? decimalMinus(margin ?? '0', t.amount)
+            ? decimalMinus(margin ?? '0', t.amount ?? '0')
             : 'Not shown',
         ];
       }),
     ) +
+    (shown.length > 1
+      ? '<p>Each currency stands on its own: currencies are not added together or converted.</p>'
+      : '') +
     missing +
+    running +
     '</div>'
   );
 }

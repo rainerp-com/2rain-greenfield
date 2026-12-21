@@ -396,7 +396,31 @@ export type TimeClockOwnClockOutResult =
   | { readonly refused: string }
   | (TimeClockDecision & { readonly invocationId: string });
 
+/** One pay-rate line of the rate list, as SQL answers it to a holder. */
+export interface PayRateRow {
+  readonly lineId: string;
+  readonly workerEntityId: string;
+  readonly workerRecordId: string;
+  /** The person's linked sign-in name; null when they never had one. */
+  readonly personName: string | null;
+  readonly effectiveFrom: string;
+  readonly rate: string;
+  readonly currency: string;
+  readonly addedBy: string;
+  readonly state: 'inForce' | 'later' | 'earlier' | 'corrected';
+}
+
 export interface TimeClockGateway {
+  /**
+   * LABOUR-COST-2: the pay rates of the record's company, or null when the
+   * viewer may not read them. SQL decides (labour's own gate) and reads the
+   * company from the record. A page read of its own: rates never ride a
+   * record, a query result, a Task read-back or an AI tool.
+   */
+  payRates(
+    view: RequestRuntimeView,
+    input: { readonly entityId: string; readonly recordId: string },
+  ): Promise<readonly PayRateRow[] | null>;
   /** The viewer's own open entries; the person comes from the request context. */
   myOpenEntries(view: RequestRuntimeView): Promise<TimeClockMine>;
   /** A1: close the viewer's own open entry, whatever they can read now. */
@@ -483,6 +507,19 @@ export function createTimeClockGateway(options: {
     }
   };
   return {
+    async payRates(view, input) {
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ rates: PayRateRow[] | null }>(
+              'SELECT platform.labour_rates_for_record($1,$2,$3) AS rates',
+              [view.release.releaseId, input.entityId, input.recordId],
+            )
+          ).rows[0]!.rates,
+      );
+    },
     async myOpenEntries(view) {
       const answer = await withTrustedRequestRead(
         pool,
