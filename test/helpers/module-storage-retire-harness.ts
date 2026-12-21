@@ -53,7 +53,12 @@ import {
   FIXTURE_LANGUAGE_VERSION,
   ordinaryModuleV1,
 } from '../fixtures/g2/module-conformance/definitions.js';
-import { withEphemeralPostgres } from './postgres.js';
+import {
+  type EphemeralPostgres,
+  type EphemeralPostgresOptions,
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from './postgres.js';
 import { activateFixtureRelease } from './verified-fixture-release.js';
 
 export const migrations = resolve('db/migrations');
@@ -192,11 +197,23 @@ export interface Staged {
   evidence: MintedUuid;
 }
 
-export async function withHarness(
+/** `withHarness` for a test that installs the first-party application and many
+ *  more releases of it: they fill the default 256 MB volume (53100). */
+export async function withLineageHarness(
   name: string,
   body: (harness: Harness) => Promise<void>,
 ): Promise<void> {
-  await withEphemeralPostgres(name, async ({ connection, pool }) => {
+  await withHarness(name, body, LINEAGE_INSTALL_VOLUME);
+}
+
+export async function withHarness(
+  name: string,
+  body: (harness: Harness) => Promise<void>,
+  volume?: Readonly<EphemeralPostgresOptions>,
+): Promise<void> {
+  const withDatabase = (run: (database: EphemeralPostgres) => Promise<void>) =>
+    withEphemeralPostgres(name, run, volume);
+  await withDatabase(async ({ connection, pool }) => {
     const client = await pool.connect();
     try {
       const loaded = await loadMigrations(migrations);
