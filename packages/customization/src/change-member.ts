@@ -116,6 +116,8 @@ const KIND_EFFECTS: Readonly<
   retireDocumentTemplate: PRICE,
   narrowPermission: PERMISSION,
   unNarrowPermission: PERMISSION,
+  // LABOUR-COST-1: who may use a record type's permissions changes.
+  declarePermissionByName: PERMISSION,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -186,6 +188,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   retireSignatureSlot: 'Retires a signature slot',
   addUploadCategory: 'Adds the upload category',
   addMetricCard: 'Adds the metric card',
+  declarePermissionByName:
+    'Gives a record type only to roles that name it, or to all again',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

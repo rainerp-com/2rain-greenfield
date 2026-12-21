@@ -11198,7 +11198,15 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? STOCK_BOOKS_REFUSALS[String(postgresErrorProperty(error, 'message'))]
       : undefined;
   if (booksRefusal)
-    return postingError('INVENTORY_STOCK_ACCOUNTING_REFUSED', booksRefusal);
+    return postingError(
+      'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+      booksRefusal,
+      // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): the web page shows
+      // this refusal in its own plain words; the reason names no record.
+      postgresErrorProperty(error, 'message') === 'ledger.costObjectUnavailable'
+        ? { reason: 'costRecordUnavailable' }
+        : {},
+    );
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'INVENTORY_BASE_UNIT_IMMUTABLE'

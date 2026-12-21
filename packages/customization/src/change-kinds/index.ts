@@ -10,10 +10,12 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { permissionByNameKind } from './declare-permission-by-name.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { permissionByNameKind } from './declare-permission-by-name.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
@@ -25,6 +27,7 @@ export const CHANGE_KINDS = Object.freeze([
   calendarView,
   resourceRowsView,
   timelineView,
+  permissionByNameKind,
   bookingSet,
 ] as const);
 

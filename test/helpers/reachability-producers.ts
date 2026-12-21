@@ -115,6 +115,7 @@ export const reachabilityProducers = [
     'test/unit/unit-parts.test.ts',
     'test/unit/posting-rule.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
+    'test/unit/approval-read-state.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -199,6 +200,7 @@ export const reachabilityProducers = [
     'test/unit/customize-posting-rule.test.ts',
     'test/unit/task-dismiss-edit.test.ts',
     'test/unit/task-refusal-certainty.test.ts',
+    'test/unit/cost-object-sources-followups.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -283,6 +285,7 @@ export const reachabilityProducers = [
     'test/unit/hold-edit.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/task-journal-refused-missing.test.ts',
+    'test/unit/declare-permission-by-name-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

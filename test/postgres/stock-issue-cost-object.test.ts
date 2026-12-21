@@ -1,4 +1,4 @@
-// postgres-suite: postgres-95 (estimate 169 s)
+// postgres-suite: postgres-172 (estimate 300 s)
 /**
  * COST-OBJECT-SOURCES-1: a part taken from stock counts on the record it was
  * taken for. An owner-built record type, marked as a cost object, takes its
@@ -11,8 +11,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import type { Pool } from 'pg';
-import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import type { Pool, PoolClient } from 'pg';
+import {
+  COMPOSED_APPLICATION_INVENTORY_SCOPE,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { renderRecordProfitability } from '../../apps/web/src/component-registry.js';
 import {
@@ -25,6 +28,8 @@ import {
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
+import { activateMapFixtureChange } from '../helpers/planner-map-fixture.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { fulfillRequest } from '../helpers/builder-fulfillment.js';
 import {
@@ -109,24 +114,38 @@ function application(enrolled: boolean) {
   );
 }
 
+type Journey = {
+  pool: Pool;
+  scope: string[];
+  recordId: string;
+  panel: () => Promise<Json>;
+  returnStock: () => Promise<unknown>;
+  world: ReturnType<typeof worldOver>;
+  /** SQL in one transaction, as the signed-in manager or another person. */
+  scoped: <T>(run: (db: PoolClient) => Promise<T>, as?: string) => Promise<T>;
+  /** The record's own archive move is refused while its taken stock stays. */
+  archiveRefused: () => Promise<void>;
+  /** Publish another design (an unrelated record type) through Customize. */
+  republish: () => Promise<void>;
+};
+
 async function journey(
   enrolled: boolean,
-  run: (ctx: {
-    pool: Pool;
-    scope: string[];
-    recordId: string;
-    panel: () => Promise<Json>;
-    returnStock: () => Promise<unknown>;
-  }) => Promise<void>,
+  run: (ctx: Journey) => Promise<void>,
+  // COST-OBJECT-SOURCES-2: retire the cost of sales account just before the
+  // take is confirmed, so its journal is held (missingMap).
+  hold = false,
 ) {
   const compiledApplication = application(enrolled);
   await withEphemeralPostgres(
     'stock-issue-cost-object',
     async ({ pool, connection }) => {
+      const databaseUrl = `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`;
+      const tenantSlug = 'stock-issue-cost-object';
       const runtime = await createComposedApplicationRuntime({
         compiledApplication,
-        databaseUrl: `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`,
-        tenantSlug: 'stock-issue-cost-object',
+        databaseUrl,
+        tenantSlug,
         migrationsDirectory,
         inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
         localDemoIdentity: true,
@@ -205,6 +224,39 @@ async function journey(
         const books = enrolled
           ? await enrolBuilderBooks(pool, scope, false)
           : undefined;
+        const principal = await runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (v) => v.principalId,
+        );
+        const scoped = async <T>(
+          fn: (db: PoolClient) => Promise<T>,
+          as = principal,
+        ) => {
+          const db = await pool.connect();
+          try {
+            await db.query('BEGIN');
+            await db.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [scope[0], scope[1], as],
+            );
+            const result = await fn(db);
+            await db.query('COMMIT');
+            return result;
+          } catch (error) {
+            await db.query('ROLLBACK');
+            throw error;
+          } finally {
+            db.release();
+          }
+        };
+        const costAccount = (active: boolean) =>
+          scoped(async (db) => {
+            await db.query(
+              `SELECT north_star_internal.ledger_put_account($1,cost_account,'5000','northstar.ledger:role.cost_of_sales','5000',$2)
+                 FROM platform.stock_cost_of_sales_accounts WHERE (tenant_id,environment_id,company_id)=($3,$4,$1)`,
+              [COMPANY, active, scope[0], scope[1]],
+            );
+          });
         const { returnStock } = await fulfillRequest(
           world,
           pool,
@@ -221,10 +273,56 @@ async function journey(
             location: 'Main (MAIN)',
             record: 'Job 1',
           },
+          hold ? { beforeIssue: () => costAccount(false), held: true } : {},
         );
+        if (hold) await costAccount(true);
         const panel = async () =>
           (await world.read(source, recordId)).costObjectProfitAndLoss as Json;
-        await run({ pool, scope, recordId, panel, returnStock });
+        const archiveRefused = async () => {
+          await assert.rejects(
+            world.invoke(source + '_archive', {
+              recordId,
+              expectedRevision: (await world.read(source, recordId)).revision,
+            }),
+            /record has active dependent records/u,
+            'a record with taken stock was archived',
+          );
+          assert.equal((await world.read(source, recordId)).archived, false);
+        };
+        const republish = async () => {
+          const before = await activeRelease(pool, scope);
+          const opened = await openCustomizeService({
+            compiledApplication,
+            databaseUrl,
+            tenantSlug,
+          });
+          try {
+            await activateMapFixtureChange(opened.service, {
+              kind: 'addRecordType',
+              companyOwnership: 'entityOwned',
+              label: 'Shelf note',
+              fields: [{ type: 'text', label: 'Name', required: true }],
+            });
+          } finally {
+            await opened.close();
+          }
+          assert.notEqual(
+            await activeRelease(pool, scope),
+            before,
+            'no new release was published',
+          );
+        };
+        await run({
+          pool,
+          scope,
+          recordId,
+          panel,
+          returnStock,
+          world,
+          scoped,
+          archiveRefused,
+          republish,
+        });
       } finally {
         await runtime.close();
       }
@@ -232,6 +330,14 @@ async function journey(
     LINEAGE_INSTALL_VOLUME,
   );
 }
+
+const activeRelease = async (pool: Pool, scope: string[]) =>
+  (
+    await pool.query<{ release: string }>(
+      'SELECT release_id::text AS release FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
+      scope.slice(0, 2),
+    )
+  ).rows[0]!.release;
 
 /** Every stock journal line of the company, with the record it names. */
 const stockLines = async (pool: Pool, scope: string[]) =>
@@ -247,7 +353,7 @@ const stockLines = async (pool: Pool, scope: string[]) =>
          FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id,currency_code)
          LEFT JOIN platform.ledger_dimension_sets s ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=
            (l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
-        WHERE (x.tenant_id,x.environment_id,x.company_id)=($1,$2,$3) AND x.reason_code IN ('stock.shipment','stock.shipmentMirror')
+        WHERE (x.tenant_id,x.environment_id,x.company_id)=($1,$2,$3) AND x.reason_code IN ('stock.shipment','stock.shipmentMirror','stock.release')
         ORDER BY x.entry_number,l.line_number`,
       scope,
     )
@@ -259,7 +365,15 @@ test(
   async (t) => {
     await journey(
       true,
-      async ({ pool, scope, recordId, panel, returnStock }) => {
+      async ({
+        pool,
+        scope,
+        recordId,
+        panel,
+        returnStock,
+        archiveRefused,
+        republish,
+      }) => {
         const member = [
           { dimensionId: 'costObject', entityId: entity, recordId },
         ];
@@ -322,6 +436,14 @@ test(
         await t.test(
           'a put back reverses the cost on the same record',
           async () => {
+            // COST-OBJECT-SOURCES-2 (review M2): another design is published
+            // between the take and the put back; the put back mirrors the
+            // original entry, record included. The record itself cannot be
+            // archived while its taken stock stays on it (the slips are its
+            // dependents and nobody archives a slip by hand), so a put back
+            // never meets an archived record.
+            await archiveRefused();
+            await republish();
             await returnStock();
             assert.deepEqual(
               (await stockLines(pool, scope)).slice(2),
@@ -375,7 +497,7 @@ test(
   'without stock accounting a take posts nothing and the panel says its part cost is not included',
   { timeout: 900_000 },
   async () => {
-    await journey(false, async ({ pool, scope, panel }) => {
+    await journey(false, async ({ pool, scope, panel, returnStock }) => {
       assert.deepEqual(await stockLines(pool, scope), [], 'a take posted');
       const pl = await panel();
       assert.equal(pl.status, 'available', JSON.stringify(pl));
@@ -388,6 +510,189 @@ test(
         renderRecordProfitability(pl as never),
         /1 part line taken from stock for this record has no cost here/u,
       );
+      // COST-OBJECT-SOURCES-2 (review L1): a put back is not a part taken,
+      // and the take it reverses is no longer out on the record.
+      await returnStock();
+      const back = await panel();
+      assert.deepEqual(
+        [back.totals, back.partsNotIncluded, back.putBacksWaiting],
+        [[], 0, 0],
+        'a put back counted as a part taken',
+      );
+      assert.equal(renderRecordProfitability(back as never), '');
     });
+  },
+);
+
+test(
+  'a held take posts on its record only for a releaser who may read it, beside the record’s other cost',
+  { timeout: 900_000 },
+  async (t) => {
+    await journey(
+      true,
+      async ({ pool, scope, recordId, panel, scoped, archiveRefused }) => {
+        const member = [
+          { dimensionId: 'costObject', entityId: entity, recordId },
+        ];
+        const held = async () =>
+          (
+            await pool.query<{ tx: string; at: string; reason: string }>(
+              `SELECT o.transaction_id AS tx,o.hold_reason AS reason,
+                 (SELECT max(m.effective_at) FROM platform.inventory_movement_facts m
+                   WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(o.tenant_id,o.environment_id,o.company_id,o.transaction_id))::text AS at
+                 FROM platform.stock_accounting_outcomes o
+                WHERE (o.tenant_id,o.environment_id,o.company_id)=($1,$2,$3) AND o.disposition='held'
+                  AND NOT EXISTS (SELECT FROM platform.stock_accounting_releases x
+                    WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(o.tenant_id,o.environment_id,o.company_id,o.transaction_id))`,
+              scope,
+            )
+          ).rows;
+        const release = (tx: string, at: string, as?: string) =>
+          scoped(
+            (db) =>
+              db.query(
+                'SELECT north_star_internal.stock_release_hold($1,$2,$3::timestamptz) AS entry',
+                [COMPANY, tx, at],
+              ),
+            as,
+          );
+        await t.test('the take waits without a journal', async () => {
+          const [hold] = await held();
+          assert.equal(hold?.reason, 'missingMap', JSON.stringify(hold));
+          assert.deepEqual(await stockLines(pool, scope), []);
+          const pl = await panel();
+          assert.deepEqual(
+            [pl.totals, pl.partsNotIncluded],
+            [[], 1],
+            'a held take was counted, or not said',
+          );
+        });
+        await t.test(
+          'released by a person who may not read its record, it is refused in plain words and nothing posts',
+          async () => {
+            // The review's archived job: a record with taken stock cannot be
+            // archived, so the reachable case is a releaser without read on
+            // the record (or a type no longer marked a cost object).
+            await archiveRefused();
+            const [hold] = await held();
+            assert.ok(hold, 'the take was no longer held');
+            const refusal = await release(hold.tx, hold.at, randomUUID()).then(
+              () => undefined,
+              (error: unknown) => error,
+            );
+            assert.match(
+              String((refusal as Error | undefined)?.message),
+              /^ledger\.costObjectUnavailable$/u,
+              'the held take posted without its record',
+            );
+            const said = translateInventoryPostingError(refusal) as Error;
+            assert.match(
+              said.message,
+              /archived.*Restore the record or ask for access to it, then try again/u,
+            );
+            assert.deepEqual(await stockLines(pool, scope), []);
+            assert.equal((await held()).length, 1, 'the hold was lost');
+          },
+        );
+        await t.test(
+          'released by a person who may read it, the cost posts on the record',
+          async () => {
+            const [hold] = await held();
+            assert.ok(hold, 'the take was no longer held');
+            await release(hold.tx, hold.at);
+            assert.deepEqual(
+              await stockLines(pool, scope),
+              [
+                {
+                  reason: 'stock.release',
+                  role: 'northstar.ledger:role.cost_of_sales',
+                  side: 'D',
+                  amount: '1500',
+                  member,
+                },
+                {
+                  reason: 'stock.release',
+                  role: 'northstar.ledger:role.inventory_asset',
+                  side: 'C',
+                  amount: '1500',
+                  member: null,
+                },
+              ],
+              'the released take lost its record',
+            );
+            assert.deepEqual(await held(), []);
+          },
+        );
+        await t.test(
+          'parts and other cost on one record add up to its cost',
+          async () => {
+            // A manual journal names the same record: an expense of 7.00.
+            await scoped(async (db) => {
+              const account: Record<string, string> = {};
+              for (const [code, kind] of [
+                ['1000', 'cash'],
+                ['6000', 'expense'],
+              ] as const) {
+                account[code] = randomUUID();
+                await db.query(
+                  'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+                  [
+                    COMPANY,
+                    account[code],
+                    code,
+                    'northstar.ledger:role.' + kind,
+                  ],
+                );
+              }
+              await db.query(
+                `SELECT north_star_internal.ledger_write_entry(p.release_id,$1,'manual',jsonb_build_object('civil',current_date::text),'CAD',$2,$3,NULL)
+                   FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($4,$5)`,
+                [
+                  COMPANY,
+                  JSON.stringify([
+                    {
+                      accountId: account['6000'],
+                      side: 'D',
+                      amount: 700,
+                      costObject: member[0],
+                    },
+                    { accountId: account['1000'], side: 'C', amount: 700 },
+                  ]),
+                  { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+                  scope[0],
+                  scope[1],
+                ],
+              );
+            });
+            const pl = await panel();
+            assert.equal(pl.status, 'available', JSON.stringify(pl));
+            assert.deepEqual(
+              [pl.totals, pl.partsNotIncluded, pl.putBacksWaiting, pl.sources],
+              [
+                [
+                  {
+                    currency: 'CAD',
+                    revenue: '0.00',
+                    parts: '15.00',
+                    otherCost: '7.00',
+                    cost: '22.00',
+                    margin: '-22.00',
+                  },
+                ],
+                0,
+                0,
+                ['journal', 'stock'],
+              ],
+              'parts and other cost did not partition the record’s cost',
+            );
+            assert.match(
+              renderRecordProfitability(pl as never),
+              /<td>CAD<\/td><td>0\.00<\/td><td>15\.00<\/td><td>7\.00<\/td><td>22\.00<\/td><td>-22\.00<\/td>/u,
+            );
+          },
+        );
+      },
+      true,
+    );
   },
 );

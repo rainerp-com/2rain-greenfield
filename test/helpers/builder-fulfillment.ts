@@ -33,6 +33,10 @@ export async function fulfillRequest(
     location: 'Main (MAIN)',
     record: 'Order 1',
   },
+  // COST-OBJECT-SOURCES-2: run just before the issue is confirmed; `held`
+  // when it makes the issue's journal wait (its books check is then the
+  // caller's).
+  hooks?: { beforeIssue?: () => Promise<void>; held?: boolean },
 ) {
   const { runtime } = world;
   const stock = deriveLineStockIds(ns + 'entity.' + source + '_lines');
@@ -253,6 +257,7 @@ export async function fulfillRequest(
   assert.equal(pending.lines[0].slip, slip);
   assert.equal(pending.lines[0].origin, requestLine);
   await books?.check('receipt', before.movements[0].id);
+  await hooks?.beforeIssue?.();
   await post(stock.issueOperationId, slip, true);
   const issued = await readStock();
   assert.deepEqual(issued.lines, pending.lines);
@@ -263,7 +268,7 @@ export async function fulfillRequest(
     issued.slips.map((s) => s.id),
     [slip],
   );
-  await books?.check('issue', issued.movements[0].id);
+  if (!hooks?.held) await books?.check('issue', issued.movements[0].id);
   const frozen = async () =>
     (
       await pool.query(

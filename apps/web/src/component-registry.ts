@@ -2150,6 +2150,17 @@ function renderRefundSlot(
 // ROLE-PUBLISH-SIGNED-1: a company staff role from permissions the release
 // declares and the author holds. Preview, save and review repeat every check
 // on the server; nobody holds the role until an owner assigns it.
+// BATCH-250A fix (ruling): one plain line per existing role that may add or
+// change a record but not view it; nothing is widened for it.
+export function unreadRoles(role: StaffRoleScreen): string {
+  return (role.unread ?? [])
+    .map(
+      (entry) =>
+        `<p role="note" data-role-missing-view>The role <strong>${escapeHtml(entry.roleLabel)}</strong> may “${escapeHtml(entry.writeLabel)}” but cannot view that record, so its holders are refused that change: add “${escapeHtml(entry.readLabel)}” <code>${escapeHtml(entry.readId)}</code> to it.</p>`,
+    )
+    .join('');
+}
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -2165,6 +2176,7 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       .join('') +
     '</fieldset>' +
     '<p>Use the name of an existing role to change its permissions.</p>' +
+    unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
   );
 }
@@ -3598,7 +3610,8 @@ function htmlTable(caption: string, head: string[], rows: string[][]) {
 // job's whole margin. Stock issued and time recorded never carry the link yet.
 export function profitabilityCoverage(
   sources: AvailableProfitAndLoss['sources'],
-  partsNotIncluded = 0,
+  partsNotIncluded?: number,
+  putBacksWaiting = 0,
 ): string {
   // COST-OBJECT-SOURCES-1: say what the margin counts, and what it does not.
   const counted = [
@@ -3612,7 +3625,16 @@ export function profitabilityCoverage(
   ];
   const missing = [
     ...(sources?.includes('document') ? [] : ['invoices', 'bills']),
-    ...(sources?.includes('stock') ? [] : ['parts taken from stock']),
+    // COST-OBJECT-SOURCES-2 (review L2): a server that counts parts not
+    // included says so exactly; a zero-value take, or a link with nothing
+    // taken yet, leaves nothing out. An older server keeps the old wording.
+    ...((
+      partsNotIncluded === undefined
+        ? !sources?.includes('stock')
+        : partsNotIncluded > 0
+    )
+      ? ['parts taken from stock']
+      : []),
     'time recorded',
   ];
   const list = (items: string[]) =>
@@ -3620,13 +3642,23 @@ export function profitabilityCoverage(
       ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1)
       : items[0]!;
   const parts =
-    partsNotIncluded > 0
+    partsNotIncluded !== undefined && partsNotIncluded > 0
       ? ' ' +
         String(partsNotIncluded) +
         (partsNotIncluded === 1 ? ' part line' : ' part lines') +
         ' taken from stock for this record ' +
         (partsNotIncluded === 1 ? 'has' : 'have') +
         ' no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.'
+      : '';
+  // COST-OBJECT-SOURCES-2 (review L1): a held put back has its own words.
+  const waiting =
+    putBacksWaiting > 0
+      ? ' ' +
+        (putBacksWaiting === 1
+          ? 'A put back is'
+          : String(putBacksWaiting) + ' put backs are') +
+        " waiting to post; the parts' cost still counts here until " +
+        (putBacksWaiting === 1 ? 'it posts.' : 'they post.')
       : '';
   return (
     (counted.length === 1
@@ -3635,7 +3667,8 @@ export function profitabilityCoverage(
     'Not in it: ' +
     list(missing) +
     ' for this record (time is not posted to the ledger).' +
-    parts
+    parts +
+    waiting
   );
 }
 
@@ -3651,7 +3684,11 @@ export function renderRecordProfitability(
     return (
       '<p class="profitability-coverage">' +
       escapeHtml(
-        profitabilityCoverage(report.sources, report.partsNotIncluded),
+        profitabilityCoverage(
+          report.sources,
+          report.partsNotIncluded,
+          report.putBacksWaiting,
+        ),
       ) +
       '</p>'
     );
@@ -3659,7 +3696,13 @@ export function renderRecordProfitability(
   const sourced = postings.every((p) => p.source !== undefined);
   return (
     '<p class="profitability-coverage">' +
-    escapeHtml(profitabilityCoverage(report.sources, report.partsNotIncluded)) +
+    escapeHtml(
+      profitabilityCoverage(
+        report.sources,
+        report.partsNotIncluded,
+        report.putBacksWaiting,
+      ),
+    ) +
     '</p>' +
     // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
     // cost (0202); the older read keeps its four columns.

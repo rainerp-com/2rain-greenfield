@@ -98,6 +98,7 @@ import {
   type ConsentRevisionPlan,
   type GuideAudience,
   staffLineReferenceTargets,
+  draftedRoleMissingRead,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -237,6 +238,7 @@ export type AuthoringChannel = (typeof AUTHORING_CHANNELS)[number];
 export type CustomizationRefusalCode =
   | UpgradeCode
   | 'CUSTOMIZE_TARGET_NOT_FOUND'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'
   | 'CUSTOMIZE_NOT_STARTED'
   | 'CUSTOMIZE_BASE_STALE'
   | 'CUSTOMIZE_BASE_MOVED'
@@ -848,6 +850,53 @@ async function undelegablePermission(
     [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
   );
   return rows[0]?.permission_id ?? null;
+}
+
+/**
+ * LABOUR-COST-1 (owner ruling 3): the permissions a change stops giving by
+ * name only: given by name only in the live release, active and held by
+ * every full role in the candidate.
+ */
+function openedByName(
+  live: { readonly permissions: readonly unknown[] },
+  candidate: { readonly permissions: readonly unknown[] },
+): { permissionId: string; label: string }[] {
+  type Entry = {
+    permissionId: string;
+    label?: string;
+    lifecycle?: string;
+    byNameOnly?: boolean;
+  };
+  const was = new Set(
+    (live.permissions as Entry[])
+      .filter((entry) => entry.byNameOnly === true)
+      .map((entry) => entry.permissionId),
+  );
+  return (candidate.permissions as Entry[])
+    .filter(
+      (entry) =>
+        entry.lifecycle === 'active' &&
+        entry.byNameOnly !== true &&
+        was.has(entry.permissionId),
+    )
+    .map((entry) => ({
+      permissionId: entry.permissionId,
+      label: entry.label ?? entry.permissionId,
+    }));
+}
+
+function unmarkNotHeld(permission: { permissionId: string; label: string }) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+    `Only a person who holds a permission may let every full role have it again. You do not hold “${permission.label}” (${permission.permissionId}); ask someone who holds it, such as the owner, to make this change.`,
+  );
+}
+
+function rollbackNotHeld(permission: { permissionId: string; label: string }) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+    `Rolling back this change lets every full role have “${permission.label}” (${permission.permissionId}) again. Only a person who holds it may do that, and you do not; ask someone who holds it, such as the owner, to roll it back.`,
+  );
 }
 
 function roleNotDelegable(permissionId: string) {
@@ -2961,7 +3010,8 @@ export class PostgresCustomizationService {
       // release lock; its refusal is an ordinary refused draft.
       if (
         error instanceof CustomizationServiceRefusal &&
-        error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
+        (error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE' ||
+          error.code === 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD')
       )
         return { status: 'refused', code: error.code, message: error.message };
       throw error;
@@ -3169,6 +3219,12 @@ export class PostgresCustomizationService {
     const normalized = parseNormalizedApplicationPackageJson(
       candidate.normalizedDefinitionBytes,
     );
+    const opened = openedByName(
+      parseNormalizedApplicationPackageJson(
+        reproduced.candidate.normalizedDefinitionBytes,
+      ),
+      normalized,
+    );
     // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
     // that cannot meet its fields, or targets a field the platform writes,
     // is refused while it is drafted, with the field's label.
@@ -3184,6 +3240,19 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    // BATCH-250A fix (review F1, ruling): a role written by this change, and
+    // only by this change, must also view what it may change. Roles recorded
+    // earlier replay as they were (apply/staff-role.ts).
+    const unreadRole = draftedRoleMissingRead(
+      provisional,
+      normalized as unknown as Record<string, unknown>,
+    );
+    if (unreadRole !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unreadRole.message,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
@@ -3265,6 +3334,20 @@ export class PostgresCustomizationService {
               change.role.applicationPermissions,
             );
             if (missing !== null) throw roleNotDelegable(missing);
+          }
+          // LABOUR-COST-1 (owner ruling 3): only a person who holds the
+          // permissions an unmark opens may author it (the signed terms
+          // check the same in 0217); the approver needs none of them.
+          if (opened.length) {
+            const missing = await undelegablePermission(
+              client,
+              context,
+              opened.map(({ permissionId }) => permissionId),
+            );
+            if (missing !== null)
+              throw unmarkNotHeld(
+                opened.find(({ permissionId }) => permissionId === missing)!,
+              );
           }
           return client.query<{
             authored_by: string;
@@ -5622,8 +5705,11 @@ export class PostgresCustomizationService {
   async rollback(
     expectedReleaseId?: string,
     expectedFence?: string,
+    actor?: TrustedRequestContext,
   ): Promise<ActivationOutcome> {
     const context = await this.#context();
+    // BATCH-250A (review M1): the person rolling back, for the holder check.
+    const operator = await this.#context(actor);
     return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
@@ -5651,6 +5737,33 @@ export class PostgresCustomizationService {
         const candidate = await this.#loadRelease(context, pointer.releaseId);
         assertOpenItemRolesKept(candidate, parent);
         assertSignatureLineageKept(candidate, parent, 'rollback');
+        // BATCH-250A (review M1): a rollback that stops giving permissions by
+        // name only is an unmark, so the operator must hold them, as the
+        // author of an unmark must (owner ruling 3).
+        const opened = openedByName(
+          parseNormalizedApplicationPackageJson(
+            candidate.normalizedDefinitionBytes,
+          ),
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
+        );
+        if (opened.length) {
+          const missing = await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            operator,
+            (client) =>
+              undelegablePermission(
+                client,
+                operator,
+                opened.map(({ permissionId }) => permissionId),
+              ),
+          );
+          if (missing !== null)
+            throw rollbackNotHeld(
+              opened.find(({ permissionId }) => permissionId === missing)!,
+            );
+        }
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(
