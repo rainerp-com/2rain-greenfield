@@ -100,24 +100,34 @@ const REASONS: Readonly<Record<string, string>> = {
   'billing.lineTaxCodeMissing': 'the tax code its charges need is blank',
   'billing.customerChanged':
     'its issued charges were sent to another customer; void them first',
+  'A billed date-time was captured in another zone than the plan':
+    'one of its dates was entered in another time zone than the plan',
   'Missing effective rate table': 'no price is published for it yet',
   'Ambiguous rate table selection':
     'more than one published price applies to it equally',
 };
-const DATABASE_ERROR = /^[0-9A-Z]{5}$/u;
+/** The coded refusals a binding's own review raises; any other code (the
+ * database's, the connection's) is not a billing answer. */
+const REVIEW_CODES: ReadonlySet<unknown> = new Set([
+  undefined,
+  'SEMANTIC_OPERATION_INPUT_INVALID',
+  'BILLING_SOURCE_ZONE_MISMATCH',
+]);
 
 /**
  * The refusal of a whole Generate by one of several bindings, naming its rate
- * plan. A database error (a lock, a lost connection) and a refusal about the
+ * plan. A failure (a lock, a lost connection) and a refusal about the
  * whole record pass unchanged; the domain's own unnamed errors keep their
  * text as the cause, never in the sentence a person reads.
  */
 function bindingRefused(error: unknown, planId: string): unknown {
   if (!(error instanceof Error)) return error;
   const code = (error as { code?: unknown }).code;
+  const answered =
+    error instanceof SemanticQueryPolicyDeniedError ||
+    error instanceof BillingReviewRefusal;
   if (
-    (typeof code === 'string' && DATABASE_ERROR.test(code)) ||
-    code === 'BILLING_DRAFT_TARGET_INVALID' ||
+    (!answered && !REVIEW_CODES.has(code)) ||
     error.message === 'billing.coverageUnknown'
   )
     return error;
