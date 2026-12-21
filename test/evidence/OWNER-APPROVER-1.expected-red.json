@@ -9,9 +9,7 @@
       "original": "         AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text",
       "replacement": "         AND r.role_key IS NOT NULL",
       "test": {
-        "files": [
-          "test/postgres/named-approver.test.ts"
-        ],
+        "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);",
       "replacement": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, target.approver_role_key);",
       "test": {
-        "files": [
-          "test/postgres/named-approver.test.ts"
-        ],
+        "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "          AND m.revoked_at IS NULL AND m.principal_id IS DISTINCT FROM p_principal",
       "replacement": "          AND false",
       "test": {
-        "files": [
-          "test/postgres/named-approver.test.ts"
-        ],
+        "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "  IF NEW.decided_at IS NOT DISTINCT FROM OLD.decided_at THEN RETURN NEW; END IF;",
       "replacement": "  RETURN NEW;",
       "test": {
-        "files": [
-          "test/postgres/named-approver.test.ts"
-        ],
+        "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
       },
       "kills": [

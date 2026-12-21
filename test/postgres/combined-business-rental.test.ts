@@ -178,12 +178,23 @@ test(
               await admin.query(
                 `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
                  VALUES ($1, $2, $3, $4)`,
-                [tenantId, environmentId, roleId, `staff-business:rental-desk:${roleId}`],
+                [
+                  tenantId,
+                  environmentId,
+                  roleId,
+                  `staff-business:rental-desk:${roleId}`,
+                ],
               );
               await admin.query(
                 `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
                  VALUES ($1, $2, $3, $4, $5)`,
-                [tenantId, environmentId, roleId, APPROVE_RIGHT, `${NS}:entity.${ORDER}`],
+                [
+                  tenantId,
+                  environmentId,
+                  roleId,
+                  APPROVE_RIGHT,
+                  `${NS}:entity.${ORDER}`,
+                ],
               );
               await admin.query(
                 `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
@@ -198,7 +209,10 @@ test(
                 }),
               );
               const recordPage = new URL('/', app.baseUrl);
-              recordPage.searchParams.set('surface', `${NS}:surface.${ORDER}_detail`);
+              recordPage.searchParams.set(
+                'surface',
+                `${NS}:surface.${ORDER}_detail`,
+              );
               recordPage.searchParams.set('record', order);
               recordPage.searchParams.set(
                 `${NS}:parameter.${ORDER}_get_legal_entity_scope`,

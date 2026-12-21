@@ -39,7 +39,11 @@ const base = [
 ];
 const role = (roleKey: string) => ({
   kind: 'saveStaffRole',
-  role: { roleKey, label: `Role ${roleKey}`, applicationPermissions: [decider] },
+  role: {
+    roleKey,
+    label: `Role ${roleKey}`,
+    applicationPermissions: [decider],
+  },
 });
 const name = (roleKey: string, extra: Record<string, unknown> = {}) => ({
   kind: 'requireApproval',
@@ -82,7 +86,10 @@ test('the owner names a staff role as the approver, and changes it; only the app
     name('job-lead'),
   );
   assert.equal(changed.status, 'applied', JSON.stringify(changed));
-  assert.equal(complete(changed.authored).approval.approver.roleKey, 'job-lead');
+  assert.equal(
+    complete(changed.authored).approval.approver.roleKey,
+    'job-lead',
+  );
   assert.equal(complete(changed.authored).approval.decider.targetId, decider);
   // Anything else still means "take it off first".
   assert.equal(

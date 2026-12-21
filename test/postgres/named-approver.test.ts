@@ -135,9 +135,8 @@ test(
           };
           await nameRole('quote-desk', 'Quote desk');
           const transitionPermission = await viewAs('manager', async (view) => {
-            const { parsePinnedOperationCatalog } = await import(
-              '../../packages/runtime/src/semantic-operation-gateway.js'
-            );
+            const { parsePinnedOperationCatalog } =
+              await import('../../packages/runtime/src/semantic-operation-gateway.js');
             const operation = parsePinnedOperationCatalog(
               view.projections.operation.payload,
             ).find((entry) => entry.operationId === approve);
@@ -202,7 +201,10 @@ test(
             ).rows;
           const recordPage = (recordId: string) => {
             const url = new URL('/', app.baseUrl);
-            url.searchParams.set('surface', `${NS}:surface.custom_quote_detail`);
+            url.searchParams.set(
+              'surface',
+              `${NS}:surface.custom_quote_detail`,
+            );
             url.searchParams.set('record', recordId);
             url.searchParams.set(
               `${NS}:parameter.custom_quote_get_legal_entity_scope`,
@@ -332,11 +334,6 @@ test(
                 'the record page offers the decision to a person who is not named',
               );
               const html = await page('manager', recordId);
-              if (process.env.NAMED_APPROVER_DUMP)
-                (await import('node:fs')).writeFileSync(
-                  process.env.NAMED_APPROVER_DUMP,
-                  html,
-                );
               assert.ok(
                 formOf(html, approvalId),
                 'the named approver sees the request and its form on the record page',
@@ -372,7 +369,10 @@ test(
               const recordId = await create();
               const older = await ask('buyer', recordId);
               await nameRole('quote-lead', 'Quote lead');
-              const desk = await fixturePerson([approvePermission], 'quote-lead');
+              const desk = await fixturePerson(
+                [approvePermission],
+                'quote-lead',
+              );
               assert.equal(
                 await decideAs(managerId, recordId, older, 'DECLINED'),
                 'notDecidable',
@@ -412,7 +412,10 @@ test(
                 [approvePermission, transitionPermission],
                 'quote-lead',
               );
-              const other = await fixturePerson([approvePermission], 'quote-lead');
+              const other = await fixturePerson(
+                [approvePermission],
+                'quote-lead',
+              );
               // The owner seat (0192): an active staff account holding the
               // tenant-wide staff-owner role.
               await pool.query(
