@@ -82,8 +82,18 @@
       "kills": [
         {
           "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "declareLabourCost writes two by-name permissions, the rate operation and its Task",
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates is given by name only"
+        },
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
           "name": "no role with all permissions holds a pay-rate permission",
-          "expected": "a role with all permissions holds northstar.app:permission.custom_repair_order_pay_rates"
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates"
+        },
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "pay rates leave the record type as it was, and marking it leaves them by name",
+          "expected": "northstar.app:permission.custom_repair_order_pay_rates"
         }
       ]
     },
