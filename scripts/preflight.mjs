@@ -19,6 +19,11 @@ import process from 'node:process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import {
+  oversizedFileProblems,
+  trackedFileSizes,
+} from './tracked-file-sizes.mjs';
+
 const FORMATTABLE = /\.(?:[cm]?[jt]sx?|json|md|ya?ml|css|html)$/u;
 const LINTABLE = /\.(?:[cm]?[jt]sx?)$/u;
 
@@ -250,6 +255,16 @@ export function steps(changed) {
         'run the regeneration command printed in the line above (migration first, then the schema snapshot, then the replay snapshot)',
     },
     {
+      id: 'file-sizes',
+      title: 'no file approaches the size GitHub refuses',
+      check: () => {
+        const problems = oversizedFileProblems(trackedFileSizes());
+        return { ok: problems.length === 0, output: problems.join('\n') };
+      },
+      remedy:
+        'split the file named above into smaller files; do not raise the limit',
+    },
+    {
       id: 'records',
       title: 'packet records and CI tier line',
       command: ['bash', 'scripts/check-records.sh'],
@@ -261,7 +276,14 @@ export function steps(changed) {
       title: 'check:app-release',
       command: ['corepack', 'pnpm', 'check:app-release'],
       remedy:
-        'regenerate the release, never hand-merge it: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+        'regenerate the release, never hand-merge it. In a merge first run: git checkout origin/main -- apps/web/release/app.compiled (it keeps the file your branch added; the build removes that one and prints its name). Then: corepack pnpm --filter @north-star/web build:app-release (add -- --pre-tenant-rebaseline when the lineage changes), then regenerate test/postgres/fresh-tenant-full-replay-schema.snapshot.json',
+    },
+    {
+      id: 'release-lineage',
+      title: 'every release main recorded is still there, in order',
+      command: ['corepack', 'pnpm', 'check:release-lineage'],
+      remedy:
+        'take the directory of main, then rebuild: git checkout origin/main -- apps/web/release/app.compiled && corepack pnpm --filter @north-star/web build:app-release . If the base cannot be found: git fetch origin main . A deliberate ADR-0066 re-baseline is declared in its own commit (the refusal above says how)',
     },
     {
       id: 'expected-red',

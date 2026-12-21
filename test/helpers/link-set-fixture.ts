@@ -22,6 +22,7 @@ import { fieldComparisonValidationDraft } from '../../packages/customization/src
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const id = (local: string) => `northstar.app:${local}`;
@@ -243,7 +244,7 @@ export function linkSetRelease() {
   if (!fixture) {
     const authored = linkSetAuthored();
     fixture = nextPlatformRelease(
-      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      readCompiledRelease('apps/web/release/app.compiled'),
       authored,
       customPermissionBindings(authored),
     );

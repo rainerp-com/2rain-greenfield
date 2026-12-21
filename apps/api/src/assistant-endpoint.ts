@@ -14,6 +14,7 @@
  * the model's list prices; a run never starts a model call past the cap.
  */
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
+import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -134,12 +135,42 @@ export interface CustomizeDrafter {
     budget?: { readonly meter: SpendMeter; readonly signal?: AbortSignal },
     cookie?: string,
   ): Promise<
-    | { status: 'drafted'; renderedDiff: string; reused: boolean }
-    | { status: string; message: string; missingCapability?: string }
+    | {
+        status: 'drafted';
+        renderedDiff: string;
+        reused: boolean;
+        /** PUBLISH-SET-1 review M4: a set's effects, listed first. */
+        changeSet?: {
+          readonly effects: readonly {
+            readonly memberIndex: number;
+            readonly title: string;
+            readonly effect: string;
+            readonly detail: string;
+          }[];
+        };
+      }
+    | {
+        status: string;
+        message: string;
+        missingCapability?: string;
+        memberIndex?: number;
+        memberTitle?: string;
+      }
   >;
 }
 
 type PanelEvent = Record<string, unknown>;
+
+/**
+ * PUBLISH-SET-1 review M4: a drafted set's detected effects, one line each,
+ * never a claim that the set has none.
+ */
+function setEffectsText(
+  set: Parameters<typeof changeSetEffectsSentence>[0],
+): string {
+  // BATCH-247A: one sentence for "none detected", a long list shortened.
+  return changeSetEffectsSentence(set);
+}
 
 interface PendingPlan {
   readonly card: PanelEvent;
@@ -855,11 +886,11 @@ export function createAssistantEndpoint(
       );
       if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
         return {
-          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.`,
+          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${setEffectsText(drafted.changeSet)}`,
           draft: { diff: drafted.renderedDiff },
         };
       return {
-        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}. Nothing was changed.`,
+        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
       };
     } catch (error) {
       return {

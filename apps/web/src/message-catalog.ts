@@ -155,7 +155,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   COMPOSITION_TASK_UNAVAILABLE: {
     sentence: 'Task unavailable',
     detail:
-      'This task is expired, unavailable, or no longer applies to this record.',
+      'This task was opened on a server that has restarted since, or on another server, or it no longer applies to this record. A task that was not confirmed wrote nothing.',
     nextAction:
       'Reopen the record and check its current state before starting again.',
     consequence: 'blocking',
@@ -250,8 +250,10 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   },
   FIELD_DRAFT_SUBMITTED: {
     consequence: 'advisory',
-    detail: 'Nothing has been published.',
-    nextAction: 'Wait for a separate reviewer to approve the change.',
+    detail:
+      'Nothing has been published. The staff worker prepares the review in a moment.',
+    nextAction:
+      'Wait for another person to approve it on Decisions. You cannot approve your own change, unless you are the owner and nobody else can approve changes: then you can approve this yourself on Decisions, or name a reviewer first.',
     placements: ['slot'],
     sentence: 'Sent for review',
     subject: null,
@@ -344,6 +346,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     nextAction: 'Preview this operation again before confirming.',
     placements: ['page'],
     sentence: 'Confirmation expired',
+    subject: null,
+  },
+  // TASKS-SURVIVE-1 S0: a review page drawn by a server that has since
+  // restarted, by another server, or before signing in again. Nothing was
+  // written; the next action carries what was typed into a fresh review.
+  OPERATION_REVIEW_EXPIRED: {
+    consequence: 'advisory',
+    detail:
+      'It is more than an hour old, it belongs to a sign-in that has ended, or it was drawn by a server that could not keep it. Nothing was changed.',
+    nextAction: 'Review again. What you entered is kept.',
+    placements: ['page'],
+    sentence: 'This review has expired',
     subject: null,
   },
   OPERATION_PERMISSION_DENIED: {

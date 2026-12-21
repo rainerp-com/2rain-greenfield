@@ -1,0 +1,22 @@
+// postgres-suite: postgres-150 (estimate 400 s)
+/**
+ * PUBLISH-SET-1, set 2 of 3: the combined rental, repair and distribution
+ * application packed under the shared member cap (100) is three reviewed
+ * sets instead of fifteen changes. Set 2 (index 1) goes through the Customize service
+ * a person uses (draft with the isolated compile, approve, activate) on top
+ * of the earlier sets; its draft carries one section per member and every
+ * member's posting and stock effects; every record type it adds is live.
+ */
+import test from 'node:test';
+
+import { checkPublishedSet } from '../helpers/combined-business-sets.js';
+import { publishShard } from '../helpers/combined-business-world.js';
+
+test(
+  'the combined business publishes set 2 of 3 through review and activation',
+  { timeout: 470_000 },
+  () =>
+    publishShard('combined-set-2', 1, 2, 'sets', (w) =>
+      checkPublishedSet(w, 1),
+    ),
+);

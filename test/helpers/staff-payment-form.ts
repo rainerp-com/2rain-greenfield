@@ -6,6 +6,13 @@ import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { launchStaffBrowser } from './staff-browser-sign-in.js';
 import type { planningSession } from './staff-planning-session.js';
 
+/**
+ * TASKS-SURVIVE-1: a confirmation drawn by another pilot (or before a
+ * restart) is answered "This review has expired" with Review again; it
+ * writes nothing (was OPERATION_CONFIRMATION_REQUIRED).
+ */
+export const EXPIRED_REVIEW = 'data-diagnostic-code="OPERATION_REVIEW_EXPIRED"';
+
 // Exercise the signed-in HTTP path. Chromium parses the server's form and
 // serializes its successful controls, without running the page's scripts.
 // The existing session transport performs both requests. No authority is added.
@@ -266,8 +273,10 @@ export async function checkStaffPostingReview(
           } else {
             const refused = await visit(action, confirm);
             assert.notEqual(refused.instance, offered.instance);
+            // TASKS-SURVIVE-1: another pilot answers that the review
+            // expired (Review again), and writes nothing.
             assert.ok(
-              refused.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+              refused.html.includes(EXPIRED_REVIEW),
               'a second pilot accepted the confirmation',
             );
           }
@@ -902,7 +911,7 @@ export async function issueOnStaffTargetPage(
       const other = await confirm();
       assert.notEqual(other.instance, reviewed.instance);
       assert.ok(
-        other.html.includes('OPERATION_CONFIRMATION_REQUIRED'),
+        other.html.includes(EXPIRED_REVIEW),
         'another server accepted the confirmation',
       );
       const again = await confirm();

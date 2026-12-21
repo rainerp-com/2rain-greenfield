@@ -5,6 +5,8 @@ import {
 import { catalogDefinition } from '../document-generation-draft.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
+  postingCostObjectLinks,
+  creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
   postingPin,
@@ -215,6 +217,40 @@ export function declareOpenItemPosting(
         'Choose the required product and receipt links and a stored quantity on these bill lines.',
       );
   }
+  if (
+    patch.costObjectLink &&
+    !postingCostObjectLinks(
+      authored as Parameters<typeof postingCostObjectLinks>[0],
+      shape.lineEntityId,
+    ).some((l) => l.relationId === patch.costObjectLink)
+  )
+    return reject(
+      'Choose a link from these lines to a record type marked as a cost object.',
+    );
+  if (
+    patch.recognizeOverTime &&
+    (shape.direction !== 'receivable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      patch.stockLines ||
+      patch.receiptComparison)
+  )
+    return reject(
+      'Recognition over time needs a lined invoice (a receivable charge).',
+    );
+  if (
+    patch.creditsInvoiceRelationId &&
+    (patch.recognizeOverTime ||
+      patch.stockLines ||
+      patch.receiptComparison ||
+      !creditInvoiceLinks(
+        authored as Parameters<typeof creditInvoiceLinks>[0],
+        entity,
+      ).some((link) => link.relationId === patch.creditsInvoiceRelationId))
+  )
+    return reject(
+      'A credit note names its deferred invoice through a link from this lined credit to an invoice type that recognizes lines over time.',
+    );
   const rules = (authored.openItemPostings ?? []) as Json[];
   const id = postingRuleId(patch);
   if (patch.shape && patch.shape.ruleId !== id)
@@ -230,9 +266,6 @@ export function declareOpenItemPosting(
       (op) =>
         ((op.documentPosting as Json | undefined)?.header as Json | undefined)
           ?.entity === entity,
-    ) ||
-    ((authored.postingRules ?? []) as Json[]).some(
-      (r) => r.sourceTypeId === entity,
     )
   )
     return reject('This type already declares a posting.');
@@ -270,6 +303,41 @@ export function declareOpenItemPosting(
         };
     }
   }
+  let recognition: Json | undefined;
+  if (patch.recognizeOverTime && shape.lineEntityId) {
+    // The line dates the ledger reads: added here, found by label, so a
+    // label already on the lines refuses as any field collision does.
+    const lineEntity = shape.lineEntityId;
+    const dated: readonly {
+      key: string;
+      type: 'date' | 'number';
+      label: string;
+    }[] = [
+      { key: 'startFieldId', type: 'date', label: 'Recognize from' },
+      patch.recognizeOverTime === 'endDate'
+        ? { key: 'endFieldId', type: 'date', label: 'Recognize until' }
+        : {
+            key: 'periodsFieldId',
+            type: 'number',
+            label: 'Recognition periods',
+          },
+    ];
+    recognition = {};
+    for (const { key, type, label } of dated) {
+      const result = addField(
+        authored,
+        { kind: 'addField', entity: lineEntity, field: { type, label } },
+        previous,
+      );
+      if (result) return result;
+      recognition[key] = String(
+        list(authored, 'fields').find(
+          (f) =>
+            (f.entity as Json).targetId === lineEntity && f.label === label,
+        )!.fieldId,
+      );
+    }
+  }
   authored.openItemPostings = [
     ...rules,
     {
@@ -284,6 +352,17 @@ export function declareOpenItemPosting(
         allowedRoleIds: [...allowedRoleIds].sort(),
         ...(lineRoleFieldId ? { lineRoleFieldId } : {}),
         ...(patch.stockLines ? { stockLines: { ...patch.stockLines } } : {}),
+        ...(patch.costObjectLink
+          ? { costObjectLink: patch.costObjectLink }
+          : {}),
+        ...(recognition ? { recognition } : {}),
+        ...(patch.creditsInvoiceRelationId
+          ? {
+              recognition: {
+                creditsRelationId: patch.creditsInvoiceRelationId,
+              },
+            }
+          : {}),
       },
     },
   ];

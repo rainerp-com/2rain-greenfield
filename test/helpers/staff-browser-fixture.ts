@@ -4,18 +4,25 @@ import { approveSubmittedField } from './staff-decision-checks.js';
 import {
   type DebtLedger,
   fixtureFabricatesReviewer,
+  fixtureHostsStaffDraftWriter,
   fixtureSeedsFirstLocation,
-  operatorGrantsOwnerInstalledPermissions,
   operatorInstallsTenantWithCompany,
   operatorInvitesFirstOwner,
   serviceActivatesApprovedRelease,
+  serviceAppliesReviewerDecision,
   serviceMaterializesApprovedStorage,
 } from './from-blank-debts.js';
 import {
+  CustomizationServiceRefusal,
   openCustomizationService,
   type DraftOutcome,
   type PostgresCustomizationService,
+  type StaffReviewRequestOutcome,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import {
+  openStaffDraftingService,
+  type StaffDrafting,
+} from '../../apps/api/src/staff-drafting.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -67,6 +74,11 @@ import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import {
+  startStaffErpProcess,
+  type StaffErpProcess,
+} from './staff-erp-process.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -122,6 +134,17 @@ export function startBrowserLogin(
 
 export interface BrowserStaffFixture {
   realm: StaffRealm;
+  /**
+   * TASKS-SURVIVE-3: with `erpProcesses`, the staff ERP runs in processes of
+   * its own; the HTTPS front sends every request to the one `use` chose.
+   */
+  erp?: {
+    use(index: number): void;
+    process(index: number): StaffErpProcess;
+    /** SIGKILL the process; `restart` starts a fresh one in its place. */
+    kill(index: number): Promise<void>;
+    restart(index: number): Promise<void>;
+  };
   pool: pg.Pool;
   identity: StaffIdentity;
   invitation: string;
@@ -134,17 +157,47 @@ export interface BrowserStaffFixture {
   debts?: DebtLedger;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
+    /**
+     * Review r2 R4: true makes the screens offer "Send for review" as a page
+     * rendered before storage reviews were turned off did (an old press).
+     */
+    offerWithheldReviews?: boolean;
     onClose: (close: () => Promise<void>) => void;
     verifier: pg.Pool;
     runtime: pg.Pool;
     approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
-    prepare: PostgresCustomizationService['prepareStaffReview'];
+    /** ROLE-PUBLISH-SIGNED-1: the AI drafter's own channel, for a staff actor. */
+    draftByAi: (
+      input: unknown,
+      actor: Parameters<PostgresCustomizationService['draft']>[3],
+    ) => ReturnType<PostgresCustomizationService['draft']>;
+    /**
+     * STAFF-DRAFTS-1: the author's request for a review through the ERP's
+     * drafting service, then the staff worker's request step (the pass a
+     * NOTIFY wakes in production). Resolves with the preparation the worker
+     * made, or rejects with the worker's refusal.
+     */
+    prepare: (
+      ...args: Parameters<StaffDrafting['requestStaffReview']>
+    ) => Promise<{
+      readonly status: 'prepared';
+      readonly preparationId: string;
+    }>;
+    /** STAFF-DRAFTS-1: the ERP's own drafting service, on its runtime login. */
+    drafting: StaffDrafting;
+    /** STAFF-DRAFTS-1: one run of the worker's request step alone. */
+    prepareRequested: () => Promise<StaffReviewRequestOutcome[]>;
     approve: (
       target: Parameters<typeof approveSubmittedField>[3],
       author: string,
-    ) => ReturnType<typeof approveSubmittedField>;
+    ) => Promise<
+      Awaited<ReturnType<typeof approveSubmittedField>> & {
+        /** OWNER-JOURNEYS-2: the staff worker process already made it live. */
+        live?: true;
+      }
+    >;
     activate: PostgresCustomizationService['activate'];
     /**
      * One pass of the deployed staff worker (`staff worker`): pending
@@ -157,7 +210,33 @@ export interface BrowserStaffFixture {
       realm?: Pick<StaffRealm, 'tenantId' | 'environmentId'>;
       failures?: ActivationWorker['failures'];
       retryLimit?: number;
+      /** A worker whose publishing service is cut at a test seam. */
+      seams?: Parameters<typeof openStaffPublisher>[4] extends infer O
+        ? O extends { seams?: infer S }
+          ? S
+          : never
+        : never;
+      /** OWNER-ACTIVATION-3: a worker opened with these derived logins. */
+      logins?: { materializer?: string };
+      /** OWNER-ACTIVATION-3: waiting passes and the notice threshold. */
+      waits?: ActivationWorker['waits'];
+      noticeAfter?: number;
+      /** `false` is the deployment's STAFF_WORKER_UPGRADES=hold. */
+      upgrades?: boolean;
+      /**
+       * OWNER-SEAT-3: a worker deployed with these release files (a new
+       * platform release); its pass also stages drafted upgrades onto it.
+       */
+      release?: Parameters<typeof openStaffPublisher>[3];
+      /** OWNER-SEAT-3: the worker's staging memory (default: the fixture's). */
+      staging?: ActivationWorker['staging'];
+      /** OWNER-SEAT-3: receives the pass's staging outcomes. */
+      staged?: unknown[];
+      /** STAFF-APPROVAL-MERGE-1: the staging back-off's clock. */
+      stagingClock?: () => number;
     }) => ReturnType<typeof runApprovedActivations>;
+    /** A connection string for one login of the fixture database. */
+    databaseUrl: (user: string) => string;
     /** Test the existing storage worker on a separate materializer login. */
     materializeAttempt: (
       attempt: string,
@@ -172,6 +251,8 @@ export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
   options: {
     drafts?: boolean;
+    /** OWNER-SEAT-1: no seeded location and no location-create role. */
+    blank?: boolean;
     debts?: DebtLedger;
     filteredListener?: {
       active: () => boolean;
@@ -181,11 +262,20 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /**
+     * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
+     * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
+     */
+    storageReviews?: false;
     initial?: {
       authored: Record<string, unknown>;
       compiled: unknown;
       excludePermissions?: readonly string[];
     };
+    /** TASKS-SURVIVE-3: this many staff ERP processes instead of listeners. */
+    erpProcesses?: number;
+    /** TASKS-SURVIVE-2: the processes' confirmation grant setting. */
+    confirmationGrantRows?: 'accept' | 'issue';
   } = {},
 ) {
   return withEphemeralPostgres(
@@ -199,9 +289,7 @@ export async function withStaffBrowser<T>(
         '/postgres';
       const compiled: unknown =
         options.initial?.compiled ??
-        JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
-        );
+        readCompiledRelease('apps/web/release/app.compiled');
       // The one-time installer seeds a record through the real operation gateway.
       // Both HTTP listeners below use only the staff entry adapter.
       let installer: ComposedApplicationRuntime['identity'] | null = null;
@@ -231,53 +319,56 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
-        await fixtureSeedsFirstLocation(debts, async () => {
-          await pool.query(
-            "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
-            seedRole,
-          );
-          await pool.query(
-            'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
-            [...seedRole, app.identity.principalId],
-          );
-          const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
-            (b) =>
-              b.resourceId === 'northstar.runtime:gateway.semantic-operation',
-          );
-          assert.ok(invoke);
-          await pool.query(
-            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+        // OWNER-SEAT-1: a blank company skips the installer's seeded
+        // location-create role and its location entirely.
+        if (!options.blank)
+          await fixtureSeedsFirstLocation(debts, async () => {
+            await pool.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+              seedRole,
+            );
+            await pool.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+              [...seedRole, app.identity.principalId],
+            );
+            const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+              (b) =>
+                b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+            );
+            assert.ok(invoke);
+            await pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
-            [...seedRole, invoke.permissionId, invoke.resourceId],
-          );
-          const created = await app.entry.run({ headers: {} }, (view) =>
-            app.operationGateway.invoke(
-              view,
-              {
-                confirmationGrant: null,
-                idempotencyKey: randomUUID(),
-                input: {
-                  recordId: locationId,
-                  relations: {},
-                  values: {
-                    'northstar.app:field.location_code': 'NORTH',
-                    'northstar.app:field.location_name': 'North depot',
-                    'northstar.app:field.location_type':
-                      'northstar.app:option.warehouse',
+              [...seedRole, invoke.permissionId, invoke.resourceId],
+            );
+            const created = await app.entry.run({ headers: {} }, (view) =>
+              app.operationGateway.invoke(
+                view,
+                {
+                  confirmationGrant: null,
+                  idempotencyKey: randomUUID(),
+                  input: {
+                    recordId: locationId,
+                    relations: {},
+                    values: {
+                      'northstar.app:field.location_code': 'NORTH',
+                      'northstar.app:field.location_name': 'North depot',
+                      'northstar.app:field.location_type':
+                        'northstar.app:option.warehouse',
+                    },
                   },
+                  operationId: 'northstar.app:operation.location_create',
+                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
                 },
-                operationId: 'northstar.app:operation.location_create',
-                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              },
-              app.operationMediation.issueInvocation(view, 'UI'),
-            ),
-          );
-          assert.equal(created.outcome, 'succeeded');
-          await pool.query(
-            'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
-            seedRole,
-          );
-        });
+                app.operationMediation.issueInvocation(view, 'UI'),
+              ),
+            );
+            assert.equal(created.outcome, 'succeeded');
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+              seedRole,
+            );
+          });
         installer = null;
       } finally {
         await app.close();
@@ -334,36 +425,44 @@ export async function withStaffBrowser<T>(
             contact: 'attended channel',
           }),
         );
-        const policy = currentPolicyBindingsFromPermissions(
-          parseNormalizedApplicationPackageJson(
-            parseCompiledApplication(compiled).application
-              .normalizedDefinitionBytes,
-          ).permissions,
+        // OWNER-SEAT-1: the install step seated the owner with the verified
+        // design's permissions; no fixture grant. A test that needs the owner
+        // without some permission revokes that seat row (sync never revives it).
+        const seat = await pool.query<{ permission_id: string }>(
+          `SELECT g.permission_id FROM platform.current_policy_permission_grants g
+             JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+            WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.revoked_at IS NULL`,
+          [tenantId, environmentId],
         );
-        await operatorGrantsOwnerInstalledPermissions(debts, async () => {
-          for (const binding of [
-            ...CURRENT_POLICY_RUNTIME_BINDINGS,
-            ...policy,
-          ]) {
-            if (
-              options.initial?.excludePermissions?.includes(
-                binding.permissionId,
-              )
-            )
-              continue;
-            await pool.query(
-              `INSERT INTO platform.current_policy_permission_grants
-        (tenant_id,environment_id,role_id,permission_id,resource_id) SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-        WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' ON CONFLICT DO NOTHING`,
-              [
-                tenantId,
-                environmentId,
-                binding.permissionId,
-                binding.resourceId,
-              ],
-            );
-          }
-        });
+        const seated = new Set(seat.rows.map((row) => row.permission_id));
+        for (const binding of [
+          ...CURRENT_POLICY_RUNTIME_BINDINGS,
+          ...currentPolicyBindingsFromPermissions(
+            parseNormalizedApplicationPackageJson(
+              parseCompiledApplication(compiled).application
+                .normalizedDefinitionBytes,
+            ).permissions.filter(
+              (permission) => permission.lifecycle === 'active',
+            ),
+          ),
+        ])
+          assert.ok(
+            seated.has(binding.permissionId),
+            'the install step did not seat the owner with ' +
+              binding.permissionId,
+          );
+        for (const excluded of options.initial?.excludePermissions ?? []) {
+          const revoked = await pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp()
+               FROM platform.current_policy_roles r
+              WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+                AND g.permission_id=$3 AND g.revoked_at IS NULL`,
+            [tenantId, environmentId, excluded],
+          );
+          assert.equal(revoked.rowCount, 1, 'unseated ' + excluded);
+        }
         const idPool = new pg.Pool({
           ...connection,
           user: 'north_star_identity',
@@ -373,10 +472,10 @@ export async function withStaffBrowser<T>(
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
         id.on('request', identityHandler(identity));
         const rateKey = randomBytes(32);
-        // The installer owns the service. Each ERP listener receives only
-        // the draft method and still authenticates with the runtime role.
-        let draftStaffPreview:
-          PostgresCustomizationService['draftStaffPreview'] | undefined;
+        // STAFF-DRAFTS-1: each ERP listener drafts through the production
+        // drafting service on its own runtime login; the installer-owned
+        // writer below remains only for the steps tests record as debts.
+        let drafting: StaffDrafting | undefined;
         let review: BrowserStaffFixture['review'];
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
@@ -409,12 +508,37 @@ export async function withStaffBrowser<T>(
             writeInvariants: INVENTORY_WRITE_INVARIANTS,
           });
           cleanup.push(() => writer.close());
+          const drafts = await openStaffDraftingService(
+            db('north_star_runtime'),
+            r,
+            {
+              authored,
+              compiled,
+              acknowledgement: readUnboundPermissionAcknowledgementFor(
+                authoredPath,
+                authored.package.packageId,
+              ),
+            },
+            options.storageReviews === false ? { storageReviews: false } : {},
+          );
+          cleanup.push(() => drafts.close());
           // Observe the exact diff returned by the first real save, without
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
-          draftStaffPreview = async (...args) => {
+          // OWNER-JOURNEYS-2: the journeys' save and submit are recorded at
+          // this one point. STAFF-APPROVAL-MERGE-1: since STAFF-DRAFTS-1 they
+          // run on the production drafting service (runtime login) and the
+          // worker's request step; the debt stays recorded until the program
+          // retires it on the merged tree (listed follow-up, not decided here).
+          const hosted = <T>(run: () => Promise<T>) =>
+            fixtureHostsStaffDraftWriter(debts, run);
+          const draftStaffPreview: StaffDrafting['draftStaffPreview'] = async (
+            ...args
+          ) => {
             await review?.beforeWriter?.('save');
-            const result = await writer.service.draftStaffPreview(...args);
+            const result = await hosted(() =>
+              drafts.drafting.draftStaffPreview(...args),
+            );
             if (result.status === 'drafted') saved ??= result;
             return result;
           };
@@ -447,20 +571,123 @@ export async function withStaffBrowser<T>(
           );
           cleanup.push(() => published.close());
           const failures: ActivationWorker['failures'] = new Map();
+          const staging: NonNullable<ActivationWorker['staging']> = new Map();
+          // OWNER-ACTIVATION-3: a worker opened with other logins lives as long
+          // as the fixture, so consecutive passes share one publisher.
+          const kept = new Map<
+            string,
+            Awaited<ReturnType<typeof openStaffPublisher>>
+          >();
+          const prepareRequested = async () => {
+            const outcomes =
+              await published.publisher.prepareRequestedReviews();
+            return outcomes;
+          };
+          // The screen's "Send for review": the request, then the worker's
+          // request step, as the NOTIFY-woken worker runs it in production.
+          const requestAndPrepare: StaffDrafting['requestStaffReview'] = async (
+            ...args
+          ) => {
+            await review?.beforeWriter?.('submit');
+            return hosted(async () => {
+              const requested = await drafts.drafting.requestStaffReview(
+                ...args,
+              );
+              const taken = await prepareRequested();
+              // A journey may also run the deployment's own worker process,
+              // which the same NOTIFY wakes. When that one took the request,
+              // this pass claims nothing: wait for its answer, as a person
+              // reading the status line does.
+              const deadline = Date.now() + 240_000;
+              while (
+                !taken.some((one) => one.request === requested.requestId) &&
+                Date.now() < deadline
+              ) {
+                const { rowCount } = await pool.query(
+                  `SELECT FROM platform.staff_customize_review_requests
+                    WHERE request_id = $1 AND status = 'PREPARING'`,
+                  [requested.requestId],
+                );
+                if (!rowCount) break;
+                await new Promise((resolve) => setTimeout(resolve, 250));
+              }
+              return requested;
+            });
+          };
+          drafting = {
+            ...drafts.drafting,
+            draftStaffPreview,
+            requestStaffReview: requestAndPrepare,
+            staffReviewWithheld: async (...args) =>
+              review?.offerWithheldReviews
+                ? null
+                : drafts.drafting.staffReviewWithheld(...args),
+          };
           review = {
-            activations: async (options) => {
-              const worker = {
-                verifier,
-                publisher: published.publisher,
-                failures: options?.failures ?? failures,
-                ...(options?.retryLimit
-                  ? { retryLimit: options.retryLimit }
-                  : {}),
-              };
-              return options?.realm
-                ? runApprovedActivations(worker, options.realm)
-                : (await runStaffWorkerPass(worker, r)).activations;
-            },
+            databaseUrl: db,
+            // OWNER-JOURNEYS-2 review M1: an in-process worker pass applies
+            // passkey decisions and makes designs live, both retired steps.
+            activations: (options) =>
+              serviceAppliesReviewerDecision(debts, () =>
+                serviceActivatesApprovedRelease(debts, async () => {
+                  const key = options?.logins && JSON.stringify(options.logins);
+                  const reused =
+                    key && !options?.seams ? kept.get(key) : undefined;
+                  const cut =
+                    !reused &&
+                    (options?.seams || options?.logins || options?.release) &&
+                    (await openStaffPublisher(
+                      db('postgres'),
+                      r,
+                      verifier,
+                      options.release ?? {
+                        authored,
+                        compiled,
+                        acknowledgement:
+                          readUnboundPermissionAcknowledgementFor(
+                            authoredPath,
+                            authored.package.packageId,
+                          ),
+                      },
+                      {
+                        ...(options.seams && { seams: options.seams }),
+                        ...(options.logins && { logins: options.logins }),
+                      },
+                    ));
+                  try {
+                    const worker = {
+                      verifier,
+                      publisher: (reused || cut || published).publisher,
+                      failures: options?.failures ?? failures,
+                      staging: options?.staging ?? staging,
+                      ...(options?.stagingClock && {
+                        stagingClock: options.stagingClock,
+                      }),
+                      ...(options?.retryLimit
+                        ? { retryLimit: options.retryLimit }
+                        : {}),
+                      ...(options?.waits && { waits: options.waits }),
+                      ...(options?.noticeAfter && {
+                        noticeAfter: options.noticeAfter,
+                      }),
+                      ...(options?.upgrades === false && { upgrades: false }),
+                    };
+                    if (options?.realm)
+                      return await runApprovedActivations(
+                        worker,
+                        options.realm,
+                      );
+                    const pass = await runStaffWorkerPass(worker, r);
+                    options?.staged?.push(...pass.staged);
+                    return pass.activations;
+                  } finally {
+                    if (cut && key && !options?.seams) {
+                      kept.set(key, cut);
+                      cleanup.push(() => cut.close());
+                    } else if (cut) await cut.close();
+                  }
+                }),
+              ),
             onClose: (close) => {
               cleanup.push(close);
             },
@@ -468,10 +695,40 @@ export async function withStaffBrowser<T>(
             runtime,
             approvals,
             saved: () => saved,
-            draft: writer.service.draftStaffPreview.bind(writer.service),
+            draft: (...args) =>
+              hosted(() => drafts.drafting.draftStaffPreview(...args)),
+            draftByAi: (...args) =>
+              hosted(() => drafts.drafting.draftByAi(...args)),
+            drafting: drafts.drafting,
+            prepareRequested,
             prepare: async (...args) => {
-              await review?.beforeWriter?.('submit');
-              return writer.service.prepareStaffReview(...args);
+              const requested = await requestAndPrepare(...args);
+              const { rows } = await pool.query<{
+                status: string;
+                refusal_code: string | null;
+                preparation_id: string | null;
+              }>(
+                `SELECT status, refusal_code, preparation_id
+                   FROM platform.staff_customize_review_requests
+                  WHERE request_id = $1`,
+                [requested.requestId],
+              );
+              const row = rows[0];
+              if (row?.status === 'PREPARED' && row.preparation_id)
+                return {
+                  status: 'prepared' as const,
+                  preparationId: row.preparation_id,
+                };
+              throw new CustomizationServiceRefusal(
+                row?.refusal_code === 'STALE' ||
+                  row?.refusal_code === 'ANOTHER_REVIEW_PENDING'
+                  ? 'CUSTOMIZE_DRAFT_STALE'
+                  : row?.refusal_code === 'ROLE_NOT_DELEGABLE'
+                    ? 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
+                    : 'CUSTOMIZE_CHANGE_NOT_FOUND',
+                'The staff worker did not prepare the review: ' +
+                  (row?.refusal_code ?? row?.status ?? 'no request'),
+              );
             },
             approve: (target, author) =>
               fixtureFabricatesReviewer(debts, () =>
@@ -560,7 +817,40 @@ export async function withStaffBrowser<T>(
         }
         const instances = [];
         const filtered = options.filteredListener;
-        for (let i = 0; i < (filtered ? 3 : 2); i++) {
+        const processes: StaffErpProcess[] = [];
+        let chosen = 0;
+        const startProcess = () =>
+          startStaffErpProcess({
+            runtimeDatabaseUrl: db('north_star_runtime'),
+            ...(review && {
+              approvalDatabaseUrl: db('north_star_approval_issuer'),
+            }),
+            realm: r,
+            rateKey,
+            identityCa: tls.cert,
+            ...(options.confirmationGrantRows && {
+              confirmationGrantRows: options.confirmationGrantRows,
+            }),
+          });
+        for (let i = 0; i < (options.erpProcesses ?? 0); i++)
+          processes.push(await startProcess());
+        cleanup.push(async () => {
+          for (const child of processes) await child.kill();
+        });
+        const erpControl: BrowserStaffFixture['erp'] = processes.length
+          ? {
+              use: (index) => {
+                chosen = index;
+              },
+              process: (index) => processes[index]!,
+              kill: (index) => processes[index]!.kill(),
+              restart: async (index) => {
+                await processes[index]!.kill();
+                processes[index] = await startProcess();
+              },
+            }
+          : undefined;
+        for (let i = 0; i < (processes.length ? 0 : filtered ? 3 : 2); i++) {
           const pilot = await createPilotApplication({
             queryPolicyNarrowing:
               i === 2 && filtered ? filtered.policy : 'none',
@@ -571,8 +861,7 @@ export async function withStaffBrowser<T>(
             realm: r,
             rateKey,
             identityCa: tls.cert,
-            ...(draftStaffPreview ? { draftStaffPreview } : {}),
-            ...(review && { prepareStaffReview: review.prepare }),
+            ...(drafting && { drafting }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);
@@ -580,6 +869,11 @@ export async function withStaffBrowser<T>(
         const [primary, replica, narrowed] = instances;
         let next = 0;
         erp.on('request', (req, res) => {
+          if (processes.length) {
+            res.setHeader('x-test-instance', String(chosen));
+            processes[chosen]!.forward(req, res);
+            return;
+          }
           if (new URL(req.url ?? '/', r.erpOrigin).pathname === '/')
             next = 1 - next;
           const useNarrowing = filtered?.active();
@@ -588,6 +882,7 @@ export async function withStaffBrowser<T>(
           server.emit('request', req, res);
         });
         return await run({
+          ...(erpControl && { erp: erpControl }),
           realm: r,
           pool,
           identity,
@@ -595,7 +890,7 @@ export async function withStaffBrowser<T>(
           spki,
           ca: tls.cert,
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
-          locationId,
+          locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(debts ? { debts } : {}),
           ...(review ? { review } : {}),

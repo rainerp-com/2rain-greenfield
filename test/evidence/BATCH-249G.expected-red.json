@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "packet": "BATCH-249G",
+  "entries": [
+    {
+      "name": "b249g-invocation-read-not-from-page-snapshot",
+      "claim": "An invocation's shared read is live and outside the page's snapshot: a grant the page's snapshot still shows, withdrawn since, is refused (no wider grant served from a snapshot).",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "              withTrustedRequestTransaction(this.pool, context, (client) =>\n                readLiveGrantsAtEpoch(client, context),",
+      "replacement": "              withTrustedRequestRead(this.pool, context, (client) =>\n                readLiveGrantsAtEpoch(client, context),",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "an invocation's decision was served from the page snapshot"
+        }
+      ]
+    },
+    {
+      "name": "b249g-door-ends-the-read",
+      "claim": "The read taken before an invocation's door is never used after it: a permission withdrawn before a post-door decision is refused.",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "original": "  door(): void {\n    this.#open = false;\n    takenInvocationReads.delete(this);\n  }",
+      "replacement": "  door(): void {}",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "a decision after the door was answered from the read before it"
+        }
+      ]
+    },
+    {
+      "name": "b249g-read-not-carried-to-next-invocation",
+      "claim": "Nothing is carried from one invocation to the next: a permission withdrawn between two invocations of one request is refused in the second.",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "original": "  #key(): object {\n    return this;\n  }",
+      "replacement": "  #key(): object {\n    return this.view;\n  }",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "the next invocation was answered from the previous one's read"
+        }
+      ]
+    },
+    {
+      "name": "b249g-shared-read-drops-revoked-grants",
+      "claim": "The shared read applies the same revocation checks as a single decision: a withdrawn grant is never read as live.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "            AND permission_grant.revoked_at IS NULL\n          WHERE membership.tenant_id = $1",
+      "replacement": "          WHERE membership.tenant_id = $1",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "a withdrawn grant was read as live"
+        }
+      ]
+    },
+    {
+      "name": "b249g-shared-read-reports-todays-version",
+      "claim": "Every decision of a shared read records the same policy version a single decision reports at that epoch, so a door that compares it with the request's entry epoch (a reviewed stock document) is never wrongly refused or passed.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "    epoch: result.rows[0]?.policy_version ?? '0',",
+      "replacement": "    epoch: policyVersion(result.rows[0]?.policy_version),",
+      "test": {
+        "files": ["test/postgres/current-policy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/current-policy.test.ts",
+          "name": "BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again",
+          "expected": "the decisions of one read carry the one policy version a single decision reports at that epoch"
+        }
+      ]
+    },
+    {
+      "name": "b249g-ai-employee-decisions-stay-live",
+      "claim": "An AI employee's decisions are never grouped: each reads its off switch and the person's grants live, one by one (grouped, the shared-read guard refuses the AI's writes and the off-switch proofs fail).",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "      agent || lockedClient || this.grantCeiling",
+      "replacement": "      lockedClient || this.grantCeiling",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 attribution: a plan the setting runs is written as AGENT Rae for the buyer, and a yes names the buyer as approver",
+          "expected": "0 !== 2"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 attribution in SQL: an AGENT row that does not name the issuance person is refused",
+          "expected": "an AGENT row naming another person was accepted"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 off switch: a stopped AI is not issued, and a write recorded after the stop is refused in SQL",
+          "expected": "a write was accepted after the off switch"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 4: no row names an AI as its person, whatever the kind; a stop waits for a write in flight",
+          "expected": "a stop committed while a write was past the off-switch check"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an issuance ended while a write under it was past the check"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 5: company, ended issuance, approving person, disjoint accounts, retire, issuance without membership",
+          "expected": "an AI write into another company was accepted"
+        }
+      ]
+    }
+  ]
+}

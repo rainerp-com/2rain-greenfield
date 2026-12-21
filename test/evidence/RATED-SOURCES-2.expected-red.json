@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "packet": "RATED-SOURCES-2",
+  "entries": [
+    {
+      "name": "collect-cross-type-lookup",
+      "claim": "Lost billing, no message: a live row on another invoice type's draft is looked up in THAT type's line table. Judged by this type's line table alone, a row on another type's archived draft is never seen as archived, so its record stays billed forever (and the press can only say it is on another invoice).",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "      for (const binding of issues) {\n",
+      "replacement": "      for (const binding of [issue]) {\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "is already on another invoice"
+        }
+      ]
+    },
+    {
+      "name": "collect-first-draft-keeps",
+      "claim": "Repeated drafting and a jammed issue: a record belongs to the first open draft that collected it, whatever its invoice type. Treating a live row on another type's draft as stranded (the reviewed defect) releases it under a false 'archived' note and drafts the record again here, and the first draft can no longer issue.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "            other.archived || other.documentArchived || !other.documentDraft;\n",
+      "replacement": "            other.archived ||\n            other.documentArchived ||\n            !other.documentDraft ||\n            holder.get(row.line_id) !== invoice;\n",
+      "test": {
+        "files": ["test/postgres/billable-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billable-sources.test.ts",
+          "name": "C8: two invoice types collecting one record type never take a record from each other's draft; the second press names the draft that holds it, and that draft issues",
+          "expected": "says plainly which draft holds the record"
+        }
+      ]
+    },
+    {
+      "name": "rated-one-billing-path",
+      "claim": "Repeated billing: a record type a rate plan bills is never also a collect source (the supply keys differ, so consume-once cannot see a record billed both ways). Without the refusal, collect binds over a rate-planned type, on agreed dates or booking possession, and one record can be billed by both.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (rated)\n",
+      "replacement": "    if (rated && !rated)\n",
+      "test": {
+        "files": ["test/unit/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rated-sources.test.ts",
+          "name": "a type billed by a rate plan on logical date-times is never a collect source, in either order",
+          "expected": "billed by a rate plan already"
+        },
+        {
+          "file": "test/unit/rated-sources.test.ts",
+          "name": "a type billed by a rate plan on booking possession is never a collect source, in either order",
+          "expected": "billed by a rate plan already"
+        }
+      ]
+    },
+    {
+      "name": "rated-link-read-at-press",
+      "claim": "Wrong amount (the discount ruling): a number a price formula reads through a link is read at each press, and a draft line whose amount moved is redrafted. Without the amount in the comparison the draft keeps the customer's discount of the first press and issues at a discount the customer no longer has.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "          row.declaration_digest !== lineDigest(candidate) ||\n",
+      "replacement": "          row.declaration_digest !== row.declaration_digest ||\n",
+      "test": {
+        "files": ["test/postgres/rated-sources.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R6: a draft follows the rate table until it is issued; after issue a changed rate never reprices it",
+          "expected": "a re-press reprices the draft from the current table|Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/rated-sources.test.ts",
+          "name": "R9: the customer's discount is read from the customer at each press: a draft follows it until it is issued, and an issued invoice never reprices",
+          "expected": "reprices the draft from the customer's current discount|Nothing new to collect"
+        }
+      ]
+    }
+  ]
+}

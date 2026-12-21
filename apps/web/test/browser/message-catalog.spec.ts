@@ -967,6 +967,11 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'swap commits, a two-transaction interleaving that test/postgres/' +
     'write-fence.test.ts forces against real PostgreSQL; the mapping from ' +
     'MODULE_WRITE_RELEASE_MOVED is covered by the unit mapping test.',
+  OPERATION_REVIEW_EXPIRED:
+    'Write path. Needs a review issued by one server and confirmed on another, ' +
+    'or after its time, which test/postgres/staff-receipt-payable.test.ts ' +
+    'drives through two staff servers and checks by this code on the page; ' +
+    'this catalog fixture issues no reviews.',
   OPERATION_SLIP_WAITING:
     'Write path. Needs a record whose lines take stock with a slip waiting, ' +
     'which test/postgres/line-stock.test.ts arranges against real PostgreSQL ' +

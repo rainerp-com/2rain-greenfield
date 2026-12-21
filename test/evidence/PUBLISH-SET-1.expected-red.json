@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SET-1",
+  "entries": [
+    {
+      "name": "publish-set-refused-member-skipped",
+      "claim": "A set with one refused member is refused whole; no member of it can be drafted, approved or go live.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      if (outcome)\n        return Object.freeze({\n          ...outcome,",
+      "replacement": "      if (outcome && change.kind !== 'changeSet')\n        return Object.freeze({\n          ...outcome,",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "a set with a refused member applies"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-refused-member-skipped-postgres",
+      "claim": "Through the Customize service, a set with one refused member is refused whole: nothing is recorded and no member goes live.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      if (outcome)\n        return Object.freeze({\n          ...outcome,",
+      "replacement": "      if (outcome && change.kind !== 'changeSet')\n        return Object.freeze({\n          ...outcome,",
+      "test": {
+        "files": ["test/postgres/publish-set.test.ts"],
+        "namePattern": "a reviewed set publishes whole or not at all, and names its refused member"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/publish-set.test.ts",
+          "name": "a reviewed set publishes whole or not at all, and names its refused member",
+          "expected": "a set with a refused member was drafted"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-permission-effect-hidden",
+      "claim": "A member's permission effect is listed even when its kind does not list one: it is seen in the member's own diff (review: a single member missed by detection).",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "  permission: /permission|staffrole|rolekey|grant|narrow/iu,",
+      "replacement": "  permission: /(?!)/u,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a permission effect is seen in a member whose kind does not list one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a permission effect is seen in a member whose kind does not list one",
+          "expected": "the permission effect is hidden"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-posting-effect-hidden",
+      "claim": "A member's posting effect is listed even when its kind does not list one: it is seen in the member's own diff.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "  posting: /posting|openitem|journal|ledger|tax|settle/iu,",
+      "replacement": "  posting: /(?!)/u,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a posting effect is seen in a member whose kind does not list one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a posting effect is seen in a member whose kind does not list one",
+          "expected": "the posting effect is hidden"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-stock-effect-hidden",
+      "claim": "A stock effect is seen in the member's own diff, not only inferred from its kind.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "  stock: /stock|itemflow|linefill|inventory/iu,",
+      "replacement": "  stock: /(?!)/u,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a stock effect is seen in the line-stock member’s own diff"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a stock effect is seen in the line-stock member’s own diff",
+          "expected": "the stock effect is not seen in the diff"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-stage-effect-hidden",
+      "claim": "A member's stage effect is listed even when its kind does not list one: it is seen in the member's own diff.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "  lifecycle: /statemachine|transition|approval|linkedstep/iu,",
+      "replacement": "  lifecycle: /(?!)/u,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a stage effect is seen in a member whose kind does not list one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a stage effect is seen in a member whose kind does not list one",
+          "expected": "the stage effect is hidden"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-section-cut-at-blank-line",
+      "claim": "Review M1: a member section is never cut at a blank line inside its text (a consent with two paragraphs is shown whole).",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "    ...withoutReleaseTail(rendered.lines),",
+      "replacement": "    ...rendered.lines.slice(0, Math.max(0, rendered.lines.indexOf(''))),",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a member whose text has a blank line is shown whole, and the next member too"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a member whose text has a blank line is shown whole, and the next member too",
+          "expected": "the member section is cut at a blank line"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-consent-limit-follows-set-cap",
+      "claim": "Review M2 (ruling 1): one release raises a consent revision by at most 16 x 1,000; the consent plan keeps its own 16-step limit.",
+      "file": "packages/customization/src/signature-consent.ts",
+      "original": "export const CONSENT_PLAN_MAX_STEPS = 16;",
+      "replacement": "export const CONSENT_PLAN_MAX_STEPS = 100;",
+      "test": {
+        "files": ["test/unit/signature-slot-consent-plan.test.ts"],
+        "namePattern": "^sign-slot-step-up: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-consent-plan.test.ts",
+          "name": "sign-slot-step-up: a re-baseline far above the slot steps up by at most 1,000 (K11)",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-kind-without-effect-entry",
+      "claim": "Ruling 3: every change kind has an effect entry; a kind without one fails the walk over every kind.",
+      "file": "packages/customization/src/change-member.ts",
+      "original": "  addUploadCategory: NONE,\n  declareOpenItem: POSTING,",
+      "replacement": "  declareOpenItem: POSTING,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "every change kind has an effect entry"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "every change kind has an effect entry",
+          "expected": "kinds without an effect entry: addUploadCategory"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-unclassified-kind-silent",
+      "claim": "Ruling 3: a member kind the effect table has no entry for is named, never passed as having no effect.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "    unclassified: byKind === null,",
+      "replacement": "    unclassified: false,",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a member kind with no effect entry is named, never passed as no effect"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a member kind with no effect entry is named, never passed as no effect",
+          "expected": "a kind without an effect entry is not named"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-no-effect-claimed",
+      "claim": "Review M3: the panel never claims a set has no effect; it says none was detected and sends the reader to the whole diff.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "  'No permission, posting, stock, stage, or price and customer-access change was detected. Detection is by name and kind, so read the whole diff below.';",
+      "replacement": "  'No change in this set touches permissions, postings, stock, stages, prices or customer access.';",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a set with no detected effect says so and sends the reader to the diff"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a set with no detected effect says so and sends the reader to the diff",
+          "expected": "the panel claims a set has no effect"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-precheck-names-no-member",
+      "claim": "Review M4: a refusal found by a check over every member (posting shape, server-assigned IDs, posting conflict) names the member it is about.",
+      "file": "packages/customization/src/change-member.ts",
+      "original": "  const memberIndex = members.findIndex((member) => test(member));",
+      "replacement": "  const memberIndex = members.length > 0 ? -1 : 0;",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a check over every member names the member it is about"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a check over every member names the member it is about",
+          "expected": "the refusal names no member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-link-check-names-no-member",
+      "claim": "Review M4: a link added later inside a set is refused naming that link member.",
+      "file": "packages/customization/src/apply/link.ts",
+      "original": "          ? { memberIndex, memberTitle: changeMemberTitle(member) }",
+      "replacement": "          ? {}",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a link added later inside a set is refused naming that member"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a link added later inside a set is refused naming that member",
+          "expected": "the link refusal names no member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-repair-loop-wrong-member",
+      "claim": "Review M4: the AI repair loop is told the refused member by number and position.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          `member: change ${String(outcome.memberIndex + 1)} of the set (patches[${String(outcome.memberIndex)}]",
+      "replacement": "          `member: change ${String(outcome.memberIndex + 2)} of the set (patches[${String(outcome.memberIndex + 1)}]",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "the AI repair loop is told which member to repair"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "the AI repair loop is told which member to repair",
+          "expected": "the repair loop is not told the member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-carried-member-unsaid",
+      "claim": "Review L1: a member that cannot be shown alone is named in the next section, whose changes include it.",
+      "file": "packages/customization/src/change-set-preview.ts",
+      "original": "        carried.push(memberIndex);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "a member that cannot be shown alone is named in the next section"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "a member that cannot be shown alone is named in the next section",
+          "expected": "the next section does not say it carries change 1"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-refusal-wrong-index",
+      "claim": "A refusal inside a set names the member that was refused, by its index.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    memberIndex: position,",
+      "replacement": "    memberIndex: position + 1,",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "the refusal names the wrong member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-refusal-wrong-title",
+      "claim": "A refusal inside a set names the member that was refused, by its plain title.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    memberTitle: changeMemberTitle(change.patches[position]!),",
+      "replacement": "    memberTitle: changeMemberTitle(change.patches[position + 1] ?? change.patches[position]!),",
+      "test": {
+        "files": ["test/unit/publish-set.test.ts"],
+        "namePattern": "a refused member refuses the whole set and is named by index and title"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set.test.ts",
+          "name": "a refused member refuses the whole set and is named by index and title",
+          "expected": "the refusal names the wrong member"
+        }
+      ]
+    },
+    {
+      "name": "publish-set-review-page-unreachable",
+      "claim": "BATCH-247 (247A review M1): a drafted set without sharing opens its review page from the Customize list, the one page that lists the effects the assistant's chat cut.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "(patch.kind === 'changeSet' || patch.reuse?.length) &&",
+      "replacement": "patch.reuse?.length &&",
+      "test": {
+        "files": ["test/unit/publish-set-review.test.ts"],
+        "namePattern": "BATCH-247: a drafted set without sharing opens a review page that lists every effect the assistant cut"
+      },
+      "kills": [
+        {
+          "file": "test/unit/publish-set-review.test.ts",
+          "name": "BATCH-247: a drafted set without sharing opens a review page that lists every effect the assistant cut",
+          "expected": "a drafted set has no way to its review page"
+        }
+      ]
+    }
+  ]
+}

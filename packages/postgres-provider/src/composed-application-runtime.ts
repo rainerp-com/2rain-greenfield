@@ -1,4 +1,5 @@
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
+import { releaseScopeLockKey } from './verification-leftovers.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -90,6 +91,8 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
+import { survivePoolClientErrors } from './pool-client-errors.js';
+export { survivePoolClientErrors } from './pool-client-errors.js';
 import { meterPoolStatements } from './request-work-meter.js';
 
 import type {
@@ -97,6 +100,10 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  LogicBlockReleaseRefusal,
+  releaseLogicBlockIssues,
+} from './logic-block-runtime.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -119,6 +126,7 @@ import {
 } from './release-reverse-transition-policy.js';
 import {
   PostgresReleaseVerificationService,
+  ReleaseVerificationIntegrityError,
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
@@ -136,6 +144,15 @@ import {
   AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
+import { intercompanyTaskInputReview } from './intercompany-review.js';
+import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import {
+  bankCompletionTaskInputReview,
+  bankMatchTaskInputReview,
+  composedTaskInputReview,
+} from './bank-completion-review.js';
+import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 
@@ -173,6 +190,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly authenticateRequest?: AuthenticateRequest;
   readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: see `composeServingGateways`; default `'accept'`. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documents?: {
     readonly scanner?: DocumentScanner;
     readonly stagedScanner?: StagedDocumentScanner;
@@ -258,6 +277,10 @@ export interface ComposedApplicationRuntime {
   readonly timeClock: TimeClockGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
+  /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
+  readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
+  /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
+  readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
@@ -351,11 +374,12 @@ export async function createComposedApplicationRuntime(
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
-  const adminPool = new pg.Pool({
-    connectionString: options.databaseUrl,
-    max: 2,
-  });
-  adminPool.on('error', () => undefined);
+  const adminPool = survivePoolClientErrors(
+    new pg.Pool({
+      connectionString: options.databaseUrl,
+      max: 2,
+    }),
+  );
 
   let runtimePool: pg.Pool | undefined;
   let approvalPool: pg.Pool | undefined;
@@ -399,7 +423,7 @@ export async function createComposedApplicationRuntime(
     approvalPool = rolePool(
       options.databaseUrl,
       'north_star_approval_issuer',
-      2,
+      4,
     );
     const runtimeContext = await trustedContext(identities.runtime);
     const selected = await withReleaseScopeLock(
@@ -569,6 +593,14 @@ export async function createComposedApplicationRuntime(
       recordApprovals,
       timeClock,
       viewer,
+      taskInputReview: composedTaskInputReview(
+        stockSetupTaskInputReview(runtimePool),
+        bankCompletionTaskInputReview(runtimePool),
+        bankMatchTaskInputReview(runtimePool),
+        intercompanyTaskInputReview(runtimePool),
+        fixedAssetTaskInputReview(runtimePool),
+      ),
+      taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:
         scanner && scannerPool
@@ -1211,23 +1243,68 @@ export async function provisionLocalDemoReleaseAuthorization(
     ...TAX_CATALOG_BINDINGS,
   ];
   const roles = localDemoRoleBindings(bindings);
+  // STOCK-ACCOUNT-SETUP-1 and owner ruling 2026-12-18: a permission whose
+  // capability is explicit-role-only is granted to no role implicitly. The
+  // full role is granted every binding at once, so it receives none of them
+  // (stock setup, intercompany post/reverse, the bank steps:
+  // ENGINE-GRANTS-EXPLICIT-1). The manager is the owner's stand-in and, like
+  // the owner seat, holds them, except those `localDemoOwnerWithheld` (stock
+  // setup), which a test that needs a holder names on a role of its own. The
+  // published-role rule is `staff_selected_grants` (0192, 0197, 0201).
+  const withheldBy = (
+    withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+  ) => {
+    const ids = new Set(
+      capabilityFactories
+        .filter(withheld)
+        .map((factory) => factory.capabilityId),
+    );
+    return new Set<string>(
+      operations.flatMap((op) =>
+        op.effect.kind === 'registeredCapabilityEffect' &&
+        ids.has(op.effect.capability.targetId)
+          ? [op.permission.targetId]
+          : [],
+      ),
+    );
+  };
+  const explicitOnly = withheldBy(
+    (factory) => factory.explicitRoleOnly === true,
+  );
+  const ownerWithheld = withheldBy(
+    (factory) =>
+      factory.explicitRoleOnly === true &&
+      factory.localDemoOwnerWithheld === true,
+  );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.runtime,
-    withEngineGrants(roles['local-demo-full-release']),
+    withEngineGrants(
+      roles['local-demo-full-release'].filter(
+        (binding) => !explicitOnly.has(binding.permissionId),
+      ),
+    ),
   );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.manager,
-    withEngineGrants(roles['local-demo-manager']),
+    withEngineGrants(
+      roles['local-demo-manager'].filter(
+        (binding) => !ownerWithheld.has(binding.permissionId),
+      ),
+    ),
     'local-demo-manager',
   );
 }
 
 /**
  * The release bindings each local-demo role is granted (before engine grants).
- * The full role holds every binding but AI employee management, the address connector, template
- * publishing and purchase-order approval; the manager holds every binding.
+ * The full role holds every binding but AI employee management, the address
+ * connector, template publishing and purchase-order approval; the manager (the
+ * owner) holds every binding. `provisionLocalDemoReleaseAuthorization` also
+ * withholds from the full role every permission whose capability is
+ * `explicitRoleOnly` (stock setup, intercompany post/reverse, the bank steps),
+ * and from the manager those also `localDemoOwnerWithheld` (stock setup).
  * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
  */
 export function localDemoRoleBindings(
@@ -1467,6 +1544,18 @@ export async function ensureScope(
     environment.rows[0]?.id,
     'environment identity',
   );
+  return scopeIdentitiesFor(tenantId, environmentId);
+}
+
+/**
+ * The service identities of one existing tenant environment, as `ensureScope`
+ * derives them, without touching the database (STAFF-DRAFTS-1: the ERP's
+ * drafting service has no installer login to run `ensureScope` with).
+ */
+export function scopeIdentitiesFor(
+  tenantId: string,
+  environmentId: string,
+): ScopeIdentities {
   const principalId = stableUuid(`${tenantId}:local-human`);
   return Object.freeze({
     approver: Object.freeze({
@@ -1571,13 +1660,32 @@ export async function withReleaseScopeLock<T>(
   adminPool: pg.Pool,
   identity: AuthenticatedIdentity,
   run: (client: pg.PoolClient) => Promise<T>,
+  /**
+   * STAFF-DRAFTS-1 (review R5): wait at most this long for the lock, then
+   * fail with PostgreSQL's lock-not-available (55P03, retryable) instead of
+   * hanging. The ERP's drafting lock and the staff worker set it.
+   */
+  options: { readonly lockTimeoutMilliseconds?: number } = {},
 ): Promise<T> {
   const client = await adminPool.connect();
-  const key = `northstar.release-scope:${identity.tenantId}:${identity.environmentId}`;
+  // PUBLISH-RETRY-1: verification reads whether this lock is held.
+  const key = releaseScopeLockKey(identity);
   try {
-    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
-      key,
-    ]);
+    if (options.lockTimeoutMilliseconds !== undefined) {
+      await client.query(`SELECT set_config('lock_timeout', $1, false)`, [
+        `${Math.max(1, Math.floor(options.lockTimeoutMilliseconds))}ms`,
+      ]);
+      try {
+        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+          key,
+        ]);
+      } finally {
+        await client.query('RESET lock_timeout');
+      }
+    } else
+      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        key,
+      ]);
     try {
       return await run(client);
     } finally {
@@ -2026,6 +2134,23 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   }
 }
 
+/**
+ * SANDBOXED-LOGIC-2 (owner ruling 3): every logic block passes its own
+ * examples through its stored program, or the release is not admitted. Shared
+ * by the runtime's admission and, since STAFF-APPROVAL-MERGE-1, the staff
+ * worker's own (`admitReleaseVerifiedHere`).
+ */
+async function refuseReleaseFailingItsExamples(
+  release: ParsedRelease,
+): Promise<void> {
+  const logicIssues = await releaseLogicBlockIssues(
+    JSON.parse(
+      Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
+    ) as object,
+  );
+  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
+}
+
 export async function ensureReleaseAdmitted(
   pool: pg.Pool,
   context: TrustedRequestContext,
@@ -2038,6 +2163,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
+  await refuseReleaseFailingItsExamples(release);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2049,6 +2175,86 @@ export async function ensureReleaseAdmitted(
     evidenceId: identity.evidenceId,
     releaseId: identity.releaseId,
   });
+  await repository.registerTenantRelease(context, {
+    appPackageRevisionId: identity.revisionId,
+    compiledRelease: release.compiled,
+    createdBy: context.principalId,
+    environmentId: context.environmentId,
+    releaseId: identity.releaseId,
+    tenantId: context.tenantId,
+    verificationEvidenceId: identity.evidenceId,
+  });
+}
+
+/**
+ * STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review B2): admission by the staff
+ * worker itself. Unlike `ensureReleaseAdmitted`, an admission or evidence row
+ * that already exists proves nothing (the runtime login can write both, also
+ * while the worker runs). With no stored evidence the worker executes the
+ * verification plan and, before persisting it, records the result-set digest
+ * it produced through `witness` (a store only the worker's verifier login
+ * writes); the evidence that ends up stored must carry that digest. Stored
+ * evidence the worker finds is accepted only when the worker recorded its
+ * digest earlier (its own pass, cut before it finished); otherwise the
+ * candidate is refused (`VERIFICATION_EVIDENCE_NOT_REPRODUCED`). The plan is
+ * not executed twice: a second run is not idempotent.
+ */
+export async function admitReleaseVerifiedHere(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  identity: PersistedReleaseIdentity,
+  release: ParsedRelease,
+  providerErrorMappings: readonly ModuleProviderErrorMapping[],
+  writeInvariants: readonly ModuleWriteInvariantProvider[],
+  capabilityOperationExecutorFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  workflowVerifierPool: pg.Pool | undefined,
+  witness: {
+    readonly read: () => Promise<string | null>;
+    readonly record: (resultSetDigest: string) => Promise<void>;
+  },
+): Promise<void> {
+  await refuseReleaseFailingItsExamples(release);
+  const verification = new PostgresReleaseVerificationService(
+    pool,
+    providerErrorMappings,
+    capabilityOperationExecutorFactories,
+    workflowVerifierPool,
+    writeInvariants,
+  );
+  const notReproduced = () =>
+    new ReleaseVerificationIntegrityError(
+      'VERIFICATION_EVIDENCE_NOT_REPRODUCED',
+      'the stored verification evidence is not the evidence the staff worker produced for this candidate',
+    );
+  const existing = await verification.read(
+    context,
+    identity.evidenceId,
+    release.compiled,
+  );
+  if (existing) {
+    if (existing.resultSetDigest !== (await witness.read()))
+      throw notReproduced();
+  } else {
+    let produced: string | undefined;
+    const stored = await verification.executeSemanticCandidateAndPersist(
+      context,
+      {
+        compiledRelease: release.compiled,
+        evidenceId: identity.evidenceId,
+        releaseId: identity.releaseId,
+      },
+      async (executed) => {
+        produced = executed.resultSetDigest;
+        await witness.record(produced);
+      },
+    );
+    // Evidence written by someone else between the read above and the
+    // persist is returned without executing: it carries another digest.
+    if (produced === undefined || stored.resultSetDigest !== produced)
+      throw notReproduced();
+  }
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  if (await repository.getTenantRelease(context, identity.releaseId)) return;
   await repository.registerTenantRelease(context, {
     appPackageRevisionId: identity.revisionId,
     compiledRelease: release.compiled,
@@ -2522,6 +2728,33 @@ async function approveInitialRelease(
   );
 }
 
+/**
+ * STAFF-DRAFTS-1 (review R1): where a preparation and its receipt are written.
+ * By default the caller's own client inserts them; the staff worker instead
+ * collects both rows and hands them to `platform.staff_insert_review_preparation`,
+ * the only way a staff review becomes visible to reviewers in pilot.
+ */
+export type PreparationRowWriter = (
+  row: 'receipt' | 'preparation',
+  values: Readonly<Record<string, unknown>>,
+) => Promise<void>;
+
+const PREPARATION_ROW_TABLES = Object.freeze({
+  receipt: 'platform.transition_preparation_receipts',
+  preparation: 'platform.release_activation_preparations',
+});
+
+export function clientRowWriter(client: pg.PoolClient): PreparationRowWriter {
+  return async (row, values) => {
+    const columns = Object.keys(values);
+    await client.query(
+      `INSERT INTO ${PREPARATION_ROW_TABLES[row]} (${columns.join(', ')})
+       VALUES (${columns.map((_, index) => '$' + (index + 1)).join(', ')})`,
+      Object.values(values),
+    );
+  };
+}
+
 /** The caller owns the transaction, including any author grant check. */
 export async function insertModuleReleasePreparation(
   client: pg.PoolClient,
@@ -2534,6 +2767,7 @@ export async function insertModuleReleasePreparation(
   diffBinding: ReleaseDiffBinding,
   freshTenantBinding?: FreshTenantPreparationBinding,
   staffReviewPatchId?: MintedUuid,
+  write: PreparationRowWriter = clientRowWriter(client),
 ): Promise<void> {
   // The approver's diff and the plan the executor prepared are one plan.
   if (
@@ -2547,44 +2781,42 @@ export async function insertModuleReleasePreparation(
     );
   }
   const receiptId = minted(randomUUID());
-  await client.query(
-    `INSERT INTO platform.transition_preparation_receipts (
-         tenant_id, environment_id, receipt_id, receipt_version,
-         source_release_id, source_manifest_root, target_release_id,
-         target_manifest_root, transition_scope, storage_domain_id,
-         schema_generation, compiler_facts_version, compiler_facts_digest,
-         compiler_transition_class, compiler_static_compatibility,
-         compiler_exact_pair, executor_evidence_version,
-         executor_evidence_digest, executor_applied_state, executor_exact_pair,
-         compatibility_policy_version, compatibility_policy_verdict,
-         recovery_mode, generation_id, prepared_subset_digest,
-         remaining_plan_digest, executor_schema_state, executor_data_state
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,'sharedDatabase','north_star_module',$9,
-         $10,$11,'REVERSIBLE','SATISFIED',true,$12,$13,'APPLIED',true,
-         $14,'ALLOW','REVERSIBLE',$15,$16,$17,'APPLIED',$18
-       )`,
-    [
-      context.tenantId,
-      context.environmentId,
-      receiptId,
-      TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
-      pointer.releaseId,
-      Buffer.from(prepared.sourceManifestRoot),
-      target.releaseId,
-      Buffer.from(prepared.targetManifestRoot),
-      prepared.generationNumber,
-      COMPILER_TRANSITION_FACTS_VERSION,
-      digest('module-compiler-facts', compiled.releaseRoot),
-      EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
-      digest('module-executor-evidence', compiled.releaseRoot),
-      TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
-      prepared.generationId,
-      Buffer.from(prepared.preparedSubsetDigest),
-      Buffer.from(prepared.remainingPlanDigest),
-      prepared.dataState,
-    ],
-  );
+  await write('receipt', {
+    tenant_id: context.tenantId,
+    environment_id: context.environmentId,
+    receipt_id: receiptId,
+    receipt_version: TRANSITION_PREPARATION_RECEIPT_V2_VERSION,
+    source_release_id: pointer.releaseId,
+    source_manifest_root: Buffer.from(prepared.sourceManifestRoot),
+    target_release_id: target.releaseId,
+    target_manifest_root: Buffer.from(prepared.targetManifestRoot),
+    transition_scope: 'sharedDatabase',
+    storage_domain_id: 'north_star_module',
+    schema_generation: prepared.generationNumber,
+    compiler_facts_version: COMPILER_TRANSITION_FACTS_VERSION,
+    compiler_facts_digest: digest(
+      'module-compiler-facts',
+      compiled.releaseRoot,
+    ),
+    compiler_transition_class: 'REVERSIBLE',
+    compiler_static_compatibility: 'SATISFIED',
+    compiler_exact_pair: true,
+    executor_evidence_version: EXECUTOR_APPLIED_STATE_EVIDENCE_V2_VERSION,
+    executor_evidence_digest: digest(
+      'module-executor-evidence',
+      compiled.releaseRoot,
+    ),
+    executor_applied_state: 'APPLIED',
+    executor_exact_pair: true,
+    compatibility_policy_version: TRANSITION_COMPATIBILITY_POLICY_V2_VERSION,
+    compatibility_policy_verdict: 'ALLOW',
+    recovery_mode: 'REVERSIBLE',
+    generation_id: prepared.generationId,
+    prepared_subset_digest: Buffer.from(prepared.preparedSubsetDigest),
+    remaining_plan_digest: Buffer.from(prepared.remainingPlanDigest),
+    executor_schema_state: 'APPLIED',
+    executor_data_state: prepared.dataState,
+  });
   await insertReleasePreparation(client, {
     bindingKind: 'RELEASE_DIFF',
     bindingVersion: RELEASE_DIFF_BINDING_VERSION,
@@ -2600,6 +2832,7 @@ export async function insertModuleReleasePreparation(
     sourceRoot: Buffer.from(prepared.sourceManifestRoot),
     targetReleaseId: target.releaseId,
     transitionPlanDigest: Buffer.from(prepared.transitionPlanDigest),
+    write,
   });
 }
 
@@ -2684,74 +2917,102 @@ export async function prepareReleaseWithoutStorageTransition(
   reverseAuthorization?: ReleaseReverseTransitionAuthorization,
   freshTenantBinding?: FreshTenantPreparationBinding,
 ): Promise<MintedUuid> {
+  const preparationId = minted(randomUUID());
+  await withTrustedRequestTransaction(pool, context, (client) =>
+    insertReleasePreparationWithoutStorageTransition(
+      client,
+      context,
+      pointer,
+      sourceReleaseRoot,
+      target,
+      compiled,
+      diffBinding,
+      preparationId,
+      reverseAuthorization,
+      freshTenantBinding,
+    ),
+  );
+  return preparationId;
+}
+
+/**
+ * The caller owns the transaction, including any author grant check.
+ * ROLE-PUBLISH-SIGNED-1: a staff-reviewed change without a storage transition
+ * names its single reviewed patch, as `insertModuleReleasePreparation` does.
+ */
+export async function insertReleasePreparationWithoutStorageTransition(
+  client: pg.PoolClient,
+  context: TrustedRequestContext,
+  pointer: PointerState,
+  sourceReleaseRoot: string,
+  target: PersistedReleaseIdentity,
+  compiled: CompileSuccess,
+  diffBinding: ReleaseDiffBinding,
+  preparationId: MintedUuid,
+  reverseAuthorization?: ReleaseReverseTransitionAuthorization,
+  freshTenantBinding?: FreshTenantPreparationBinding,
+  staffReviewPatchId?: MintedUuid,
+  write: PreparationRowWriter = clientRowWriter(client),
+): Promise<void> {
   if (pointer.releaseId === null) {
     throw new Error('release advancement requires an active source release');
   }
   const receiptId = minted(randomUUID());
-  const preparationId = minted(randomUUID());
   const sourceRoot = Buffer.from(sourceReleaseRoot, 'hex');
   const targetRoot = Buffer.from(compiled.releaseRoot, 'hex');
-  await withTrustedRequestTransaction(pool, context, async (client) => {
-    await client.query(
-      `INSERT INTO platform.transition_preparation_receipts (
-         tenant_id, environment_id, receipt_id, receipt_version,
-         source_release_id, source_manifest_root, target_release_id,
-         target_manifest_root, transition_scope, storage_domain_id,
-         schema_generation, compiler_facts_version, compiler_facts_digest,
-         compiler_transition_class, compiler_static_compatibility,
-         compiler_exact_pair, executor_evidence_version,
-         executor_evidence_digest, executor_applied_state, executor_exact_pair,
-         compatibility_policy_version, compatibility_policy_verdict,
-         recovery_mode
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,'tenantLocal','tenant-primary-storage',$9,
-         $10,$11,'NO_STORAGE_TRANSITION','SATISFIED',true,$12,$13,
-         'NOT_REQUIRED',true,$14,'ALLOW','NO_STORAGE_RECOVERY_REQUIRED'
-       )`,
-      [
-        context.tenantId,
-        context.environmentId,
-        receiptId,
-        TRANSITION_PREPARATION_RECEIPT_VERSION,
-        pointer.releaseId,
-        sourceRoot,
-        target.releaseId,
-        targetRoot,
-        pointer.fence,
-        COMPILER_TRANSITION_FACTS_VERSION,
-        reverseAuthorization
-          ? digest(
-              'reverse-pointer-transition-facts',
-              reverseAuthorization.policyVersion,
-              reverseAuthorization.forwardReceiptId,
-              reverseAuthorization.forwardTransitionClass,
-              reverseAuthorization.forwardRecoveryMode,
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            )
-          : digest(
-              'no-storage-compiler-facts',
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            ),
-        EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
-        reverseAuthorization
-          ? digest(
-              'reverse-pointer-storage-preservation',
-              reverseAuthorization.policyVersion,
-              reverseAuthorization.forwardActivationAttemptId,
-              reverseAuthorization.forwardReceiptId,
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            )
-          : digest(
-              'no-storage-executor-evidence',
-              sourceReleaseRoot,
-              compiled.releaseRoot,
-            ),
-        TRANSITION_COMPATIBILITY_POLICY_VERSION,
-      ],
-    );
+  {
+    await write('receipt', {
+      tenant_id: context.tenantId,
+      environment_id: context.environmentId,
+      receipt_id: receiptId,
+      receipt_version: TRANSITION_PREPARATION_RECEIPT_VERSION,
+      source_release_id: pointer.releaseId,
+      source_manifest_root: sourceRoot,
+      target_release_id: target.releaseId,
+      target_manifest_root: targetRoot,
+      transition_scope: 'tenantLocal',
+      storage_domain_id: 'tenant-primary-storage',
+      schema_generation: pointer.fence,
+      compiler_facts_version: COMPILER_TRANSITION_FACTS_VERSION,
+      compiler_facts_digest: reverseAuthorization
+        ? digest(
+            'reverse-pointer-transition-facts',
+            reverseAuthorization.policyVersion,
+            reverseAuthorization.forwardReceiptId,
+            reverseAuthorization.forwardTransitionClass,
+            reverseAuthorization.forwardRecoveryMode,
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          )
+        : digest(
+            'no-storage-compiler-facts',
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          ),
+      compiler_transition_class: 'NO_STORAGE_TRANSITION',
+      compiler_static_compatibility: 'SATISFIED',
+      compiler_exact_pair: true,
+      executor_evidence_version: EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
+      executor_evidence_digest: reverseAuthorization
+        ? digest(
+            'reverse-pointer-storage-preservation',
+            reverseAuthorization.policyVersion,
+            reverseAuthorization.forwardActivationAttemptId,
+            reverseAuthorization.forwardReceiptId,
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          )
+        : digest(
+            'no-storage-executor-evidence',
+            sourceReleaseRoot,
+            compiled.releaseRoot,
+          ),
+      executor_applied_state: 'NOT_REQUIRED',
+      executor_exact_pair: true,
+      compatibility_policy_version: TRANSITION_COMPATIBILITY_POLICY_VERSION,
+      compatibility_policy_verdict: 'ALLOW',
+      recovery_mode: 'NO_STORAGE_RECOVERY_REQUIRED',
+    });
     await insertReleasePreparation(client, {
       bindingKind: 'RELEASE_DIFF',
       bindingVersion: RELEASE_DIFF_BINDING_VERSION,
@@ -2760,15 +3021,16 @@ export async function prepareReleaseWithoutStorageTransition(
       diffBinding,
       evidenceId: target.evidenceId,
       ...(freshTenantBinding ? { freshTenantBinding } : {}),
+      ...(staffReviewPatchId ? { staffReviewPatchId } : {}),
       pointer,
       preparationId,
       receiptId,
       sourceRoot,
       targetReleaseId: target.releaseId,
       transitionPlanDigest: null,
+      write,
     });
-  });
-  return preparationId;
+  }
 }
 
 async function insertReleasePreparation(
@@ -2789,6 +3051,7 @@ async function insertReleasePreparation(
     readonly sourceRoot: Buffer | null;
     readonly targetReleaseId: MintedUuid;
     readonly transitionPlanDigest: Buffer | null;
+    readonly write?: PreparationRowWriter;
   },
 ): Promise<void> {
   if (input.bindingKind === 'RELEASE_DIFF' && !input.diffBinding) {
@@ -2860,73 +3123,68 @@ async function insertReleasePreparation(
       'canonical release preparation requires one durable verification or intermediate-install evidence record',
     );
   }
-  await client.query(
-    `INSERT INTO platform.release_activation_preparations (
-       tenant_id, environment_id, preparation_id, preparation_version,
-       expected_pointer_id, expected_release_id, expected_fence,
-       source_manifest_root, target_release_id, target_manifest_root,
-       diff_binding_kind, diff_binding_version, release_diff_version,
-       release_diff_algorithm_version, canonical_diff_digest,
-       transition_plan_digest, compiler_attestation_digest, compiler_version,
-       compiler_semantic_profile_version, compiler_output_protocol_version,
-       verification_evidence_id, verification_evidence_version,
-       verification_evidence_digest, capability_support_version,
-       capability_support_digest, capability_support_result, renderer_version,
-       view_schema_version, rendered_diff_evidence_digest,
-       transition_preparation_receipt_id, fresh_tenant_install_id,
-       fresh_tenant_lineage_ordinal, reviewed_diff, staff_review_patch_id
-     ) VALUES (
-       $1,$2,$3,'northstar.release-activation-preparation/v1',$4,$5,$6,$7,$8,$9,
-       $10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
-       'SUPPORTED',$25,$26,$27,$28,$29,$30,$31,$32
-     )`,
-    [
-      input.context.tenantId,
-      input.context.environmentId,
-      input.preparationId,
-      input.pointer.pointerId,
-      input.pointer.releaseId,
-      input.pointer.fence,
-      input.sourceRoot,
-      input.targetReleaseId,
-      targetRoot,
-      input.bindingKind,
-      input.bindingVersion,
+  await (input.write ?? clientRowWriter(client))('preparation', {
+    tenant_id: input.context.tenantId,
+    environment_id: input.context.environmentId,
+    preparation_id: input.preparationId,
+    preparation_version: 'northstar.release-activation-preparation/v1',
+    expected_pointer_id: input.pointer.pointerId,
+    expected_release_id: input.pointer.releaseId,
+    expected_fence: input.pointer.fence,
+    source_manifest_root: input.sourceRoot,
+    target_release_id: input.targetReleaseId,
+    target_manifest_root: targetRoot,
+    diff_binding_kind: input.bindingKind,
+    diff_binding_version: input.bindingVersion,
+    release_diff_version:
       input.bindingKind === 'INITIAL_ACTIVATION'
         ? null
         : 'northstar.release-diff/v0-experimental',
+    release_diff_algorithm_version:
       input.bindingKind === 'INITIAL_ACTIVATION'
         ? null
         : 'northstar.release-diff-algorithm/v1',
-      input.diffBinding
-        ? Buffer.from(input.diffBinding.canonicalDiffDigest, 'hex')
-        : digest(
-            'canonical-diff',
-            input.pointer.pointerId,
-            input.compiled.releaseRoot,
-          ),
-      input.transitionPlanDigest,
-      Buffer.from(input.compiled.attestation.attestationDigest, 'hex'),
-      input.compiled.bundle.releaseManifest.compilerVersion,
+    canonical_diff_digest: input.diffBinding
+      ? Buffer.from(input.diffBinding.canonicalDiffDigest, 'hex')
+      : digest(
+          'canonical-diff',
+          input.pointer.pointerId,
+          input.compiled.releaseRoot,
+        ),
+    transition_plan_digest: input.transitionPlanDigest,
+    compiler_attestation_digest: Buffer.from(
+      input.compiled.attestation.attestationDigest,
+      'hex',
+    ),
+    compiler_version: input.compiled.bundle.releaseManifest.compilerVersion,
+    compiler_semantic_profile_version:
       input.compiled.bundle.releaseManifest.compilerSemanticProfileVersion,
+    compiler_output_protocol_version:
       input.compiled.bundle.releaseManifest.outputProtocolVersion,
-      input.evidenceId,
-      verified.evidence_version,
-      Buffer.from(verified.result_set_digest, 'hex'),
-      capabilitySupportVersion,
-      digest('capability-support', input.compiled.releaseRoot),
-      rendererVersion,
-      viewSchemaVersion,
-      input.diffBinding
-        ? Buffer.from(input.diffBinding.renderedDigest, 'hex')
-        : digest('rendered-diff', input.compiled.releaseRoot),
-      input.receiptId,
-      input.freshTenantBinding?.installId ?? null,
+    verification_evidence_id: input.evidenceId,
+    verification_evidence_version: verified.evidence_version,
+    verification_evidence_digest: Buffer.from(
+      verified.result_set_digest,
+      'hex',
+    ),
+    capability_support_version: capabilitySupportVersion,
+    capability_support_digest: digest(
+      'capability-support',
+      input.compiled.releaseRoot,
+    ),
+    capability_support_result: 'SUPPORTED',
+    renderer_version: rendererVersion,
+    view_schema_version: viewSchemaVersion,
+    rendered_diff_evidence_digest: input.diffBinding
+      ? Buffer.from(input.diffBinding.renderedDigest, 'hex')
+      : digest('rendered-diff', input.compiled.releaseRoot),
+    transition_preparation_receipt_id: input.receiptId,
+    fresh_tenant_install_id: input.freshTenantBinding?.installId ?? null,
+    fresh_tenant_lineage_ordinal:
       input.freshTenantBinding?.lineageOrdinal ?? null,
-      input.diffBinding?.renderedText ?? null,
-      input.staffReviewPatchId ?? null,
-    ],
-  );
+    reviewed_diff: input.diffBinding?.renderedText ?? null,
+    staff_review_patch_id: input.staffReviewPatchId ?? null,
+  });
 }
 
 async function createApproval(
@@ -3027,8 +3285,9 @@ export function rolePool(
   const connection = new URL(databaseUrl);
   connection.username = user;
   connection.password = '';
-  const pool = new pg.Pool({ connectionString: connection.href, max });
-  pool.on('error', () => undefined);
+  const pool = survivePoolClientErrors(
+    new pg.Pool({ connectionString: connection.href, max }),
+  );
   // Counting only: a request's statements reach its work meter (SPEED-1).
   return meterPoolStatements(pool);
 }

@@ -25,6 +25,16 @@ import {
 import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
+import {
+  applyLineStockHoldRelief,
+  lineStockHoldIdentityKey,
+  lineStockHoldReadBackColumns,
+  lineStockHoldReliefAt,
+  planLineStockHoldRelief,
+  planLineStockPutBackHold,
+  type LineStockHoldRelief,
+  type LineStockHoldReliefWrite,
+} from './line-stock-hold.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   InventoryPostingError,
@@ -1842,6 +1852,51 @@ export class PostgresInventoryPostingService {
         if (locked.digest !== posting.request.image.costDigest) return stale();
         costPlan = canonicalize(locked.costs);
       }
+      // CUSTOM-RESERVATION-SOURCE-1: a slip of a record that holds stock
+      // relieves the record's own holds of the lines it posts, by no more
+      // than it posts, in this transaction; read here, under the stock locks.
+      // APPROVAL-COMPOSES-1 (ruling b): a put-back of a record that still
+      // holds holds what comes back again, in this transaction.
+      const holdRelief =
+        isDocumentPosting(posting) &&
+        posting.binding.block.effect === 'issue' &&
+        this.#binding.fulfillment
+          ? await planLineStockHoldRelief(
+              client,
+              this.registration.storageTarget,
+              posting.binding.view.projections.operation.payload,
+              posting.request.operationId,
+              context,
+              posting.request.company,
+              posting.request.recordId,
+              posting.request.image.lines.map((line) => ({
+                slipLineId: line.id,
+                itemId: line.itemId,
+                locationId: line.locationId,
+                quantity: line.quantity,
+              })),
+            )
+          : isDocumentPosting(posting) &&
+              posting.binding.block.effect === 'return' &&
+              posting.request.image.original &&
+              this.#binding.fulfillment
+            ? await planLineStockPutBackHold(
+                client,
+                this.registration.storageTarget,
+                posting.binding.view.projections.operation.payload,
+                posting.request.operationId,
+                context,
+                posting.request.company,
+                posting.request.image.original.record,
+                posting.request.image.lines.map((line) => ({
+                  slipLineId: line.id,
+                  itemId: line.itemId,
+                  locationId: line.locationId,
+                  unitId: line.unitId,
+                  quantity: line.quantity,
+                })),
+              )
+            : null;
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -1855,6 +1910,7 @@ export class PostgresInventoryPostingService {
               command: posting.command,
             }
           : null,
+        lineStockHoldReliefAt(holdRelief),
       );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
       enforceBackdate(configuration, businessPeriod, recordedPeriod);
@@ -2188,6 +2244,16 @@ export class PostgresInventoryPostingService {
         );
         coverage.observed(transitionDocumentStock, relation);
         stockCountRevision = r.expectedRevision + 1;
+        if (holdRelief)
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            holdRelief,
+            await priorHoldRows(client, this.#binding, context, holdRelief),
+            await applyLineStockHoldRelief(client, holdRelief),
+            coverage,
+          );
         await verifyDocumentCompanions(
           client,
           this.#binding,
@@ -2678,13 +2744,23 @@ function resolvePostingStorage(
       .filter(
         (entity) =>
           entity.entityId.endsWith(':entity.shipment') ||
-          entity.entityId.endsWith(':entity.reservation') ||
-          entity.entityId.endsWith(':entity.reservation_balance') ||
           entity.entityId.endsWith(':entity.sales_order_shipped'),
       )
       .map((entity) => ({
         relation: entity.physicalTableName,
         verifiedBy: [verifyShipmentPosting],
+      })),
+    // CUSTOM-RESERVATION-SOURCE-1: a slip's posting relieves holds on the
+    // same reservation rows.
+    ...target.entities
+      .filter(
+        (entity) =>
+          entity.entityId.endsWith(':entity.reservation') ||
+          entity.entityId.endsWith(':entity.reservation_balance'),
+      )
+      .map((entity) => ({
+        relation: entity.physicalTableName,
+        verifiedBy: [verifyShipmentPosting, verifyLineStockHoldRelief],
       })),
     { relation: movement.tableName, verifiedBy: [readBackMovements] },
     // A routed row is observed by reading the PARTITIONED PARENT, which is the
@@ -4600,6 +4676,7 @@ async function enforceNegativeStock(
     readonly binding: FulfillmentBinding;
     readonly command: DerivedShipmentCommand;
   } | null = null,
+  holdRelief: ReadonlyMap<string, bigint> = new Map(),
 ): Promise<boolean> {
   let flagged = false;
   const grouped = Map.groupBy(
@@ -4749,7 +4826,12 @@ async function enforceNegativeStock(
       identity.locationId,
     );
     if (reservedBefore !== null) {
-      let relief = 0n;
+      // CUSTOM-RESERVATION-SOURCE-1: the posting record's own holds of what
+      // this slip posts are relief, as a shipment's selected reservation is.
+      let relief =
+        holdRelief.get(
+          lineStockHoldIdentityKey(identity.itemId, identity.locationId),
+        ) ?? 0n;
       if (shipment) {
         for (const line of shipment.command.lines.filter(
           (candidate) =>
@@ -6207,6 +6289,205 @@ async function writeReservationBalanceForPosting(
     ],
   );
   await client.query('SET LOCAL ROLE north_star_module_runtime');
+}
+
+/** The reservation and coverage rows a hold relief will write, before it writes. */
+async function priorHoldRows(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  relief: LineStockHoldRelief,
+): Promise<{
+  readonly reservations: ReadonlyMap<string, Record<string, unknown>>;
+  readonly balances: ReadonlyMap<string, number>;
+}> {
+  const fulfillment = binding.fulfillment!;
+  const ids = relief.rows.map((row) => row.holdId).filter(Boolean);
+  const reservations = await client.query<Record<string, unknown>>(
+    `SELECT * FROM ${fulfillmentTable(fulfillment.reservation)}
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${quoteFulfillmentIdentifier(fulfillment.reservation.legalEntity!.column)}=$3
+        AND record_id=ANY($4::uuid[])`,
+    [context.tenantId, context.environmentId, relief.company, ids],
+  );
+  const balances = await client.query<{
+    reservation: string;
+    revision: string;
+  }>(
+    `SELECT ${quoteFulfillmentIdentifier(fulfillmentRelation(fulfillment, fulfillment.reservationBalance, 'reservation_balance_reservation'))}::text AS reservation,
+            revision::text AS revision
+       FROM ${fulfillmentTable(fulfillment.reservationBalance)}
+      WHERE tenant_id=$1 AND environment_id=$2
+        AND ${quoteFulfillmentIdentifier(fulfillment.reservationBalance.legalEntity!.column)}=$3
+        AND record_id=ANY($4::uuid[])`,
+    [
+      context.tenantId,
+      context.environmentId,
+      relief.company,
+      ids.map((id) =>
+        fulfillmentProjectionIdentity(
+          context,
+          relief.company,
+          'reservation',
+          id,
+        ),
+      ),
+    ],
+  );
+  return {
+    reservations: new Map(
+      reservations.rows.map((row) => [String(row.record_id), row]),
+    ),
+    balances: new Map(
+      balances.rows.map((row) => [row.reservation, Number(row.revision)]),
+    ),
+  };
+}
+
+/**
+ * CUSTOM-RESERVATION-SOURCE-1. Read back, column for column, every
+ * reservation and coverage row a hold relief wrote: a relieved hold is its
+ * pre-image moved to Released with its reason and one more revision; the
+ * rest held again is a new Active row for the same record line and place.
+ */
+async function verifyLineStockHoldRelief(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  relief: LineStockHoldRelief,
+  prior: Awaited<ReturnType<typeof priorHoldRows>>,
+  written: readonly LineStockHoldReliefWrite[],
+  coverage: ExecutedVerifierCoverage,
+): Promise<void> {
+  const fulfillment = binding.fulfillment!;
+  const c = lineStockHoldReadBackColumns(relief);
+  const same = (actual: unknown, wanted: unknown) =>
+    actual === null || actual === undefined
+      ? wanted === null || wanted === undefined
+      : actual instanceof Date
+        ? wanted instanceof Date && actual.getTime() === wanted.getTime()
+        : String(actual) === String(wanted);
+  const quantity = (actual: unknown, wanted: string) =>
+    actual !== null &&
+    fulfillmentQuantity(String(actual)) === fulfillmentQuantity(wanted);
+  const verify = async (
+    entity: StorageEntityTarget,
+    id: string,
+    expected: Readonly<Record<string, unknown>>,
+    quantities: Readonly<Record<string, string>>,
+  ) => {
+    const result = await client.query<Record<string, unknown>>(
+      `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation"
+         FROM ${fulfillmentTable(entity)} row
+        WHERE tenant_id=$1 AND environment_id=$2
+          AND ${quoteFulfillmentIdentifier(entity.legalEntity!.column)}=$3
+          AND record_id=$4`,
+      [context.tenantId, context.environmentId, relief.company, id],
+    );
+    if (result.rows.length !== 1)
+      throw postingError(
+        'INVENTORY_POSTING_STORAGE_REJECTED',
+        'Hold relief read-back row is missing',
+        { recordId: id },
+      );
+    const { __relation, ...actual } = result.rows[0]!;
+    const bound = bindEntity(entity);
+    assertPersistedRowVerified(
+      `hold relief ${id}`,
+      'INVENTORY_POSTING_STORAGE_REJECTED',
+      bound,
+      actual,
+      { recordId: id },
+      Object.keys(actual)
+        .filter(
+          (column) =>
+            !bound.foldedColumns.some((folded) => folded.name === column),
+        )
+        .map((column) =>
+          verified(
+            column,
+            Object.hasOwn(quantities, column)
+              ? quantity(actual[column], quantities[column]!)
+              : same(actual[column], expected[column] ?? null),
+            'differs from the committed hold relief',
+          ),
+        ),
+    );
+    coverage.observed(verifyLineStockHoldRelief, __relation);
+  };
+  const base = (entity: StorageEntityTarget, id: string, revision: number) => ({
+    tenant_id: context.tenantId,
+    environment_id: context.environmentId,
+    [entity.legalEntity!.column]: relief.company,
+    record_id: id,
+    revision,
+    archived_at: null,
+  });
+  for (const row of written) {
+    const before = prior.reservations.get(row.reservationId);
+    if (before) {
+      await verify(
+        fulfillment.reservation,
+        row.reservationId,
+        {
+          ...before,
+          revision: Number(before.revision) + 1,
+          [c.state]: row.state,
+          [c.reason]: `Taken on ${relief.slipName}`.slice(0, 200),
+        },
+        {},
+      );
+    } else {
+      const reliefRow = relief.rows.find((r) => r.line === row.heldForLine)!;
+      await verify(
+        fulfillment.reservation,
+        row.reservationId,
+        {
+          ...base(fulfillment.reservation, row.reservationId, 1),
+          [c.number]: row.number,
+          [c.state]: row.state,
+          [c.item]: row.item ?? reliefRow.item,
+          [c.location]: row.location ?? reliefRow.location,
+          [c.unit]: row.unit,
+          [c.record]: row.heldForRecord,
+          [c.line]: row.heldForLine,
+        },
+        { [c.quantity]: row.quantity },
+      );
+    }
+    const balanceId = fulfillmentProjectionIdentity(
+      context,
+      relief.company,
+      'reservation',
+      row.reservationId,
+    );
+    await verify(
+      fulfillment.reservationBalance,
+      balanceId,
+      {
+        ...base(
+          fulfillment.reservationBalance,
+          balanceId,
+          (prior.balances.get(row.reservationId) ?? 0) + 1,
+        ),
+        [fulfillmentRelation(
+          fulfillment,
+          fulfillment.reservationBalance,
+          'reservation_balance_reservation',
+        )]: row.reservationId,
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_unit_id',
+        )]: row.unit,
+      },
+      {
+        [fulfillmentColumn(
+          fulfillment.reservationBalance,
+          'reservation_balance_remaining_quantity',
+        )]: row.remaining,
+      },
+    );
+  }
 }
 
 async function verifyShipmentPosting(
@@ -10885,6 +11166,11 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Release the receipt on or after the day the goods were received.',
   'stockAccounting.negativePolicy':
     'A company that keeps stock in the books must refuse negative stock.',
+  // COST-OBJECT-SOURCES-2 (review M1): the record a take names is checked
+  // when its cost posts, which for a held take is its release. Nothing posts
+  // without the record.
+  'ledger.costObjectUnavailable':
+    'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. Restore the record or ask for access to it, then try again; the cost is never posted without its record.',
 };
 
 export function translateInventoryPostingError(error: unknown): unknown {

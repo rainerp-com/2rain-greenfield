@@ -13,7 +13,7 @@ export {
   type HistoricalApplicationReproductionExpectation,
 } from './compiler.js';
 export { COMPILER_DIAGNOSTIC_COPY } from './diagnostics.js';
-export { diffCompiledReleases } from './diff.js';
+export { diffCompiledReleases, diffSemanticModels } from './diff.js';
 export {
   PREDICATE_LOWERING_TABLE,
   lowerQueryPredicate,

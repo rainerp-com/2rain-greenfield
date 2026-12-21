@@ -1,4 +1,5 @@
 // postgres-suite: postgres-composed-advancement
+import { ownerHolds } from '../helpers/staff-planning-session.js';
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { issueFromStaffDocument } from '../helpers/staff-document-stock.js';
@@ -26,6 +27,7 @@ import {
 } from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
+  withoutSeatAuthor,
   previewPaths,
   staffPreviewSnapshot as snapshot,
 } from '../helpers/staff-builder-preview.js';
@@ -70,6 +72,7 @@ test('staff field preview requires a live environment author and a readable reco
   await withStaffBrowser(async (f) => {
     const { pool, realm } = f;
     const session = await ownerSession(f);
+    await withoutSeatAuthor(f);
     const visit = transport(f, session);
     const { record, builder } = previewPaths(f);
     const denied = async (path: string, reason: string) => {
@@ -697,15 +700,15 @@ async function observeStaging({ pool }: BrowserStaffFixture) {
       BEGIN PERFORM nextval('north_star_internal.staging_attempts'); RETURN NEW; END $$;
     CREATE TRIGGER observe_staging BEFORE INSERT ON north_star_internal.module_storage_generations
       FOR EACH ROW EXECUTE FUNCTION north_star_internal.observe_staging()`);
-  return async () =>
+  return async (attempts = 1) =>
     assert.deepEqual(
       (
         await pool.query(
           'SELECT is_called, last_value::int FROM north_star_internal.staging_attempts',
         )
       ).rows,
-      [{ is_called: true, last_value: 1 }],
-      'expected one storage staging attempt',
+      [{ is_called: true, last_value: attempts }],
+      `expected ${attempts} storage staging attempt(s)`,
     );
 }
 
@@ -770,7 +773,12 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
         CREATE TRIGGER stop_test_review BEFORE INSERT ON platform.release_activation_preparations
           FOR EACH ROW EXECUTE FUNCTION north_star_internal.stop_test_review()`);
       try {
-        await assert.rejects(submitNext(), /test cut after storage/);
+        // STAFF-DRAFTS-1: the cut is inside the staff worker's pass; the
+        // request stays requested and nothing became visible to reviewers.
+        await assert.rejects(
+          submitNext(),
+          /did not prepare the review: REQUESTED/,
+        );
       } finally {
         await pool.query(
           'DROP TRIGGER stop_test_review ON platform.release_activation_preparations',
@@ -794,21 +802,37 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
           beforeCut[table],
           table + ' changed across a failed submission',
         );
-      await assert.rejects(
-        submitNext(),
-        /interrupted review needs recovery/,
-        'interrupted staging was repeated',
-      );
+      // STAFF-DRAFTS-1 (review R5): the next worker pass retires the storage
+      // the cut pass staged and prepares that request again; a different
+      // field cannot stage storage while that review is pending.
       await assert.rejects(
         review.prepare(other.patchId, actor, base),
-        /interrupted review needs recovery/,
-        'a different field staged over an interrupted generation',
+        /ANOTHER_REVIEW_PENDING/,
+        'a different field staged over a pending generation',
       );
-      await assertStagedOnce();
       assert.deepEqual(
-        await snapshot(f),
-        cut,
-        'retry wrote over an interrupted generation',
+        (
+          await pool.query<{ state: string }>(
+            `SELECT state FROM north_star_internal.module_storage_generations
+              WHERE target_release_id=$1 ORDER BY created_at`,
+            [next.releaseId],
+          )
+        ).rows.map((row) => row.state),
+        ['EXPIRED', 'PREPARED'],
+        'an interrupted generation was kept or staging was repeated over it',
+      );
+      assert.equal((await submitNext()).status, 'prepared');
+      // The cut pass and its one retry staged; the other field never did.
+      await assertStagedOnce(2);
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT count(*)::int AS n FROM north_star_internal.module_storage_generations WHERE target_release_id=$1',
+            [other.releaseId],
+          )
+        ).rows[0].n,
+        0,
+        'a different field staged over a pending generation',
       );
     },
     { drafts: true },
@@ -1371,19 +1395,7 @@ async function publishLinkedDocument(
   for (const id of grants) {
     const permission = permissions.find((p) => p.permissionId === id);
     assert.ok(permission, 'missing permission ' + id);
-    const inserted = await pool.query(
-      `INSERT INTO platform.current_policy_permission_grants
-           (tenant_id,environment_id,role_id,permission_id,resource_id)
-         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
-         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-      [
-        realm.tenantId,
-        realm.environmentId,
-        permission.permissionId,
-        permission.resourceId,
-      ],
-    );
-    assert.equal(inserted.rowCount, 1);
+    await ownerHolds(pool, realm, permission);
   }
   const recordId = await enterLinkedDocument(f, handle, itemId);
   const returnLink = (target: string) => {

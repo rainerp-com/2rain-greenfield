@@ -1,4 +1,4 @@
-// postgres-suite: postgres-111 (estimate 190 s)
+// postgres-suite: postgres-109 (estimate 254 s)
 /**
  * LINKED-STEP-TESTS-1: the three controls the LINKED-STEP-MOVE-S1 review
  * named (C1, C2, C12) and its confirm found not built. Each one shows a
@@ -42,6 +42,7 @@ import { completeOp } from '../helpers/linked-step-fixture.js';
 import { sendOutMessage, visitId } from '../helpers/linked-move-fixture.js';
 import {
   closeOp,
+  errandCloseOp,
   linkedMoveControlsRelease,
   routeMessage,
 } from '../helpers/linked-move-controls-fixture.js';
@@ -289,6 +290,42 @@ test('C2: a line B is moved under its header guard exactly as by hand -- a close
     seen.closed!.stepped,
     'moved',
     'the stepped move ignored the header guard the by-hand press obeys',
+  );
+});
+
+// ------------------------------------------- CALCULATIONS-JOINT-1
+
+test('CALCULATIONS-JOINT-1: a stepped move of a line refreshes the total its header stores, as the by-hand move does', async () => {
+  const w = await world();
+  const round = await w.create('custom_round', { name: 'Round' });
+  const call = (line: number, hours: string) =>
+    w.create(
+      'custom_round_lines',
+      { line_number: String(line), description: `Call ${line}`, hours },
+      { parent: round.recordId },
+    );
+  const handCall = await call(1, '2');
+  const stepCall = await call(2, '3');
+  const errand = await w.create(
+    'custom_errand',
+    { name: 'Errand' },
+    { call: stepCall.recordId },
+  );
+  const hoursDone = async () =>
+    Number(
+      (await w.read('custom_round', round.recordId)).values[
+        `${NS}:field.custom_round_hours_done`
+      ] ?? 0,
+    );
+  assert.equal(await hoursDone(), 0);
+  await byHand('custom_round_lines_action_finish', handCall.recordId);
+  assert.equal(await hoursDone(), 2, 'the by-hand move left the total stale');
+  const { confirm } = await stepped(errandCloseOp, errand.recordId);
+  await confirm();
+  assert.equal(
+    await hoursDone(),
+    5,
+    'a stepped move of a line left the total its header stores stale',
   );
 });
 

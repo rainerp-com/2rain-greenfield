@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 80 s)
+// postgres-suite: postgres-146 (estimate 73 s)
 // JOB-PROFITABILITY-1: a record declared as a cost object shows revenue, cost
 // by account group, margin and the postings behind them on its own get, tied
 // to the ledger, in its own company only, with immutable links.
@@ -269,6 +269,8 @@ test(
               {
                 currency: 'CAD',
                 revenue: '1000.00',
+                parts: '0.00',
+                otherCost: '750.00',
                 cost: '750.00',
                 margin: '250.00',
               },
@@ -471,6 +473,128 @@ test(
           );
 
           await t.test(
+            "an archived other record does not blank this record's figures",
+            async () => {
+              const baseline = await direct();
+              assert.equal(baseline?.status, 'available');
+              // Nothing here is an invoice or bill, so the screen must say
+              // the margin covers journals only.
+              assert.deepEqual(
+                baseline.sources,
+                ['journal'],
+                'the record page does not say what its margin counts',
+              );
+              const target = (
+                await client.query<{ tbl: string; col: string }>(
+                  `SELECT s->>'physicalTableName' AS tbl,s#>>'{archive,archivedAtColumn}' AS col
+                     FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
+                       'northstar.compiler:projection-family.storage-target')->'entities') s WHERE s->>'entityId'=$2`,
+                  [released, UNIT],
+                )
+              ).rows[0]!;
+              await client.query('BEGIN');
+              try {
+                await client.query(
+                  "SET LOCAL session_replication_role = 'replica'",
+                );
+                await client.query(
+                  `UPDATE north_star_module.${pg.escapeIdentifier(target.tbl)} SET ${pg.escapeIdentifier(target.col)}=now() WHERE record_id=$1`,
+                  [otherUnit],
+                );
+                await client.query(
+                  "SET LOCAL session_replication_role = 'origin'",
+                );
+                // The company-wide report still withholds for an archived
+                // member; the record's own page must not inherit that.
+                assert.equal(
+                  (
+                    await client.query(
+                      "SELECT platform.ledger_read_cost_object_pl($1,'0001-01-01','9999-12-01')->>'status' AS s",
+                      [COMPANY],
+                    )
+                  ).rows[0]!.s,
+                  'withheld',
+                );
+                assert.deepEqual(
+                  await direct(),
+                  baseline,
+                  "another record's archive blanked this record's figures",
+                );
+              } finally {
+                await client.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test(
+            'a line naming the record outside income and expense withholds the figures',
+            async () => {
+              const set = (
+                await client.query<{ set_id: string }>(
+                  'SELECT set_id FROM platform.ledger_dimension_sets WHERE company_id=$1 AND members @> $2',
+                  [COMPANY, JSON.stringify([member(unit)])],
+                )
+              ).rows[0]?.set_id;
+              assert.ok(set, 'the record has no stored dimension set');
+              const entry = randomUUID();
+              await client.query('BEGIN');
+              try {
+                // Forge what no writer can: a cash line naming the record,
+                // with ledger_balances moved to match so the tie still holds
+                // and only the completeness check can notice.
+                await client.query(
+                  "SET LOCAL session_replication_role = 'replica'",
+                );
+                await client.query(
+                  `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,
+                     recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest)
+                   VALUES ($1,$2,$3,$4,'CAD','2026-03-01',now(),'manual',gen_random_uuid(),1,900001,repeat('0',64))`,
+                  [tenantId, environmentId, entry, COMPANY],
+                );
+                await client.query(
+                  `INSERT INTO platform.ledger_lines(tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,side,
+                     currency_code,amount,dimension_set_id)
+                   VALUES ($1,$2,$3,1,$4,$5,'northstar.ledger:role.cash','D','CAD',77700,$6),
+                          ($1,$2,$3,2,$4,$7,'northstar.ledger:role.revenue','C','CAD',77700,NULL)`,
+                  [
+                    tenantId,
+                    environmentId,
+                    entry,
+                    COMPANY,
+                    account['1000'],
+                    set,
+                    account['4000'],
+                  ],
+                );
+                for (const [code, column] of [
+                  ['1000', 'debit_total'],
+                  ['4000', 'credit_total'],
+                ] as const)
+                  assert.equal(
+                    (
+                      await client.query(
+                        `UPDATE platform.ledger_balances SET ${column}=${column}+77700
+                           WHERE company_id=$1 AND account_id=$2 AND accounting_month='2026-03-01' AND currency_code='CAD'`,
+                        [COMPANY, account[code]],
+                      )
+                    ).rowCount,
+                    1,
+                  );
+                await client.query(
+                  "SET LOCAL session_replication_role = 'origin'",
+                );
+                assert.deepEqual(
+                  await direct(),
+                  { status: 'withheld' },
+                  'a line naming the record was left out of its figures',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test(
             'the scheduled reversal nets the record and keeps both postings',
             async () => {
               const worker = new pg.Pool({
@@ -511,6 +635,8 @@ test(
                   {
                     currency: 'CAD',
                     revenue: '1000.00',
+                    parts: '0.00',
+                    otherCost: '400.00',
                     cost: '400.00',
                     margin: '600.00',
                   },

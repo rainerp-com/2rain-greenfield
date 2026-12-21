@@ -71,6 +71,7 @@ import {
   CustomizationPatchSchema,
   customizationMemberKind,
   compileInSandbox,
+  MAX_CUSTOMIZATION_CHANGE_PATCHES,
   parseCustomizationPatch,
   parseSerializedRelease,
   SandboxFailure,
@@ -95,6 +96,7 @@ import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-mode
 
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
@@ -102,9 +104,7 @@ const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   unknown
 >;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
@@ -460,6 +460,12 @@ test('action permission changes require the standalone authoring path', () => {
         status: 'unsupported',
         missingCapability: 'action permission changes in a grouped draft',
         message: 'Action permission changes need their own draft.',
+        // PUBLISH-SET-1: the refusal names the member.
+        memberIndex: 1,
+        memberTitle:
+          kind === 'narrowPermission'
+            ? 'Restricts an action to a role'
+            : 'Lifts an action restriction',
       },
     );
   }
@@ -493,7 +499,8 @@ test('an unknown patch kind is unsupported and named, including inside a change 
   for (const patches of [
     [],
     [equipment],
-    Array(17).fill(equipment),
+    // PUBLISH-SET-1: the shared cap is 100 members.
+    Array(MAX_CUSTOMIZATION_CHANGE_PATCHES + 1).fill(equipment),
     [equipment, { kind: 'changeSet', patches: [equipment, equipment] }],
   ]) {
     assert.equal(
@@ -1712,6 +1719,9 @@ test('a change set compiles only its final definition and refuses a broken depen
     message:
       'There is no record type northstar.app:entity.custom_equipment to add a field to.',
     patchIndex: 0,
+    // PUBLISH-SET-1: the refusal names the member.
+    memberIndex: 0,
+    memberTitle: 'Adds the field “Inspection date”',
     status: 'refused',
   });
 });

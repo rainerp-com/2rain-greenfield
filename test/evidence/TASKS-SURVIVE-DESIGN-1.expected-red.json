@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "packet": "TASKS-SURVIVE-DESIGN-1",
+  "entries": [
+    {
+      "name": "tasks-survive-committed-sale-not-offered",
+      "claim": "A counter sale whose answer was lost in a restart is not offered again on the committed order (the second sale a person could press through). With the offer forced open the books still hold one sale: the state checks are a second guard.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "      !applicable(action, data) ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "b. a Task whose answer is lost after every write committed: pressed again after a restart it is unavailable; opened again it is not offered; one sale",
+          "expected": "a committed counter sale was offered again"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "c. a Task killed while its shipment write waits: the record page says who started it and which steps are done; another person cannot finish it; the person who started it finishes it with exactly the remaining steps, once",
+          "expected": "the half-done counter sale was offered again"
+        }
+      ]
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import {
   stockSettlementRead,
   type StockSettlementRead,
 } from '../../canonical-model/src/item-flow.js';
+import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   isTimeEntryRollup,
@@ -178,21 +179,26 @@ export interface SemanticRecordDto {
         readonly totals?: readonly {
           readonly currency: string;
           readonly revenue: string;
+          /** COST-OBJECT-SOURCES-1: cost lines of stock postings, and the
+           * rest; parts + otherCost = cost. Absent before 0202. */
+          readonly parts?: string;
+          readonly otherCost?: string;
           readonly cost: string;
           readonly margin: string;
         }[];
-        readonly postings?: readonly {
-          readonly entryId: string;
-          readonly entryNumber: string;
-          readonly line: number;
-          readonly day: string;
-          readonly kind: string;
-          readonly accountCode: string;
-          readonly currency: string;
-          readonly side: 'debit' | 'credit';
-          readonly amount: string;
-        }[];
+        readonly postings?: readonly RecordProfitabilityPosting[];
         readonly postingsTruncated?: boolean;
+        /**
+         * JOB-PROFITABILITY-2: what the figures are made of; 'document' is an
+         * invoice or bill posting, 'journal' anything else. Absent before 0186.
+         */
+        readonly sources?: readonly ('journal' | 'document' | 'stock')[];
+        /**
+         * COST-OBJECT-SOURCES-1: stock lines taken for this record whose cost
+         * is not in these figures (stock accounting off, the take does not
+         * record its record, or a held journal). Absent before 0202.
+         */
+        readonly partsNotIncluded?: number;
       };
   readonly postingFacts?: readonly ImmutableJsonValue[];
   readonly archived: boolean;
@@ -2968,6 +2974,8 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'ledgerDimensions')
         ? ['ledgerDimensions']
         : []),
+      // POSTING-RULES-1: read by the posting kernel only (migration 0210).
+      ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

@@ -42,6 +42,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -50,9 +51,7 @@ const PARTY = `${NS}:entity.party`;
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
 const tip = parseCompiledApplication(
-  JSON.parse(
-    readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
-  ) as unknown,
+  readCompiledRelease(resolve('apps/web/release/app.compiled')) as unknown,
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,

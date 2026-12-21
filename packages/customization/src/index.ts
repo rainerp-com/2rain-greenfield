@@ -13,14 +13,38 @@ export {
   savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,
 } from './customer-credit-refund.js';
+export {
+  composeStaffRole,
+  staffRoleChoices,
+  staffRoleKey,
+  type StaffRoleComposition,
+  type StaffRoleCompositionRefusal,
+  type StaffRolePermissionChoice,
+  type StaffRoleRequest,
+  type StaffRoleTerms,
+} from './staff-role-selection.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
+export * from './record-type-reuse.js';
+export * from './record-type-reuse-schema.js';
 export * from './signature-slot-draft.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './timeline-view-revision.js';
+export {
+  CHANGE_KINDS,
+  changeKindDescriptor,
+  changeKindFormInput,
+  changeKindMembers,
+  changeKindOffers,
+  repairableRefusalCodes,
+  type AnyChangeKindDescriptor,
+  type ChangeKindBuilderField,
+  type ChangeKindDescriptor,
+  type DescribedChangeKind,
+} from './change-kinds/index.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -36,6 +60,7 @@ export * from './sandbox-step-cache.js';
 export * from './targets.js';
 export * from './calculated-display-draft.js';
 export * from './derived-value.js';
+export * from './formula-text.js';
 export * from './ai-draft.js';
 
 export {
@@ -103,6 +128,17 @@ export * from './document-generation.js';
 export * from './learn-guide.js';
 export * from './linked-step.js';
 export * from './line-stock-draft.js';
+export * from './move-kind.js';
+export * from './line-stock-edit-draft.js';
+export { HOLD_EDIT_SENTENCES } from './apply/line-stock-edit.js';
+export {
+  MOVE_KIND_SENTENCES,
+  looksLikeCancellation,
+} from './apply/move-meaning.js';
 export * from './billing-binding-draft.js';
 export * from './document-generation-draft.js';
 export * from './booking-slot-tasks-draft.js';
+export * from './logic-block-draft.js';
+export * from './logic-block-review.js';
+export * from './change-member.js';
+export * from './change-set-preview.js';

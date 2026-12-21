@@ -51,6 +51,58 @@ export function postingChoiceSchema(entity: z.ZodString) {
     defaultRoleId: roles,
     allowedRoleIds: z.array(roles).min(1).max(32),
     lineChoosesAccount: z.boolean().optional(),
+    /**
+     * JOB-PROFITABILITY-2: one of the lines' links to a cost-object record
+     * type (listed per posting target); each posted line's record is then
+     * stored on its revenue or expense journal line.
+     */
+    costObjectLink: entity.optional(),
+    /**
+     * DEFERRED-REVENUE-1: lines of a lined invoice may be recognized over
+     * time. Adds a "Recognize from" date to the lines and either a
+     * "Recognize until" date or a whole number of "Recognition periods"
+     * (calendar months). A line with a start date posts to deferred revenue
+     * and is moved to its income role month by month by a confirmed run.
+     */
+    recognizeOverTime: z.enum(['endDate', 'periods']).optional(),
+    /**
+     * DEFERRED-REVENUE-1 (credit notes): on a lined receivable credit, the
+     * stored header link that names the deferred invoice it credits (one of
+     * the target's offered `creditLinks`). The next recognition run reduces
+     * that invoice's unrecognized periods pro rata.
+     */
+    creditsInvoiceRelationId: z.string().min(1).max(200).optional(),
+  });
+}
+
+/**
+ * JOB-PROFITABILITY-2: the line links a posting rule may carry onto journal
+ * lines: a live to-one reference from the item's own lines to a record type
+ * declared as a cost object (Customize: declareJournalCostObject).
+ */
+export function postingCostObjectLinks(
+  definition: {
+    readonly relations?: readonly Json[] | undefined;
+    readonly costObjects?: readonly unknown[] | undefined;
+  },
+  lineEntityId: string | null,
+): readonly { relationId: string; targetEntityId: string }[] {
+  if (!lineEntityId) return [];
+  const types = new Set(
+    ((definition.costObjects ?? []) as readonly Json[]).map((c) => c.entityId),
+  );
+  return (definition.relations ?? []).flatMap((r) => {
+    const source = (r.sourceEntity as Json | undefined)?.targetId;
+    const target = (r.targetEntity as Json | undefined)?.targetId;
+    return r.lifecycle !== 'retired' &&
+      source === lineEntityId &&
+      r.cardinality === 'manyToOne' &&
+      r.ownership === 'reference' &&
+      typeof r.relationId === 'string' &&
+      typeof target === 'string' &&
+      types.has(target)
+      ? [{ relationId: r.relationId, targetEntityId: target }]
+      : [];
   });
 }
 type Json = Record<string, unknown>;
@@ -82,12 +134,15 @@ export function postingRuleId(choice: {
   defaultRoleId: string;
   allowedRoleIds: readonly string[];
   lineChoosesAccount?: boolean | undefined;
+  recognizeOverTime?: 'endDate' | 'periods' | undefined;
+  creditsInvoiceRelationId?: string | undefined;
   receiptComparison?:
     | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
     | undefined;
   stockLines?:
     | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
     | undefined;
+  costObjectLink?: string | undefined;
 }) {
   const digest = createHash('sha256')
     .update(
@@ -109,6 +164,13 @@ export function postingRuleId(choice: {
               choice.receiptComparison.orderAccountRelationId,
               choice.receiptComparison.orderUnitPriceFieldId,
             ]
+          : []),
+        ...(choice.costObjectLink ? ['costObject', choice.costObjectLink] : []),
+        ...(choice.recognizeOverTime
+          ? ['recognition', choice.recognizeOverTime]
+          : []),
+        ...(choice.creditsInvoiceRelationId
+          ? ['credits', choice.creditsInvoiceRelationId]
           : []),
       ]),
     )
@@ -135,4 +197,61 @@ export function postingPin(
           '_posting_role'
         : null,
   };
+}
+
+/**
+ * DEFERRED-REVENUE-1: the header links a lined receivable credit may name as
+ * "the deferred invoice it credits": active, many-to-one links from the
+ * credit's own type to a lined receivable invoice type whose posting rule
+ * recognizes lines over time.
+ */
+export function creditInvoiceLinks(
+  definition: {
+    readonly openItems?: readonly unknown[] | undefined;
+    readonly relations?: readonly Json[] | undefined;
+    readonly openItemPostings?: readonly unknown[] | undefined;
+  },
+  entity: string,
+): readonly { relationId: string; label: string }[] {
+  const shape = targetPostingShape(definition, entity);
+  if (
+    !shape ||
+    shape.direction !== 'receivable' ||
+    shape.side !== 'credit' ||
+    shape.lineEntityId === null
+  )
+    return [];
+  const recognizing = (target: unknown) => {
+    const invoice = targetPostingShape(definition, String(target));
+    const rule = (definition.openItemPostings as Json[] | undefined)?.find(
+      (r) => r.openItemEntityId === target,
+    );
+    const declared = (rule?.counterRole as Json | undefined)?.recognition as
+      Json | undefined;
+    return (
+      invoice?.direction === 'receivable' &&
+      invoice.side === 'debit' &&
+      invoice.lineEntityId !== null &&
+      typeof declared?.startFieldId === 'string'
+    );
+  };
+  return (definition.relations ?? [])
+    .filter(
+      (r) =>
+        (r.sourceEntity as Json | undefined)?.targetId === entity &&
+        r.lifecycle !== 'retired' &&
+        r.cardinality === 'manyToOne' &&
+        recognizing((r.targetEntity as Json | undefined)?.targetId),
+    )
+    .map((r) => ({
+      relationId: String(r.relationId),
+      label:
+        typeof r.label === 'string'
+          ? r.label
+          : String(r.relationId)
+              .split(':relation.')
+              .at(-1)!
+              .replace(/^custom_/u, '')
+              .replaceAll('_', ' '),
+    }));
 }

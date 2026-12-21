@@ -1,0 +1,683 @@
+/**
+ * HOLD-EDIT-1: change how an existing record type takes and holds stock,
+ * instead of choosing once forever. The change is the existing
+ * `extendLifecycle` kind, widened with `stock` (move by move: each named
+ * action now holds, releases or leaves the stock; the take steps; the names
+ * allowed before the approval), so the moves a change adds and what they do
+ * to held stock travel in one member.
+ *
+ * Every time a lifecycle with a "Lines take stock" setting grows, every
+ * fact the binding derives from the lifecycle is derived again here, by the
+ * same functions a fresh declaration uses (`derivedHold`,
+ * `lineStockLeaveMoves`, `reopenMoves`, `lineStockApprovalGate`), and
+ * checked by the same rules (`stockGateProblem`, rule B), so compile,
+ * activation and load (`lineStockDeclarationProblem`) agree with apply.
+ *
+ * Records in flight. Publishing moves no stock: nothing is held or released
+ * by the change itself. A record keeps what it holds until its next move,
+ * and that move follows the new rule; a request waiting for an approval
+ * follows the rule in force when it is decided. Because a record may stand
+ * anywhere the old rule let it, rule B(i) is checked again from every step
+ * a record could stand at under the old rule (`lineStockReachableSteps`):
+ * a change that lets such a record reach a take step holding nothing is
+ * refused, naming the way.
+ *
+ * Attributes. The binding is edited in place: every attribute this change
+ * does not derive is kept as it is, including ones other settings add, and
+ * an edit that would remove one is refused by name (`lostStockAttribute`).
+ */
+import {
+  CUSTOMER_DECISION_STOCK_REFUSAL,
+  LINE_STOCK_DECLINED_PREFIX,
+  customerDecisionStaffOnly,
+  lineStockApprovalGate,
+  lineStockCancellingMoves,
+  lineStockEndingMoves,
+  lineStockInFlightOf,
+  lineStockLeaveMoves,
+  lineStockReachableSteps,
+  lineStockRuleCOf,
+  lineStockStepsOf,
+  lineStockUnheldTakePath,
+} from '../../../canonical-model/src/line-stock.js';
+import type { LineStockMoveRole } from '../patch.js';
+import {
+  LINE_STOCK_SENTENCES,
+  heldLinesLabel,
+  moveLabelOf,
+  recordMoves,
+  reopenMoves,
+  stockGateProblem,
+} from './line-stock.js';
+import {
+  MOVE_KIND_SENTENCES,
+  derivedHold,
+  releasesWithCancels,
+} from './move-meaning.js';
+import { type Json, type Outcome, list, refusal, slug } from './shared.js';
+
+/** The `stock` part of an `extendLifecycle` member. */
+export interface LineStockEdit {
+  readonly lines: string;
+  readonly moves?:
+    | readonly { readonly action: string; readonly does: LineStockMoveRole }[]
+    | undefined;
+  readonly takeIn?: readonly string[] | undefined;
+  readonly beforeApproval?:
+    | {
+        readonly take?: readonly string[] | undefined;
+        readonly hold?: readonly string[] | undefined;
+      }
+    | undefined;
+}
+
+export const HOLD_EDIT_SENTENCES = Object.freeze({
+  /**
+   * Review B1 (orchestrator ruling 2): a move a customer presses on a link
+   * would newly hold, release or leave the take steps; names both.
+   */
+  customerDecided: (link: string, move: string, becomes: string) =>
+    `The customer link ${link} lets a customer press ${move}, and this change would make ${move} ${becomes}. ${CUSTOMER_DECISION_STOCK_REFUSAL} Take ${move} off the link first, or leave what ${move} does as it is.`,
+  noStock: (record: string) =>
+    `Choose lines of ${record} that take stock; these lines do not.`,
+  noAction: (action: string) =>
+    `This lifecycle has no action ${action}; choose an action by its label.`,
+  noState: (step: string) =>
+    `This lifecycle has no step ${step}; choose a step by its label.`,
+  twice: (action: string) =>
+    `Say what ${action} does to held stock only once in one change.`,
+  releaseWithoutHold:
+    'A move can release held stock only when another move holds it. Choose a move that holds stock too.',
+  /**
+   * Review H1 (owner ruling 2): with no hold move left, no move of a record
+   * that holds stock today would ever release it.
+   */
+  holdRemoved: (record: string) =>
+    `A ${record} may hold stock now, and with no move that holds stock no move would ever release it again. Removing the hold from a record type is not available yet: keep at least one move that holds stock.`,
+  /** Review L4: a cancelling move always releases. */
+  cancelsReleases: (action: string) =>
+    `${action} cancels the record, so it always releases held stock; it cannot leave held stock as it is.`,
+  /**
+   * Review M2 (owner ruling 4): the first hold on a record type with
+   * records already open.
+   */
+  firstHold: (record: string, moves: readonly string[]) =>
+    `${record} records already past ${moves.join(', ')} hold nothing: they take stock without a hold until they pass ${moves.length === 1 ? 'it' : 'one of them'} again.`,
+  /** Review M1 (owner ruling 5): a form opened before another change. */
+  stale: (what: string) =>
+    `Someone changed this since you opened it: ${what}. Open the form again to see the change, then choose.`,
+  /** Review L7: follow-up (ii), Take everywhere again, is not built. */
+  takeEverywhere:
+    'Keep at least one step ticked where Take works; making Take work at every step again is not available yet.',
+  lost: (record: string, path: string) =>
+    `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
+  /**
+   * Rule B(i) from a step a record may stand at now: it got there under the
+   * rule in force, holding nothing, and the change lets it reach a take
+   * step still holding nothing.
+   */
+  inFlight: (
+    record: string,
+    start: string,
+    step: string,
+    way: readonly string[],
+  ) =>
+    `A ${record} already at ${start} may hold nothing there under the rule in force today or an earlier one, and nothing is held for it when this change is published. ${way.length ? `On the way ${way.join(' → ')} it` : 'It'} would reach ${step}, where Take works, with nothing held. Keep a move on that way as a move that holds stock, or leave the hold where it is. New ${record} records are not the problem; only one already standing at ${start} is.`,
+  /** The card: what publishing does to records in flight. */
+  inFlightCard:
+    'Nothing is held or released when this change is published: a record keeps what it holds until its next move, and that move follows the new rule. A request waiting for an approval follows the rule in force when it is decided: an approval asked for or given before the publish no longer lets its move run, so the move is approved again and then follows the new rule.',
+  /** The card: the safe default for a new action nobody answered for. */
+  leavesByDefault: (moves: readonly string[]) =>
+    `${moves.join(', ')} ${moves.length === 1 ? 'leaves' : 'leave'} held stock as it is (the default for a new action): ${moves.length === 1 ? 'it neither holds nor releases' : 'they neither hold nor release'}. Say otherwise in the same change.`,
+});
+
+/**
+ * The five lists of a binding a customer decision may not join, each with
+ * what joining it makes of the move (review B1, orchestrator ruling 2).
+ */
+const DECIDED_LISTS = [
+  ['reopenMoves', undefined, 'reopen the record and release its stock'],
+  ['placeMoves', 'hold', 'hold stock'],
+  ['releaseMoves', 'hold', 'release held stock'],
+  ['approvedMoves', 'hold', 'hold stock again after an approval'],
+  ['leaveMoves', 'takeIn', 'leave the steps where Take works'],
+] as const;
+
+const listOf = (
+  host: Json | undefined,
+  group: 'hold' | 'takeIn' | undefined,
+  key: string,
+): readonly unknown[] => {
+  const holder = group === undefined ? host : host?.[group];
+  const value = isObject(holder) ? holder[key] : undefined;
+  return Array.isArray(value) ? value : [];
+};
+
+/**
+ * Review B1 (orchestrator ruling 2): the refusal for the first customer-
+ * decided move that `next` newly puts on one of the five lists (compared
+ * list by list with the binding before the member) where the shared
+ * predicate, reading the authored definition with the candidate binding
+ * cut to those new memberships, finds it pressed by staff only; or null.
+ */
+function newlyStaffOnly(
+  authored: Json,
+  operations: readonly Json[],
+  binding: Json,
+  next: Json,
+  beforeOperation: Json | undefined,
+  links: readonly Json[],
+  entityId: string,
+  label: (operationId: string) => string,
+): string | null {
+  const beforeHost = isObject(beforeOperation?.lineStock)
+    ? ((beforeOperation.lineStock as Json).host as Json | undefined)
+    : undefined;
+  for (const link of links) {
+    const purpose = link.purpose as Json;
+    for (const operationId of [
+      purpose.approveOperationId,
+      purpose.declineOperationId,
+    ]) {
+      // BATCH-249A (review L1): a decided move already on `leaveMoves`
+      // from outside the take steps joins it, for this check, when the
+      // change makes its from-step a take step: the shared predicate counts
+      // a leave move only from a take step, so apply names the link and
+      // the move instead of compile's bare refusal.
+      const from = fromStateOf(authored, String(operationId));
+      const newlyTakeStep =
+        from !== undefined &&
+        listOf(next, 'takeIn', 'states').includes(from) &&
+        !listOf(beforeHost, 'takeIn', 'states').includes(from);
+      const joined = DECIDED_LISTS.filter(
+        ([key, group]) =>
+          listOf(next, group, key).includes(operationId) &&
+          (!listOf(beforeHost, group, key).includes(operationId) ||
+            (key === 'leaveMoves' && newlyTakeStep)),
+      );
+      // Each new membership on its own, so the refusal says which.
+      for (const [key, , becomes] of joined) {
+        const only = (k: string) => (k === key ? [operationId] : []);
+        const cut: Json = { ...next, reopenMoves: only('reopenMoves') };
+        if (isObject(next.hold))
+          cut.hold = {
+            ...next.hold,
+            placeMoves: only('placeMoves'),
+            releaseMoves: only('releaseMoves'),
+            approvedMoves: only('approvedMoves'),
+          };
+        if (isObject(next.takeIn))
+          cut.takeIn = { ...next.takeIn, leaveMoves: only('leaveMoves') };
+        const candidate: Json = {
+          ...authored,
+          operations: operations.map((o) => {
+            if (o === binding)
+              return {
+                ...o,
+                lineStock: { ...(o.lineStock as Json), host: cut },
+              };
+            if (!isObject(o.lineStock)) return o;
+            const rest = { ...o };
+            delete rest.lineStock;
+            return rest;
+          }),
+        };
+        if (
+          customerDecisionStaffOnly(
+            candidate,
+            entityId,
+            String(operationId),
+          ) === 'stock'
+        )
+          return HOLD_EDIT_SENTENCES.customerDecided(
+            String(link.label ?? link.definitionId ?? 'on this record'),
+            label(String(operationId)),
+            becomes,
+          );
+      }
+    }
+  }
+  return null;
+}
+
+/** The step `operationId`'s move leaves, read from the authored lifecycle. */
+function fromStateOf(authored: Json, operationId: string): string | undefined {
+  const operation = (
+    Array.isArray(authored.operations) ? (authored.operations as Json[]) : []
+  ).find((o) => o.operationId === operationId);
+  const transitionId = targetOf(
+    isObject(operation?.effect) ? operation.effect.transition : undefined,
+  );
+  if (transitionId === undefined) return undefined;
+  for (const machine of Array.isArray(authored.stateMachines)
+    ? (authored.stateMachines as Json[])
+    : []) {
+    const found = (
+      Array.isArray(machine.transitions) ? (machine.transitions as Json[]) : []
+    ).find((t) => t.transitionId === transitionId);
+    if (found) return targetOf(found.fromState);
+  }
+  return undefined;
+}
+
+const invalid = (message: string) =>
+  refusal('CUSTOMIZE_LINE_STOCK_INVALID', message);
+
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Json).targetId as string | undefined)
+    : undefined;
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * What this path derives, and so may leave out when a fact no longer
+ * applies: the hold and each derived list in it (a hold is dropped only
+ * when no move holds any more), and the approval names.
+ */
+const DERIVED_HOLD = [
+  'placeMoves',
+  'releaseMoves',
+  'holdingStates',
+  'waitingStates',
+  'approvedMoves',
+  'declineMoves',
+  'inFlight',
+] as const;
+const DERIVED_TAKE_IN = ['field', 'states', 'leaveMoves'] as const;
+const DERIVED_BEFORE = ['takeStates', 'holdMoves'] as const;
+const DROPPABLE = new Set([
+  'hold',
+  ...DERIVED_HOLD.map((k) => `hold.${k}`),
+  'beforeApproval',
+  ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
+]);
+
+const without = (value: unknown, keys: readonly string[]): Json =>
+  Object.fromEntries(
+    Object.entries(isObject(value) ? value : {}).filter(
+      ([key]) => !keys.includes(key),
+    ),
+  );
+
+/**
+ * The first attribute of `before` (a binding's host) that `after` no longer
+ * has, as a dotted path, unless it is a derived fact this path may leave
+ * out (`DROPPABLE`, with nothing else inside it); or null.
+ */
+export function lostStockAttribute(
+  before: Json,
+  after: Json,
+  path = '',
+): string | null {
+  for (const [key, value] of Object.entries(before)) {
+    const at = path ? `${path}.${key}` : key;
+    if (!Object.hasOwn(after, key)) {
+      const allDerived = (v: unknown, p: string): boolean =>
+        DROPPABLE.has(p) &&
+        (!isObject(v) ||
+          Object.entries(v).every(([k, inner]) =>
+            allDerived(inner, `${p}.${k}`),
+          ));
+      if (allDerived(value, at)) continue;
+      const inner = isObject(value)
+        ? Object.keys(value).find((k) => !DROPPABLE.has(`${at}.${k}`))
+        : undefined;
+      return inner === undefined ? at : `${at}.${inner}`;
+    }
+    if (isObject(value) && isObject(after[key])) {
+      const lost = lostStockAttribute(value, after[key], at);
+      if (lost) return lost;
+    }
+  }
+  return null;
+}
+
+/**
+ * After `entityId`'s lifecycle changed (states or actions added, meanings
+ * said) or the owner said how its stock is held (`stock`): every "Lines
+ * take stock" binding on the record type is derived again from the
+ * lifecycle, with the owner's move-by-move answer applied to the one on
+ * `stock.lines`. `before` is the definition as it was before this member.
+ * Writes nothing unless every binding passes; returns the refusal or null.
+ */
+export function redeclareLineStock(
+  authored: Json,
+  before: Readonly<Json>,
+  entityId: string,
+  stock: LineStockEdit | undefined,
+): Outcome | null {
+  const operations = list(authored, 'operations');
+  const bindings = operations.filter(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      isObject(o.lineStock) &&
+      isObject(o.lineStock.host) &&
+      o.lineStock.host.entity === entityId,
+  );
+  const recordLabel = String(
+    list(authored, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+  if (
+    stock &&
+    !bindings.some(
+      (o) => ((o.lineStock as Json).host as Json).lines === stock.lines,
+    )
+  )
+    return invalid(HOLD_EDIT_SENTENCES.noStock(recordLabel));
+  if (!bindings.length) return null;
+  const machine = list(authored, 'stateMachines').find(
+    (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
+  );
+  if (!machine) return null;
+  const beforeMachine = list(before, 'stateMachines').find(
+    (m) => targetOf(m.entity) === entityId && m.lifecycle !== 'retired',
+  );
+  const beforeOperations = list(before, 'operations');
+  const moves = recordMoves(authored, machine);
+  const initial = targetOf(machine.initialState);
+  const label = (operationId: string) => moveLabelOf(authored, operationId);
+  const stateLabel = (stateId: string) =>
+    String(
+      (machine.states as Json[]).find((st) => st.stateId === stateId)?.label ??
+        stateId,
+    );
+  // Actions and steps are named by label, as the rest of the change names
+  // them.
+  const actionId = (action: string): string | undefined => {
+    const transition = (machine.transitions as Json[]).find(
+      (t) => slug(String(t.label)) === slug(action),
+    );
+    return transition === undefined
+      ? undefined
+      : [...moves.keys()].find(
+          (m) =>
+            targetOf(
+              (operations.find((o) => o.operationId === m)?.effect as Json)
+                ?.transition,
+            ) === transition.transitionId,
+        );
+  };
+  const stateId = (step: string): string | undefined =>
+    (machine.states as Json[])
+      .map((st) => ({ id: String(st.stateId), label: String(st.label) }))
+      .find((st) => slug(st.label) === slug(step))?.id;
+  const cancelling = lineStockCancellingMoves(machine, operations);
+  // A move's label in a way: a declined request reads "<move> declined".
+  const wayLabel = (m: string) =>
+    m.startsWith(LINE_STOCK_DECLINED_PREFIX)
+      ? `${label(m.slice(LINE_STOCK_DECLINED_PREFIX.length))} declined`
+      : label(m);
+  const decided = (
+    authored.customerLinks ? list(authored, 'customerLinks') : []
+  ).filter(
+    (l) => l.entityId === entityId && (l.purpose as Json)?.kind === 'decide',
+  );
+  const written: { binding: Json; host: Json }[] = [];
+  for (const binding of bindings) {
+    const host = (binding.lineStock as Json).host as Json;
+    const edit = stock?.lines === host.lines ? stock : undefined;
+    const oldHold = isObject(host.hold) ? host.hold : undefined;
+    // The hold as it stood before this member (a meaning said in the same
+    // member may already have rewritten `host.hold`).
+    const beforeHost = (
+      (
+        beforeOperations.find((o) => o.operationId === binding.operationId)
+          ?.lineStock as Json | undefined
+      )?.host as Json | undefined
+    )?.hold;
+    const priorHold = isObject(beforeHost) ? beforeHost : oldHold;
+    let place = [...((oldHold?.placeMoves as string[] | undefined) ?? [])];
+    let release = [...((oldHold?.releaseMoves as string[] | undefined) ?? [])];
+    // The owner's answer, move by move; whatever is not named keeps what
+    // it does now (a hold is never dropped by default).
+    const said = new Set<string>();
+    for (const { action, does } of edit?.moves ?? []) {
+      const m = actionId(action);
+      if (m === undefined) return invalid(HOLD_EDIT_SENTENCES.noAction(action));
+      if (said.has(m)) return invalid(HOLD_EDIT_SENTENCES.twice(action));
+      said.add(m);
+      place = place.filter((x) => x !== m);
+      release = release.filter((x) => x !== m);
+      if (does === 'holds') place.push(m);
+      if (does === 'releases') release.push(m);
+      if (does === 'leaves' && cancelling.includes(m) && oldHold)
+        return invalid(HOLD_EDIT_SENTENCES.cancelsReleases(label(m)));
+    }
+    const holds = place.length > 0;
+    if (!holds && edit?.moves?.some((m) => m.does === 'releases'))
+      return invalid(HOLD_EDIT_SENTENCES.releaseWithoutHold);
+    // Review H1 (owner ruling 2): a hold is not removed while records may
+    // hold stock under it (HOLD-REMOVE, a later packet, keeps releasing).
+    if (oldHold && !holds)
+      return invalid(HOLD_EDIT_SENTENCES.holdRemoved(recordLabel));
+    // MOVE-KIND-1: a move that cancels the record releases; it cannot hold.
+    if (holds) release = releasesWithCancels(machine, operations, release);
+    const both = place.find((m) => cancelling.includes(m));
+    if (both !== undefined)
+      return invalid(MOVE_KIND_SENTENCES.holdsAndCancels(label(both)));
+    const takeStates = edit?.takeIn
+      ? edit.takeIn.map((step) => ({ step, id: stateId(step) }))
+      : (
+          ((host.takeIn as Json | undefined)?.states as string[] | undefined) ??
+          []
+        ).map((id) => ({ step: id, id: id as string | undefined }));
+    const unknownStep = takeStates.find((st) => st.id === undefined);
+    if (unknownStep)
+      return invalid(HOLD_EDIT_SENTENCES.noState(unknownStep.step));
+    const take = takeStates.map((st) => st.id!);
+    if (new Set(take).size !== take.length)
+      return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
+    if (holds) {
+      if (!oldHold) {
+        const held = heldLinesLabel(authored, entityId, String(host.lines));
+        if (held !== undefined)
+          return invalid(
+            LINE_STOCK_SENTENCES.secondHold(
+              recordLabel,
+              held,
+              String(
+                list(authored, 'entities').find(
+                  (e) => e.entityId === host.lineEntity,
+                )?.label ?? host.lineEntity,
+              ),
+            ),
+          );
+      }
+      if (
+        new Set([...place, ...release]).size !==
+          place.length + release.length ||
+        [...place, ...release].some((m) => !moves.has(m)) ||
+        place.some((m) => moves.get(m) === initial)
+      )
+        return invalid(LINE_STOCK_SENTENCES.holdMoves);
+      // Rule B(iii): every move that ends the record releases, by name.
+      const unreleased = lineStockEndingMoves(machine, operations).filter(
+        (m) => !release.includes(m),
+      );
+      if (unreleased.length)
+        return invalid(
+          LINE_STOCK_SENTENCES.holdEnding(recordLabel, unreleased.map(label)),
+        );
+    }
+    // Rule B(ii): the approval gates the stock, with the names the owner
+    // gives now, or the ones given before.
+    const stored = isObject(host.beforeApproval)
+      ? host.beforeApproval
+      : undefined;
+    const badStep = edit?.beforeApproval?.take?.find(
+      (step) => stateId(step) === undefined,
+    );
+    if (badStep !== undefined)
+      return invalid(HOLD_EDIT_SENTENCES.noState(badStep));
+    const badAction = edit?.beforeApproval?.hold?.find(
+      (action) => actionId(action) === undefined,
+    );
+    if (badAction !== undefined)
+      return invalid(HOLD_EDIT_SENTENCES.noAction(badAction));
+    const named = edit?.beforeApproval
+      ? {
+          take: (edit.beforeApproval.take ?? []).map((step) => stateId(step)!),
+          hold: (edit.beforeApproval.hold ?? []).map((action) =>
+            actionId(action)!,
+          ),
+        }
+      : stored && {
+          take: (stored.takeStates as string[] | undefined) ?? [],
+          hold: (stored.holdMoves as string[] | undefined) ?? [],
+        };
+    const early = stockGateProblem(
+      authored,
+      machine,
+      take.length ? take : undefined,
+      place,
+      named,
+      recordLabel,
+    );
+    if (early) return invalid(early);
+    let inFlightStarts: ReturnType<typeof lineStockReachableSteps> | undefined;
+    if (holds) {
+      // Rule B(i): no way reaches a take step holding nothing, for a new
+      // record ...
+      const unheld = lineStockUnheldTakePath(
+        machine,
+        operations,
+        place,
+        release,
+        take,
+      );
+      if (unheld)
+        return invalid(
+          LINE_STOCK_SENTENCES.holdUnheldTake(
+            stateLabel(unheld.state),
+            unheld.moves.map(label),
+          ),
+        );
+      // ... nor for a record already standing where the rule in force, or
+      // an earlier one, let it (review H2): the steps a record reaches under
+      // the rule before this member, with rule C, and the steps the binding
+      // remembers from every earlier change.
+      if (priorHold && beforeMachine) {
+        const standing = lineStockReachableSteps(
+          beforeMachine,
+          beforeOperations,
+          (priorHold.placeMoves as string[] | undefined) ?? [],
+          (priorHold.releaseMoves as string[] | undefined) ?? [],
+          lineStockStepsOf(priorHold.inFlight),
+          lineStockRuleCOf(priorHold),
+        );
+        inFlightStarts = standing;
+        const flight = lineStockUnheldTakePath(
+          machine,
+          operations,
+          place,
+          release,
+          take,
+          standing,
+          lineStockRuleCOf(
+            derivedHold(machine, operations, place, release, take),
+          ),
+        );
+        if (flight)
+          return invalid(
+            HOLD_EDIT_SENTENCES.inFlight(
+              recordLabel,
+              stateLabel(flight.start.state),
+              stateLabel(flight.state),
+              flight.moves.map(wayLabel),
+            ),
+          );
+      }
+    }
+    // Derive and write, keeping every attribute not derived here.
+    const gate = lineStockApprovalGate(
+      operations,
+      machine,
+      take.length ? take : undefined,
+      place,
+    );
+    const next: Json = { ...host };
+    next.reopenMoves = reopenMoves(authored, entityId);
+    if (take.length)
+      next.takeIn = {
+        ...without(host.takeIn, DERIVED_TAKE_IN),
+        field: String(machine.machineId).replace(':', ':derived_state_field.'),
+        states: take,
+        leaveMoves: lineStockLeaveMoves(
+          operations,
+          machine,
+          take,
+          next.reopenMoves as string[],
+        ),
+      };
+    if (holds) {
+      const derived = derivedHold(machine, operations, place, release, take);
+      // Review H2: remember where records may stand, when that is more than
+      // a new record reaches (absent otherwise, so the bytes stay).
+      const ruleC = lineStockRuleCOf(derived);
+      const all = inFlightStarts
+        ? lineStockReachableSteps(
+            machine,
+            operations,
+            place,
+            release,
+            inFlightStarts,
+            ruleC,
+          )
+        : [];
+      const fresh = lineStockReachableSteps(
+        machine,
+        operations,
+        place,
+        release,
+        undefined,
+        ruleC,
+      );
+      const key = (st: { state: string; held: boolean; declined?: boolean }) =>
+        `${st.held ? 1 : st.declined ? 2 : 0} ${st.state}`;
+      const freshKeys = new Set(fresh.map(key));
+      const remembered = all.some((st) => !freshKeys.has(key(st)));
+      next.hold = {
+        ...without(oldHold, DERIVED_HOLD),
+        ...derived,
+        ...(remembered && { inFlight: lineStockInFlightOf(all) }),
+      };
+    } else delete next.hold;
+    if (gate.approval)
+      next.beforeApproval = {
+        ...without(stored, DERIVED_BEFORE),
+        takeStates: gate.takeStates,
+        holdMoves: gate.holdMoves,
+      };
+    else delete next.beforeApproval;
+    const lost = lostStockAttribute(host, next);
+    if (lost) return invalid(HOLD_EDIT_SENTENCES.lost(recordLabel, lost));
+    // Review M4 (HOLD-WRITERS-1, owner ruling 6), narrowed by review B1
+    // (orchestrator ruling 2): a customer decision may not make a move this
+    // change newly names. Each decided move is compared list by list with
+    // the binding as it stood before this member; only a list it newly
+    // joins counts (a Decline already among the leave moves stays allowed,
+    // and an unrelated change of a live record type is not refused). The
+    // shared predicate then reads the authored definition with this
+    // candidate binding put in, cut to those new memberships, so it sees
+    // each move's from-step (a leave move counts only from a take step; a
+    // slip stranded elsewhere is refused by the door itself, 0203).
+    const decidedProblem = newlyStaffOnly(
+      authored,
+      operations,
+      binding,
+      next,
+      beforeOperations.find((o) => o.operationId === binding.operationId),
+      decided,
+      entityId,
+      label,
+    );
+    if (decidedProblem) return invalid(decidedProblem);
+    written.push({ binding, host: next });
+  }
+  for (const { binding, host } of written)
+    (binding.lineStock as Json).host = host;
+  return null;
+}

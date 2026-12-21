@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "OWNER-ACTIVATION-2",
+  "entries": [
+    {
+      "name": "worker-skips-cut-verification-resume",
+      "claim": "A go-live whose swap committed but whose verification was cut is finished by the deployed worker process (started by `staff services`) with no operator command; readers see it only after verification.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "      const outcome = swapped\n        ? await resumeVerification(worker.verifier, system, attempt)\n        : await worker.publisher.activateApprovedAttempt(attempt);\n",
+      "replacement": "      const outcome = await worker.publisher.activateApprovedAttempt(attempt);\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "the worker process did not finish the cut go-live"
+        }
+      ]
+    },
+    {
+      "name": "worker-skips-serving-repair",
+      "claim": "A go-live cut after verification but before the inventory scopes moved is repaired by the next worker pass (here the `staff activations` process), so stock posts on the live release instead of refusing INVENTORY_POSTING_RELEASE_MISMATCH.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  await worker.publisher.reconcileServing().catch((error: unknown) => {\n    // A cut verification refuses the repair until this pass resumes it below.\n    if (describeRefusal(error).status === 'FAILED') throw error;\n  });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "INVENTORY_POSTING_RELEASE_MISMATCH"
+        }
+      ]
+    },
+    {
+      "name": "worker-counts-retryable-refusals",
+      "claim": "A retryable condition (the storage login unavailable) is reported WAITING and never counted toward the permanent give-up, even with a limit of one.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "  if (transient(code, message))\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation.test.ts"],
+        "namePattern": "independently approved owner design goes live"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation.test.ts",
+          "name": "an independently approved owner design goes live through the activation worker and posts a bill",
+          "expected": "storage not ready"
+        }
+      ]
+    },
+    {
+      "name": "worker-rediscovers-given-up-attempt",
+      "claim": "An attempt the worker gave up is recorded for good: no later pass, by the same worker or a restarted one, picks it up again.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "              AND NOT EXISTS (\n                SELECT FROM platform.staff_activation_give_ups AS given\n                 WHERE given.tenant_id = attempt.tenant_id\n                   AND given.environment_id = attempt.environment_id\n                   AND given.activation_attempt_id = attempt.activation_attempt_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "given-up attempt rediscovered"
+        }
+      ]
+    },
+    {
+      "name": "worker-rediscovers-superseded-approval",
+      "claim": "An approval made against a release that another change has since replaced is never picked up by the worker.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "                    AND pointer.fence = approval.expected_fence))\n",
+      "replacement": "                    ))\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "superseded approval rediscovered"
+        }
+      ]
+    },
+    {
+      "name": "worker-rediscovers-expired-approval",
+      "claim": "An expired approval is never picked up by the worker.",
+      "file": "apps/api/src/staff-decisions.ts",
+      "original": "                OR (approval.expires_at > clock_timestamp()\n",
+      "replacement": "                OR (true\n",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "expired approval rediscovered"
+        }
+      ]
+    },
+    {
+      "name": "publisher-activates-author-approved",
+      "claim": "The publishing service's worker entry itself refuses an approval by the change's own author, independent of the worker's discovery filter.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (\n      found.rows[0]!.self_approved !== false &&\n      found.rows[0]!.sole_owner !== true\n    )\n      throw new CustomizationServiceRefusal(\n        'CUSTOMIZE_NOT_APPROVED',\n        'this change was approved by its own author',\n      );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-owner-activation-recovery.test.ts"],
+        "namePattern": "deployed staff worker process"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-activation-recovery.test.ts",
+          "name": "the deployed staff worker process finishes cut go-lives, skips stale approvals and shows give-ups on Customize",
+          "expected": "author-approved change went live"
+        }
+      ]
+    },
+    {
+      "name": "supervisor-passes-other-credentials",
+      "claim": "Each process the deployment composition starts receives only its own database credentials: the identity and ERP processes never receive the worker's publishing, verifier or storage logins.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "    if (isDatabaseSetting(key) && !own.has(key)) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "only its own database credentials"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "each staff service process receives only its own database credentials",
+          "expected": "received another service database credential"
+        }
+      ]
+    }
+  ]
+}

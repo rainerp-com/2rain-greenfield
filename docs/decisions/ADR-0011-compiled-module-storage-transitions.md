@@ -305,6 +305,21 @@ as semantic proof. The materializer alone writes its ledger. Drift evidence
 also reports outstanding tightening debt and the live roots that keep each
 object admissible.
 
+*Amended 2026-12-20 (STORAGE-RETIRE-1).* A preparation commits its inert DDL
+with its generation, and nothing drops it. The persisted receipt chain above
+therefore includes a **retired generation**: state `PREPARED` or `EXPIRED`,
+its target no accounted root of its scope, and no generation for that target
+ever entered an attempt (so none of it was ever live). Its target is loaded
+through the same verified artifact reader, and its manifest root must equal
+the root the generation recorded. Each object it explains is optional and,
+when present, must have exactly the shape that plan gives it, merged with the
+accounted roots as two live roots merge. A name an accounted root claims with
+another shape stays the accounted root's, and preparing over it is refused
+(`INERT_STORAGE_CONFLICT`) before anything is staged. Nothing is accepted by
+name pattern, and the surplus check stays on. Retired objects are accounted,
+never removed: dropping them would need the destructive statement this ADR
+refuses.
+
 ### Complete destruction rejection
 
 The ordinary operation algebra exposes create, update, archive, and restore,

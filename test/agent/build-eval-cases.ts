@@ -13,6 +13,10 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import type { RatePlanPrices } from './rate-plan-pricing.js';
+import {
+  basePatches as postingRuleBase,
+  forfeitMember,
+} from '../helpers/posting-rule-fixture.js';
 const NS = 'northstar.app';
 
 export type FieldType =
@@ -106,6 +110,7 @@ export interface WorkflowCallSpec {
 }
 
 export type Expectation =
+  | StaffRoleExpectation
   | { readonly outcome: 'resourceBlock'; readonly blocked: readonly string[] }
   | {
       readonly outcome: 'resourceEligibility';
@@ -129,6 +134,18 @@ export type Expectation =
       readonly outcome: 'journalCostObject';
       readonly entity: string;
       readonly scope: 'header' | 'line';
+    }
+  | {
+      /** POSTING-RULES-1: the drafted rule's roles by side, by role name. */
+      readonly outcome: 'postingRule';
+      readonly entity: string;
+      readonly debit: readonly string[];
+      readonly credit: readonly string[];
+    }
+  | {
+      /** POSTING-RULES-1: the type's posting rule is ended. */
+      readonly outcome: 'postingRuleEnded';
+      readonly entity: string;
     }
   | {
       readonly outcome: 'openItemPosting';
@@ -292,6 +309,14 @@ export type Expectation =
       /** The report must be one row per line. */
       readonly grain?: 'line';
     };
+
+export type StaffRoleExpectation = {
+  /** ROLE-PUBLISH-SIGNED-1: one staff role named like `label`, exactly these. */
+  readonly outcome: 'staffRole';
+  readonly label: readonly string[];
+  /** Permission locals (after `northstar.app:`), the exact selection. */
+  readonly permissions: readonly string[];
+};
 
 export type Category =
   | 'module'
@@ -650,6 +675,23 @@ export const BUILD_CASES: readonly BuildCase[] = [
   ...OPEN_ITEM_POSTING_CASES,
   ...MAP_FOLLOWUP_CASES,
   {
+    // ROLE-PUBLISH-SIGNED-1 (ruling D6): the drafter's saveStaffRole is
+    // scored like every drafted kind, with no exception.
+    id: 'SR01',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'Make a staff role called Stock count desk that can only create and read inventory transactions, nothing else.',
+    expect: {
+      outcome: 'staffRole',
+      label: ['stock count desk', 'stock count'],
+      permissions: [
+        'permission.inventory_transaction_create',
+        'permission.inventory_transaction_read',
+      ],
+    },
+  },
+  {
     id: 'MG05',
     split: 'test',
     category: 'follow-up',
@@ -839,6 +881,28 @@ export const BUILD_CASES: readonly BuildCase[] = [
       entity: 'custom_tool',
       scope: 'line',
     },
+  },
+  {
+    id: 'PR01',
+    split: 'test',
+    category: 'follow-up',
+    base: postingRuleBase,
+    request:
+      'When a deposit is forfeited, book the kept amount out of the deposits we hold (other current liability) into other income; restoring it reverses that.',
+    expect: {
+      outcome: 'postingRule',
+      entity: 'custom_deposit',
+      debit: ['other_current_liability'],
+      credit: ['other_income'],
+    },
+  },
+  {
+    id: 'PR02',
+    split: 'test',
+    category: 'follow-up',
+    base: [...postingRuleBase, forfeitMember],
+    request: 'Stop posting forfeited deposits to the books.',
+    expect: { outcome: 'postingRuleEnded', entity: 'custom_deposit' },
   },
   {
     id: 'B01',
@@ -3540,6 +3604,7 @@ export function templateBindingMisses(
 export function scoredKinds(c: BuildCase): readonly string[] {
   const e = c.expect;
   if (e.outcome === 'workflow') return ['saveWorkflow'];
+  if (e.outcome === 'staffRole') return ['saveStaffRole'];
   if (e.outcome === 'board') return ['addBoardViewRevision'];
   if (e.outcome === 'calendar') return ['addCalendarViewRevision'];
   if (e.outcome === 'bookingSet' || e.outcome === 'bookingSetRefused')
@@ -3574,6 +3639,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'presentation') return ['addPresentationRevision'];
   if (e.outcome === 'journalCostObject') return ['declareJournalCostObject'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
+  if (e.outcome === 'postingRule') return ['addPostingRule'];
+  if (e.outcome === 'postingRuleEnded') return ['endPostingRule'];
   if (e.outcome === 'documentTax') return ['declareDocumentTax'];
   if (e.outcome !== 'module') return [];
   const kinds = new Set<string>(e.requiredKinds ?? []);
@@ -3624,6 +3691,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'BOM-7b agent tasks',
       reason:
         'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
+    },
+    // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
+    // same member the Customize form saves (test/unit/logic-block.test.ts).
+    saveLogicBlock: {
+      since: '2026-12-18',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (form and drafter give the same member, a failing example is repaired through the draft check in test/postgres/logic-block-customize.test.ts; SANDBOXED-LOGIC-2 drafts a block with its uses on a record type and computes a real record in test/postgres/logic-block-record.test.ts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),

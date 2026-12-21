@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
   staffPutAccounts,
 } from './staff-books-start.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -9,6 +9,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import type { staffBillingCommands } from './staff-issued-invoice.js';
 import type { planningSession } from './staff-planning-session.js';
 import {
+  EXPIRED_REVIEW,
   checkStaffPostingReview,
   retryStaffIssue,
 } from './staff-payment-form.js';
@@ -281,7 +282,8 @@ export async function payFromSecondSameNamedCredit(
   // returns the one accepted result, and nothing is written again.
   const replay = await confirm();
   assert.notEqual(replay.instance, reviewed.instance);
-  assert.ok(replay.html.includes('OPERATION_CONFIRMATION_REQUIRED'));
+  // TASKS-SURVIVE-1: another pilot answers that the review expired.
+  assert.ok(replay.html.includes(EXPIRED_REVIEW));
   await unchanged('another pilot accepted the confirmation');
   const retried = await confirm();
   assert.equal(retried.instance, reviewed.instance);
@@ -292,12 +294,7 @@ export async function payFromSecondSameNamedCredit(
   // chart with cash and a bank account. The same operator and credit can
   // still reach review, but no payout can be confirmed until setup is fixed.
   const principal = session.actor.principalId;
-  const setup = await provisionStaffBookkeeper(
-    f.pool,
-    f.realm,
-    principal,
-    f.company,
-  );
+  await assertSeatedBookkeeper(f.pool, f.realm, principal, f.company);
   const bank = await staffPutAccounts(
     f,
     handle,
@@ -305,7 +302,7 @@ export async function payFromSecondSameNamedCredit(
     f.company,
     [{ code: '1010', kind: 'cash', label: 'Bank' }],
     'form',
-  ).finally(() => setup.revoke());
+  );
   assert.ok(bank.cash);
   const nextId = await bench.create(
     refundType,

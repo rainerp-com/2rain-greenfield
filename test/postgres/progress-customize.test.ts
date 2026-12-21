@@ -1,4 +1,4 @@
-// postgres-suite: postgres-21 (estimate 135 s)
+// postgres-suite: postgres-51 (estimate 135 s)
 import {
   plannedChanges,
   plannedProgress,

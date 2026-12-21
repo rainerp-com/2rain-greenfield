@@ -255,6 +255,13 @@ export function salesModuleDefinition(
   const definitionIds = ids(namespace);
   const { entityIds, fieldIds, moduleId, packageId, stateFieldId } =
     definitionIds;
+  // BUILTIN-LINKS-2 (review S1): a sales order line's quantity is counted in
+  // the line's own unit (free text at save, so it may differ from the item's).
+  const salesLineQuantity = {
+    fieldId: fieldIds.salesOrderLine.orderedQuantity,
+    itemFieldId: fieldIds.salesOrderLine.itemId,
+    unit: { fieldId: fieldIds.salesOrderLine.unitId },
+  };
   const entities = [
     ['sales_order', 'Sales order', entityIds.salesOrder],
     ['sales_order_line', 'Sales order line', entityIds.salesOrderLine],
@@ -684,6 +691,7 @@ export function salesModuleDefinition(
                     fieldIds.salesOrderLine.orderedQuantity,
                     fieldIds.salesOrderLine.unitPrice,
                   ],
+                  quantity: salesLineQuantity,
                 },
                 stamp: [fieldIds.salesOrder.orderDate],
               },
@@ -869,15 +877,32 @@ export function salesModuleDefinition(
         schemaVersion: version,
       })),
     ],
-    queries: entities.flatMap(([local, , entityId]) =>
-      queries(
-        definitionIds,
-        local,
-        entityId,
-        selectedFieldsForEntity(definitionIds, local),
-        resolveFieldForEntity(definitionIds, local),
+    queries: entities
+      .flatMap(([local, , entityId]) =>
+        queries(
+          definitionIds,
+          local,
+          entityId,
+          selectedFieldsForEntity(definitionIds, local),
+          resolveFieldForEntity(definitionIds, local),
+        ),
+      )
+      .map((query) =>
+        // BUILTIN-LINKS-2 (review S1): the sales order admits a Customize
+        // "Raise" button as its SOURCE. Its lines' quantity is counted in the
+        // line's own unit, so a button copies the unit with the number.
+        query.queryId === `${namespace}:query.sales_order_get`
+          ? {
+              ...query,
+              generationSource: {
+                lines: {
+                  relation: definitionIds.relationIds.salesOrderLineOrder,
+                  quantity: salesLineQuantity,
+                },
+              },
+            }
+          : query,
       ),
-    ),
     relations: [
       ...(consigneeEntityId
         ? [
@@ -908,6 +933,10 @@ export function salesModuleDefinition(
           20,
         ),
         ownership: 'reference',
+        // CUSTOM-RESERVATION-SOURCE-1: a hold an owner-built record places
+        // names its own line instead (held_for_line); the reserve engine
+        // still refuses a reservation without an order line.
+        required: false,
       },
       {
         ...relation(
@@ -1063,6 +1092,10 @@ function fulfillmentFields(ids: SalesIds): Array<Record<string, unknown>> {
     ['reservation', 'quantity', 'Quantity', decimal()],
     ['reservation', 'unit_id', 'Base unit', text(32)],
     ['reservation', 'reason', 'Release reason', text(1000), true],
+    // CUSTOM-RESERVATION-SOURCE-1: the owner-built record and line a hold
+    // is for. Written only by the hold engine, never with an order line.
+    ['reservation', 'held_for_record', 'Held for record', text(80), true],
+    ['reservation', 'held_for_line', 'Held for line', text(80), true],
     [
       'reservation_balance',
       'remaining_quantity',
@@ -1535,6 +1568,8 @@ function selectedFieldsForEntity(
       'quantity',
       'unit_id',
       'reason',
+      'held_for_record',
+      'held_for_line',
     ],
     reservation_balance: ['remaining_quantity', 'unit_id'],
     shipment: [

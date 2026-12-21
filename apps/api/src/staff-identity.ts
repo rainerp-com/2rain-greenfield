@@ -399,6 +399,10 @@ export async function bootstrapStaff(
         )
       ).rowCount,
     );
+    // OWNER-SEAT-1: the same attended step seats the owner (the verified
+    // design's permissions, re-synced on each verified activation) and
+    // records their licence to assign roles. Nobody grants it later.
+    await c.query('SELECT platform.staff_seat_owner($1,$2,$3)', [...args, p]);
     await audit(c, r, 'bootstrap', null, p, null, true);
     return issueInvite(c, r, p, null, 'bootstrap');
   });
@@ -435,6 +439,9 @@ interface Ceremony {
   intent: Intent;
   expires_at: Date;
 }
+/** OWNER-SEAT-3: people shown per page on the decisions screen. */
+const PEOPLE_PAGE = 50;
+
 export class StaffIdentity {
   constructor(
     readonly pool: pg.Pool,
@@ -475,22 +482,52 @@ export class StaffIdentity {
         ).rows[0]!.receipt,
     );
   }
-  async choices(identity: string) {
-    return this.scoped(
-      async (c) =>
-        (
-          await c.query<{
-            kind: string;
-            target: string;
-            company: string | null;
-            label: string;
-          }>('SELECT * FROM platform.staff_review_choices($1,$2,$3)', [
-            this.realm.tenantId,
-            this.realm.environmentId,
-            digest(identity),
-          ])
-        ).rows,
+  /**
+   * Pending decisions, then (OWNER-SEAT-3 review fix 4) up to 50 people the
+   * owner may name, matching `search` by name, after the person `after`. A
+   * final `more` row says when more people match and where the next page
+   * starts. Both inputs only narrow the list the database returns.
+   */
+  async choices(identity: string, search: unknown = '', after: unknown = '') {
+    check(typeof search === 'string' && search.length <= 64);
+    check(
+      after === '' ||
+        (typeof after === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+            after,
+          )),
     );
+    const rows = await this.scoped(async (c) => {
+      await c.query(
+        "SELECT set_config('north_star.staff_people_search',$1,true), set_config('north_star.staff_people_after',$2,true)",
+        [search.trim(), after],
+      );
+      return (
+        await c.query<{
+          kind: string;
+          target: string;
+          company: string | null;
+          label: string;
+        }>('SELECT * FROM platform.staff_review_choices($1,$2,$3)', [
+          this.realm.tenantId,
+          this.realm.environmentId,
+          digest(identity),
+        ])
+      ).rows;
+    });
+    const people = rows.filter((row) => row.kind === 'approver');
+    if (people.length <= PEOPLE_PAGE) return rows;
+    const shown = people.slice(0, PEOPLE_PAGE);
+    return [
+      ...rows.filter((row) => row.kind !== 'approver'),
+      ...shown,
+      {
+        kind: 'more',
+        target: shown[shown.length - 1]!.target,
+        company: null,
+        label: `More than ${String(PEOPLE_PAGE)} people match. Type part of a name in Search people, or show the next people.`,
+      },
+    ];
   }
   async decisionKinds() {
     return (

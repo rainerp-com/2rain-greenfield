@@ -1,0 +1,10 @@
+{
+  "packet": "MOVE-KIND-1",
+  "rationale": {
+    "unobserved": "MOVE-KIND-1 adds an optional meaning on a lifecycle transition with one value, cancels, set only by the owner (declareLifecycle and extendLifecycle transitions, extendLifecycle meanings for an existing action); absent stays absent, so every first-party and recorded transition keeps its bytes. Its execution evidence is test/postgres/move-kind.test.ts with test/postgres/move-kind-marked.test.ts (an owner marks an existing Withdraw as cancelling through a reviewed change; afterwards a declined Withdraw keeps the hold, an approved Withdraw releases it although Revive leads back to the take step, and a record in flight keeps its hold until its next move) and test/unit/move-kind.test.ts (apply adds every cancelling move to a hold's releases, the decline rule excludes it, compile refuses a hold that leaves one out, a label never sets it)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].meaning",
+    "authoredLanguage:$.stateMachines[].transitions[].meaning.$presence"
+  ]
+}

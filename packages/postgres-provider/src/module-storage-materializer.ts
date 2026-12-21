@@ -249,7 +249,7 @@ interface AllowedMissingCatalogObjects {
    * catalog pins that expression, so an altered key is accepted only if it
    * equals what the previous release built.
    */
-  readonly previousSearchKeys?: ReadonlyMap<string, string>;
+  readonly previousSearchKeys?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 type StorageEntityTarget = StorageTargetPayloadV1['entities'][number];
@@ -437,6 +437,11 @@ export class PostgresModuleStorageMaterializer {
         target,
         transition,
       );
+      const retired = await loadRetiredStorage(
+        client,
+        command.context,
+        new Set([pointer.release_id, command.targetReleaseId]),
+      );
       const verification = await verifyCatalogOnClient(
         client,
         await loadAccountedLiveTargets(client, command.context, [
@@ -455,8 +460,19 @@ export class PostgresModuleStorageMaterializer {
           target.target,
           remaining,
           liveBeforeTarget,
+          retired.targets,
         ),
+        retired,
       );
+      const collisions = verification.drift.filter((entry) =>
+        entry.startsWith(INERT_STORAGE_CONFLICT_DRIFT),
+      );
+      if (collisions.length > 0) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a change that never went live already stored this name with another shape; give the new field or record type another label (${collisions.join('; ')})`,
+        );
+      }
       if (verification.drift.length > 0) {
         throw failure(
           'CATALOG_DRIFT',
@@ -692,6 +708,13 @@ export class PostgresModuleStorageMaterializer {
           source.target,
           target.target,
         ]),
+        undefined,
+        undefined,
+        await loadRetiredStorage(
+          client,
+          command.context,
+          new Set([generation.source_release_id, generation.target_release_id]),
+        ),
       );
       if (verification.drift.length > 0) {
         throw failure('CATALOG_DRIFT', verification.drift.join('; '));
@@ -796,6 +819,9 @@ export class PostgresModuleStorageMaterializer {
       const result = await verifyCatalogOnClient(
         client,
         await loadAccountedLiveTargets(client, context, targets),
+        undefined,
+        undefined,
+        await loadRetiredStorage(client, context, new Set(roots)),
       );
       if (result.drift.length > 0) {
         throw failure('CATALOG_DRIFT', result.drift.join('; '));
@@ -3166,10 +3192,18 @@ async function verifyCatalogOnClient(
     columns: new Set(),
     indexes: new Set(),
   },
+  retired: RetiredStorage = { drift: [], targets: [] },
 ): Promise<CatalogVerification> {
   const expectedTables = mergeExpectedTables(targets);
   const expectedRelations = mergeExpectedRelations(targets);
-  const drift: string[] = [];
+  const drift: string[] = [...retired.drift];
+  const inert = buildInertCatalog(
+    targets,
+    expectedTables,
+    expectedRelations,
+    retired.targets,
+    drift,
+  );
 
   const registry = await loadObjectOwnershipRegistry(client);
   for (const object of registry) {
@@ -3293,6 +3327,9 @@ async function verifyCatalogOnClient(
       rowLevelSecurity: relation.row_level_security,
     })),
     (value) => value.name,
+    undefined,
+    undefined,
+    inert.get('managed relation'),
   );
 
   const partitionBounds = await client.query<{
@@ -3323,6 +3360,9 @@ async function verifyCatalogOnClient(
       partitionName: partition.partition_name,
     })),
     (value) => value.partitionName,
+    undefined,
+    undefined,
+    inert.get('managed partition bound'),
   );
 
   const columns = await client.query<{
@@ -3382,7 +3422,11 @@ async function verifyCatalogOnClient(
     (value) => `${value.tableName}.${value.name}`,
     allowedMissing.columns,
     (key, actual) =>
-      allowedMissing.previousSearchKeys?.get(key) === actual.defaultExpression,
+      actual.defaultExpression !== null &&
+      allowedMissing.previousSearchKeys
+        ?.get(key)
+        ?.has(actual.defaultExpression) === true,
+    inert.get('managed column'),
   );
 
   const constraints = await client.query<{
@@ -3471,7 +3515,10 @@ async function verifyCatalogOnClient(
   // number, which depends on the order they were added; it is compared as a
   // set. Every other constraint keeps its exact, ordered comparison.
   const captureCheckNames = new Set(
-    [...expectedTables.values()].flatMap((entity) =>
+    [
+      ...expectedTables.values(),
+      ...retired.targets.flatMap((target) => target.entities),
+    ].flatMap((entity) =>
       (entity.dateTimeCaptureChecks ?? []).map(
         (check) => `${entity.physicalTableName}.${check.physicalName}`,
       ),
@@ -3505,6 +3552,9 @@ async function verifyCatalogOnClient(
     expectedConstraints,
     actualConstraints,
     (value) => `${value.tableName}.${value.name}`,
+    undefined,
+    undefined,
+    inert.get('managed constraint'),
   );
   for (const constraint of actualConstraints) {
     if (
@@ -3577,6 +3627,8 @@ async function verifyCatalogOnClient(
     actualIndexes,
     (value) => `${value.tableName}.${value.name}`,
     allowedMissing.indexes,
+    undefined,
+    inert.get('managed index'),
   );
 
   const policies = await client.query<{
@@ -3629,6 +3681,9 @@ async function verifyCatalogOnClient(
     expectedPolicies,
     actualPolicies,
     (value) => `${value.tableName}.${value.name}`,
+    undefined,
+    undefined,
+    inert.get('managed policy'),
   );
   for (const policy of actualPolicies) {
     if (!['SELECT', 'INSERT', 'UPDATE'].includes(policy.command)) {
@@ -3669,6 +3724,9 @@ async function verifyCatalogOnClient(
     buildExpectedTableGrants(expectedTables),
     actualTableGrants,
     (value) => `${value.tableName}.${value.grantee}.${value.privilegeType}`,
+    undefined,
+    undefined,
+    inert.get('managed table grant'),
   );
   for (const grant of actualTableGrants) {
     if (
@@ -3720,6 +3778,9 @@ async function verifyCatalogOnClient(
     actualColumnGrants,
     (value) =>
       `${value.tableName}.${value.columnName}.${value.grantee}.${value.privilegeType}`,
+    undefined,
+    undefined,
+    inert.get('managed column grant'),
   );
 
   const functions = await client.query<{
@@ -3758,6 +3819,9 @@ async function verifyCatalogOnClient(
     buildExpectedFunctions(expectedTables),
     functions.rows,
     (value) => `${value.name}(${value.arguments})`,
+    undefined,
+    undefined,
+    inert.get('managed function'),
   );
 
   const functionGrants = await client.query<{
@@ -3788,6 +3852,9 @@ async function verifyCatalogOnClient(
     functionGrants.rows,
     (value) =>
       `${value.name}(${value.arguments}).${value.grantee}.${value.privilege_type}`,
+    undefined,
+    undefined,
+    inert.get('managed function grant'),
   );
 
   const triggers = await client.query<{
@@ -3862,6 +3929,7 @@ async function verifyCatalogOnClient(
     (value) => `${value.tableName}.${value.name}`,
     pendingVocabularyTriggers,
     (key) => pendingVocabularyTriggers.has(key),
+    inert.get('managed trigger'),
   );
 
   const rules = await client.query<{
@@ -3940,6 +4008,313 @@ async function verifyCatalogOnClient(
       .digest(),
   );
   return Object.freeze({ digest, drift: Object.freeze(drift.toSorted()) });
+}
+
+/**
+ * STORAGE-RETIRE-1 (ADR-0011, amended). Preparing a change commits its inert
+ * DDL with the generation row; the materializer never drops it. A generation
+ * that then never goes live (refused, abandoned, lapsed, its worker killed)
+ * leaves those objects behind. They are accounted, never removed, and only
+ * from the retired generation's own stored, digest-bound plan:
+ *
+ * - retired: state PREPARED or EXPIRED (so no attempt ever ran: only the
+ *   plan's preApprovalInert elements can have been applied), its target is no
+ *   accounted root of its scope, and no generation for the same target ever
+ *   entered an attempt (so none of it was ever live);
+ * - its target is loaded through the same verified reader as every live root,
+ *   and its manifest root must equal the root the generation recorded;
+ * - an inert object is optional (absent is fine) and, when present, must equal
+ *   the shape that plan gives it, merged with the accounted roots exactly as
+ *   two live roots merge (so a relaxed column or a widened enum check that the
+ *   plan applied to a live table is the merged shape, nothing looser);
+ * - where the plan conflicts with an accounted root (the same name with
+ *   another shape), the accounted root wins; the plan explains only names no
+ *   accounted root claims, and a collision is reported as its own drift.
+ *
+ * Nothing that no stored plan explains is accepted; the surplus check is not
+ * turned off, and nothing is matched by name pattern.
+ */
+interface RetiredStorage {
+  readonly drift: readonly string[];
+  readonly targets: readonly StorageTargetPayloadV1[];
+}
+
+interface InertCatalogCollection {
+  /** key -> canonical shapes a retired plan explains for that object */
+  readonly accepted: ReadonlyMap<string, ReadonlySet<string>>;
+  /** key -> canonical shapes a retired plan gives a name an accounted root
+   *  claims with another shape */
+  readonly conflicting: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const INERT_STORAGE_CONFLICT_DRIFT = 'inert storage conflict';
+
+const RETIRED_GENERATION_STATES = ['PREPARED', 'EXPIRED'] as const;
+
+async function loadRetiredStorage(
+  client: PoolClient,
+  restoreContext: TrustedRequestContext,
+  accountedReleaseIds: ReadonlySet<string>,
+): Promise<RetiredStorage> {
+  const generations = await client.query<{
+    environment_id: string;
+    generation_id: string;
+    target_manifest_root: Buffer;
+    target_release_id: string;
+    tenant_id: string;
+  }>(
+    `SELECT generation.tenant_id, generation.environment_id,
+            generation.generation_id, generation.target_release_id,
+            generation.target_manifest_root
+       FROM north_star_internal.module_storage_generations AS generation
+      WHERE generation.state = ANY($1::text[])
+        AND EXISTS (
+          SELECT 1
+            FROM north_star_internal.module_storage_element_applications AS application
+           WHERE application.tenant_id = generation.tenant_id
+             AND application.environment_id = generation.environment_id
+             AND application.generation_id = generation.generation_id
+             AND application.application_state = 'APPLIED'
+        )
+        AND NOT EXISTS (
+          SELECT 1
+            FROM north_star_internal.module_storage_generations AS sibling
+           WHERE sibling.tenant_id = generation.tenant_id
+             AND sibling.environment_id = generation.environment_id
+             AND sibling.target_release_id = generation.target_release_id
+             AND NOT (sibling.state = ANY($1::text[]))
+        )
+      ORDER BY generation.tenant_id, generation.environment_id,
+               generation.target_release_id, generation.generation_number`,
+    [[...RETIRED_GENERATION_STATES]],
+  );
+  const drift: string[] = [];
+  const targets: StorageTargetPayloadV1[] = [];
+  const byScope = new Map<string, typeof generations.rows>();
+  for (const row of generations.rows) {
+    if (accountedReleaseIds.has(row.target_release_id)) continue;
+    const scope = `${row.tenant_id}/${row.environment_id}`;
+    byScope.set(scope, [...(byScope.get(scope) ?? []), row]);
+  }
+  try {
+    for (const rows of byScope.values()) {
+      const { environment_id: environmentId, tenant_id: tenantId } = rows[0]!;
+      await client.query(
+        `SELECT set_config('north_star.tenant_id', $1, true),
+                set_config('north_star.environment_id', $2, true)`,
+        [tenantId, environmentId],
+      );
+      const roots = new Set(
+        (
+          await client.query<{ release_id: string }>(
+            `SELECT release_id
+               FROM north_star_internal.module_storage_read_kernel_live_roots($1, $2)`,
+            [tenantId, environmentId],
+          )
+        ).rows.map((root) => root.release_id),
+      );
+      const loaded = new Map<string, string>();
+      for (const row of rows) {
+        if (roots.has(row.target_release_id)) continue;
+        const recordedRoot = Buffer.from(row.target_manifest_root).toString(
+          'hex',
+        );
+        const seen = loaded.get(row.target_release_id);
+        if (seen === recordedRoot) continue;
+        const storage = await loadVerifiedReleaseStorage(
+          client,
+          tenantId,
+          environmentId,
+          row.target_release_id,
+        );
+        if (storage.manifestRoot !== recordedRoot) {
+          drift.push(
+            `retired generation ${row.generation_id} does not match its stored plan`,
+          );
+          continue;
+        }
+        if (seen === undefined) targets.push(storage.target);
+        loaded.set(row.target_release_id, recordedRoot);
+      }
+    }
+  } finally {
+    await setMaterializerScope(client, restoreContext);
+  }
+  return { drift, targets };
+}
+
+function isLiveSetShapeConflict(error: unknown): boolean {
+  return (
+    error instanceof ModuleStorageMaterializationError &&
+    (error.code === 'LIVE_SET_SHAPE_CONFLICT' ||
+      error.code === 'ENTITY_TARGET_MISSING')
+  );
+}
+
+/** The expected collections a table and relation set gives, keyed exactly as
+ *  verifyCatalogOnClient compares them. */
+function expectedCatalogCollections(
+  tables: ReadonlyMap<string, StorageEntityTarget>,
+  relations: ReadonlyMap<string, StorageRelationTarget>,
+): Map<string, Map<string, string>> {
+  const keyed = <T>(
+    values: readonly T[],
+    keyOf: (value: T) => string,
+  ): Map<string, string> =>
+    new Map(values.map((value) => [keyOf(value), canonicalize(value)]));
+  const tableKey = (value: { name: string; tableName: string }) =>
+    `${value.tableName}.${value.name}`;
+  return new Map<string, Map<string, string>>([
+    [
+      'managed relation',
+      keyed(buildExpectedManagedRelations(tables), (value) => value.name),
+    ],
+    [
+      'managed partition bound',
+      keyed(
+        buildExpectedPartitionBounds(tables),
+        (value) => value.partitionName,
+      ),
+    ],
+    [
+      'managed column',
+      keyed(buildExpectedColumns(tables, relations), tableKey),
+    ],
+    [
+      'managed constraint',
+      keyed(buildExpectedConstraints(tables, relations, new Set()), tableKey),
+    ],
+    ['managed index', keyed(buildExpectedIndexes(tables), tableKey)],
+    ['managed policy', keyed(buildExpectedPolicies(tables), tableKey)],
+    [
+      'managed table grant',
+      keyed(
+        buildExpectedTableGrants(tables),
+        (value) => `${value.tableName}.${value.grantee}.${value.privilegeType}`,
+      ),
+    ],
+    [
+      'managed column grant',
+      keyed(
+        buildExpectedColumnGrants(tables, relations),
+        (value) =>
+          `${value.tableName}.${value.columnName}.${value.grantee}.${value.privilegeType}`,
+      ),
+    ],
+    [
+      'managed function',
+      keyed(
+        buildExpectedFunctions(tables),
+        (value) => `${value.name}(${value.arguments})`,
+      ),
+    ],
+    [
+      'managed function grant',
+      keyed(
+        buildExpectedFunctionGrants(tables),
+        (value) =>
+          `${value.name}(${value.arguments}).${value.grantee}.${value.privilege_type}`,
+      ),
+    ],
+    ['managed trigger', keyed(buildExpectedTriggers(tables), tableKey)],
+  ]);
+}
+
+function buildInertCatalog(
+  accounted: readonly StorageTargetPayloadV1[],
+  accountedTables: ReadonlyMap<string, StorageEntityTarget>,
+  accountedRelations: ReadonlyMap<string, StorageRelationTarget>,
+  retired: readonly StorageTargetPayloadV1[],
+  drift: string[],
+): Map<string, InertCatalogCollection> {
+  const accepted = new Map<string, Map<string, Set<string>>>();
+  const conflicting = new Map<string, Map<string, Set<string>>>();
+  if (retired.length === 0) return new Map();
+  const live = expectedCatalogCollections(accountedTables, accountedRelations);
+  const add = (
+    into: Map<string, Map<string, Set<string>>>,
+    label: string,
+    key: string,
+    shape: string,
+  ) => {
+    const byKey = into.get(label) ?? new Map<string, Set<string>>();
+    into.set(label, byKey);
+    const shapes = byKey.get(key) ?? new Set<string>();
+    byKey.set(key, shapes);
+    shapes.add(shape);
+  };
+  for (const target of retired) {
+    // Merged table by table, as live roots merge; a table the plan gives a
+    // shape that conflicts with an accounted root keeps the accounted shape.
+    const tables = new Map(accountedTables);
+    const conflicted = new Map<string, StorageEntityTarget>();
+    for (const entity of target.entities) {
+      const prior = tables.get(entity.physicalTableName);
+      if (!prior) {
+        tables.set(entity.physicalTableName, entity);
+        continue;
+      }
+      try {
+        tables.set(
+          entity.physicalTableName,
+          mergeCompatibleEntity(prior, entity),
+        );
+      } catch (error) {
+        if (!isLiveSetShapeConflict(error)) throw error;
+        conflicted.set(entity.physicalTableName, entity);
+      }
+    }
+    let relations: Map<string, StorageRelationTarget>;
+    try {
+      relations = mergeExpectedRelations([...accounted, target]);
+    } catch (error) {
+      if (!isLiveSetShapeConflict(error)) throw error;
+      relations = new Map(accountedRelations);
+    }
+    try {
+      for (const [label, items] of expectedCatalogCollections(
+        tables,
+        relations,
+      )) {
+        for (const [key, shape] of items) add(accepted, label, key, shape);
+      }
+    } catch (error) {
+      if (!isLiveSetShapeConflict(error)) throw error;
+      drift.push(
+        `retired storage plan cannot be accounted: ${(error as Error).message}`,
+      );
+      continue;
+    }
+    if (conflicted.size === 0) continue;
+    // The conflicting tables as the plan alone shapes them: a name no
+    // accounted root claims is explained; a claimed name is a collision.
+    const alone = new Map(tables);
+    for (const [name, entity] of conflicted) alone.set(name, entity);
+    let planned: Map<string, Map<string, string>>;
+    try {
+      planned = expectedCatalogCollections(alone, relations);
+    } catch (error) {
+      if (!isLiveSetShapeConflict(error)) throw error;
+      continue;
+    }
+    for (const [label, items] of planned) {
+      for (const [key, shape] of items) {
+        const claimed = live.get(label)?.get(key);
+        if (claimed === undefined) add(accepted, label, key, shape);
+        else if (claimed !== shape) add(conflicting, label, key, shape);
+      }
+    }
+  }
+  const labels = new Set([...accepted.keys(), ...conflicting.keys()]);
+  return new Map(
+    [...labels].map((label) => [
+      label,
+      {
+        accepted: accepted.get(label) ?? new Map(),
+        conflicting: conflicting.get(label) ?? new Map(),
+      },
+    ]),
+  );
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
@@ -4201,6 +4576,7 @@ function compareCatalogCollection<T>(
   keyOf: (value: T) => string,
   allowedMissingKeys: ReadonlySet<string> = new Set(),
   acceptAltered: (key: string, actual: T) => boolean = () => false,
+  inert?: InertCatalogCollection,
 ): void {
   const expectedByKey = uniqueCatalogMap(
     drift,
@@ -4217,15 +4593,22 @@ function compareCatalogCollection<T>(
       }
     } else if (
       canonicalize(expectedValue) !== canonicalize(actualValue) &&
-      !acceptAltered(key, actualValue)
+      !acceptAltered(key, actualValue) &&
+      !inert?.accepted.get(key)?.has(canonicalize(actualValue))
     ) {
       drift.push(
-        `altered ${label} ${key}: expected ${canonicalize(expectedValue)}, actual ${canonicalize(actualValue)}`,
+        inert?.conflicting.get(key)?.has(canonicalize(actualValue))
+          ? `${INERT_STORAGE_CONFLICT_DRIFT} ${label} ${key}: a change that never went live left it as ${canonicalize(actualValue)}, expected ${canonicalize(expectedValue)}`
+          : `altered ${label} ${key}: expected ${canonicalize(expectedValue)}, actual ${canonicalize(actualValue)}`,
       );
     }
   }
-  for (const key of actualByKey.keys()) {
-    if (!expectedByKey.has(key)) drift.push(`surplus ${label} ${key}`);
+  for (const [key, actualValue] of actualByKey) {
+    if (
+      !expectedByKey.has(key) &&
+      !inert?.accepted.get(key)?.has(canonicalize(actualValue))
+    )
+      drift.push(`surplus ${label} ${key}`);
   }
 }
 
@@ -6956,8 +7339,9 @@ function allowedMissingDeferredOnlineObjects(
   target: StorageTargetPayloadV1,
   elements: readonly StorageTransitionElement[],
   liveBeforeTarget: ReadonlyMap<string, StorageEntityTarget> = new Map(),
+  retired: readonly StorageTargetPayloadV1[] = [],
 ): AllowedMissingCatalogObjects {
-  const previousSearchKeys = new Map<string, string>();
+  const previousSearchKeys = new Map<string, Set<string>>();
   const columns = new Set<string>();
   const indexes = new Set<string>();
   for (const element of elements) {
@@ -6969,14 +7353,33 @@ function allowedMissingDeferredOnlineObjects(
       if (searchKey) {
         const name = `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`;
         columns.add(name);
-        const before = liveBeforeTarget.get(
-          searchKey.entity.physicalTableName,
-        )?.searchKey;
-        if (before)
-          previousSearchKeys.set(
-            name,
-            normalizeSearchKeyDeparse(searchKeyColumnSql(before)),
+        const table = searchKey.entity.physicalTableName;
+        const live = liveBeforeTarget.get(table);
+        const built = new Set<string>();
+        if (live?.searchKey)
+          built.add(
+            normalizeSearchKeyDeparse(searchKeyColumnSql(live.searchKey)),
           );
+        // STORAGE-RETIRE-1: a retired plan that created or rebuilt this
+        // table's key last left it as the union with that plan's segments.
+        for (const plan of retired) {
+          const entity = plan.entities.find(
+            (candidate) => candidate.physicalTableName === table,
+          );
+          if (!entity) continue;
+          let merged: StorageEntityTarget;
+          try {
+            merged = live ? mergeCompatibleEntity(live, entity) : entity;
+          } catch (error) {
+            if (!isLiveSetShapeConflict(error)) throw error;
+            continue;
+          }
+          if (merged.searchKey)
+            built.add(
+              normalizeSearchKeyDeparse(searchKeyColumnSql(merged.searchKey)),
+            );
+        }
+        if (built.size > 0) previousSearchKeys.set(name, built);
         continue;
       }
       const folded = locateFoldedColumn(target, element);

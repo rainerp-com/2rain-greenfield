@@ -1,0 +1,773 @@
+{
+  "version": 1,
+  "packet": "UNIVERSAL-CALCULATIONS-2",
+  "entries": [
+    {
+      "name": "link-read-in-company",
+      "claim": "(a) A formula's read through a link (the client's discount) finds the linked record only in the record's own company: a contract linking another company's client refuses by name, nothing is read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (header.legalEntity)\n      predicates.push(",
+      "replacement": "    if (false && header.legalEntity)\n      predicates.push(",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "a formula's link read never reads another company's record",
+          "expected": "a formula read another company's client"
+        }
+      ]
+    },
+    {
+      "name": "read-link-not-relinkable",
+      "claim": "(a) A link a formula reads has no set-later operation (deny by default for an unclassified dependent), so the stored value cannot silently disagree with a changed link.",
+      "file": "packages/canonical-model/src/link-set-dependents.ts",
+      "original": "        : 'unclassified',",
+      "replacement": "        : 'emit',",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) the link a formula reads gets no set-later operation: the read cannot go stale by relinking",
+          "expected": "a link a formula reads could be changed after create"
+        }
+      ]
+    },
+    {
+      "name": "aggregate-totals-the-named-field",
+      "claim": "(b) sum([Lines].[Rental net]) in a formula places a total of exactly that field of exactly that collection; the owner's total is never another column.",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "        ...(hit ? { aggregandFieldId: hit.fieldId } : {}),",
+      "replacement": "        ...(hit ? { aggregandFieldId: members[0]!.fieldId } : {}),",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(b) the editor totals a collection inside a formula: one changeSet of a total and a derived total, sampled by the total",
+          "expected": "the formula totals another column than the one named"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(b) a total over the records linking to this one: count and sum on the client",
+          "expected": "A total sums a derived value or a required stored decimal of its lines."
+        }
+      ]
+    },
+    {
+      "name": "issued-document-counts-as-posted",
+      "claim": "(d) An issued open item (every state but draft) counts as posted for the platform's never-recalculate rule, read from the compiled operation catalog (review S2: the catalog in the unit test is the compiler's own) and refused at runtime on PostgreSQL.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "  return rule.draft !== undefined && state !== rule.draft;",
+      "replacement": "  return false;",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations-2.test.ts",
+          "test/postgres/universal-calculations-2-posted.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(d) the platform reads each posted or issued document, and its lines, from the compiled operation catalog",
+          "expected": "an issued open item would be recalculated"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a write that would recalculate a stored amount is refused by the platform, header and line",
+          "expected": "an issued document's stored amount was recalculated"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line write racing an issue waits for it under the header lock, then is refused",
+          "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
+        }
+      ]
+    },
+    {
+      "name": "link-read-keyed-by-link",
+      "claim": "(a, review S1) The evaluator reads a value through a link by the link AND the field: two links to one record type, a line's link to its header's type and a record's link to its own type each read their own record, never another link's value or the record's own field.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          pathOperandKey(term.relationIds[0], term.fieldId),",
+      "replacement": "          term.fieldId,",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(a) a formula reading a linked record takes rung 135 and binds; the chain evaluates",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: two links to one record type each read their own record (Client and Ship to)",
+          "expected": "a formula read another link's record"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: a line's link to its header's own type reads that record, not its header",
+          "expected": "a formula read another link's record"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: a record's link to its own type reads the linked record, never the record's own field",
+          "expected": "a self-link read the record’s own field"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: the editor samples two links to one record type in two boxes, each read by its own term",
+          "expected": "the preview read one link for both"
+        }
+      ]
+    },
+    {
+      "name": "link-change-keyed-by-link",
+      "claim": "(a, review S1) An edit of the record's own field is never a change of a linked read of the same field ID (and the other way round): staleness is judged by link and field.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  for (const id of termOperandKeys(field.expression))",
+      "replacement": "  for (const id of termFields(field.expression))",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: a record's link to its own type reads the linked record, never the record's own field",
+          "expected": "an own-field edit marked the linked read changed"
+        }
+      ]
+    },
+    {
+      "name": "runtime-link-read-keyed-by-link",
+      "claim": "(a, review S1) The runtime stores each link's own record: a contract with two client links (Bill to 7%, Ship to 31%) stores 7 and 31; a self-link and a line's link to its header's type store the linked record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      out[pathOperandKey(relationId, fieldId)] = record.values[fieldId] ?? null;",
+      "replacement": "      out[fieldId] = record.values[fieldId] ?? null;",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "the contract stores the client's discount and rebate; the line reads it through its header",
+          "expected": "a formula did not read the linked client's discount"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "(b) a formula over the total of the lines is computed on read, exact and half even",
+          "expected": "the formula over the lines total is not the exact amount"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "a later change of the client alone does not recalculate the contract; an edit of the contract's own operand reads the client then",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "S1: two links to one record type each store their own record (Client and Ship to)",
+          "expected": "a formula stored another link's record"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "S1: a record's link to its own type stores the linked record, never its own field",
+          "expected": "a formula stored another link's record"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "S1: a line's link to its header's type stores that record, not its header",
+          "expected": "a formula stored another link's record"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the stored total over the lines is not their amount as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
+        }
+      ]
+    },
+    {
+      "name": "preview-samples-keyed-by-link",
+      "claim": "(a, review S1) The editor's sample check gives two links to one record type two sample boxes, each read by its own term, so the check never agrees with a wrong number.",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "    return pathOperandKey(entry.relationId, entry.fieldId);",
+      "replacement": "    return entry.fieldId;",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "S1: the editor samples two links to one record type in two boxes, each read by its own term",
+          "expected": "two links share a sample"
+        }
+      ]
+    },
+    {
+      "name": "one-linked-snapshot-per-save",
+      "claim": "(a, review L1, ruling 2) Every save of a draft re-reads every linked value together: no two formulas of one record hold different values of the same linked field.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (prior && !posted && !totalsOnly)",
+      "replacement": "  if (false && prior && !posted && !totalsOnly)",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "a later change of the client alone does not recalculate the contract; an edit of the contract's own operand reads the client then",
+          "expected": "two formulas of one save read two different snapshots"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the header save did not re-read the linked client"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the header save did not re-read the linked client"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the header save did not re-read the linked client"
+        }
+      ]
+    },
+    {
+      "name": "posted-amount-frozen-at-runtime",
+      "claim": "(d, review S4) The runtime refuses, by name, any write that would recalculate a stored amount of an issued document or of one of its lines (PostgreSQL, header and line).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (posted)\n      throw failure(",
+      "replacement": "    if (false && posted)\n      throw failure(",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a write that would recalculate a stored amount is refused by the platform, header and line",
+          "expected": "an issued document's stored amount was recalculated"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line write racing an issue waits for it under the header lock, then is refused",
+          "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
+        }
+      ]
+    },
+    {
+      "name": "posted-rule-on-ordinary-write-path",
+      "claim": "(d, review S3; re-review A4) The posted-document rules are read INSIDE deriveStoredDecimals from the pinned view, so every derive site (the ordinary create/update/transition path, line fill, template/Raise lines, the header re-derive, quantity entries) carries them; no site passes rules of its own.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    postedRulesFor(view, entity.entityId),",
+      "replacement": "    [],",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a write that would recalculate a stored amount is refused by the platform, header and line",
+          "expected": "an issued document's stored amount was recalculated"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line write racing an issue waits for it under the header lock, then is refused",
+          "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
+        }
+      ]
+    },
+    {
+      "name": "open-item-rule-reads-compiled-item",
+      "claim": "(d, review S2) The open-item half of the rule reads the item bindings the compiler emits (nested under `item`, `source`/`target`, or the legs), not a top-level shape no release has: reverting to the old shape test reds the unit catalog test and the PostgreSQL refusal.",
+      "file": "packages/canonical-model/src/posted-amounts.ts",
+      "original": "    if (op.openItem !== undefined)",
+      "replacement": "    if (op.openItem !== undefined && 'states' in (op.openItem as object))",
+      "test": {
+        "files": [
+          "test/unit/universal-calculations-2.test.ts",
+          "test/postgres/universal-calculations-2-posted.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "(d) the platform reads each posted or issued document, and its lines, from the compiled operation catalog",
+          "expected": "an issued open item has no rule"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a write that would recalculate a stored amount is refused by the platform, header and line",
+          "expected": "an issued document's stored amount was recalculated"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line write racing an issue waits for it under the header lock, then is refused",
+          "expected": "a line write read the document as draft while its issue committed"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "once issued, a new line created under it is refused by the platform; nothing is added",
+          "expected": "a line was created, with its stored amount computed, under an issued document"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated"
+        }
+      ]
+    },
+    {
+      "name": "posted-read-under-lock",
+      "claim": "(d, review S4) The document a line belongs to is read under the header lock: a line write racing the document's issue waits for it and is then refused, never stored as recalculated under an issued document.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        // read as draft.\n        'LIMIT 1 FOR NO KEY UPDATE',",
+      "replacement": "        // read as draft.\n        'LIMIT 1',",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line write racing an issue waits for it under the header lock, then is refused",
+          "expected": "a line write read the document as draft while its issue committed"
+        }
+      ]
+    },
+    {
+      "name": "set-later-link-not-read",
+      "claim": "(a, review L3) A formula never reads a link that already has a set-later operation, whichever was declared first, so the stored value and a relinked record cannot disagree.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          operation.effect.relationId === relation.relationId,",
+      "replacement": "          operation.effect.relationId === 'none',",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "L3: a formula never reads a link that already has a set-later operation (either order)",
+          "expected": "a formula read a link that can be changed after create"
+        }
+      ]
+    },
+    {
+      "name": "inline-total-name-not-reused",
+      "claim": "(b, review L4) A total a formula places is never silently reused or collided with: a record that already has a value of that name refuses the formula by name.",
+      "file": "packages/customization/src/formula-text.ts",
+      "original": "          entry.label.trim().toLowerCase() === label.toLowerCase(),",
+      "replacement": "          false,",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "L4: a total named like a value the record already has is refused by name, never reused silently",
+          "expected": "a formula reused a total of the same name without checking it"
+        }
+      ]
+    },
+    {
+      "name": "posted-document-read-in-company",
+      "claim": "Re-review section 0: the posted-document lookup of a line write finds the document only in the line's own company; another company's issued document is answered as not found (never MODULE_POSTED_AMOUNT_FROZEN) and is never locked.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (document.legalEntity)\n      predicates.push(\n        `${quoted(document.legalEntity.column)} = $${String(values.push(company))}::uuid`,",
+      "replacement": "    if (false && document.legalEntity)\n      predicates.push(\n        `${quoted(document.legalEntity.column)} = $${String(values.push(company))}::uuid`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "a line created in one company naming another company's issued document is refused as not found, never FROZEN, and that document is never locked",
+          "expected": "a write in one company read or locked another company's document"
+        }
+      ]
+    },
+    {
+      "name": "absence-default-one-route",
+      "claim": "Re-review B1: an absence default is keyed by field ID, so the binder refuses one on a field the formula reads through more than one route (own field and a link, or two links); an absent linked value is never silently computed with another route's default.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (routedTwice.has(entry.fieldId))",
+      "replacement": "      if (false && routedTwice.has(entry.fieldId))",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "B1: an absence default on a field read through more than one route is refused at bind, never applied to the other route",
+          "expected": "an absence default declared for one route applied silently to another"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refreshed-by-line-write",
+      "claim": "Ruling 3: every line write (create, edit, archive) recomputes, in the same transaction, its header's stored formula over a total of its lines; the stored value is never left at a stale total (so whatever posts or issues the header reads the current total).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (!headerUpdate || !('inputContract' in headerUpdate)) continue;",
+      "replacement": "    if (true) continue;",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the stored total over the lines is not their amount as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-reread-every-draft-save",
+      "claim": "Ruling 3: every save of a draft (the header's own, and the refresh a line write makes) re-reads every total its stored formulas read; the stored value is never kept from an earlier total.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!posted && prior) for (const total of totals) changed.add(total.fieldId);",
+      "replacement": "  if (!posted && prior) for (const total of []) changed.add(total.fieldId);",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "ruling 3: a stored formula over the lines total is current after every line write, exact and half even",
+          "expected": "a line write left its header's stored total formula stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "the stored total over the lines is not their amount as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "the stored total over the lines is not its own company's lines as written"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "the stored total over the lines is not their amount as written"
+        }
+      ]
+    },
+    {
+      "name": "line-never-reads-total-formula-of-header",
+      "claim": "Ruling 3: a line's stored value never reads, through its header, a header value computed from the line's own lines (the line write refreshing it would leave the line stale).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        if (fromTotals.has(fieldId))",
+      "replacement": "        if (false && fromTotals.has(fieldId))",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "ruling 3: a line never reads, through its header, a value computed from its own lines",
+          "expected": "a line read a header value computed from its own lines"
+        },
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1c): a line never reads a header value derived, through any chain, from a total of its lines",
+          "expected": "a line read a header value derived from a total of its own lines"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refreshed-by-header-rederive",
+      "claim": "Fix round 3 (1a): a header write that re-derives its lines re-reads its own stored totals over them in the same transaction; the stored total is never left at the lines' earlier values.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                const ownTotalChanges = lineChanges.length\n",
+      "replacement": "                const ownTotalChanges = false\n",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1a): a header save that re-derives its lines refreshes its stored total over them in the same write",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        },
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "a header save that re-derived its lines left its stored total over them stale"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-line-read-in-company",
+      "claim": "Fix round 3 (2a): the line a refresh starts from is read in the write's own company; a colliding record id of another company's line never redirects the refresh (which would leave the writer's own header stale).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(line.recordIdentity.column)} = $1\n            ${editCompanyClause(line, values, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(line.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "a line edit refreshed another company's header through a colliding record id"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-not-over-progress-source",
+      "claim": "Fix round 3 (1b): a stored total over a progress measure's source lines (edited and archived after the receipt, so after any refresh) is refused at bind.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        (measure) => measure.sourceLineType === lineEntityId,",
+      "replacement": "        (measure) => measure.sourceLineType === 'never',",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1b): a stored total over the source lines of a progress measure is refused by name",
+          "expected": "a stored total over progress source lines, written after the refresh, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "line-never-reads-header-chained-from-total",
+      "claim": "Fix round 3 (1c): a line never reads a header value derived, through the header's own chain, from a stored total of its lines (the refresh rewrites it without re-deriving the other lines).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  for (let grew = fromTotals.size > 0; grew;) {",
+      "replacement": "  for (let grew = false; grew;) {",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1c): a line never reads a header value derived, through any chain, from a total of its lines",
+          "expected": "a line read a header value derived from a total of its own lines"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-not-over-nested-total",
+      "claim": "Fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused (the line's refresh never refreshes its header in turn).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      fromLineTotal(total.aggregandFieldId, new Set())",
+      "replacement": "      fromLineTotal(total.aggregandFieldId, new Set()) && false",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (1d): a stored total over a line value computed from a total of the line's own lines is refused",
+          "expected": "a stored total over a line value computed from the line's own lines was admitted; the line's refresh never refreshes its header"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-needs-edit-action",
+      "claim": "Fix round 3 (2b): a record whose stored value reads a total of its lines must have an edit action (the refresh runs through it); without one the value would stay at its create-time 0.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "    // Fix round 3 (2b): the refresh is the record's own edit action.\n    if (\n      !v6.operations.some(",
+      "replacement": "    // Fix round 3 (2b): the refresh is the record's own edit action.\n    if (\n      false &&\n      !v6.operations.some(",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2b): a stored total on a record with no edit action is refused by name",
+          "expected": "a stored total that no line write can refresh was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-server-lines",
+      "claim": "Section 3 (re-review): a stored total over lines the server writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "written.has(lineEntityId) ||\n      namesDocumentEntity(v6, entityId) ||",
+      "replacement": "namesDocumentEntity(v6, entityId) ||",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines the server writes is refused (deny by default)",
+          "expected": "a stored total over lines the server writes, never refreshed, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-line-fill-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a line fill writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      fills?.some((fill) => fill.targetLines === total.relationId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a line fill writes is refused (deny by default)",
+          "expected": "a stored total over lines a line fill writes, never refreshed, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-generation-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a generation writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      generations.some(\n        (generation) =>\n          (generation.target.kind === 'bill' &&",
+      "replacement": "      false && generations.some(\n        (generation) =>\n          (generation.target.kind === 'bill' &&",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a generation writes is refused (deny by default)",
+          "expected": "a stored total over lines a generation writes, never refreshed, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refuses-record-template-lines",
+      "claim": "Section 3 (re-review): a stored total over lines a record template writes is refused (deny by default): that insert path never refreshes the header.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      v6.surfaces.some(\n        (surface) =>\n          'recordTemplateBinding' in surface &&",
+      "replacement": "      false && v6.surfaces.some(\n        (surface) =>\n          'recordTemplateBinding' in surface &&",
+      "test": {
+        "files": ["test/unit/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/universal-calculations-2.test.ts",
+          "name": "fix round 3 (section 3): a stored total over lines a record template writes is refused (deny by default)",
+          "expected": "a stored total over lines a record template writes, never refreshed, was admitted"
+        }
+      ]
+    },
+    {
+      "name": "stored-total-refresh-reads-totals-only",
+      "claim": "Fix round 4 (A, orchestrator ruling): a line write refreshes its header's stored TOTALS only; the header's linked values keep the snapshot its last save stored (the one its lines were priced from) and move only with a header save, which re-derives every line reading them, so no record holds lines priced from two linked values.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    { totalsOnly: true },\n  );",
+      "replacement": "    { totalsOnly: false },\n  );",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 4 (A): a line write refreshes only the totals; the linked snapshot moves with a header save, all lines together",
+          "expected": "A change of this record's lines would make a calculation change a value the lines read"
+        }
+      ]
+    },
+    {
+      "name": "header-read-line-row-in-company",
+      "claim": "Fix round 4 (C3): a line's re-derive reads the line row naming its header in the write's own company; a colliding record id of another company's line never prices the line from that company's header.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, rowValues, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(entity.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2.test.ts",
+          "name": "fix round 3 (2a): a line whose record id also names a line of another company refreshes and reads only its own company",
+          "expected": "a header save re-derived its line from another company's header through a colliding record id"
+        }
+      ]
+    },
+    {
+      "name": "posted-lookup-line-row-in-company",
+      "claim": "Fix round 4 (C3): the posted-document check reads the line row naming its document in the write's own company; a colliding record id of another company's draft line never lets an issued document's line be recalculated.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            AND ${quoted(entity.recordIdentity.column)} = $1\n            ${editCompanyClause(entity, lineValues, input.editCompany)}`,",
+      "replacement": "            AND ${quoted(entity.recordIdentity.column)} = $1`,",
+      "test": {
+        "files": ["test/postgres/universal-calculations-2-posted.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/universal-calculations-2-posted.test.ts",
+          "name": "fix round 4 (C3): a line of an issued document whose record id also names another company's draft line is still refused FROZEN",
+          "expected": "an issued document's line was recalculated: its document was looked up through another company's line"
+        }
+      ]
+    }
+  ]
+}

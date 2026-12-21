@@ -132,8 +132,8 @@
       "name": "builder-inflow-unit",
       "claim": "Require positive quantities and the item base unit before locking a receipt.",
       "file": "packages/customization/src/apply/lifecycle-receive.ts",
-      "original": "const invalidQuantity = requireBaseQuantity(",
-      "replacement": "const invalidQuantity = false && requireBaseQuantity(",
+      "original": ": requireBaseQuantity(authored, authored, line, {",
+      "replacement": ": false && requireBaseQuantity(authored, authored, line, {",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a linked receipt compiles only the approved unpriced inflow"

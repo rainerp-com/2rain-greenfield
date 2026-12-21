@@ -11,6 +11,7 @@ import {
   prepareStockAccounts,
   receivingAccounts,
 } from './staff-stock-choices.js';
+import { staffStockSetup } from './staff-stock-setup.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -54,18 +55,11 @@ export async function storePostedReceipt(
     f.pool,
     { t: f.realm.tenantId, e: f.realm.environmentId },
     selected,
-    f.debts,
+    !!owner,
   );
-  // After the privileged enrolment, the same slots are fixed on them.
-  if (owned)
-    await checkStockChoices(
-      f.pool,
-      f.realm,
-      f.company,
-      [operationId],
-      receivingAccounts(owned),
-      'assigned',
-    );
+  // The owner, not a database operator, chooses the accounts and enables
+  // the receipt (STOCK-ACCOUNT-SETUP-1).
+  const setup = owner ? await staffStockSetup(f, handle, owner) : undefined;
   const { create, invoke } = await staffStockCommands(f, handle);
   const order = await create(
     source,
@@ -130,7 +124,32 @@ export async function storePostedReceipt(
     expectedRevision: 1,
   });
 
-  await books.enable(operationId);
+  if (setup && owned && selected) {
+    // The owner's second inventory account and the clearing account, by the
+    // codes the owner gave them (or the starter chart's).
+    const codeOf = async (account: string) =>
+      (
+        await f.pool.query<{ code: string }>(
+          `SELECT account_code AS code FROM platform.ledger_accounts
+            WHERE (tenant_id,environment_id,company_id,account_id)=($1,$2,$3,$4)`,
+          [f.realm.tenantId, f.realm.environmentId, f.company, account],
+        )
+      ).rows[0]!.code;
+    await setup({
+      operation: operationId,
+      inventory: await codeOf(selected.asset),
+      clearing: await codeOf(selected.clearing),
+    });
+    // After the owner's setup, the same slots are fixed on them.
+    await checkStockChoices(
+      f.pool,
+      f.realm,
+      f.company,
+      [operationId],
+      chart === 'canada-v2' ? receivingAccounts(owned) : owned,
+      'assigned',
+    );
+  } else await books.enable(operationId);
   const {
     entry,
     operationGateway,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-114 (estimate 460 s)
+// postgres-suite: postgres-10 (estimate 694 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ import {
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import {
   assertEnrolledAuthor,
-  passkeyPlanningSession,
+  ownerOnlySession,
   planGrant,
 } from '../helpers/staff-planning-session.js';
 import { createMaterial, field } from '../helpers/staff-preview-client.js';
@@ -28,6 +28,7 @@ import {
   checkStockChoices,
   prepareStockAccounts,
 } from '../helpers/staff-stock-choices.js';
+import { staffStockSetup } from '../helpers/staff-stock-setup.js';
 import { publishSupplyForSale } from '../helpers/staff-supply-for-sale.js';
 
 // FROM-BLANK-JOURNEYS-1, the sale scoreboard. One owner enrolls and signs in
@@ -45,7 +46,7 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
   const debts = new DebtLedger();
   await withStaffBrowser(
     async (f) => {
-      const session = await passkeyPlanningSession(f);
+      const session = await ownerOnlySession(f);
       await assertEnrolledAuthor(session);
       const { handle, visit, builder, actor, pool, tenantId, environmentId } =
         session;
@@ -161,15 +162,10 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
           clearing: accounts.accrued_liability,
           expense: accounts.cost_of_sales,
         },
-        f.debts,
-      );
-      await checkStockChoices(
-        pool,
-        f.realm,
-        f.company,
-        saleStock,
-        accounts,
-        'assigned',
+        // STOCK-ACCOUNT-SETUP-1 with OWNER-SEAT-1: the seated owner chooses
+        // the stock accounts and enables each stock action on the company
+        // task; no operator designates or enables anything.
+        await staffStockSetup(f, handle, actor.principalId),
       );
 
       clock.mark('books setup');
@@ -219,6 +215,16 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       ).readBack?.recordId;
       assert.ok(slip, 'the owner could not prepare the shipment');
       await books.enable(stock.issueOperationId);
+      // The owner named cost of sales when enabling the sale action; every
+      // sale slot is now fixed.
+      await checkStockChoices(
+        pool,
+        f.realm,
+        f.company,
+        saleStock,
+        accounts,
+        'assigned',
+      );
       const { review, grant: shipment } = await gateway.entry.run({}, (view) =>
         gateway.operationGateway.prepareIssueConfirmation(
           view,
@@ -273,24 +279,14 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
       clock.mark('invoice, payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);
     },
-    { drafts: true, debts },
+    { drafts: true, blank: true, debts },
   );
   t.diagnostic(JSON.stringify(clock.seconds));
   // The scoreboard. Delete a line here when its step becomes signed-in.
   assertDebts(debts, [
     'operatorInstallsTenantWithCompany',
-    'fixtureSeedsFirstLocation',
     'operatorInvitesFirstOwner',
-    'operatorGrantsOwnerInstalledPermissions',
-    'operatorGrantsCustomizeAuthor',
-    'operatorMakesReviewerEligible',
-    'serviceAppliesReviewerDecision',
-    'serviceActivatesApprovedRelease',
-    'operatorGrantsPublishedPermission',
-    'operatorGrantsTemporaryBookkeeper',
-    'operatorDesignatesStockAccounts',
-    'operatorDesignatesCostOfSales',
-    'operatorEnablesStockBooksRoute',
     'serviceSendsOwnerCommand',
+    'fixtureHostsStaffDraftWriter',
   ]);
 });

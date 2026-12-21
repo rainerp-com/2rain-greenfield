@@ -7,7 +7,11 @@ import {
   type SetupFinding,
   type Slot,
 } from '../../customization/src/published-posting-requirements.js';
-import { readPublishedStockBooksFacts } from './published-stock-books-facts.js';
+import {
+  interpretStockBooksFacts,
+  readPublishedStockBooksFacts,
+  type StockBooksFactsRead,
+} from './published-stock-books-facts.js';
 
 /**
  * BUILDER-BOOKS-CHOICES-1: which of a company's existing accounts an owner
@@ -161,18 +165,122 @@ const refused = (error: unknown): StockBooksChoices => {
   };
 };
 
+/**
+ * Where the preview reads its three inputs. The default reads the tables
+ * directly under the caller's role (an owner connection). STOCK-ACCOUNT-
+ * SETUP-1's `authorisedStockBooksSource` reads the same columns through
+ * `platform.ledger_stock_setup_read` (0193), which refuses anyone without
+ * the stock setup permission on the verified release.
+ */
+export interface StockBooksSource {
+  facts(ask: StockBooksChoicesAsk): Promise<StockBooksFactsRead>;
+  operations(releaseId: string): Promise<unknown>;
+  candidates(companyId: string, roles: readonly string[]): Promise<unknown>;
+  /** The accounts already chosen for the company, with code and name. */
+  chosen?(): Promise<readonly ChosenAccount[]>;
+  /** The label of each document a released operation posts, by entity. */
+  documents?(): Promise<Readonly<Record<string, string>>>;
+}
+
+export interface ChosenAccount {
+  readonly accountId: string;
+  readonly roleId: string;
+  readonly accountCode: string;
+  readonly label: string;
+}
+
+const chosenRow = z.strictObject({
+  accountId: z.uuid(),
+  roleId: z.string().min(1),
+  accountCode: z.string(),
+  label: z.string(),
+});
+
+const directSource = (client: PoolClient): StockBooksSource => ({
+  facts: (ask) => readPublishedStockBooksFacts(client, ask),
+  operations: async (releaseId) =>
+    (await client.query(STOCK_BOOKS_CATALOG_SQL, [releaseId])).rows[0]
+      ?.operations,
+  candidates: async (companyId, roles) =>
+    (await client.query(STOCK_BOOKS_CANDIDATES_SQL, [companyId, [...roles]]))
+      .rows,
+});
+
+/**
+ * The authorised source for one company and one verified release, inside
+ * the caller's trusted transaction under the runtime role. One read answers
+ * every question; any other company or release reads nothing.
+ */
+export function authorisedStockBooksSource(
+  client: PoolClient,
+  fence: number,
+  companyId: string,
+  releaseId: string,
+): StockBooksSource {
+  let row: Promise<Record<string, unknown> | undefined> | undefined;
+  const read = () =>
+    (row ??= client
+      .query<{ read: Record<string, unknown> | null }>(
+        'SELECT platform.ledger_stock_setup_read($1,$2,$3) AS read',
+        [releaseId, fence, companyId],
+      )
+      .then((result) => result.rows[0]?.read ?? undefined));
+  const ours = (company: string, release = releaseId) =>
+    company.toLowerCase() === companyId && release.toLowerCase() === releaseId;
+  return {
+    facts: async (ask) => {
+      if (!ours(ask.companyId, ask.releaseId))
+        return interpretStockBooksFacts([], ask.companyId, ask.releaseId);
+      const found = await read();
+      if (!found) return interpretStockBooksFacts([], companyId, releaseId);
+      const { operations, candidates, chosen, documents, ...facts } = found;
+      void operations;
+      void candidates;
+      void chosen;
+      void documents;
+      return interpretStockBooksFacts([facts], companyId, releaseId);
+    },
+    operations: async (release) =>
+      release.toLowerCase() === releaseId
+        ? (await read())?.operations
+        : undefined,
+    candidates: async (company, roles) => {
+      if (!ours(company)) return undefined;
+      const all = (await read())?.candidates;
+      return Array.isArray(all)
+        ? all.filter(
+            (c) =>
+              !!c &&
+              typeof c === 'object' &&
+              roles.includes(String((c as { roleId?: unknown }).roleId)),
+          )
+        : all;
+    },
+    chosen: async () => {
+      const parsed = z.array(chosenRow).safeParse((await read())?.chosen);
+      return parsed.success ? parsed.data : [];
+    },
+    documents: async () => {
+      const parsed = z
+        .record(z.string(), z.string())
+        .safeParse((await read())?.documents);
+      return parsed.success ? parsed.data : {};
+    },
+  };
+}
+
 /** The preview for one company and one verified release. Never writes. */
 export async function previewStockBooksChoices(
   client: PoolClient,
   ask: StockBooksChoicesAsk,
+  source: StockBooksSource = directSource(client),
 ): Promise<StockBooksChoices> {
-  const facts = await readPublishedStockBooksFacts(client, ask);
+  const facts = await source.facts(ask);
   if (facts.kind === 'unavailable') return facts;
   const { companyId, releaseId } = facts.facts;
   let operations: unknown;
   try {
-    operations = (await client.query(STOCK_BOOKS_CATALOG_SQL, [releaseId]))
-      .rows[0]?.operations;
+    operations = await source.operations(releaseId);
   } catch (error) {
     return refused(error);
   }
@@ -205,12 +313,9 @@ export async function previewStockBooksChoices(
   if (missing.length > 0) {
     let raw: unknown;
     try {
-      raw = (
-        await client.query(STOCK_BOOKS_CANDIDATES_SQL, [
-          companyId,
-          [...new Set(missing.map((r) => r.roleId))],
-        ])
-      ).rows;
+      raw = await source.candidates(companyId, [
+        ...new Set(missing.map((r) => r.roleId)),
+      ]);
     } catch (error) {
       return refused(error);
     }

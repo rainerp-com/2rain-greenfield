@@ -17,6 +17,7 @@ import {
   type StockAccountingBinding,
 } from '../../canonical-model/src/stock-accounting.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import { reviewsRecognition } from '../../canonical-model/src/recognition.js';
 import { declaresDocumentStock } from '../../canonical-model/src/inventory-document-posting.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
@@ -93,6 +94,8 @@ import {
   RequestRuntimeViewIntegrityError,
   assertRequestRuntimeView,
   authorizeCurrentPolicy,
+  type InvocationDecisionRead,
+  withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
@@ -273,6 +276,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
+    /** CANCEL-EFFECTS-1: the owner marked this move as cancelling the record. */
+    readonly cancels?: true;
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -589,6 +594,7 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
+      reviewsRecognition(definition) ||
       (!!definition.openItem &&
         (isOpenItemIssue(definition.openItem) ||
           isOpenItemIssueApply(definition.openItem) ||
@@ -836,12 +842,153 @@ interface ConfirmationGrantClaims {
   readonly tenantId: string;
 }
 
+/**
+ * TASKS-SURVIVE-2: what a stored confirmation grant row binds beyond the
+ * tenant, environment and person the store matched it on. A row is keyed by
+ * sha256 of the page token; the store never sees the token itself.
+ */
+export interface StoredConfirmationGrantClaims {
+  readonly releaseId: string;
+  readonly releaseContentHash: string;
+  readonly releaseFence: number;
+  readonly operationId: string;
+  readonly targetRecordId: string;
+  readonly expectedRevision: number | null;
+  readonly inputDigest: string;
+  readonly reviewedInput?: Record<string, ImmutableJsonValue>;
+  readonly grantId: string | null;
+}
+
+/**
+ * TASKS-SURVIVE-2 (S2a, rulings 1 and 9): rendered grants are stored rows.
+ * `issue` runs on the approval issuer login only; `read` on the runtime login,
+ * returning a row only for this view's tenant, environment, person and (staff)
+ * session while it is unexpired by the store's own clock.
+ */
+export interface ConfirmationGrantStore {
+  issue(
+    view: IssuedRequestRuntimeView,
+    tokenDigest: Buffer,
+    claims: StoredConfirmationGrantClaims,
+  ): Promise<void>;
+  read(
+    view: IssuedRequestRuntimeView,
+    tokenDigest: Buffer,
+  ): Promise<StoredConfirmationGrantClaims | undefined>;
+}
+
+const STORED_GRANT_PREFIX = 'g2.';
+const STORED_GRANT_PATTERN = /^g2\.[A-Za-z0-9_-]{43}$/u;
+
+/** A rendered page token is a stored grant (`g2.`), never an in-memory HMAC. */
+export function isStoredConfirmationGrant(token: string): boolean {
+  return STORED_GRANT_PATTERN.test(token);
+}
+
 /** Server-owned authority for trusted channel attribution and signed grants. */
 export class SemanticOperationMediationAuthority {
   constructor(
     private readonly singleUseCapabilities: ReadonlySet<string> = new Set(),
+    private readonly storedGrants?: {
+      readonly store: ConfirmationGrantStore;
+      /** S2b: rendered grants become rows. Off: accept rows, issue HMAC. */
+      readonly issue: boolean;
+    },
   ) {}
   readonly #confirmationKey = randomBytes(32);
+  /**
+   * Ruling 4: a stored grant is read once per request, at the gateway (or the
+   * page that reads a reviewed input), and every later verify of the same
+   * view reads these claims without a second store read.
+   */
+  readonly #resolvedGrants = new WeakMap<
+    IssuedRequestRuntimeView,
+    Map<string, ConfirmationGrantClaims>
+  >();
+
+  /**
+   * Read a `g2.` page token's row once for this view. Any other token, or no
+   * store, is left to the synchronous verify. A missing row records nothing:
+   * the verify then refuses it as an invalid grant.
+   */
+  async resolveConfirmationGrant(
+    view: IssuedRequestRuntimeView,
+    token: string | null | undefined,
+  ): Promise<void> {
+    assertRequestRuntimeView(view);
+    if (
+      !token ||
+      !this.storedGrants ||
+      !isStoredConfirmationGrant(token) ||
+      this.#resolvedGrants.get(view)?.has(token)
+    )
+      return;
+    const row = await this.storedGrants.store.read(
+      view,
+      storedGrantDigest(token),
+    );
+    if (!row) return;
+    const claims: ConfirmationGrantClaims = Object.freeze({
+      ...(row.reviewedInput ? { reviewedInput: row.reviewedInput } : {}),
+      grantId: row.grantId,
+      releaseFence: row.releaseFence,
+      environmentId: view.environmentId,
+      expectedRevision: row.expectedRevision,
+      inputDigest: row.inputDigest,
+      operationId: row.operationId,
+      principalId: view.principalId,
+      releaseContentHash: row.releaseContentHash,
+      releaseId: row.releaseId,
+      schemaVersion: 'northstar.semantic-operation-confirmation-grant/v1',
+      targetRecordId: row.targetRecordId,
+      tenantId: view.tenantId,
+    });
+    if (!isConfirmationGrantClaims(claims)) return;
+    let resolved = this.#resolvedGrants.get(view);
+    if (!resolved) {
+      resolved = new Map();
+      this.#resolvedGrants.set(view, resolved);
+    }
+    resolved.set(token, claims);
+  }
+
+  /**
+   * S2b (ruling 2): the one call a page makes before it renders a grant it
+   * issued in this request. With issuing on, the grant's claims are written
+   * as a row by the approval issuer and the page gets `g2.<token>`; a write
+   * that fails throws (the review is refused), never falls back to the HMAC.
+   * With issuing off the HMAC token is returned unchanged.
+   */
+  async renderConfirmationGrant(
+    view: IssuedRequestRuntimeView,
+    token: string,
+  ): Promise<string> {
+    assertRequestRuntimeView(view);
+    if (!this.storedGrants?.issue) return token;
+    const claims = this.#verifiedClaims(token, view);
+    if (
+      claims.tenantId !== view.tenantId ||
+      claims.environmentId !== view.environmentId ||
+      claims.principalId !== view.principalId
+    )
+      throw new SemanticOperationConfirmationGrantError(
+        'confirmation grant belongs to another request identity',
+      );
+    const secret = randomBytes(32).toString('base64url');
+    const rendered = `${STORED_GRANT_PREFIX}${secret}`;
+    await this.storedGrants.store.issue(view, storedGrantDigest(rendered), {
+      releaseId: claims.releaseId,
+      releaseContentHash: claims.releaseContentHash,
+      releaseFence: claims.releaseFence,
+      operationId: claims.operationId,
+      targetRecordId: claims.targetRecordId,
+      expectedRevision: claims.expectedRevision,
+      inputDigest: claims.inputDigest,
+      ...(claims.reviewedInput ? { reviewedInput: claims.reviewedInput } : {}),
+      grantId: claims.grantId,
+    });
+    return rendered;
+  }
   readonly #issuedInvocations = new WeakMap<object, IssuedRequestRuntimeView>();
 
   issueInvocation(
@@ -880,7 +1027,7 @@ export class SemanticOperationMediationAuthority {
     recordId: string,
     token: string,
   ) {
-    const claims = this.#verifiedClaims(token);
+    const claims = this.#verifiedClaims(token, view);
     const input = claims.reviewedInput;
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -988,7 +1135,7 @@ export class SemanticOperationMediationAuthority {
         definition.operationId,
       );
     }
-    const claims = this.#verifiedClaims(token);
+    const claims = this.#verifiedClaims(token, view);
     const binding = operationTargetBinding(input);
     if (
       claims.schemaVersion !==
@@ -1009,7 +1156,18 @@ export class SemanticOperationMediationAuthority {
     return claims.grantId ?? undefined;
   }
 
-  #verifiedClaims(token: string): ConfirmationGrantClaims {
+  #verifiedClaims(
+    token: string,
+    view: IssuedRequestRuntimeView,
+  ): ConfirmationGrantClaims {
+    if (token.startsWith(STORED_GRANT_PREFIX)) {
+      const stored = this.#resolvedGrants.get(view)?.get(token);
+      if (!stored)
+        throw new SemanticOperationConfirmationGrantError(
+          'confirmation grant is expired or unknown',
+        );
+      return stored;
+    }
     const [payload, signature, extra] = token.split('.');
     if (!payload || !signature || extra !== undefined || token.length > 4096) {
       throw new SemanticOperationConfirmationGrantError(
@@ -1314,11 +1472,14 @@ export class SemanticOperationGateway {
     return {
       review,
       input,
-      grant: this.mediation.issueConfirmationGrant(
+      grant: await this.mediation.renderConfirmationGrant(
         view,
-        operationId,
-        input,
-        reviewedGrant,
+        this.mediation.issueConfirmationGrant(
+          view,
+          operationId,
+          input,
+          reviewedGrant,
+        ),
       ),
     };
   }
@@ -1547,11 +1708,14 @@ export class SemanticOperationGateway {
     });
     return {
       review,
-      grant: this.mediation.issueConfirmationGrant(
+      grant: await this.mediation.renderConfirmationGrant(
         view,
-        operationId,
-        review.input,
-        reviewedGrant,
+        this.mediation.issueConfirmationGrant(
+          view,
+          operationId,
+          review.input,
+          reviewedGrant,
+        ),
       ),
     };
   }
@@ -1881,6 +2045,20 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
+    // BATCH-249G: the decisions before this invocation's door share one live
+    // read taken after it began, passed to them explicitly; the door ends it
+    // (`decisionRead.door()`). A nested invocation never receives it.
+    return withInvocationDecisionRead(view, (decisionRead) =>
+      this.#invoke(view, requestInput, invocation, decisionRead),
+    );
+  }
+
+  async #invoke(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    decisionRead: InvocationDecisionRead,
+  ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     let operationId = attemptedOperationId(requestInput);
     let policyDecision: 'ALLOW' | 'DENY' = 'DENY';
@@ -1900,6 +2078,7 @@ export class SemanticOperationGateway {
           requestId: view.requestId,
           schemaVersion: OPERATION_POLICY_INPUT_VERSION,
         }),
+        decisionRead,
       );
       policyDecision = boundaryDecision.decision;
       policyVersion = boundaryDecision.policyVersion;
@@ -1936,6 +2115,11 @@ export class SemanticOperationGateway {
       ) {
         assertClosedOperationArguments(definition, request.input);
       }
+      // TASKS-SURVIVE-2 (ruling 4): a stored grant is read here, once.
+      await this.mediation.resolveConfirmationGrant(
+        view,
+        request.confirmationGrant,
+      );
       this.mediation.assertConfirmationGrant(
         view,
         definition,
@@ -2048,6 +2232,7 @@ export class SemanticOperationGateway {
           definition.lineFill,
           operationTargetBinding(request.input).targetRecordId,
         );
+        decisionRead.door();
         return await this.executor.executeLineFill(
           context,
           request,
@@ -2126,11 +2311,14 @@ export class SemanticOperationGateway {
         permissionId: string,
         decisionInput: ImmutableJsonValue,
       ) => {
+        // Before the door only: `door()` ends the read, and a decision after
+        // it (inside a record write) is read live as before.
         const decision = await authorizeCurrentPolicy(
           this.currentPolicy,
           view,
           permissionId,
           decisionInput,
+          decisionRead,
         );
         policyDecision = decision.decision;
         policyVersion = decision.policyVersion;
@@ -2199,6 +2387,7 @@ export class SemanticOperationGateway {
         definition.effect.kind !== 'createRecordEffect' &&
         this.executor?.executeWithRecordCompany
       ) {
+        decisionRead.door();
         return await this.executor.executeWithRecordCompany(
           Object.freeze({
             ...commonExecution,
@@ -2356,6 +2545,7 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
             ...commonExecution,
@@ -2375,6 +2565,7 @@ export class SemanticOperationGateway {
       if (!this.executor) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      decisionRead.door();
       return await this.executor.execute(
         Object.freeze({
           ...commonExecution,
@@ -2683,7 +2874,25 @@ function isRegisteredTransitionOperation(
   return definition.effect.kind === 'transitionStateEffect';
 }
 
+// PUBLISH-SPEED-1: a frozen catalog has one answer; every invocation used to
+// rescan the whole catalog, which grows with the record types.
+const parentGuardsByCatalog = new WeakMap<
+  readonly RegisteredOperationDefinition[],
+  readonly SemanticOperationParentGuard[]
+>();
+
 export function parentGuardsFromCatalog(
+  operations: readonly RegisteredOperationDefinition[],
+): readonly SemanticOperationParentGuard[] {
+  const known = parentGuardsByCatalog.get(operations);
+  if (known) return known;
+  const guards = parentGuardsFromOperations(operations);
+  if (Object.isFrozen(operations))
+    parentGuardsByCatalog.set(operations, guards);
+  return guards;
+}
+
+function parentGuardsFromOperations(
   operations: readonly RegisteredOperationDefinition[],
 ): readonly SemanticOperationParentGuard[] {
   return Object.freeze(
@@ -3219,6 +3428,7 @@ export function assertPinnedOperationDefinition(
         ...(Object.hasOwn(value.effect, 'argumentFieldIds')
           ? ['argumentFieldIds']
           : []),
+        ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -3230,6 +3440,12 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    // CANCEL-EFFECTS-1: present only as the literal true.
+    if (
+      Object.hasOwn(value.effect, 'cancels') &&
+      (value.effect as { cancels?: unknown }).cancels !== true
+    )
+      throw invalid('a cancelling move is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed; S1 refuses a
     // step on a move that also needs an approval.
     if (
@@ -4074,6 +4290,10 @@ function operationTargetBinding(input: ImmutableJsonValue): {
     expectedRevision: expectedRevision as number | null,
     targetRecordId: input.recordId,
   });
+}
+
+function storedGrantDigest(token: string): Buffer {
+  return createHash('sha256').update(token, 'utf8').digest();
 }
 
 function isConfirmationGrantClaims(

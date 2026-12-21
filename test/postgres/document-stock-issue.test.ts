@@ -1,4 +1,4 @@
-// postgres-suite: postgres-34 (estimate 105 s)
+// postgres-suite: postgres-60 (estimate 306 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -521,7 +521,14 @@ test(
           'the review did not describe a fresh unpriced receipt',
         );
         assert.deepEqual(ready.review.rows, [
-          [item, location, '5', 'EA', cost],
+          // UI-GAPS-1: the review names its records, never their ids.
+          [
+            'Field notebook (OFF-100)',
+            'Calgary warehouse (CAL-WH)',
+            '5',
+            'EA',
+            'a record with no title',
+          ],
         ]);
         const movement = f.storage.entities.find((e) => e.factStorage)!;
         const columns = movement.factStorage!.fieldColumns;
@@ -931,11 +938,11 @@ function actualReceiptScenario(enrolled: boolean) {
           ready.review.rows,
           [
             [
-              item,
-              location,
+              'Field notebook (OFF-100)',
+              'Calgary warehouse (CAL-WH)',
               '5',
               'EA',
-              source.id,
+              'a record with no title',
               'CAD 4',
               'complete',
               'CAD 20.00',

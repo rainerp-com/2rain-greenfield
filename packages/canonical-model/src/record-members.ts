@@ -339,6 +339,13 @@ export const addField = z.strictObject({
   field: CustomFieldSchema,
   // Stored with new patches so earlier chains reproduce their original screens.
   screens: z.literal('record').optional(),
+  // BUILTIN-LINKS-2 (owner ruling 4): a text field holding another record's
+  // ID is filled with the ordinary record picker, never a pasted ID.
+  pickFrom: canonicalId
+    .optional()
+    .describe(
+      'Only for a text field on the header of a built-in order (Sales order, Purchase order): the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
+    ),
 });
 
 export const addLink = z.strictObject({

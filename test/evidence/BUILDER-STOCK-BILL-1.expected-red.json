@@ -60,8 +60,8 @@
       "name": "builder-stock-bill-side",
       "file": "packages/customization/src/apply/open-item-posting.ts",
       "claim": "Only debit payables may select stock lines.",
-      "original": "shape.side !== 'debit' ||",
-      "replacement": "false ||",
+      "original": "      shape.direction !== 'payable' ||\n      shape.side !== 'debit' ||",
+      "replacement": "      shape.direction !== 'payable' ||\n      false ||",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a payable posting can bind the product, receipt and stored quantity without authorizing issue"

@@ -475,6 +475,16 @@ export interface CompiledSurfaceOperationBinding {
       >;
     };
   };
+  /**
+   * UI-GAPS-1: a capability operation whose pinned binding moves the record
+   * out of one stated status (an open-item Issue from draft, a stock document
+   * from its ready state). Offered only from that status, as a lifecycle
+   * move is; the engine stays authoritative and still refuses on its own.
+   */
+  readonly stateGuard?: {
+    readonly stateFieldId: string;
+    readonly fromStateId: string;
+  };
   /** The pinned effect identifies a lifecycle move and its status field. */
   readonly transition?: {
     readonly stateFieldId: string;
@@ -836,7 +846,7 @@ function bindSurfaceData(
         ...(paymentApplication ? { paymentApplication } : {}),
         ...(value.effect.kind === 'transitionStateEffect'
           ? { transition: value.effect }
-          : {}),
+          : capabilityStateGuard(value)),
         capabilityId: operation.capabilityId,
         confirmation: operation.confirmation,
         inputFields: operation.inputFields,
@@ -998,6 +1008,39 @@ export function pickerEnumerationQuery(
     )[0] ??
     bound
   );
+}
+
+/**
+ * UI-GAPS-1: the one status a capability operation's own binding says it
+ * moves the record from. An Issue (open-item issue, either version) leaves
+ * draft; a stock document (receive, take, put back) leaves its stated from
+ * state. Every other binding states no single from-status and keeps no guard.
+ */
+export function capabilityStateGuard(value: RegisteredOperationDefinition): {
+  stateGuard?: { stateFieldId: string; fromStateId: string };
+} {
+  if (value.effect.kind !== 'registeredCapabilityEffect') return {};
+  const item = 'openItem' in value ? value.openItem : undefined;
+  if (
+    item?.bindingVersion === 'openItem.issue/v1' ||
+    item?.bindingVersion === 'openItem.issue/v2'
+  )
+    return {
+      stateGuard: {
+        stateFieldId: item.item.stateFieldId,
+        fromStateId: item.item.states.draft,
+      },
+    };
+  const posting =
+    'documentPosting' in value ? value.documentPosting : undefined;
+  if (posting && 'state' in posting && posting.state)
+    return {
+      stateGuard: {
+        stateFieldId: posting.state.field,
+        fromStateId: posting.state.from,
+      },
+    };
+  return {};
 }
 
 function displayFieldIdFromPinnedQueries(

@@ -20,6 +20,7 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import {
   bindLineTotals,
   evaluateDerivedField,
+  pathOperandKey,
   parseCompiledDerivedFields,
   parseCompiledHeaderDependents,
 } from '../../packages/canonical-model/src/line-totals.js';
@@ -143,21 +144,32 @@ test('G16-S2 binder: a line value reads its own header through the parent link; 
 });
 
 test('G16-S2 C4: a path through any link but the parent is refused at apply with the compile sentence', () => {
+  // UNIVERSAL-CALCULATIONS-2 (a): a reference link of the line is now read
+  // as a linked record (in its company, fixed once created), never as the
+  // header: a path through it to a field the linked record does not have is
+  // refused with the compile sentence, at apply too.
   const { authored, relationId } = withReferenceLink();
   const member = required(
-    times(f(QUANTITY_PER), headerPath(QUANTITY, relationId)),
+    times(f(QUANTITY_PER), headerPath(QUANTITY_PER, relationId)),
   );
   const sentence =
-    "Show Quantity as a column instead; a stored value can only read this record's own header.";
+    'Quantity per is not a field of the record this link points to.';
   assert.equal(compileRefusal(member, authored), sentence);
   assert.equal(
     applyRefusal(member, authored),
     sentence,
     'a header read through a non-parent link was accepted at save',
   );
-  // The same parent path is placed.
+  // The same parent path is placed; so is the linked record's own number.
   assert.equal(
     applyRefusal(required(times(f(QUANTITY_PER), headerPath(QUANTITY)))),
+    null,
+  );
+  assert.equal(
+    applyRefusal(
+      required(times(f(QUANTITY_PER), headerPath(QUANTITY, relationId))),
+      authored,
+    ),
     null,
   );
 });
@@ -167,13 +179,13 @@ test('G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) 
   // save re-check after them, so the member keeps its own check.
   const { authored, relationId } = withReferenceLink();
   const member = customization.CustomizationPatchSchema.parse(
-    required(times(f(QUANTITY_PER), headerPath(QUANTITY, relationId))),
+    required(times(f(QUANTITY_PER), headerPath(QUANTITY_PER, relationId))),
   );
   assert.ok(member.kind === 'addDerivedValue');
   const outcome = customization.applyOne(structuredClone(authored), member, []);
   assert.equal(
     outcome && 'message' in outcome ? outcome.message : null,
-    "Show Quantity as a column instead; a stored value can only read this record's own header.",
+    'Quantity per is not a field of the record this link points to.',
     'a header read applied alone was accepted without the compile sentence',
   );
 });
@@ -351,18 +363,27 @@ test('G16-S2 amendment 6: a role that reads the lines but not the header refuses
   assert.equal(applyRefusal(member, both), null);
 });
 
-test('G16-S2 amendment 9: an empty header field leaves the value absent; the header value is read by its own field ID', () => {
+test('G16-S2 amendment 9: an empty header field leaves the value absent; the header value is read by its link and field ID', () => {
   const field = {
     expression: times(f(QUANTITY_PER), headerPath(QUANTITY)) as never,
     precision: 18,
     scale: 2,
   };
   assert.deepEqual(
-    evaluateDerivedField(field, { [QUANTITY_PER]: '2.5', [QUANTITY]: '4' }),
+    evaluateDerivedField(field, {
+      [QUANTITY_PER]: '2.5',
+      [pathOperandKey(PARENT, QUANTITY)]: '4',
+    }),
     { kind: 'value', value: '10', coefficient: 1000n },
   );
   assert.deepEqual(
-    evaluateDerivedField(field, { [QUANTITY_PER]: '2.5', [QUANTITY]: null }),
+    evaluateDerivedField(field, {
+      [QUANTITY_PER]: '2.5',
+      [pathOperandKey(PARENT, QUANTITY)]: null,
+      // UNIVERSAL-CALCULATIONS-2 fix (S1): a line field of the same ID is
+      // never read as the header's.
+      [QUANTITY]: '4',
+    }),
     { kind: 'absent' },
   );
 });
@@ -1031,9 +1052,35 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   assert.deepEqual(files, [
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    'packages/postgres-provider/src/verification-leftovers.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
+  // PUBLISH-SPEED-3-CLEANUP, moved by PUBLISH-RETRY-1 out of release
+  // verification into verification-leftovers.ts (BATCH-249): the probe
+  // leftover check takes from a change document only whether it archives the
+  // record (one fixed containment) and the legalEntityId it sets; the raw
+  // `changes` column never comes back.
+  const verification = readFileSync(files[2]!, 'utf8');
+  assert.match(
+    verification,
+    /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
+  );
+  assert.deepEqual(
+    verification.match(/\bd\.changes\b[^\n]*/gu),
+    ['d.changes @> ${ARCHIVES} AS archives,', 'd.changes) AS c'],
+    'release verification reads a change document’s values elsewhere',
+  );
+  assert.match(
+    verification,
+    /FROM jsonb_array_elements\(d\.changes\) AS c\n\s+WHERE c->>'fieldId' = 'legalEntityId'\n\s+LIMIT 1\) AS legal_entity_id,/u,
+    'release verification returns more than a probe record’s archive flag and legal entity',
+  );
+  assert.equal(
+    verification.match(/\bchanges\b(?=\s*(?:,|FROM|$))/gmu),
+    null,
+    'release verification returns a change document’s raw changes',
+  );
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1048,7 +1095,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(2)) {
+  for (const file of files.slice(3)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,

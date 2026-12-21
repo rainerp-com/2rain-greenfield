@@ -7,6 +7,7 @@ import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import type { staffDocumentGateway } from './staff-document-stock.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
 import { field } from './staff-preview-client.js';
+import { unseatOwner } from './staff-books-start.js';
 
 const ns = 'northstar.app:';
 const intake = 'custom_intake';
@@ -44,6 +45,13 @@ export async function publishProgressChain(
     if (local !== intake)
       await grant(ns + 'permission.' + local + '_lines_read');
   }
+  // OWNER-SEAT-1: the seat holds the intake line read from the verified
+  // design; unseat it so the Builder can be observed without it.
+  await unseatOwner(
+    pool,
+    { tenantId, environmentId },
+    ns + 'permission.' + intake + '_lines_read',
+  );
   const formFor = (html: string) =>
     new URLSearchParams({
       _csrf: csrf(handle),

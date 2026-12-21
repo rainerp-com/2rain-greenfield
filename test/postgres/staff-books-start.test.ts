@@ -1,12 +1,12 @@
-// postgres-suite: postgres-101 (estimate 200 s)
+// postgres-suite: postgres-135 (estimate 151 s)
 /**
  * BUILDER-STAFF-BOOKS-START-1. Whether the signed-in staff owner, using the
  * published bookkeeping operations of the installed release, can start the
  * books and create the stock accounts (inventory asset, accrued liability,
- * cost of sales) in the owner company. First verify the installed fixture
- * refuses both operations without the ledger permission. Then supply
- * books_configure in one company only and retry through signed-in commands.
- * The test fixture provisions that membership and later revokes it.
+ * cost of sales) in the owner company. The install step seats the owner
+ * with books_configure (OWNER-SEAT-1); the first test unseats that row, then
+ * verifies the refusal, supplies books_configure in one company only and
+ * retries through signed-in commands, and later revokes it.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +23,7 @@ import {
   companyRevision,
   holdsFor,
   provisionStaffBookkeeper,
+  unseatOwner,
   staffLedgerCommands,
   staffStartBooks,
   storedBooks,
@@ -92,10 +93,19 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
         true,
         'the owner lacks the published account-put permission',
       );
+      // OWNER-SEAT-1: the install step seated the owner with the books
+      // grant. To exercise the company-scoped grant alone, this test unseats
+      // that one row first (disclosed fixture state; nothing is granted).
+      assert.equal(
+        await held(BOOKS_CONFIGURE),
+        true,
+        'the install step did not seat the owner with the books grant',
+      );
+      await unseatOwner(pool, realm, BOOKS_CONFIGURE);
       assert.equal(
         await held(BOOKS_CONFIGURE),
         false,
-        'the staff owner unexpectedly holds the ledger books grant',
+        'the unseated owner still holds the ledger books grant',
       );
 
       // The company record's stored revision, from the released master.
@@ -495,9 +505,9 @@ test('a signed-in bookkeeper can start books and create stock accounts only with
 // BUILDER-STAFF-BOOKS-BROWSER-1. A fresh owner of a new fixture enrols a
 // passkey, signs in, and uses the released company record page in a real
 // browser: Set books start, then Put account, each reviewed and confirmed
-// on the page. The only added authority is the same disclosed fixture
-// role as above, holding books_configure for this company only, removed at
-// the end. Stored rows and spent approvals are read directly.
+// on the page. OWNER-SEAT-1: no added authority; the install step seated
+// the owner with books_configure. Stored rows and spent approvals are read
+// directly.
 test('a fresh signed-in owner starts books and puts an account on the company page in a real browser', async () => {
   await withStaffBrowser(
     async (f) => {
@@ -516,17 +526,12 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
           [[], []],
           'the fresh company already had accounts or spent approvals',
         );
-        const access = await provisionStaffBookkeeper(
-          pool,
-          realm,
-          principal,
-          f.company,
-        );
-        try {
+        // OWNER-SEAT-1: no fixture grant; the install step seated the owner.
+        {
           assert.equal(
             await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
             true,
-            'the fresh owner lacks the scoped ledger grant',
+            'the install step did not seat the owner with the books grant',
           );
           // First books start: the current books start is left empty, as
           // the page asks the first time.
@@ -649,13 +654,11 @@ test('a fresh signed-in owner starts books and puts an account on the company pa
               'northstar.ledger:role.' + role,
               code,
             );
-        } finally {
-          await access.revoke();
         }
         assert.equal(
           await holdsFor(pool, realm, principal, BOOKS_CONFIGURE, f.company),
-          false,
-          'the fixture access was not removed',
+          true,
+          'the seat lost the books grant',
         );
       } finally {
         await browser.close();

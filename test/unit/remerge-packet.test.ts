@@ -21,7 +21,7 @@ const record = 'docs/execution/packets/EXAMPLE.md';
 const manifest = 'test/evidence/EXAMPLE.expected-red.json';
 const rungDirectory = 'packages/canonical-model/src';
 const rung = `${rungDirectory}/packet-reader.ts`;
-const repository = 'rainerp-com/2rain-greenfield';
+const repository = 'arpabove/arp';
 const runUrl = `https://github.com/${repository}/actions/runs`;
 const declaration = 'export const PACKET_FEATURE_READER = 61;';
 const moved = declaration.replace('61', '62');
