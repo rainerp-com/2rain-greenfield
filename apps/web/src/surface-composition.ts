@@ -5567,7 +5567,8 @@ export function reviewChangedRefusal(error: unknown): boolean {
  * labour (LABOUR-COST-2), so a labour figure is never written down.
  */
 export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
-  const { labourCost: _never, ...kept } = record;
+  const kept: { labourCost?: unknown } = { ...record };
+  delete kept.labourCost;
   return kept as unknown as ImmutableJsonValue;
 }
 

@@ -12,6 +12,7 @@ import {
   normalizeApplicationPackage,
   timeClockDeclarationProblem,
   labourRateRead,
+  payRatePermissionIds,
 } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { labourCostKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -78,6 +79,10 @@ test('declareLabourCost writes two by-name permissions, the rate operation and i
     workerEntityId: PARTY,
   });
   assert.equal(labourRateRead(definition as never, deliveryId), null);
+  assert.deepEqual([...payRatePermissionIds(definition)].sort(), [
+    RATE_READ,
+    RATE_ADD,
+  ]);
 });
 
 test('no role with all permissions holds a pay-rate permission', async () => {
@@ -181,6 +186,15 @@ test('declareLabourCost is refused off a cost object with time entries, and twic
     refusedWith([...labourCostChain(base), labourCostMember()]).code,
     'CUSTOMIZE_LABOUR_COST_INVALID',
   );
+  // A record type no sign-in is linked to: its rates would match no entry.
+  assert.equal(
+    refusedWith([
+      ...clock,
+      costObjectMember(),
+      labourCostMember('northstar.app:entity.item'),
+    ]).message,
+    'Choose the record type sign-ins are linked to as workers. (northstar.app:entity.item)',
+  );
   // A person type that is not a record type.
   assert.equal(
     refusedWith([
@@ -209,6 +223,11 @@ test('declareLabourCost: the builder form and the AI drafter propose the same me
     (o) => (o as { entityId: string }).entityId === repairOrderId,
   );
   assert.ok(offer, 'the builder offers Repair order');
+  assert.deepEqual(
+    (offer as { people: { entityId: string }[] }).people.map((p) => p.entityId),
+    [PARTY],
+    'people are the record type sign-ins are linked to',
+  );
   assert.ok(
     !offers.some((o) => (o as { entityId: string }).entityId === deliveryId),
     'Delivery is not a cost object, so it is not offered',

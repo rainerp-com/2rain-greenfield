@@ -291,8 +291,8 @@
       "name": "lc2-journal-labour",
       "claim": "A labour figure is never written down in a Task journal (claim 2).",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "  const { labourCost: _never, ...kept } = record;",
-      "replacement": "  const kept = record;",
+      "original": "  delete kept.labourCost;\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/labour-cost-routes.test.ts"]
       },
