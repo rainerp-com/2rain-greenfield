@@ -692,17 +692,7 @@ function postgresShardLayout(): Map<string, string[]> {
 // CI-SPEED-1 repacked the general shards to 1..147 by hosted seconds, so no
 // number is held. A number a parallel lane holds may be listed here, and only a
 // listed number may be missing; delete the entry when its lane lands.
-// LIST-SEARCH-TYPO-T1 took shard 177: 171-176 belong to open lanes
-// (BATCH-249A/B, BATCH-250A/B/C, FIELD-ID-CHOICE-1, LABOUR-COST-2,
-// PUBLISH-RETRY-1). Delete each entry when its lane lands.
-const RESERVED_POSTGRES_SHARDS = new Set<string>([
-  'postgres-171',
-  'postgres-172',
-  'postgres-173',
-  'postgres-174',
-  'postgres-175',
-  'postgres-176',
-]);
+const RESERVED_POSTGRES_SHARDS = new Set<string>([]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);
   const highest = Math.max(
