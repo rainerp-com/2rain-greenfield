@@ -1,6 +1,7 @@
 # STORAGE-RETIRE-2 — a change that was refused can be revised and go live
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/STORAGE-RETIRE-2` (from STORAGE-RETIRE-1 `dbb09d3b3`; merged BATCH-248B `3f1ca0002` and BATCH-247 `5ff507414`). Tier: Critical (materializer, ADR-0011, migration `0218_storage_ever_active_releases.sql`, provisional; schema snapshot regenerated in lane). Grants: one EXECUTE on the history reader (unchanged since the first round); no other grant added or widened. Stops: none.
 
 ## Start (first round, kept short)
