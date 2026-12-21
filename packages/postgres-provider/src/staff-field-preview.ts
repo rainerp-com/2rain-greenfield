@@ -1026,11 +1026,25 @@ export function staffFieldPreview(
             if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
             if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))
               return 'stale' as const;
-            const outcome = await drafts.write(
-              parsed.patch,
-              context,
-              generation,
-            );
+            let outcome: Awaited<ReturnType<typeof drafts.write>>;
+            try {
+              outcome = await drafts.write(parsed.patch, context, generation);
+            } catch (error) {
+              // BATCH-250: a save pressed while a change is going live is
+              // refused under the release lock. Nothing was saved, and it is
+              // no permission matter: the page shows the service's sentence.
+              if (
+                submit &&
+                error instanceof Error &&
+                'code' in error &&
+                error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
+              )
+                return Object.freeze({
+                  status: 'notSent' as const,
+                  message: error.message,
+                });
+              throw error;
+            }
             if (outcome.status === 'drafted') {
               const status = outcome.reused
                 ? ('reused' as const)
@@ -1048,14 +1062,8 @@ export function staffFieldPreview(
               );
             }
             // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
-            // on the page; nothing was saved. BATCH-250: so is a save
-            // pressed while a change is going live, which is no permission
-            // matter.
-            if (
-              submit &&
-              (outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS' ||
-                outcome.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED')
-            )
+            // on the page; nothing was saved.
+            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
               return Object.freeze({
                 status: 'notSent' as const,
                 message: outcome.message,
