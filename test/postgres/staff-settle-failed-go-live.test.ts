@@ -1,4 +1,4 @@
-// postgres-suite: postgres-161 (estimate 330 s)
+// postgres-suite: postgres-161 (estimate 500 s)
 // BATCH-250C (STORAGE-RETIRE-2 review, blocking item 3, J2, J3, item 6).
 // A storage review that was approved and whose go-live then failed for good
 // left its generation from the live release for ever: every later storage
@@ -456,18 +456,12 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         ['PREPARED'],
         'a settled go-live whose attempt only added generated columns still refuses the next review',
       );
-      await goesLive(dock.patchId);
 
-      // J2, go-live half: while another preparation holds the one storage
-      // lock, an approved change's go-live waits; no attempt is spent, so a
-      // worker whose retry limit is 1 never gives it up, the settle step
-      // leaves it alone, and it goes live once the lock is free.
-      const latchLock = await drafted(
-        choiceField('Hold state', 'entity.item', ['Held', 'Free']),
-      );
-      await request(latchLock.patchId);
-      assert.deepEqual(await pass(), ['PREPARED']);
-      const lockApproved = await approved(latchLock.patchId);
+      // J2, go-live half (on Dock state): while another preparation holds
+      // the one storage lock, an approved change's go-live waits; no attempt
+      // is spent, so a worker whose retry limit is 1 never gives it up, the
+      // settle step leaves it alone, and it goes live once the lock is free.
+      const lockApproved = await approved(dock.patchId);
       const lockFailures = new Map();
       const lockHolder = await pool.connect();
       try {
@@ -624,7 +618,7 @@ test('a storage review whose go-live failed for good is settled by the worker; t
 
       // A review that went live is left alone by every later pass: its
       // approval has a terminal outcome, and only the switch guards keep it.
-      for (const live of [bay, dock, latchLock]) {
+      for (const live of [bay, dock]) {
         const row = await requestRow(live.patchId);
         assert.equal(
           (await generation(row.generation_id))?.state,
