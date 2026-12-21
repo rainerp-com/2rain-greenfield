@@ -28,7 +28,8 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ru
 `unit-stock-pairing`, `-refused-booking`, `-return-destination`, `-replay`, `-company`, `-permission`, `-one-connection` (ruling items a to g): 7/7 red, each restored green. Read them with one caution: the database's own checks stand behind the kernel's, so for (b), (c) and (g) the mutant does not commit the harm; it is refused later, with a message that does not help the person. (a), (e) and (f) show the harm itself, and (d) shows the retry losing its answer. Older controls re-pointed with the same mutation and all run red: 12 to 0215 (`booking-*`, `steward`, `swap-target-company`, `allocation-other-company-resource`, `document-receive-*`, `x9-terminal-source`) and `document-post-posted-unreachable` to its helper.
 
 ## Gates (lane, Node 22.22.2)
-GATES_UNITS
+Typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; every expected-red manifest valid; language coverage decided (`decisions/UNIT-STOCK-1.json`); schema snapshot regenerated, fresh-tenant replay snapshot regenerated unchanged.
+Unit, compiler and architecture: all 311 files run. Six tests fail, the same six as on the base commit (they need a real Docker or a non-root user). Two compile-time budget files failed while the machine was overloaded and pass alone (12/12). `unit-stock-compile` 6/6.
 PostgreSQL (sandbox, fake docker), 12 files, 169/169: `unit-stock-custody` 14/14 (285 to 447 s), `document-stock-issue` 13, `document-stock-return` 10, `document-stock-valued` 2, `booking-commitments` 41, `booking-class-reservation` 35, `booking-slot-tracked` 2, `booking-start-guard` 4, `linked-step` 14, `linked-step-return` 7, `inventory-stock-count` 15, `inventory-stock-counts` 12.
 
 ## Not verified
@@ -48,7 +49,7 @@ In plain terms: the first test puts one unit in stock in a yard, books it, hands
 4. A hand-over with no stated time moves stock at the instant it is recorded, sampled under the locks; a stated time is used exactly.
 5. A return carries the revision the unit had when it left, so it depends only on the stored hand-over; it works when the item or location was archived since.
 6. A unit that went out before its role was linked returns normally and moves no stock.
-7. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; older controls follow the code they mutate.
+7. A unit's own links are not "frozen" as a posted document's are: the unit is never a posted document. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; older controls follow the code they mutate.
 8. `booking.tryAgain` had no sentence for people; it has one now, with four new ones for stock.
 
 ## Follow-ups
