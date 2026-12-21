@@ -1048,8 +1048,14 @@ export function staffFieldPreview(
               );
             }
             // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
-            // on the page; nothing was saved.
-            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
+            // on the page; nothing was saved. BATCH-250: so is a save
+            // pressed while a change is going live, which is no permission
+            // matter.
+            if (
+              submit &&
+              (outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS' ||
+                outcome.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED')
+            )
               return Object.freeze({
                 status: 'notSent' as const,
                 message: outcome.message,

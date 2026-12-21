@@ -148,8 +148,9 @@ test('Customize answers with the page on every request across a go-live, never P
 // and the Customize page read its definition only where the two agree, so it
 // answered "Page not found". Here the pointer is moved ahead exactly so (past
 // its swap trigger, as the switch does it before verifying) and Customize is
-// opened: it shows the page from the verified release it serves. A save on
-// that page is still refused (the drafting read keeps the authoring check).
+// opened: it shows the page from the verified release it serves. BATCH-250
+// (review W1): Save pressed on that page, in that state, is refused under the
+// release lock and stores nothing.
 test('Customize is shown, not Page not found, while the release pointer waits for its verification', async () => {
   await withStaffBrowser(
     async (f) => {
@@ -158,6 +159,21 @@ test('Customize is shown, not Page not found, while the release pointer waits fo
       assert.ok(review);
       const opened = await visit(builder);
       assert.equal(opened.status, 200);
+      const design = new URLSearchParams({
+        _csrf: csrf(session.handle),
+        previewBase: field(opened.html, 'previewBase'),
+        previewLabel: 'Shelf note',
+        previewType: 'text',
+      });
+      const patches = async () =>
+        (
+          await pool.query<{ patch_id: string }>(
+            `SELECT patch_id FROM platform.customization_patches
+              WHERE tenant_id=$1 AND environment_id=$2 ORDER BY patch_id`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const stored = await patches();
       const before = await session.active();
       const pointer = (
         await pool.query<{ release_id: string; fence: string }>(
@@ -202,6 +218,21 @@ test('Customize is shown, not Page not found, while the release pointer waits fo
         'Customize answered ' + String(during.status) + ' during the switch',
       );
       assert.equal(/<h1[^>]*>([^<]*)</u.exec(during.html)?.[1], 'Customize');
+      const preview = await visit(builder, design);
+      assert.equal(preview.status, 200, 'expected a preview during the switch');
+      design.set('previewSave', field(preview.html, 'previewSave'));
+      const saved = await visit(builder, design);
+      assert.deepEqual(
+        await patches(),
+        stored,
+        'a save during the switch stored a draft',
+      );
+      assert.match(
+        saved.html,
+        /<h2>Not saved<\/h2><p>A change is still going live\. Try again in a minute\.<\/p><p>Nothing was saved\.<\/p>/u,
+        'the save was not refused as still going live',
+      );
+      assert.equal(saved.status, 409);
     },
     { drafts: true },
   );

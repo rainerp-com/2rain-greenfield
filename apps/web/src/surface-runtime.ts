@@ -2643,7 +2643,11 @@ async function renderSurfaceRuntimeWithDataInContext(
         });
       data = {
         ...data,
-        fieldPreview: { ...data.fieldPreview, reviewRefusal: result.message },
+        fieldPreview: {
+          ...data.fieldPreview,
+          reviewRefusal: result.message,
+          saveRefused: reads.preview.review === undefined,
+        },
       };
       statusCode = 409;
     } else if (

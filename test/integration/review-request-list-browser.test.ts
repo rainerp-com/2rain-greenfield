@@ -222,7 +222,7 @@ test('the request list retries a failed answer, keeps focus, announces once, and
       const listed = first.replace('<main>', '<main>' + title);
       const none = listed.replace(/<section.*<\/section>/su, '');
       const sent = page(true, []).replace('<main>', '<main>' + title);
-      const { server, url, served } = await serve([
+      const { url, served } = await serve([
         () => ({ status: 200, html: none }),
         () => ({ status: 200, html: listed }),
         () => ({ status: 200, html: none }),

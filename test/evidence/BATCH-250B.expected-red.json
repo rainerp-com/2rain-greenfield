@@ -127,6 +127,24 @@
           "expected": "answered 410"
         }
       ]
+    },
+    {
+      "name": "save-refused-while-going-live",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Save pressed on Customize while a change is going live (the physical pointer ahead of its verification) is refused under the release lock and stores no draft (review W1). The Builder's save reads its definition through the pinned fallback, so this lock-time check is what refuses it as still going live; were it dropped, only the later comparison with the previewed base would stand, and the test no longer gets this refusal.",
+      "original": "    if (await unprovenLivePointer(this.connection.runtimePool, context))\n      throw new CustomizationServiceRefusal(\n        'CUSTOMIZE_ACTIVATION_UNVERIFIED',\n        'A change is still going live. Try again in a minute.',",
+      "replacement": "    if (false)\n      throw new CustomizationServiceRefusal(\n        'CUSTOMIZE_ACTIVATION_UNVERIFIED',\n        'A change is still going live. Try again in a minute.',",
+      "test": {
+        "files": ["test/postgres/customize-release-switch.test.ts"],
+        "namePattern": "waits for its verification"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customize-release-switch.test.ts",
+          "name": "Customize is shown, not Page not found, while the release pointer waits for its verification",
+          "expected": "the save was not refused as still going live"
+        }
+      ]
     }
   ]
 }

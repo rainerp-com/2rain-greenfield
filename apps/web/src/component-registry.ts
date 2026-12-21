@@ -390,6 +390,8 @@ export type SurfaceDataRenderState =
         readonly outcome?: 'saved' | 'reused' | 'submitted';
         /** Review r2 R4: why "Send for review" sent nothing. */
         readonly reviewRefusal?: string;
+        /** The refusal answered Save, not Send for review: nothing was saved. */
+        readonly saveRefused?: boolean;
         /** Review r2 R4: shown in place of "Send for review". */
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
@@ -2308,6 +2310,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     reviewOffer,
     outcome,
     reviewRefusal,
+    saveRefused,
     reviewWithheld,
     refund,
     activationGiveUps = [],
@@ -2739,7 +2742,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         givenUp + stillWaiting + notReady + requests + selfApproved + settings;
       // Review r2 R4: a refused "Send for review" says why, on this page.
       if (reviewRefusal !== undefined)
-        return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review</h2><p>${escapeHtml(reviewRefusal)}</p><p>Nothing was sent; the saved draft is kept.</p></section>`;
+        return `${notices}<section class="panel" role="alert" data-review-not-sent><h2>${saveRefused ? 'Not saved' : 'Not sent for review'}</h2><p>${escapeHtml(reviewRefusal)}</p><p>${saveRefused ? 'Nothing was saved.' : 'Nothing was sent; the saved draft is kept.'}</p></section>`;
       const withheld =
         reviewWithheld !== undefined
           ? `<p class="panel" role="note" data-review-withheld>${escapeHtml(reviewWithheld)}</p>`
