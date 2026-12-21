@@ -184,6 +184,8 @@ function declaredRules(
     if (!isRecord(op)) continue;
     if (op.documentPosting !== undefined) {
       const posting = DocumentPostingBinding.parse(op.documentPosting);
+      // A unit's stock transfer posts no document and freezes no state.
+      if (!('state' in posting)) continue;
       const { field, to } = posting.state;
       if (posting.header.entity === entityId)
         add({ relationId: null, stateFieldId: field, posted: to });

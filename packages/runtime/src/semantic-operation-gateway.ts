@@ -479,6 +479,15 @@ export interface LinkedMoveTarget {
 
 export interface RegisteredCapabilityOperationExecutionRequest {
   readonly targetIssuePolicyVersion?: string;
+  /**
+   * UNIT-STOCK-1 (ruling K1, amendment C): a Hand over or Return whose unit is
+   * stock also runs its declared stock operation. Handing over never comes to
+   * mean "may move stock": this is the decision a press of that operation makes
+   * in the booking's company, at this request's own policy epoch.
+   */
+  readonly authorizeUnitStock?: (
+    company: string,
+  ) => Promise<'allow' | 'deny' | 'epoch'>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -1828,6 +1837,19 @@ export class SemanticOperationGateway {
       )
     )
       return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
+  }
+
+  /** The boundary and the operation's own permission in one company, accepted
+   * only when both ALLOW at `epoch`. */
+  async #authorizeBoth(
+    view: IssuedRequestRuntimeView,
+    target: { readonly operationId: string; readonly permissionId: string },
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const operationId = target.operationId;
     const boundary = await authorizeCurrentPolicy(
       this.currentPolicy,
       view,
@@ -1858,6 +1880,21 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /** UNIT-STOCK-1: only the stock operation this booking operation names. */
+  async #authorizeUnitStock(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const target = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    if (!target) return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
   }
 
   async #previewEligibility(
@@ -2545,6 +2582,10 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        const unitStock =
+          definition.booking?.bindingVersion === 'booking.fulfilment/v1'
+            ? definition.booking.stock?.operationId
+            : undefined;
         decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
@@ -2554,6 +2595,18 @@ export class SemanticOperationGateway {
             authorization: capabilityAuthorization,
             ...(targetAccess
               ? { targetIssuePolicyVersion: operationDecision.policyVersion }
+              : {}),
+            ...(unitStock
+              ? {
+                  authorizeUnitStock: (company: string) =>
+                    this.#authorizeUnitStock(
+                      view,
+                      unitStock,
+                      request.input,
+                      company,
+                      operationDecision.policyVersion,
+                    ),
+                }
               : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
