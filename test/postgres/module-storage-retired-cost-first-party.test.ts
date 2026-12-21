@@ -27,7 +27,7 @@ import {
   goLive,
   prepare,
   stage,
-  withHarness,
+  withLineageHarness,
 } from '../helpers/module-storage-retire-harness.js';
 
 /** The first-party application with one more optional text field, the way
@@ -60,7 +60,7 @@ async function timed(body: () => Promise<unknown>): Promise<number> {
 }
 
 test('abandoned changes on the first-party application cost each check a near-constant amount', async () => {
-  await withHarness('retired-cost-first-party', async (harness: Harness) => {
+  await withLineageHarness('retired-cost-first-party', async (harness) => {
     const empty = await stage(harness, emptyModuleDefinition(), null);
     await goLive(harness, empty);
     // The first-party application seeds its company from the inventory
