@@ -169,7 +169,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   today := coalesce(today,at_now::date);
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('lineId',l.line_id,'workerEntityId',l.worker_entity_id,
       'workerRecordId',l.worker_record_id,'personName',named.display_name,'effectiveFrom',l.effective_from,
-      'rate',to_char(l.rate,'FM999999999990.00##'),'currency',l.currency,'addedBy',a.display_name,
+      'rate',round(l.rate,greatest(2,scale(trim_scale(l.rate))))::text,'currency',l.currency,'addedBy',a.display_name,
       'state',CASE WHEN l.sequence < last_of_day.sequence THEN 'corrected' WHEN l.effective_from > today THEN 'later'
         WHEN l.line_id = now_in_force.line_id THEN 'inForce' ELSE 'earlier' END)
       ORDER BY named.display_name,l.worker_record_id,l.effective_from DESC,l.sequence DESC)
@@ -286,9 +286,9 @@ DECLARE
       OR jsonb_typeof(input->'workerRecordId') IS DISTINCT FROM 'string'
       THEN RAISE EXCEPTION 'timeClock.rateRefused'; END IF;
     -- Each mistyped value is refused under its own code, never echoed.
-    IF coalesce(input->>'effectiveFrom','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'timeClock.rateDateRefused'; END IF;
-    BEGIN day := (input->>'effectiveFrom')::date;
-    EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN RAISE EXCEPTION 'timeClock.rateDateRefused'; END;
+    IF coalesce(input->>'effectiveFrom','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      OR NOT pg_input_is_valid(input->>'effectiveFrom','date') THEN RAISE EXCEPTION 'timeClock.rateDateRefused'; END IF;
+    day := (input->>'effectiveFrom')::date;
     IF coalesce(input->>'rate','') !~ '^[0-9]{1,12}([.][0-9]{1,4})?$' THEN RAISE EXCEPTION 'timeClock.rateAmountRefused'; END IF;
     amount := (input->>'rate')::numeric;
     IF NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code=input->>'currency')
