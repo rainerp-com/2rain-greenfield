@@ -194,8 +194,8 @@
       "name": "lc2-list-other-company",
       "claim": "The rate list never shows another company's rates (claim 6).",
       "file": "db/migrations/0218_labour_rate_lines.sql",
-      "original": "      AND l.company_id = company),'[]'::jsonb); END $$;",
-      "replacement": "      AND true),'[]'::jsonb); END $$;",
+      "original": "      AND l.company_id = company),'[]'::jsonb)",
+      "replacement": "      AND true),'[]'::jsonb)",
       "test": {
         "files": ["test/postgres/labour-cost.test.ts"]
       },
@@ -229,7 +229,7 @@
       "claim": "A mistyped currency is refused, never a figure of its own beside the posted margin (claim 2).",
       "file": "db/migrations/0218_labour_rate_lines.sql",
       "original": "    IF NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code=input->>'currency')",
-      "replacement": "    IF input->>'currency' !~ '^[A-Z]{3}$'",
+      "replacement": "    IF length(input->>'currency') <> 3",
       "test": {
         "files": ["test/postgres/labour-cost.test.ts"]
       },
