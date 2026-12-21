@@ -10,12 +10,12 @@
       "replacement": "THEN NULL; END IF;",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
-        "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer\\,\\ or\\ a\\ transfer\\ without\\ its\\ booking\\ event)$"
+        "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer)$"
       },
       "kills": [
         {
           "file": "test/postgres/unit-stock-custody.test.ts",
-          "name": "no other door commits half of it: a booking event without its transfer, or a transfer without its booking event",
+          "name": "no other door commits half of it: a booking event without its transfer",
           "expected": "a hand-over that moved no stock was committed"
         }
       ]
