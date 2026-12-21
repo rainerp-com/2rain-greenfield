@@ -4443,13 +4443,13 @@ async function verifyCatalogOnClient(
       )
       .digest(),
   );
-  const left = retired.unreadableObjects;
+  const left = retired.unreadableObjects && {
+    ...retired.unreadableObjects,
+    failedAttemptObjects: retired.failedAttemptObjects ?? new Set<string>(),
+  };
   if (left) {
     for (let index = drift.length - 1; index >= 0; index -= 1)
-      if (
-        leftByUnreadablePlan(drift[index]!, left, retired.failedAttemptObjects)
-      )
-        drift.splice(index, 1);
+      if (leftByUnreadablePlan(drift[index]!, left)) drift.splice(index, 1);
   }
   // Round 2 (review section 3): one a failed go-live altered, not only one it
   // added, is refused with the same plain sentence.
@@ -5109,12 +5109,13 @@ function lastSegment(key: string): string {
  *  generation recorded, by exact physical name. */
 function leftByUnreadablePlan(
   entry: string,
-  left: NonNullable<RetiredStorage['unreadableObjects']>,
-  failedAttemptObjects: ReadonlySet<string> = new Set(),
+  left: NonNullable<RetiredStorage['unreadableObjects']> & {
+    readonly failedAttemptObjects: ReadonlySet<string>;
+  },
 ): boolean {
   if (!entry.startsWith('surplus ')) return false;
   // Fix round 2 (review D1): never what a failed go-live left on that table.
-  if (failedAttemptObjects.has(lastSegment(entry))) return false;
+  if (left.failedAttemptObjects.has(lastSegment(entry))) return false;
   for (const table of left.tables)
     if (entry.endsWith(` ${table}`) || entry.includes(` ${table}.`))
       return true;

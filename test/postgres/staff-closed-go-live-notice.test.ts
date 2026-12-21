@@ -15,12 +15,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type pg from 'pg';
-
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { type DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
-import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  staffRequestEntry,
+  withActivationVerifierTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
@@ -33,6 +34,8 @@ const choiceField = (label: string, entity: string): unknown => ({
   field: { type: 'choice', label, options: ['Open', 'Shut'] },
   screens: 'record',
 });
+/** As the publishing service opens its switch (staff-publisher.ts). */
+const asVerifier = { transaction: withActivationVerifierTransaction };
 const REDRAFT =
   'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
 
@@ -157,7 +160,7 @@ test('an approved change the worker closed says so in plain words, and a settled
         );
       };
       const onlyActivates = (attempt: string) => ({
-        activationKernel: (login: pg.Pool) =>
+        activationKernel: () =>
           new (class extends PostgresReleaseActivationService {
             override activate(
               ...args: Parameters<PostgresReleaseActivationService['activate']>
@@ -166,7 +169,7 @@ test('an approved change the worker closed says so in plain words, and a settled
                 throw new Error('held back by the test');
               return super.activate(...args);
             }
-          })(login),
+          })(review.verifier, asVerifier),
       });
 
       // D2.1. A choice field is approved; before it goes live, a staff role
@@ -337,7 +340,8 @@ test('an approved change the worker closed says so in plain words, and a settled
       const raced = await review.activations({
         failures: new Map(),
         seams: {
-          activationKernel: (login: pg.Pool) => new SettledWhileItWaits(login),
+          activationKernel: () =>
+            new SettledWhileItWaits(review.verifier, asVerifier),
         },
       });
       assert.ok(waited, `the switch never waited: ${JSON.stringify(raced)}`);
