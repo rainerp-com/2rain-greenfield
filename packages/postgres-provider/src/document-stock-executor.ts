@@ -244,25 +244,16 @@ export class DocumentStockExecutor {
             : '')
         );
       }
-      // COST-OBJECT-SOURCES-1: the issue names its record on the cost line;
-      // a return mirrors the original, record included.
-      const issueBlock =
-        binding.block.effect === 'return'
-          ? this.storage.documentStock?.operations.find(
-              (d) =>
-                binding.block.effect === 'return' &&
-                d.operationId === binding.block.issueOperation,
-            )?.block
-          : binding.block;
+      // COST-OBJECT-SOURCES-1: the issue names its record on the cost line.
+      // COST-OBJECT-SOURCES-2 (review L3): a return mirrors the original
+      // entry exactly, record or none, whatever the current release says,
+      // so its sentence does not read the current release.
       const named =
-        !!issueBlock &&
-        'costObjectLink' in issueBlock &&
-        issueBlock.costObjectLink !== undefined;
+        'costObjectLink' in binding.block &&
+        binding.block.costObjectLink !== undefined;
       return (
         (image.original
-          ? named
-            ? '. Restore inventory and reverse the original cost of sales on the same record.'
-            : '. Restore inventory and reverse the original cost of sales.'
+          ? '. Restore inventory and reverse the original cost of sales exactly as it was posted, on the same record when the take recorded one.'
           : named
             ? '. Debit cost of sales on the record these lines are taken for and credit inventory using the confirmed value.'
             : '. Debit cost of sales and credit inventory using the confirmed value.') +

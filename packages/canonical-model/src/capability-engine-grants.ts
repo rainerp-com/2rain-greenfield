@@ -110,6 +110,8 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
     ),
   ]);
 
+import { byNameOnlyPermissions } from './permission-by-name.js';
+
 type Json = unknown;
 const at = (value: Json, ...path: string[]): Json =>
   path.reduce<Json>(
@@ -127,6 +129,7 @@ const at = (value: Json, ...path: string[]): Json =>
  */
 export function explicitOnlyPermissions(definition: {
   readonly operations?: readonly Json[];
+  readonly permissions?: readonly Json[];
 }): ReadonlySet<string> {
   const explicit = new Set(
     CAPABILITY_ENGINE_GRANTS.filter(
@@ -143,6 +146,10 @@ export function explicitOnlyPermissions(definition: {
     )
       permissions.add(permission);
   }
+  // LABOUR-COST-1: a permission declared given by name only (0216's
+  // `permission_by_name_only`, the same set staff_selected_grants excludes).
+  for (const permission of byNameOnlyPermissions(definition))
+    permissions.add(permission);
   return permissions;
 }
 

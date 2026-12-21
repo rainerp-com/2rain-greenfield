@@ -4,7 +4,10 @@ import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
-import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
+import {
+  type RecordApprovalGateway,
+  withoutHiddenValues,
+} from '../../runtime/src/record-approvals.js';
 import { PostgresMoveApprovalService } from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
@@ -449,18 +452,24 @@ export function composeServingGateways(
         ...(companyId ? { companyId } : {}),
       });
     },
-    worklist(view) {
-      return approvals.worklist(
-        view,
-        trustedContextForRequestRuntimeView(view),
-      );
+    // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
+    // the staged values of a record that person may not read.
+    async worklist(view) {
+      return (
+        await approvals.worklist(
+          view,
+          trustedContextForRequestRuntimeView(view),
+        )
+      ).map(withoutHiddenValues);
     },
-    history(view, record) {
-      return approvals.worklist(
-        view,
-        trustedContextForRequestRuntimeView(view),
-        record,
-      );
+    async history(view, record) {
+      return (
+        await approvals.worklist(
+          view,
+          trustedContextForRequestRuntimeView(view),
+          record,
+        )
+      ).map(withoutHiddenValues);
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -468,6 +477,13 @@ export function composeServingGateways(
         (request) => request.approvalId === approvalId,
       );
       if (!item) return 'notDecidable';
+      // BATCH-250A (review M2, ruling): approving what you may not read
+      // defeats the approval. Closed code, for changes and moves alike,
+      // before anything is applied as the approver.
+      if (decision === 'APPROVED' && item.valuesHidden)
+        return item.readRefused === 'policy'
+          ? 'readRequired'
+          : 'readUnavailable';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(

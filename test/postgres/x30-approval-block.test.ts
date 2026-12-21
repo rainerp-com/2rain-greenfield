@@ -523,9 +523,12 @@ test(
                 );
                 const replacement = await propose();
                 assert.equal((await apply(replacement)).outcome, 'decided');
+                // TIME-ZONE-DATA-1: 09:00 in Edmonton on 2027-01-12 is UTC-6
+                // (Alberta stays on daylight time from 2026-11-01, IANA 2026c),
+                // so 15:00Z; zone data 2025c gave 16:00Z.
                 assert.equal(
                   ((await readDue()) as { instant: string }).instant,
-                  '2027-01-12T16:00:00.000Z',
+                  '2027-01-12T15:00:00.000Z',
                 );
               } finally {
                 await calendar('America/Edmonton');

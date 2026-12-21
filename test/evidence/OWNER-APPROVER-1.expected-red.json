@@ -5,7 +5,7 @@
     {
       "name": "named-approver-only",
       "claim": "Only the named approver decides: a holder of the decider permission outside the named staff role cannot (wider grant).",
-      "file": "db/migrations/0215_named_approver.sql",
+      "file": "db/migrations/0219_named_approver.sql",
       "original": "         AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text",
       "replacement": "         AND r.role_key IS NOT NULL",
       "test": {
@@ -33,7 +33,7 @@
     {
       "name": "changed-approver-current-release",
       "claim": "Rule 1: after the owner changes the approver, a request opened before the change is decided only by the approver named now, never by the earlier one (wider grant).",
-      "file": "db/migrations/0215_named_approver.sql",
+      "file": "db/migrations/0219_named_approver.sql",
       "original": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);",
       "replacement": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, target.approver_role_key);",
       "test": {
@@ -51,7 +51,7 @@
     {
       "name": "own-request-while-another-could",
       "claim": "Rule 2: the asker never decides their own request while another person passes the named authority; only the sole owner may (wider grant).",
-      "file": "db/migrations/0215_named_approver.sql",
+      "file": "db/migrations/0219_named_approver.sql",
       "original": "          AND m.revoked_at IS NULL AND m.principal_id IS DISTINCT FROM p_principal",
       "replacement": "          AND false",
       "test": {
@@ -69,7 +69,7 @@
     {
       "name": "decision-audit-row",
       "claim": "Rule 3: every decision writes one audit row in the deciding transaction (an approval without an audit row).",
-      "file": "db/migrations/0215_named_approver.sql",
+      "file": "db/migrations/0219_named_approver.sql",
       "original": "  IF NEW.decided_at IS NOT DISTINCT FROM OLD.decided_at THEN RETURN NEW; END IF;",
       "replacement": "  RETURN NEW;",
       "test": {

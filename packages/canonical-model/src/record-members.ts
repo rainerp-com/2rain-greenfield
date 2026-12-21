@@ -10,6 +10,7 @@ import {
   UnitLabelSchema,
 } from './logical-field.js';
 import { UniqueScopeSchema } from './unique-scope.js';
+import { slug } from './record-field.js';
 
 export const canonicalId = z
   .string()
@@ -290,10 +291,45 @@ export const CustomLineFieldSchema = z.discriminatedUnion('type', [
 ]);
 export type CustomLineField = z.infer<typeof CustomLineFieldSchema>;
 
+/**
+ * FIELD-ID-CHOICE-1: an item's explicit identity, set only by the authoring
+ * path when the identity its label gives is taken by abandoned storage of
+ * another shape: the label's own identity with a numbered suffix. Without a
+ * key a change means byte for byte what it meant before; the label stays
+ * what the owner typed.
+ */
+export const LABEL_KEY_MAXIMUM_SUFFIX = 99;
+export const labelKey = z
+  .string()
+  .max(44)
+  .regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[1-9][0-9]?$/u)
+  .optional()
+  .describe(
+    "Leave out. Set only to keep an identity the authoring check chose: the label's identity with a numbered suffix, such as amount_2.",
+  );
+export function labelKeyFor(itemLabel: string, suffix: number): string {
+  return `${slug(itemLabel)}_${suffix}`;
+}
+/** The key a change may carry for a label: its own identity plus 2..99. */
+export function labelKeyProblem(
+  itemLabel: string,
+  key: string | undefined,
+): string | null {
+  if (key === undefined) return null;
+  const base = `${slug(itemLabel)}_`;
+  const suffix = key.startsWith(base) ? key.slice(base.length) : '';
+  return /^[1-9][0-9]?$/u.test(suffix) &&
+    Number(suffix) >= 2 &&
+    Number(suffix) <= LABEL_KEY_MAXIMUM_SUFFIX
+    ? null
+    : `the key is the label's own identity with a number from 2 to ${LABEL_KEY_MAXIMUM_SUFFIX}, such as ${base}2`;
+}
+
 export const addRecordType = z
   .strictObject({
     kind: z.literal('addRecordType'),
     label,
+    key: labelKey,
     fields: z.array(CustomFieldSchema).min(1).max(24),
     pricedLines: z
       .strictObject({
@@ -306,6 +342,9 @@ export const addRecordType = z
     companyAccessIndex: z.literal(COMPANY_ACCESS_INDEX).optional(),
   })
   .superRefine((patch, context) => {
+    const keyProblem = labelKeyProblem(patch.label, patch.key);
+    if (keyProblem)
+      context.addIssue({ code: 'custom', path: ['key'], message: keyProblem });
     if (
       patch.pricedLines &&
       (patch.companyOwnership !== 'entityOwned' || patch.fields.length > 20)
@@ -333,20 +372,27 @@ export const addRecordType = z
     }
   });
 
-export const addField = z.strictObject({
-  kind: z.literal('addField'),
-  entity: canonicalId,
-  field: CustomFieldSchema,
-  // Stored with new patches so earlier chains reproduce their original screens.
-  screens: z.literal('record').optional(),
-  // BUILTIN-LINKS-2 (owner ruling 4): a text field holding another record's
-  // ID is filled with the ordinary record picker, never a pasted ID.
-  pickFrom: canonicalId
-    .optional()
-    .describe(
-      'Only for a text field on the header of a built-in order (Sales order, Purchase order): the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
-    ),
-});
+export const addField = z
+  .strictObject({
+    kind: z.literal('addField'),
+    entity: canonicalId,
+    field: CustomFieldSchema,
+    key: labelKey,
+    // Stored with new patches so earlier chains reproduce their original screens.
+    screens: z.literal('record').optional(),
+    // BUILTIN-LINKS-2 (owner ruling 4): a text field holding another record's
+    // ID is filled with the ordinary record picker, never a pasted ID.
+    pickFrom: canonicalId
+      .optional()
+      .describe(
+        'Only for a text field on the header of a built-in order (Sales order, Purchase order): the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
+      ),
+  })
+  .superRefine((patch, context) => {
+    const keyProblem = labelKeyProblem(patch.field.label, patch.key);
+    if (keyProblem)
+      context.addIssue({ code: 'custom', path: ['key'], message: keyProblem });
+  });
 
 export const addLink = z.strictObject({
   kind: z.literal('addLink'),

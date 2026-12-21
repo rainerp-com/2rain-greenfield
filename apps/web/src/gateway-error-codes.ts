@@ -89,6 +89,7 @@ export type OperationMessageRef =
   | {
       readonly code: Exclude<
         OperationDiagnosticCode,
+        | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
@@ -99,6 +100,7 @@ export type OperationMessageRef =
     }
   | {
       readonly code:
+        | 'OPERATION_COST_RECORD_UNAVAILABLE'
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
@@ -109,6 +111,7 @@ export type OperationMessageRef =
 
 type SubjectlessOperationDiagnosticCode = Exclude<
   OperationDiagnosticCode,
+  | 'OPERATION_COST_RECORD_UNAVAILABLE'
   | 'OPERATION_LEGAL_ENTITY_INACTIVE'
   | 'OPERATION_REFUSED'
   | 'OPERATION_SLIP_WAITING'
@@ -191,6 +194,17 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
       return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')
       return { code: 'OPERATION_STOCK_NOT_PREPARED', subject: error.code };
+    // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): a take whose record
+    // cannot carry its cost; the sentence names no record.
+    if (
+      error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED' &&
+      'details' in error &&
+      typeof error.details === 'object' &&
+      error.details !== null &&
+      (error.details as Record<string, unknown>).reason ===
+        'costRecordUnavailable'
+    )
+      return { code: 'OPERATION_COST_RECORD_UNAVAILABLE', subject: error.code };
     if (
       error.code === 'MODULE_LEGAL_ENTITY_CREATE_INACTIVE' &&
       'subjectId' in error &&

@@ -190,12 +190,12 @@
       "replacement": "      ms = wall - firstOffset;",
       "test": {
         "files": ["test/unit/reminder-deadline.test.ts"],
-        "namePattern": "Edmonton civil subtraction uses the first instant after a gap and the earlier offset in a fold"
+        "namePattern": "Edmonton gap and Denver fold: civil subtraction uses the first instant after a gap and the earlier offset in a fold"
       },
       "kills": [
         {
           "file": "test/unit/reminder-deadline.test.ts",
-          "name": "Edmonton civil subtraction uses the first instant after a gap and the earlier offset in a fold",
+          "name": "Edmonton gap and Denver fold: civil subtraction uses the first instant after a gap and the earlier offset in a fold",
           "expected": "2026-03-08T09:00"
         }
       ]
@@ -208,12 +208,12 @@
       "replacement": "ms = Math.max(...candidates);",
       "test": {
         "files": ["test/unit/reminder-deadline.test.ts"],
-        "namePattern": "Edmonton civil subtraction uses the first instant after a gap and the earlier offset in a fold"
+        "namePattern": "Edmonton gap and Denver fold: civil subtraction uses the first instant after a gap and the earlier offset in a fold"
       },
       "kills": [
         {
           "file": "test/unit/reminder-deadline.test.ts",
-          "name": "Edmonton civil subtraction uses the first instant after a gap and the earlier offset in a fold",
+          "name": "Edmonton gap and Denver fold: civil subtraction uses the first instant after a gap and the earlier offset in a fold",
           "expected": "2026-11-01T07:30"
         }
       ]
