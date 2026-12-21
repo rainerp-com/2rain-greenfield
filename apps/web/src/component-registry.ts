@@ -469,9 +469,7 @@ interface SurfaceMoveRefusal {
 }
 
 export type SurfaceOperationFeedback =
-  | SurfaceOperationReceipt
-  | SurfaceValidationRefusal
-  | SurfaceMoveRefusal;
+  SurfaceOperationReceipt | SurfaceValidationRefusal | SurfaceMoveRefusal;
 const validationMessageId = 'record-form-validation';
 
 export interface SurfaceDataComponentContext {
@@ -4731,8 +4729,7 @@ function appendLegalEntitySelection(
   parameters: URLSearchParams,
   surface: CompiledSurfaceDefinition,
   linkContext:
-    | Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>
-    | undefined,
+    Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'> | undefined,
 ): void {
   const selection = linkContext?.legalEntitySelection ?? [];
   if (!linkContext || selection.length === 0) return;
@@ -5684,8 +5681,7 @@ export interface DeclaredListRenderInput {
     action: DeclaredListRowAction,
   ) => string | null;
   readonly selectionCell:
-    | ((record: SemanticRecordDto, title: string) => string)
-    | null;
+    ((record: SemanticRecordDto, title: string) => string) | null;
   readonly state: DeclaredListState;
 }
 

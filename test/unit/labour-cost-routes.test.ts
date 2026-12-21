@@ -33,7 +33,7 @@ const posted = {
       margin: '380.00',
     },
   ],
-} as unknown as SemanticRecordDto['costObjectProfitAndLoss'];
+} as unknown as NonNullable<SemanticRecordDto['costObjectProfitAndLoss']>;
 
 test('the panel says labour is not shown when the server withholds it', () => {
   const html = renderLabourCost(

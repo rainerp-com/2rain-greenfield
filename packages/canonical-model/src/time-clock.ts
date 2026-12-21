@@ -386,7 +386,8 @@ export function labourRateRead(
 export function hasLabourRates(value: unknown): boolean {
   return rows(value, 'operations').some(
     (operation) =>
-      record(operation.timeClock) && operation.timeClock.operation === 'setRate',
+      record(operation.timeClock) &&
+      operation.timeClock.operation === 'setRate',
   );
 }
 

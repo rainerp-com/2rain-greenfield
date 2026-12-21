@@ -256,5 +256,8 @@ test('declareLabourCost: the builder form and the AI drafter propose the same me
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, built);
-  assert.equal(apply([...prior, built!]).status, 'applied');
+  assert.equal(
+    apply([...prior, built as customization.CustomizationPatch]).status,
+    'applied',
+  );
 });

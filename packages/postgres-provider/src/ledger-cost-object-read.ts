@@ -44,11 +44,9 @@ export async function readCostObjectProfitAndLoss(
     rows: [labour],
   } = await client.query<{
     labour: SemanticRecordDto['labourCost'] | null;
-  }>('SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour', [
-    releaseId,
-    record.entityId,
-    record.recordId,
-    company,
-  ]);
+  }>(
+    'SELECT north_star_internal.labour_cost_for_record($1,$2,$3,$4) AS labour',
+    [releaseId, record.entityId, record.recordId, company],
+  );
   return labour?.labour ? { ...withPl, labourCost: labour.labour } : withPl;
 }
