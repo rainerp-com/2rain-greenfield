@@ -169,6 +169,36 @@ test(
         );
 
         await t.test(
+          'the agreement changed after drafting: both bindings re-draft onto the same note, never twice',
+          async () => {
+            const hire = await w.service('Elm');
+            assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
+            assert.equal(await w.generateFees(hire.hire.recordId), 'succeeded');
+            const before = await hire.lines();
+            // One agreed day less: six days, not seven.
+            await w.updateAgreement(hire.hire.recordId, {
+              [ENDS]: civil(-4, true),
+            });
+            assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
+            assert.equal(await w.generateFees(hire.hire.recordId), 'succeeded');
+            const after = await hire.lines();
+            assert.deepEqual(
+              summary(after),
+              [
+                ['180.00', role('revenue')],
+                ['25.00', role('other_income')],
+              ],
+              'a re-drafted period or fee must replace its stale line, never bill twice',
+            );
+            assert.deepEqual(
+              [...new Set(after.map((l) => l.note))],
+              [before[0]!.note],
+              'the re-drafted charges must still share one fee note',
+            );
+          },
+        );
+
+        await t.test(
           'a started day bills whole, as the plan states (never rounded down)',
           async () => {
             // Two days and eighteen hours, ending two and a quarter days on.

@@ -24,6 +24,11 @@
         },
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
+          "expected": "share one fee note"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
           "expected": "share one fee note"
         }
@@ -62,24 +67,19 @@
       ]
     },
     {
-      "name": "bm1-binding-coverage-forgotten",
-      "claim": "Generate run again on either binding, before or after Issue, drafts nothing new: each binding's review reads what that binding already billed (silent harm: a period or fee billed twice).",
+      "name": "bm1-stale-lines-kept",
+      "claim": "A Generate re-run after the billed record changed withdraws each binding's stale drafted line as it drafts the new one onto the same note (silent harm: a period or fee billed twice). A plain re-run is guarded twice: the review reads the binding's coverage and the supply key (record, plan, component, occurrence, period end) is unique; removing the review's coverage fails loudly (openItem.supplyDuplicate), so it is no control.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const prior = coverageEvidence(\n            coverage,",
-      "replacement": "          const prior = coverageEvidence(\n            { ...coverage, lines: [] },",
+      "original": "              lines: supplied,\n              withdraw: set.withdraw,",
+      "replacement": "              lines: supplied,\n              withdraw: [],",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
-          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
-          "expected": "twice"
-        },
-        {
-          "file": "test/postgres/billing-many-bindings.test.ts",
-          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
-          "expected": "twice"
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
+          "expected": "never bill twice"
         }
       ]
     },
@@ -118,6 +118,11 @@
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "the second binding first: the first binding’s charges join its draft",
+          "expected": "other_income"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
           "expected": "other_income"
         },
         {
