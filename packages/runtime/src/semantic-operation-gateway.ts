@@ -72,6 +72,7 @@ import {
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
+import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
   createHmac,
@@ -171,6 +172,8 @@ interface RegisteredOperationDefinitionBase {
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
   /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
   readonly changeApproval?: {
+    /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+    readonly approver?: CompiledApprover;
     readonly writer?: {
       readonly operationId: string;
       readonly fieldIds: readonly string[];
@@ -269,6 +272,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly argumentFieldIds?: readonly string[];
     /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
     readonly approval?: {
+      /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+      readonly approver?: CompiledApprover;
       readonly argumentFieldIds?: readonly string[];
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
@@ -3062,6 +3067,7 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       approval,
       [
+        ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
         'deciderPermissionId',
         'deciderResourceId',
         'header',
@@ -3071,6 +3077,8 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    if (Object.hasOwn(approval, 'approver'))
+      assertCompiledApprover(approval.approver, invalid);
     if (Object.hasOwn(approval, 'writer')) {
       const writer = approval.writer;
       if (!isRecord(writer)) throw invalid('a staged change names its writer');
@@ -3482,6 +3490,7 @@ export function assertPinnedOperationDefinition(
       assertExactKeys(
         approval,
         [
+          ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
           ...(Object.hasOwn(approval, 'argumentFieldIds')
             ? ['argumentFieldIds']
             : []),
@@ -3491,6 +3500,8 @@ export function assertPinnedOperationDefinition(
         ],
         invalid,
       );
+      if (Object.hasOwn(approval, 'approver'))
+        assertCompiledApprover(approval.approver, invalid);
       assertCanonicalId(
         approval.deciderPermissionId,
         'effect.approval.deciderPermissionId',
@@ -4187,6 +4198,36 @@ function assertCanonicalId(
   ) {
     throw error(`${name} must be a canonical ID`);
   }
+}
+
+/** OWNER-APPROVER-1: a named approver is closed and fully typed. */
+function assertCompiledApprover(
+  approver: unknown,
+  invalid: (message: string) => Error,
+): void {
+  if (!isRecord(approver))
+    throw invalid('an approval names its approver as a role or a person');
+  if (approver.kind === 'role') {
+    assertExactKeys(approver, ['kind', 'roleKey'], invalid);
+    if (
+      typeof approver.roleKey !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
+    )
+      throw invalid('an approver role names a staff role key');
+    return;
+  }
+  if (approver.kind === 'person') {
+    assertExactKeys(approver, ['kind', 'principalId'], invalid);
+    if (
+      typeof approver.principalId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+        approver.principalId,
+      )
+    )
+      throw invalid('an approver person names one principal');
+    return;
+  }
+  throw invalid('an approval names its approver as a role or a person');
 }
 
 function assertExactKeys(

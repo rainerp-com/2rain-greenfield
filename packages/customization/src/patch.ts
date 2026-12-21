@@ -44,6 +44,7 @@ import {
   FormulaValidationRuleDefinitionSchema,
   canonicalize,
   OperationRoleKeySchema,
+  ApprovalApproverSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
@@ -328,7 +329,14 @@ const requireApproval = z
     changes: z.literal(true).optional(),
     whileIn: z.array(label).min(1).max(12).optional(),
     requesterMayDecide: z.boolean().optional(),
+    // OWNER-APPROVER-1: the approver the owner names (a staff role of this
+    // application, or one person). Given on an approval that already exists,
+    // it changes who approves and nothing else.
+    approver: ApprovalApproverSchema.optional(),
     required: z.boolean().optional(),
+  })
+  .refine((patch) => !patch.approver || patch.required !== false, {
+    message: 'an approver belongs to an approval that is put on',
   })
   .refine(
     (patch) =>

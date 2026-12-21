@@ -27,6 +27,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { canonicalize } from '@north-star/canonical-model';
+import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type {
   RegisteredOperationDefinition,
@@ -246,6 +247,21 @@ export function approvalArgumentsDigest(
   );
 }
 
+/**
+ * OWNER-APPROVER-1: the approver the pinned release names, as the two SQL
+ * arguments (staff role key, person); both null when none is named. Always
+ * read from the caller's own pinned catalog, never from a stored request.
+ */
+export function approverArguments(
+  approval: { readonly approver?: CompiledApprover } | undefined,
+): readonly [string | null, string | null] {
+  const approver = approval?.approver;
+  return [
+    approver?.kind === 'role' ? approver.roleKey : null,
+    approver?.kind === 'person' ? approver.principalId : null,
+  ];
+}
+
 /** The decider permission's narrowing in the pinned catalog (X3). */
 export function deciderNarrowing(
   view: RequestRuntimeView,
@@ -308,7 +324,7 @@ export async function consumeMoveApproval(
   );
   if (!image) return false;
   const result = await client.query<{ consumed: boolean }>(
-    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8::bigint, $9, $10::text[]) AS consumed',
+    'SELECT north_star_internal.move_approval_consume($1, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $8::bigint, $9, $10::text[], $11, $12::uuid) AS consumed',
     [
       entity.entityId,
       recordId,
@@ -320,6 +336,7 @@ export async function consumeMoveApproval(
       request.view.pointer.fence,
       image.digest,
       narrowing.excluded,
+      ...approverArguments(approval),
     ],
   );
   return result.rows[0]?.consumed === true;
@@ -433,7 +450,7 @@ export async function gateChangeApproval(
   );
   const target = await rowImage(client, entity, recordId, company);
   const result = await client.query<{ outcome: string }>(
-    'SELECT north_star_internal.move_approval_apply_change($1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::uuid, $10::bigint, $11, $12, $13, $14::text[]) AS outcome',
+    'SELECT north_star_internal.move_approval_apply_change($1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8, $9::uuid, $10::bigint, $11, $12, $13, $14::text[], $15, $16::uuid) AS outcome',
     [
       staged.approvalId,
       header.entityId,
@@ -453,6 +470,7 @@ export async function gateChangeApproval(
       target,
       staged.reason,
       narrowing.excluded,
+      ...approverArguments(approval),
     ],
   );
   const outcome = result.rows[0]?.outcome;

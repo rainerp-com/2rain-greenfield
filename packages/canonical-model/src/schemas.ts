@@ -753,9 +753,29 @@ const authoredStateDefinition = stateDefinition.extend({
 /** MOVE-KIND-1: the declared meanings a lifecycle move can carry. */
 export const TRANSITION_MEANINGS = ['cancels'] as const;
 export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
+// OWNER-APPROVER-1: the approver the owner names for an approval: one of the
+// staff roles the definition declares, or one person. It narrows the decider
+// permission (a holder of the permission who is not the named approver cannot
+// decide); it never grants it. Absent, every holder decides, as before.
+export const ApprovalApproverSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('role'),
+    roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+  }),
+  z.strictObject({
+    kind: z.literal('person'),
+    principalId: z
+      .string()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+      ),
+  }),
+]);
+export type ApprovalApprover = z.infer<typeof ApprovalApproverSchema>;
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
+  approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
@@ -3217,6 +3237,7 @@ const operationLabel = LabelSchema.optional();
 // header's lifecycle is in one of `whileIn`, is applied only by a decision on
 // the staged operation. Absent stays absent, so no existing byte moves.
 const changeApprovalDefinition = z.strictObject({
+  approver: ApprovalApproverSchema.optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('changeApproval'),
   requesterMayDecide: z.boolean().optional(),

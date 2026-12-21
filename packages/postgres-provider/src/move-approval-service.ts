@@ -49,6 +49,7 @@ import type { BusinessCalendarContext } from './date-time-storage.js';
 import {
   approvalArgumentsDigest,
   approvalCompanyPredicate,
+  approverArguments,
   deciderNarrowing,
   lockApprovalRecord,
   moveApprovalImage,
@@ -311,8 +312,11 @@ export class PostgresMoveApprovalService {
       const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
       if (narrowing.deny) return [];
       const requester = requesterNarrowing(view, operation);
+      const [approverRole, approverPerson] = approverArguments(approval);
       return [
         {
+          approver_role: approverRole,
+          approver_person: approverPerson,
           operation: operation.operationId,
           record_type: headerType,
           permission: approval.deciderPermissionId,
@@ -909,7 +913,8 @@ export class PostgresMoveApprovalService {
       .query<{ id: string | null }>(
         `SELECT north_star_internal.move_approval_request(
            $1, $2, $3::uuid, $4::uuid, $5, $6, $7, $8::uuid, $9, $10::jsonb, $11,
-           $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[])::text AS id`,
+           $12::uuid, $13::bigint, $14, $15, $16, $17, $18, $19, $20::text[],
+           $21, $22::uuid)::text AS id`,
         [
           row.kind,
           row.recordType,
@@ -931,6 +936,7 @@ export class PostgresMoveApprovalService {
           target.definition.permissionId,
           row.requesterResource,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       )
       .catch((error: unknown) => {
@@ -1048,7 +1054,7 @@ export class PostgresMoveApprovalService {
       }>(
         `SELECT north_star_internal.move_approval_decide(
          $1::uuid, $2, $3::uuid, $4::uuid, $5, $6, $7::uuid, $8::bigint, $9, $10, $11,
-         $12::text[]) AS outcome`,
+         $12::text[], $13, $14::uuid) AS outcome`,
         [
           input.approvalId,
           entity.entityId,
@@ -1062,6 +1068,7 @@ export class PostgresMoveApprovalService {
           image?.digest ?? null,
           input.reason ?? null,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       );
       const decided = outcome.rows[0]!.outcome;
@@ -1125,13 +1132,14 @@ export class PostgresMoveApprovalService {
       );
       if (narrowing.deny) return null;
       const read = await client.query<{ staged: ApprovalReview | null }>(
-        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[]) AS staged',
+        'SELECT north_star_internal.move_approval_review($1::uuid, $2, $3::uuid, $4::uuid, $5::text[], $6, $7::uuid) AS staged',
         [
           input.approvalId,
           entity.entityId,
           input.recordId,
           record.company,
           narrowing.excluded,
+          ...approverArguments(target.approval),
         ],
       );
       const review = read.rows[0]?.staged;
