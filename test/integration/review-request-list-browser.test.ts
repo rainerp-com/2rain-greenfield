@@ -213,6 +213,45 @@ test('the request list retries a failed answer, keeps focus, announces once, and
       server.closeAllConnections();
       server.close();
     }
+    // 4. BATCH-250 (review W5): the list empties while it is watched (the
+    // last request withdrawn in another tab): the server answered, so the
+    // list goes and nothing says that it did not. Before any line shows (a
+    // change just sent), the same answer means "not listed yet".
+    {
+      const title = '<h1>Customize</h1>';
+      const listed = first.replace('<main>', '<main>' + title);
+      const none = listed.replace(/<section.*<\/section>/su, '');
+      const sent = page(true, []).replace('<main>', '<main>' + title);
+      const { server, url, served } = await serve([
+        () => ({ status: 200, html: none }),
+        () => ({ status: 200, html: listed }),
+        () => ({ status: 200, html: none }),
+      ]);
+      firstPage = sent;
+      const p = await browser.newPage();
+      await p.clock.install();
+      await p.goto(url);
+      await tick(p, 4000, served);
+      assert.equal(await shownAt(p, '[data-review-requests-stopped]'), false);
+      await tick(p, 4000, served);
+      assert.match(await read(p, 'li'), /Sent\./u);
+      await p.getByRole('button', { name: 'Withdraw' }).focus();
+      await tick(p, 4000, served);
+      assert.equal(served(), 4);
+      await p.clock.runFor(10 * 60_000);
+      await delay(300);
+      assert.doesNotMatch(
+        await read(p, 'main'),
+        /did not answer|review requests/u,
+        'an emptied list still stands, or blames the server',
+      );
+      assert.equal(served(), 4, 'an emptied list was fetched again');
+      assert.equal(
+        await p.evaluate(() => document.activeElement?.textContent),
+        'Customize',
+      );
+      firstPage = first;
+    }
   } finally {
     await browser.close();
     for (const server of servers) {

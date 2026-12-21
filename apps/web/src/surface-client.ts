@@ -56,9 +56,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // list, so the line changes by itself and nobody reloads to wait. It stops
   // once nothing waits, or after 30 minutes.
   // BATCH-250B (review R4): a failed answer (an error status, a redirect, a
-  // network failure, a page without the list) is tried again, up to five
-  // times in a row with a growing pause; then the list says that it stopped
-  // changing by itself and to reload. (review R8): only the <ul> is replaced;
+  // network failure, another page) is tried again, up to five times in a row
+  // with a growing pause; then the list says that it stopped changing by
+  // itself and to reload. BATCH-250 (review W5): the same page answered
+  // without the list means no request is left (withdrawn in another tab, say):
+  // the list goes, as on that page, and nothing claims the server failed.
+  // Right after a change was sent, before any line shows, it is not listed
+  // yet: the list keeps waiting. (review R8): only the <ul> is replaced;
   // keyboard focus on a line's control returns to the same control of the
   // same line; one short sentence per changed line is announced in the
   // section's own status line; nothing is fetched while the tab is hidden.
@@ -88,11 +92,23 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       return;
     }
     let next = null;
+    let emptied = false;
     try {
       const response = await fetch(location.href, { credentials: 'same-origin', headers: { accept: 'text/html' } });
-      if (response.ok && !response.redirected)
-        next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector(selector);
+      if (response.ok && !response.redirected) {
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        next = page.querySelector(selector);
+        emptied = !next && page.querySelector('h1') !== null && page.querySelector('h1').textContent === document.querySelector('h1')?.textContent;
+      }
     } catch { next = null; }
+    if (emptied) {
+      failed = 0;
+      if (!shown.querySelector('[data-review-request]')) { again(pace()); return; }
+      const held = shown.contains(document.activeElement);
+      shown.remove();
+      if (held) { const title = document.querySelector('h1'); title.tabIndex = -1; title.focus(); }
+      return;
+    }
     if (!next) {
       failed += 1;
       if (failed > retries) { stop(shown); return; }

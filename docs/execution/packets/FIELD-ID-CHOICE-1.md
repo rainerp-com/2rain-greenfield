@@ -28,6 +28,7 @@ Branch `packet/FIELD-ID-CHOICE-1` from `origin/packet/BATCH-249` `12dfe062d`, fa
 - The catalog read is on the runtime login; no grant added. Keys are only `<label slug>_<n>`.
 
 ## Limits (stated, not built)
+- Compiles per draft, worst case: 1 + k, where k is the number of existing numbered tables of another shape for that label, up to 98; the ordinary case is one.
 - Partitioned tables are not read (`relkind = 'r'`): a label there falls back to today's refusal.
 - The catalog read is unlocked: if another company prepares the same number with another type before this change is prepared, prepare refuses (`STORAGE_REFUSED`) and drafting again takes the next number. Untested.
 - What the number tells an author: that some company staged that label with another type; no label, value, company or count. Bounded read: 1 + 98 tables per added record type.

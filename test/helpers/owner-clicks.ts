@@ -39,8 +39,8 @@ export type OwnerClicks = ReturnType<typeof ownerClicks>;
 export const STEP_WAIT = 20_000;
 /**
  * BATCH-250B (review R5): the one step measured to need more than STEP_WAIT
- * is Save draft on Customize (it compiles and stores the design: 8.4-19.4 s
- * on the lane's machine, every other step at most 6.1 s); only it passes
+ * is Save draft on Customize (it compiles and stores the design: 8.1-25.0 s
+ * on the lane's machine, every other step at most 11.2 s); only it passes
  * this limit.
  */
 export const COMPILE_WAIT = 60_000;
