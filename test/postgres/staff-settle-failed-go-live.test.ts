@@ -291,7 +291,8 @@ test('a storage review whose go-live failed for good is settled by the worker; t
       assert.deepEqual(await pass(), ['PREPARED']);
       const gateApproved = await approved(gate.patchId);
       await expireApproval(gateApproved.attempt);
-      assert.deepEqual(await review.activations(), []);
+      // (The worker's own pass would settle it at once; the steps below call
+      // its settle step by hand first.)
       // S6: a caller scoped to another company names this company's ids;
       // nothing is listed and nothing changes.
       const elsewhere = { tenantId: randomUUID(), environmentId: randomUUID() };
@@ -367,6 +368,8 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         ),
         `a settled approved change tells nobody it did not go live: ${JSON.stringify(notices)}`,
       );
+      // The worker never runs the lapsed approval.
+      assert.deepEqual(await review.activations(), []);
       const bay = await drafted(
         choiceField('Bay state', 'entity.item', ['Free', 'Taken']),
       );
