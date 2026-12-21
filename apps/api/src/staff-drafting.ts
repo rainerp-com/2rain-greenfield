@@ -1,8 +1,6 @@
 import pg from 'pg';
-import {
-  scopeIdentitiesFor,
-  survivePoolClientErrors,
-} from '@north-star/postgres-provider/composed-application-runtime';
+import { scopeIdentitiesFor } from '@north-star/postgres-provider/composed-application-runtime';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import {
   PostgresCustomizationService,
   type DraftOutcome,

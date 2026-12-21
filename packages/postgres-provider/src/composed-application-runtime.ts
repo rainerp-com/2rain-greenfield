@@ -91,6 +91,8 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
 import pg from 'pg';
+import { survivePoolClientErrors } from './pool-client-errors.js';
+export { survivePoolClientErrors } from './pool-client-errors.js';
 import { meterPoolStatements } from './request-work-meter.js';
 
 import type {
@@ -3288,21 +3290,6 @@ export function rolePool(
   );
   // Counting only: a request's statements reach its work meter (SPEED-1).
   return meterPoolStatements(pool);
-}
-
-/**
- * BATCH-249G (F6): a backend that ends (a database restart, a terminated
- * connection) makes pg emit `error` on its client. The pool listens only
- * while a client is idle; one checked out had no listener, and an unhandled
- * `error` event ended the process. Every client now has one: the query using
- * it fails, and the pool drops the client when it is released.
- */
-export function survivePoolClientErrors(pool: pg.Pool): pg.Pool {
-  pool.on('error', () => undefined);
-  pool.on('connect', (client) => {
-    client.on('error', () => undefined);
-  });
-  return pool;
 }
 
 export async function trustedContext(

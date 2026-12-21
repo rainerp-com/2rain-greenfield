@@ -17,7 +17,7 @@ import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
-import { survivePoolClientErrors } from '@north-star/postgres-provider/composed-application-runtime';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import {
   assertPilotDatabase,
   check,
