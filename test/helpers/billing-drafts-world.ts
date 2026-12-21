@@ -445,7 +445,7 @@ export async function withBillingDraftsWorld(
             customer: await account('Fee Holder'),
           });
           const fees = BillingPlanSchema.parse(
-            billingDraftsAuthored(options).authored.billingPlans.find(
+            billingDraftsAuthored(active).authored.billingPlans.find(
               (p: { id: string }) => p.id === FEES_PLAN,
             ),
           );
@@ -461,7 +461,7 @@ export async function withBillingDraftsWorld(
                   selector: { kind: 'base' },
                   planDigest: compileRatePlan(fees).digest,
                   effectiveFrom: '2020-01-01T00:00:00.000Z',
-                  values: options.fees!.rates!,
+                  values: active.fees!.rates!,
                 }),
               },
             }),

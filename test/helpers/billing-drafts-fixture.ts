@@ -253,6 +253,8 @@ export interface BillingDraftsOptions {
     /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
      * a Job over both roles, and the agreement role's recordExisting. */
     readonly handBuilt?: boolean;
+    /** BILLING-MANY-1: a second tracked role on the agreement, Attachment. */
+    readonly attachment?: boolean;
     /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
      * does Return on the agreement's Equipment booking (addLinkedStep). */
     readonly pickup?: boolean;
@@ -268,6 +270,7 @@ export interface BillingDraftsOptions {
 
 /** BILLING-BINDINGS 1b: the agreement's Equipment role, as the member names it. */
 export const POSSESSION_SLOT = `${NS}:slot.custom_agreement_equipment`;
+export const ATTACHMENT_SLOT = `${NS}:slot.custom_agreement_attachment`;
 export const possessionOperation = (verb: string) =>
   operation(`agreement_equipment_${verb}`);
 
@@ -301,25 +304,32 @@ export function possessionSlotPatches(
     [resource],
   );
   assert.equal(slot.slotId, POSSESSION_SLOT);
-  if (!options.handBuilt) return [resource, slot];
-  const jobSlot = customization.draftBookingSlot(
-    resources,
-    customization.bookingOwnerTargets(authored as never),
-    {
-      kind: 'declareBookingSlot',
-      bookingSlot: {
-        action: 'declare',
-        ownerEntityId: JOB,
-        resourceEntityId: EQUIPMENT,
-        role: 'equipment',
-        roleLabel: 'Equipment',
-        fulfilment: 'tracked',
-        maxBackdateDays: options.maxBackdateDays ?? 2,
+  const another = (ownerEntityId: string, role: string, roleLabel: string) =>
+    customization.draftBookingSlot(
+      resources,
+      customization.bookingOwnerTargets(authored as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId,
+          resourceEntityId: EQUIPMENT,
+          role,
+          roleLabel,
+          fulfilment: 'tracked',
+          maxBackdateDays: options.maxBackdateDays ?? 2,
+        },
       },
-    },
-    [resource],
-  );
-  return [resource, slot, jobSlot];
+      [resource],
+    );
+  return [
+    resource,
+    slot,
+    ...(options.handBuilt ? [another(JOB, 'equipment', 'Equipment')] : []),
+    ...(options.attachment
+      ? [another(AGREEMENT, 'attachment', 'Attachment')]
+      : []),
+  ];
 }
 
 /** LINKED-STEP-S2: the pickup's record type, link, lifecycle and step. */

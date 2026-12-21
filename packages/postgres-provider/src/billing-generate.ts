@@ -807,25 +807,26 @@ function generateExecutor(
             }
             for (const { reviewed } of supplies) {
               const use = reviewed.use;
-              if (!use) continue;
-              const fence = serviceUseFence(use.binding);
-              if (!fence) throw unbound();
-              try {
-                await fence(
-                  client,
-                  r.view.release.releaseId,
-                  r.view.pointer.fence,
-                  [
-                    {
-                      queryId: use.queryId,
-                      entityId: use.entityId,
-                      recordId: use.recordId,
-                      cursor: use.cursor,
-                    },
-                  ],
-                );
-              } catch {
-                refused('billing.sourceChanged');
+              if (use) {
+                const fence = serviceUseFence(use.binding);
+                if (!fence) throw unbound();
+                try {
+                  await fence(
+                    client,
+                    r.view.release.releaseId,
+                    r.view.pointer.fence,
+                    [
+                      {
+                        queryId: use.queryId,
+                        entityId: use.entityId,
+                        recordId: use.recordId,
+                        cursor: use.cursor,
+                      },
+                    ],
+                  );
+                } catch {
+                  refused('billing.sourceChanged');
+                }
               }
             }
             const bodies = supplies.map(

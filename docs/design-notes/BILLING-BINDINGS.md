@@ -31,8 +31,10 @@ authority; the member only makes them reachable.
 Four things the owner should know up front:
 - **Binding makes two invoice fields optional.** So that "Generate charges" can draft an invoice, the
   binding makes the invoice's *name* and its lines' *line number* optional — those two only (§1.1).
-- **One plan per record type, for now.** A second binding on a record type that already bills is
-  refused. Changing a live binding gets its own design later (§5.2).
+- **Several plans per record type (BILLING-MANY-1).** A second binding takes a name, bills other work
+  than the first (never the same time or meter twice), and shares its customer, currency and invoice
+  type. The record keeps ONE Generate charges, which drafts every binding onto one invoice, all or
+  nothing. Changing a live binding gets its own design later (§5.2).
 - **Who can use the new buttons.** At activation, only roles that hold *all* permissions (the Admin
   role) can see prices, publish prices and generate charges. Other roles cannot be given them through
   Customize yet; a "who can" picker is its own later slice (§7).
@@ -203,7 +205,9 @@ replay supply it. These IDs are a one-way door (§15).
 In order, refusing at the first problem with `CUSTOMIZE_BILLING_BINDING_INVALID` (§4):
 1. Resolve the plan `(id, version)` in `authored.billingPlans`; resolve the billed type (live, tenant,
    `companyOwnership: 'entityOwned'`) and its `_get`, `_read`, `_update`.
-2. **One binding per type, one binding per plan id (F2, Q-D).** Refuse (R3) if any plan in the release
+2. **One binding per name on a type, one binding per plan id (F2, Q-D; amended by BILLING-MANY-1: a
+   second binding needs its own name, and R3b refuses the same time or meter under two plans).**
+   As first built, refuse (R3) if any plan in the release
    whose bindings name this billed type is already bound — whatever its id or version — or if any
    version of this plan id is already bound. No rebinding in slice 1.
 3. Check each role through the shared resolver the compiler uses (`resolveEngineRoleSource`,
@@ -264,7 +268,8 @@ mirrors their checks only to give the owner a sentence; a disagreement is a bug 
 |---|---|---|---|
 | R1 | plan id/version absent | `Choose a rate plan version you added.` | — |
 | R2 | billed type not live, not tenant-built, not company-owned | `Choose a company-owned record type you built.` | quote scope `exactlyOne` |
-| R3 | type already bills under a plan, or this plan id is already bound (any version) | `{type} already bills under rate plan {id}. Changing a binding is not available yet.` | `owners.has` / `publishers.has` |
+| R3 | type already bills under a plan, or this plan id is already bound (any version) | `{type} already bills under rate plan {id}. Changing a binding is not available yet.` (BILLING-MANY-1: on the type, only the same name; an unnamed second one is told to name itself) | `owners.has` / `publishers.has` |
+| R3b | BILLING-MANY-1: time beside time, or the same meter stream, on one type (possession of two different slots excepted) | `{type}'s time is already billed by rate plan {id}; a second time charge would bill the same days twice. Put both rates in one plan.` | — |
 | R4 | customer not a required link or required text; with drafts, not a required link to the document's counterparty type | `Choose a required customer link to the {type} the invoice is addressed to.` | `BILLING_SOURCE_FIELDS_REQUIRED` / `BILLING_DRAFT_TARGET_INVALID` |
 | R5 | currency not a currency field; start/end not date-times | `Choose a currency field and a start and end date-time on {type}.` | `BILLING_SOURCE_FIELDS_REQUIRED` |
 | R6 | quantity beside possession (1b) | `Booking possession bills the quantity booked; remove the quantity field.` | — |
@@ -296,7 +301,8 @@ company-owned, document no longer a receivable, slot no longer tracked, plan sch
 
 ### 5.2 Rebinding — refused in slice 1, its own design later (F2, Q-D)
 
-Slice 1 refuses any second binding on a bound type and any binding of a plan id already bound (R3).
+Slice 1 refused any second binding on a bound type; since BILLING-MANY-1 a second, named one is taken.
+Any binding of a plan id already bound is still refused (R3).
 Reason, on main: the stem is per type, so a v2 binding derives the same quote, terms and Generate IDs;
 the compiler refuses two bound plans sharing them (`compiler/src/billing.ts:233-235, 250-253, 266`);
 Generate picks its plan by `plans.find` on the operation ID (`billing-generate.ts:195-198`), i.e. the
@@ -374,7 +380,7 @@ written with `confirmation: 'humanRequired'`, as the invoice's Issue already is
 | Race | Outcome (mechanism) |
 |---|---|
 | Customize publish activates while Generate runs | Generate holds the business write fence for its release generation; it commits under the old release or refuses on the new pointer and the user retries. No mixed-release draft. |
-| A second binding on the same type | Refused at authoring (R3) in slice 1; nothing to race. |
+| A second binding on the same type | Named since BILLING-MANY-1. One Generate locks every binding's coverage row, plan ID ascending, before any read: two presses queue. |
 | Two Generates on one record | Coverage row `FOR UPDATE`; the second sees the first's lines: difference 0, nothing written. |
 | Booking Return recorded during Generate (1b) | Use cursor fenced at review and compared after the draft header: `billing.sourceChanged`, retry. |
 | Booking Return recorded after drafting, before Issue (1b) | Issue refuses `openItem.lineSourceChanged`; Generate re-drafts on current possession. |
@@ -509,7 +515,7 @@ Pre-tenant (ADR-0066), all four are re-baselined freely; the doors close at the 
 
 ## 16. Open questions, with rulings
 
-1. **One bound plan per record type?** Yes through slice 4 (R3). Two plans per type take a per-plan stem
+1. **One bound plan per record type?** Superseded by BILLING-MANY-1: several, each named, one Generate. As first ruled: yes through slice 4 (R3). Two plans per type take a per-plan stem
    later. Writer decided.
 2. **Who holds the new grants at activation?** **Ruled (Q-B):** roles with all permissions only, shown
    in the preview; the "who can" picker is slice 2b, before staff use (§7).

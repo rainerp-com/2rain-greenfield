@@ -27,11 +27,11 @@ import { billingBindingProblem } from '../../packages/compiler/src/billing.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
+  ATTACHMENT_SLOT,
   billingDraftsApplication,
   billingDraftsAuthored,
   bindFeesMember,
   bindRatePlanMember,
-  EQUIPMENT,
   FEES_PLAN,
   feesPlan,
   GENERATE,
@@ -41,7 +41,6 @@ import {
 } from '../helpers/billing-drafts-fixture.js';
 import { NOTE } from '../helpers/open-item-fixture.js';
 import {
-  AGREEMENT,
   NS,
   operation,
   type Authored,
@@ -302,34 +301,14 @@ test('the double-billing check: one meter once; possession of two different slot
 });
 
 test('possession of two different tracked slots binds twice (apply and the drafter)', () => {
-  const options = { ...OPTIONS, possession: {} };
+  const options = { ...OPTIONS, possession: { attachment: true } };
   const base = billingDraftsAuthored({ ...options, unbound: true }).authored;
-  const resources = customization.bookableResourceTargets(base as never);
-  const slot = customization.draftBookingSlot(
-    resources,
-    customization.bookingOwnerTargets(base as never),
-    {
-      kind: 'declareBookingSlot',
-      bookingSlot: {
-        action: 'declare',
-        ownerEntityId: AGREEMENT,
-        resourceEntityId: EQUIPMENT,
-        role: 'attachment',
-        roleLabel: 'Attachment',
-        fulfilment: 'tracked',
-        maxBackdateDays: 2,
-      },
-    },
-    [],
-  );
   const first = bindRatePlanMember(options);
   const r = customization.applyCustomizationPatches(
     base,
-    [
-      slot,
-      first,
-      addPlan({ ...weeklyPlan, id: SECOND, serviceUnit: 'each' }),
-    ].map(parse),
+    [first, addPlan({ ...weeklyPlan, id: SECOND, serviceUnit: 'each' })].map(
+      parse,
+    ),
   );
   assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
   const on = (slotId: string) =>
@@ -339,11 +318,11 @@ test('possession of two different tracked slots binds twice (apply and the draft
       plan: { id: SECOND, version: '1' },
       source: { kind: 'bookingPossession', slotId },
     }) as Authored;
-  const second = bindOver(r.authored as Authored, on(slot.slotId));
+  const second = bindOver(r.authored as Authored, on(ATTACHMENT_SLOT));
   assert.ok(second.status === 'applied', JSON.stringify(second).slice(0, 400));
   const targets = targetsOf(r.authored as Authored);
   assert.ok(
-    customization.draftRatePlanBinding(targets, choiceOf(on(slot.slotId))),
+    customization.draftRatePlanBinding(targets, choiceOf(on(ATTACHMENT_SLOT))),
   );
   // The slot already billed is refused by both.
   const same = bindOver(r.authored as Authored, on(POSSESSION_SLOT));

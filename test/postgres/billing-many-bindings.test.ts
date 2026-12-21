@@ -24,6 +24,12 @@ import {
 } from '../helpers/billing-drafts-world.js';
 
 const role = (name: string) => `northstar.ledger:role.${name}`;
+/** The second binding, added by a later release (its prices later still). */
+const FEES = {
+  lines: [{ componentId: 'cleaning', roleId: role('other_income') }],
+  rates: { cleaning: '25' },
+  publishLater: true,
+};
 
 test(
   'BILLING-MANY-1: two named bindings on one record draft onto one invoice by one Generate, post to their own accounts and never bill twice',
@@ -34,11 +40,7 @@ test(
       {
         posting: true,
         lines: [{ componentId: 'time', roleId: role('revenue') }],
-        fees: {
-          lines: [{ componentId: 'cleaning', roleId: role('other_income') }],
-          rates: { cleaning: '25' },
-          publishLater: true,
-        },
+        member: true,
       },
       { daily: '30' },
       async (w: BillingDraftsWorld) => {
@@ -94,6 +96,12 @@ test(
             .map((l) => [l.amount, l.role])
             .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
+        // Drafted while the agreement had its time binding only.
+        const early = await w.service('Aster');
+        assert.equal(await w.generate(early.hire.recordId), 'succeeded');
+        const [first] = await early.lines();
+        await w.activateOptions({ fees: FEES });
+
         await t.test(
           'a binding whose prices are not published yet: nothing is drafted and the refusal names it; published, one press drafts both',
           async () => {
@@ -114,6 +122,23 @@ test(
               ['210.00', role('revenue')],
               ['25.00', role('other_income')],
             ]);
+          },
+        );
+
+        await t.test(
+          'a binding added while the first’s draft is open joins that fee note',
+          async () => {
+            assert.equal(await w.generate(early.hire.recordId), 'succeeded');
+            const lines = await early.lines();
+            assert.deepEqual(summary(lines), [
+              ['210.00', role('revenue')],
+              ['25.00', role('other_income')],
+            ]);
+            assert.deepEqual(
+              [...new Set(lines.map((l) => l.note))],
+              [first!.note],
+              'the added binding’s charge must share the open fee note, never a second invoice',
+            );
           },
         );
 
