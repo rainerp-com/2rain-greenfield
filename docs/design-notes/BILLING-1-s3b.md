@@ -46,7 +46,7 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
 1. Prepare: the company is the billed record's STORED company, never an input. Input `{recordId, expectedRevision}`.
 2. Lock (Q1): the coverage row is created if absent, then locked FOR UPDATE; only Generate reads coverage, under
    this lock (the quote read model stays stateless). Live coverage under a plan id the active release does not
-   declare refuses `billing.coverageUnknown` (fix 6; two active plans keep their own coverage).
+   bind to the record type refuses `billing.coverageUnknown` (fix 6; two bound plans keep their own coverage).
 3. Review: the quote query through the gateway under the caller's grants, then the review against coverage:
    - the checkpoint is the latest live charge set's closed cycle end (the anchor when none). Live: a zero-line
      set, or one with a line not released. When no cycle closes after it, the review rates again the last
