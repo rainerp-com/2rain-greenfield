@@ -1,7 +1,7 @@
 # UNIT-STOCK-1 — a bookable unit that is also stock (gap G12)
 
 Status: STOP (design fork in the posting kernel: one confirmed hand-over cannot today change a booking and move stock in one transaction, and choosing how is a Critical kernel decision with silent-harm consequences)
-CI tier: pending quick (docs-only STOP record; no code changed; no workflow dispatched per brief)
+CI tier: pending quick
 Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1 (not yet in `origin/main` 445dcc0cf). No migration, no rung, no shard taken. STOP (d) of `AGENTS.md` §3, with (c)-like scale.
 
 ## What exists, what is missing, the slice (at most 20 lines)
