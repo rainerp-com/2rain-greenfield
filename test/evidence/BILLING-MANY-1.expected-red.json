@@ -62,7 +62,7 @@
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
-          "expected": "210.00"
+          "expected": "never bill twice"
         },
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
@@ -87,7 +87,7 @@
         {
           "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "the shared fee note voided: one press drafts both charges again, once",
-          "expected": "none missed"
+          "expected": "openItem.totalChanged"
         }
       ]
     },
