@@ -40,7 +40,7 @@
       "name": "in-flight-tables-never-converged",
       "claim": "J3: a never-live generation that is no root and is past preparation (a failed go-live, READY_TO_SWAP) still names its tables; no other design converges over them, even when a settled refused plan names them too. The mutant reads no in-flight generation; another company's design gets a required column on the table.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
-      "original": "    await loadInFlightTables(\n      client,\n      accountedReleaseIds,\n      inFlight,\n      inFlightTables,\n    );\n",
+      "original": "    if (\n      !(await loadInFlightTables(\n        client,\n        accountedReleaseIds,\n        inFlight,\n        inFlightTables,\n      ))\n    )\n      inFlightUnreadable = true;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
