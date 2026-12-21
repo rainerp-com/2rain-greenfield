@@ -26,6 +26,11 @@
           "file": "test/postgres/tasks-survive-today.test.ts",
           "name": "f. a half-done Task's typed values are returned only to the person who started it, presenting its token",
           "expected": "Finish did not finish|killed after write|exactly one sale"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "m. BATCH-249G (F4): the statement that finishes a Task fails after every step committed: the page says it is done, with its receipt, never \"moved on\"; Finish on the record page closes it, nothing twice",
+          "expected": "Finish did not finish"
         }
       ]
     },
