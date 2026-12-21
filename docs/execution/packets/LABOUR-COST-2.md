@@ -10,21 +10,26 @@ CI tier: pending full
 - Built (generic: any owner-built cost-object type with Time entries):
   - Customize change kind `declareLabourCost` {entity, worker} (one schema for the form and the drafter, CHANGE-KIND-SCAFFOLD-1). It writes "See <Type> pay rates" (read) and "Add <Type> pay rates", both `byNameOnly: true`; the time capability widened with a third operation, `setRate` ("Add a pay rate"), and its Task on the record page (person, from date, rate per hour, currency).
   - Rate lines in their own append-only table `platform.labour_rate_lines` (block, company, worker record, effective date, rate, currency; update/delete/truncate refused). Writer `platform.labour_rate_apply` follows `time_apply`'s order, checks the add permission, the rate read and the record read in the record's company, writes the four trust rows; the event, change document and receipt never carry the rate.
-  - Valuation `north_star_internal.labour_cost_for_record`, per read, never stored: each ended, non-void head entry at the rate in force on its work day (latest effective date on or before it; a correction of the same date, recorded later, wins); seconds × rate / 3600 summed exactly per currency, rounded once to 2 places; entries with no rate counted as `missing`. All or nothing: figures only if the viewer (and, for an AI employee, its human) holds the rate read in the record's company and in the company of every entry; otherwise `{"status":"withheld"}`.
+  - Valuation `north_star_internal.labour_cost_for_record`, per read, never stored: each ended, non-void head entry at the rate in force on its work day (latest effective date on or before it; among lines of one date the one appended last wins); seconds × rate / 3600 summed exactly per currency, rounded once to the currency's own decimals; entries with no rate counted as `missing`, running clocks as `running`. All or nothing: figures only if the viewer (and, for an AI employee, its human) holds the rate read in the record's company and in the company of every entry; otherwise `{"status":"withheld"}`.
   - Panel: "Labour (not posted)" and "Margin after labour" (posted margin − labour, same currency) behind the gate; "Labour cost is not shown to you." otherwise; a missing rate is a sentence with a count and margin after labour is then "Not shown". Posted margin and hours are unchanged for everyone.
-- Follow-ups: rates by work type (needs a work type on the time entry); a rate list view for the holder; one rate set per person across several clocked types (rates are per time block today).
+  - Pay rates list (fix round 1): a section on the record page, opened by a click, for a holder of the rate read.
+- Follow-ups: see "Fix round 1".
 
 ## Claims
 1. Neither pay-rate permission is in any "all" selection: Customize writes both by name only, and the compiler refuses a `setRate` whose add or read permission is not (rule `rates`). Marking the record type by name leaves them as they are and does not pull the record type's own permissions into the mark (they are excluded from LABOUR-COST-1's family and anchor rules).
-2. Each entry is valued at the rate in force on its work day; a later rate never changes it; a correction is a new line; a missing rate is counted, never zero; the amount is never written anywhere.
+2. Each entry is valued at the rate in force on its work day; a later rate never changes it; a correction is a new line; a missing rate is counted, never zero; the amount is never written anywhere, a Task's journal included.
 3. A viewer without the rate read, or without it in the company of one entry, receives `withheld` and no number.
 4. An owner sets rates by clicking Add a pay rate, signed in; a role with all permissions cannot.
 5. Ways out (each server-side): see the table below.
+6. The rate list shows only the record's own company's rates, only to a holder of the rate read there, through the same SQL gate as labour.
 
 ## Ways out, and how each is closed
 | Route | Closed by |
 |---|---|
 | Record page panel and the get's JSON (API) | the SQL gate above; `labourCost` rides only the cost-object get |
+| The Pay rates list | `platform.labour_rates_for_record`: same gate (`labour_rates_readable`), company read from the record; one caller, the record page; NULL (no section) for anyone else |
+| The list through search, list or report export, saved views, API, AI tools | not carried: it is no record, query, field or read model; module roles have no EXECUTE on it and no role may SELECT the table (control) |
+| Task journals | the read-back is stored without `labourCost` (control) |
 | Lists, list CSV, sort, filter, saved views | not carried: labour is no field and rides no list query |
 | Reports and report CSV | not carried: reports read declared fields; rates are in no storage entity a report can bind |
 | Calculated fields, totals, formulas | not carried: the only time source is `timeEntries` (seconds); schema refuses any other (control) |
@@ -33,17 +38,21 @@ CI tier: pending full
 | AI answers (`erp_query`) | `compactRecord` sends id and values only (control); the SQL gate also checks the AI employee's human |
 | Errors and logs | writer refusals are fixed codes; the event, change document and receipt carry no rate; the reader never raises |
 
-## Controls (`test/evidence/LABOUR-COST-2.expected-red.json`)
-All 8 run red together in the lane at `f1279f262` (one `expected-red run` over the manifest): `lc2-viewer-without-permission` (claim 3) 1 killed; `lc2-one-unreadable-entry` (3) 1; `lc2-rate-change-old-entry` (2) 1; `lc2-missing-rate-zero` (2) 1; `lc2-all-role-rate-read` (1) 3; `lc2-all-role-rate-compile` (1) 1; `lc2-ai-answer` (5) 1; `lc2-formula-reads-rates` (5) 1. `expected-red validate`: OK.
+## Fix round 1 (2026-12-21, review of `ee0f93c99`; migration number 0218 is still provisional, integration renumbers)
+- F1: `labour_rate_lines` classified in the tenant manifest (315 tables); the whole architecture suite was run (Gates).
+- L1: a line has an append `sequence`, taken under the person's lock; no clock orders rates. L2: currency must be in `platform.ledger_currencies` (foreign key and a refusal in words); rounding uses its `minor_unit`. L3: date, rate, currency, person and human-only refusals each say what is accepted, never the typed value.
+- Item 4: the Pay rates list (person, from date, rate, currency, added by, state today). No new permission. A person who never had a sign-in is named through the picker under the viewer's own read, else "Name not shown to you".
+- L4 every currency with a posted margin keeps its row. L5 running clocks are counted and said. L6 `labourCost` dropped before a Task journal. L7 unused sentences deleted. L9 reason text names the table. L10 receipts digest the input without the rate; a retry's rate is compared with the stored line. L11 only the record type sign-ins link to is offered or accepted. L12 the role guide and reservation source ignore pay-rate reads. L13 no fixed-width number format.
+- Follow-ups, with reason: rates by work type (named next packet: needs a work type on the time entry); withdrawing a rate (L8: needs a new operation, today a correction is the only way); 0149's progress fallback counts any read (L12: only withholds, and changing it rewrites another topic's function); one rate set per person across several clocked types; payroll posting.
 
-## Gates (lane, Node 22.23.5 — the pin 22.22.2 is not installed; PostgreSQL 16, fake docker)
-Typecheck 0 errors (`NODE_OPTIONS=--max-old-space-size=5120`). eslint 0 problems and prettier clean on every touched file. `regen-shared --check` current (it wired shard 173 into `ci.yml`, `run-matrix.sh`, `package.json`).
-Unit: 272/272 across 16 files (`declare-labour-cost-customize` 6, `labour-cost-routes` 5, `change-kind-descriptors` 46, `customization-ai-draft-gates` 11, `ai-builder-parity` 22, `new-change-kind` 6, `declare-permission-by-name-customize` 14, `time-clock-customize` 13, `time-clock-web` 7, `reader-rung-registry` 4, `record-profitability-web` 2, `time-totals` 11, `cost-object-sources-followups` 8, `stock-issue-cost-object` 6, `customization` 78, `customize-forms` 33; `customization-upgrade` 111/111 separately). Architecture: `expected-red-live-target` 13/13, `test-reachability` 23/23; `repository-hygiene` 12/13 and `test-lock-observability` 18/20 fail only lease tests that fail the same way on the base (sandbox runs as root; the base fails 1 and 4).
-PostgreSQL: `labour-cost` 2/2 (new, 133 s); `time-clock` 24/24; `time-totals` 14/14; `work-log` 21/21; `ledger-record-profitability` 7/7; `permission-by-name` 1/1.
-`db/schema.snapshot.json`: only 0218's table, index, trigger, policy, constraints, functions and grants added (taken from a local regeneration; local collation reorders one unrelated overload pair, kept in committed order).
+## Controls (`test/evidence/LABOUR-COST-2.expected-red.json`)
+@CONTROLS@ Pending: the 16 controls are running in the lane; results are filled in when they finish.
+
+## Gates (lane, Node 22.22.2, PostgreSQL 16, fake docker)
+@GATES@ Pending: filled in with the control results.
 
 ## Not verified
-Full CI. `check:schema` and `check-records.sh` as CI runs them. A signed-in browser run of the form, the Task and the panel. An AI employee reading labour under PostgreSQL (the SQL path is the one `time_seconds_for_records` uses). Reader rung 142 on an older runtime.
+Full CI. `check:schema` and `check-records.sh` as CI runs them. A real browser run of the form, Task, panel and list (the page is rendered by the server under test, as Ana and as Ben). A currency without 2 decimals on PostgreSQL (the platform lists only CAD, EUR, USD). Reader rung 142 on an older runtime.
 
 ## Test it yourself
 ```
@@ -51,7 +60,7 @@ PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/labour-cost.test.
 node --import tsx --test test/unit/declare-labour-cost-customize.test.ts test/unit/labour-cost-routes.test.ts
 PATH=/tmp/fakebin:$PATH node test/helpers/expected-red.mjs run --manifest test/evidence/LABOUR-COST-2.expected-red.json
 ```
-In plain terms: build a "Job" in Customize, add Time entries to it and make it a cost object. Customize now offers "Pay rates and labour cost" on Job; choose who people are (Party). Approve and publish. As the owner, open a job, click "Add a pay rate": a person, 2031-05-01, 60, CAD. Clock in and out for 30 minutes: the job's Profit and loss shows Labour (not posted) 30.00 and Margin after labour. Someone with Admin sees the same posted margin and hours, and the line "Labour cost is not shown to you." Add a rate of 90 from a later date: the earlier entry stays at 30.00. Someone with no rate shows as "1 time entry … has no pay rate" and margin after labour is not shown.
+In plain terms: build a "Job" in Customize, add Time entries to it and make it a cost object. Customize now offers "Pay rates and labour cost" on Job; choose who people are (Party). Approve and publish. As the owner, open a job, click "Add a pay rate": a person, 2031-05-01, 60, CAD. Clock in and out for 30 minutes: the job's Profit and loss shows Labour (not posted) 30.00 and Margin after labour. Someone with Admin sees the same posted margin and hours, and the line "Labour cost is not shown to you." Click "Show … pay rates in this company" under Pay rates: your line says In force; Admin has no such section. Type the currency CDN: it is refused in words. Add a rate of 90 from a later date: the earlier entry stays at 30.00. Someone with no rate shows as "1 time entry … has no pay rate" and margin after labour is not shown.
 
 ## Decisions (one line each)
 1. Widened the time capability (`setRate` on `TimeClockOperationBinding`) instead of a new capability; the clock-in/out SQL refuses `setRate`, the executor routes it to `labour_rate_apply`.
