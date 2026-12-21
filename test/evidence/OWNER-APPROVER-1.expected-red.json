@@ -40,6 +40,16 @@
           "file": "test/postgres/named-approver.test.ts",
           "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
           "expected": "OWNER-APPROVER-1 changed-approver: the approver named before the change decided an older request"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "a proposed change is applied only by the named approver, who sees what is proposed",
+          "expected": "OWNER-APPROVER-1 change: a person who is not named applied a proposed change"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 names: the asker is not told who can decide"
         }
       ]
     },
@@ -181,6 +191,11 @@
           "file": "test/postgres/named-approver.test.ts",
           "name": "the asker never decides their own request while someone else could; the sole owner may",
           "expected": "OWNER-APPROVER-1 audit: a sole-owner approval left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "a proposed change is applied only by the named approver, who sees what is proposed",
+          "expected": "OWNER-APPROVER-1 audit: an applied change left no audit row"
         }
       ]
     },

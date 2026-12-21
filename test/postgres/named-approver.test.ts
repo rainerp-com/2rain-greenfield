@@ -412,7 +412,6 @@ test(
                 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4) AND staff_company_assignment AND revoked_at IS NULL`,
                 [tenantId, environmentId, ai, manager],
               );
-              let sent = '';
 
               await t.test(
                 'the named person decides on the record page; a holder who is not named cannot',
@@ -474,20 +473,23 @@ test(
                   );
                   // The approval counts only while its decider is still named.
                   await take(manager);
+                  const used = await move(recordId);
+                  await give(manager, 'Quote desk');
                   assert.equal(
-                    await move(recordId),
+                    used,
                     REQUIRED,
                     'OWNER-APPROVER-1 consume: an approval by a person who left the named role was used',
                   );
-                  await give(manager, 'Quote desk');
                   assert.equal(await move(recordId), 'succeeded');
-                  sent = recordId;
                 },
               );
 
               await t.test(
                 'a proposed change is applied only by the named approver, who sees what is proposed',
                 async () => {
+                  const sent = await create();
+                  await press('manager', await ask(sent));
+                  assert.equal(await move(sent), 'succeeded');
                   const expectedRevision = await revision(sent);
                   const input = {
                     recordId: sent,
@@ -561,6 +563,7 @@ test(
                       entry.decided_as,
                     ]),
                     [['CONSUMED', 'named-approver']],
+                    'OWNER-APPROVER-1 audit: an applied change left no audit row',
                   );
                 },
               );
@@ -608,6 +611,7 @@ test(
                   assert.equal(
                     await ownerReads(recordId, own),
                     'Waiting for Lea Lead to decide.',
+                    'OWNER-APPROVER-1 names: the asker is not told who can decide',
                   );
                   // The role is emptied; Ana and the manager still hold the
                   // Approve right by other roles, so the owner still may not.
