@@ -1,6 +1,7 @@
 # OWNER-APPROVER-1 — the owner names who approves a record's approval step (gap G11)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Lane 2026-12-21, `packet/OWNER-APPROVER-1` from `origin/packet/BATCH-249L` at `8a690eff1`. Tier: Critical (approval authority, migration, RLS/grant SQL).
 Migration `0215_named_approver` (provisional; batch 250 also takes 0215-0217, integration renumbers). No reader rung. No permission or grant added or widened.
 
@@ -29,8 +30,17 @@ Migration `0215_named_approver` (provisional; batch 250 also takes 0215-0217, in
 `test/evidence/OWNER-APPROVER-1.expected-red.json` (4): `named-approver-only` (a person not named decides), `changed-approver-current-release` (an older request decided by the earlier approver), `own-request-while-another-could` (the asker decides their own when another approver exists), `decision-audit-row` (an approval without an audit row).
 
 ## Gates
-(filled at the final push)
+Sandbox PostgreSQL 16 via fake-docker, Node 22.23.5 (the image's; the 22.22.2 pin was not available, so byte-for-byte digest tests were not run on it). No workflow dispatched.
+- Typecheck (tsc, 5120 MB) exit 0; eslint and prettier clean on every touched file; `regen-shared --check` current; `check:schema` PASS (215 applied, 215 verified) against a local regeneration; `expected-red validate` OK.
+- Unit: named-approver, combined-business-compose, x30-approval-block, approval-composes, change-kind-descriptors, ai-builder-parity, ai-coverage-reachability, customization 176/176.
+- PostgreSQL: named-approver 3/3 (286 s); combined-business-rental 3/3 (333 s, two extra publishes); x30-approval-block 28/30, the same two failures on the untouched base (`staged changes bind the instant and zone reviewed before a calendar change` and its parent: a calendar/date case, pre-existing); approval-composes 11/11; staff-company-memberships 18/18; purchase-approvals 1/1.
+- Expected-red: `expected-red run` OK, 4/4 reproduced red and restored at `c1d267273` (named-approver-only 3 killed, changed-approver-current-release 1, own-request-while-another-could 1, decision-audit-row 3).
+- Not verified here: full CI, other PostgreSQL shards that request or decide approvals (hold-edit, hold-writers, write-fence, logic-block-move, x30-approval-validation, customer-link-decisions), browser suites, Node 22.22.2.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/named-approver.test.ts` (about 6 min): an owner publishes a Quote whose Approve needs an approval, then a "Quote desk" role, then names it the approver, each through draft, approval and go-live. The buyer (holds the Approve right, not in the role) presses Approve on the decision form and nothing happens; the manager (in the role) sees the form on the quote's page and approves; one audit row says "named-approver, quote-desk". The owner names "Quote lead" instead: the desk member can no longer decide the older request, the lead can. An owner who asked cannot approve their own while a second lead exists; once alone, they can, recorded "sole-owner".
 2. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/combined-business-rental.test.ts` (about 8 min): the combined business names a "Rental desk" approver in Customize; the buyer's page offers no decision, the manager's page does, and the press approves the quote; the unit is then rented out and back.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"OWNER-APPROVER-1","base":"8a690eff148c7e27dee5ed241e3f23f01d728a65","head":"c1d267273c433be3c74c69dac6c4397a69719c92","changedPaths":[".github/workflows/ci.yml","apps/web/src/surface-composition.ts","db/migrations/0215_named_approver.sql","db/schema.snapshot.json","docs/execution/packets/OWNER-APPROVER-1.md","package.json","packages/canonical-model/src/index.ts","packages/canonical-model/src/move-approval.ts","packages/canonical-model/src/schemas.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply/approval.ts","packages/customization/src/patch.ts","packages/postgres-provider/src/move-approval-service.ts","packages/postgres-provider/src/move-approval.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/OWNER-APPROVER-1.expected-red.json","test/helpers/combined-business-gaps.ts","test/helpers/combined-business-world.ts","test/helpers/reachability-producers.ts","test/postgres/combined-business-rental.test.ts","test/postgres/linked-step.test.ts","test/postgres/named-approver.test.ts","test/unit/combined-business-compose.test.ts","test/unit/named-approver.test.ts"],"symbols":[]}
+```
