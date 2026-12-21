@@ -75,6 +75,11 @@
           "file": "test/postgres/billing-many-bindings.test.ts",
           "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
           "expected": "twice"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
+          "expected": "twice"
         }
       ]
     },

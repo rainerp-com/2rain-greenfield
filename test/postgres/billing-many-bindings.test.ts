@@ -220,10 +220,14 @@ test(
             assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
             assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
             const lines = await hire.lines();
-            assert.deepEqual(summary(lines), [
-              ['25.00', role('other_income')],
-              ['60.00', role('revenue')],
-            ]);
+            assert.deepEqual(
+              summary(lines),
+              [
+                ['25.00', role('other_income')],
+                ['60.00', role('revenue')],
+              ],
+              'an agreed period and its fee must bill once each, never twice',
+            );
             assert.equal(
               new Set(lines.map((l) => l.note)).size,
               1,
