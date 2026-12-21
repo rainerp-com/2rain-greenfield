@@ -688,7 +688,9 @@ test('another refused release with the same field does not account a cut backfil
     const v1 = await liveV1(harness);
     const lapsed = await stage(
       harness,
-      withFields(requiredRegion(), [memo]),
+      // (Not Memo: a second text field would change the shared search key,
+      // which refuses by itself and would hide what this test asks.)
+      withFields(requiredRegion(), [gate]),
       v1.compiled,
     );
     await expire(harness, await prepare(harness, lapsed));
@@ -737,6 +739,10 @@ test('a stored object changed after a failed go-live is refused with the plain s
     const check = await liveCheck(harness);
     assert.doesNotMatch(check, /surplus managed/u);
     assert.match(check, /altered managed column/u);
-    assert.match(check, /changed stored tables before it failed/u);
+    assert.match(
+      check,
+      /changed stored tables before it failed/u,
+      'an altered object was refused without naming the failed go-live',
+    );
   });
 });
