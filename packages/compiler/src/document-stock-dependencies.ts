@@ -155,7 +155,7 @@ function unitRead(
         p.permissionId === id &&
         p.lifecycle === 'active' &&
         p.action === 'read' &&
-        p.resource.targetId === entityId,
+        entityId === p.resource.targetId,
     );
   const query = revision.queries.find(
     (q) =>
