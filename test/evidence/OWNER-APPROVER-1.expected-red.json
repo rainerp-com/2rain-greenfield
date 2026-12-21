@@ -17,6 +17,16 @@
           "file": "test/postgres/named-approver.test.ts",
           "name": "the named person decides on the record page; a holder who is not named cannot",
           "expected": "OWNER-APPROVER-1 not-named: a holder of the decider permission who is not the named approver decided"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
+          "expected": "OWNER-APPROVER-1 changed-approver: the approver named before the change decided an older request"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "the sole owner, whom nobody else can relieve, approves their own request"
         }
       ]
     },
@@ -71,6 +81,16 @@
           "file": "test/postgres/named-approver.test.ts",
           "name": "the named person decides on the record page; a holder who is not named cannot",
           "expected": "OWNER-APPROVER-1 audit: an approval left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
+          "expected": "OWNER-APPROVER-1 audit: a decline left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 audit: a sole-owner approval left no audit row"
         }
       ]
     }

@@ -402,6 +402,7 @@ test(
                   entry.approver_role_key,
                 ]),
                 [['DECLINED', 'named-approver', 'quote-lead']],
+                'OWNER-APPROVER-1 audit: a decline left no audit row',
               );
               // A fresh request: the new role's member approves it; the
               // earlier role's member cannot.
@@ -482,6 +483,7 @@ test(
               assert.deepEqual(
                 (await audit(own)).map((entry) => entry.decided_as),
                 ['sole-owner'],
+                'OWNER-APPROVER-1 audit: a sole-owner approval left no audit row',
               );
             },
           );
