@@ -21,9 +21,15 @@ const timed = (
 });
 const lead = { amount: 1, unit: 'civilDays' } as const;
 
-test('Edmonton civil subtraction uses the first instant after a gap and the earlier offset in a fold', () => {
+test('Edmonton gap and Denver fold: civil subtraction uses the first instant after a gap and the earlier offset in a fold', () => {
   const gap = timed('2026-03-09T08:30:00.000Z', '2026-03-09T02:30:00.000');
-  const fold = timed('2026-11-02T08:30:00.000Z', '2026-11-02T01:30:00.000');
+  // The fold is in Denver: Alberta has stayed on UTC-6 since 2026 (tzdata
+  // 2026c), so Edmonton no longer repeats 01:30 on 2026-11-01; Denver still
+  // does (07:30Z at UTC-6, 08:30Z at UTC-7), with the same civil times.
+  const fold = {
+    ...timed('2026-11-02T08:30:00.000Z', '2026-11-02T01:30:00.000'),
+    zone: 'America/Denver',
+  };
   assert.equal(
     resolveReminderDeadline(gap, lead).deadline,
     '2026-03-08T09:00:00.000Z',

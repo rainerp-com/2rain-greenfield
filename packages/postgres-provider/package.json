@@ -37,6 +37,7 @@
     "./ledger-scheduled-reversals": "./src/ledger-scheduled-reversals.ts",
     "./active-release-root": "./src/active-release-root.ts",
     "./readiness": "./src/readiness.ts",
+    "./zone-data-guard": "./src/zone-data-guard.ts",
     "./release-activation-service": "./src/release-activation-service.ts",
     "./release-approval-service": "./src/release-approval-service.ts",
     "./release-repository": "./src/release-repository.ts",

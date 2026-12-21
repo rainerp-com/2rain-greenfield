@@ -206,6 +206,7 @@ export const reachabilityProducers = [
     'test/unit/cost-object-sources-followups.test.ts',
     'test/unit/close-in-order.test.ts',
     'test/unit/long-list-words.test.ts',
+    'test/unit/zone-data-entries.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -293,6 +294,7 @@ export const reachabilityProducers = [
     'test/unit/declare-permission-by-name-customize.test.ts',
     'test/unit/decisions-title-reads.test.ts',
     'test/unit/label-key.test.ts',
+    'test/unit/zone-data-guard.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

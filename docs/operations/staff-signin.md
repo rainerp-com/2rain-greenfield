@@ -50,6 +50,23 @@ IP addresses and configure it to overwrite `X-Real-IP` with one verified client 
 request. A missing or invalid address from a listed ingress refuses the attempt.
 Keep bodies, query strings, fragments, cookies and enrollment links out of diagnostics.
 
+**Time-zone data.** Every staff process (each mode of `staff`, and the services it supervises)
+first checks the time-zone data it will convert typed times with, and the database's, before it
+serves or writes anything. The `corepack pnpm … staff` script points Node at the repository's
+`zone-data/icu` by itself; nothing needs to be set. Node reads that setting
+(`ICU_TIMEZONE_FILES_DIR`) only when it starts, so a process started some other way (a service
+unit calling `node` directly) sets `ICU_TIMEZONE_FILES_DIR` to the absolute path of
+`zone-data/icu` in its environment; a value already set is kept and checked, never replaced.
+When either side is older than the recorded rules, the process stops with one sentence that names
+the zone, the two offsets and the fix, and stores nothing. For Node: start through the script, or
+set the variable to the path the sentence gives. For PostgreSQL (its zone data must be IANA 2026c
+or newer): back up the database, then run a new container from the pinned image on the same data
+volume, which keeps the data (16.14 to 16.15 is a minor update in place); `zone-data/README.md`
+has the steps. A PostgreSQL installed on the host (not in a container) is fixed by updating the
+OS `tzdata` package and restarting PostgreSQL. A sentence that says the rules *differ* (rather than *out of date*) means the
+server is newer than this version expects: follow "When a government changes a zone" in that
+README.
+
 The owner opens the invitation, chooses **Create a passkey**, follows **Sign in to the ERP**,
 chooses **Continue to staff sign-in**, and confirms the passkey again. **Manage sign-in** offers spare keys, lost-key revocation and
 sign-out everywhere. **Manage staff** lets the owner invite, deactivate and recover a member.
