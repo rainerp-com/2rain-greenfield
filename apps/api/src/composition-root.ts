@@ -18,6 +18,7 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
@@ -159,6 +160,9 @@ export async function startComposedApplication(
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('the composed demo identity may bind only to loopback');
   }
+  // TIME-ZONE-DATA-1: refuse to start on zone data older than current IANA
+  // data (Node's or PostgreSQL's), with one plain operator sentence.
+  await assertZoneDataCurrentAt(options.databaseUrl);
   const runtime = await openComposedApplicationRuntime(options);
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.

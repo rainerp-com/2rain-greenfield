@@ -220,7 +220,9 @@ export function staffRoleGrants(
     pairs.set(`${pair[0]}\u0000${pair[1]}`, pair);
   RUNTIME_BOUNDARY_GRANTS.forEach(add);
   if (role.manageStaff) add(STAFF_MANAGE_GRANT);
-  // "all" never includes an explicit-only permission (owner ruling).
+  // "all" never includes an explicit-only permission (owner ruling), nor
+  // (LABOUR-COST-1) one declared given by name only: explicitOnlyPermissions
+  // takes both.
   const explicit = listed
     ? new Set<string>()
     : explicitOnlyPermissions(definition);

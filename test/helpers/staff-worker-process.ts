@@ -46,9 +46,23 @@ export function startStaffWorkerProcess(f: BrowserStaffFixture) {
   const exit = new Promise<number | null>((resolve) =>
     child.once('exit', (code) => resolve(code)),
   );
+  // OWNER-JOURNEYS-4 (OWNER-JOURNEYS-2 review M3): a stop never waits
+  // without a limit; a supervisor that does not end in 10 s is killed.
   const stop = async () => {
-    if (child.exitCode === null) child.kill('SIGTERM');
-    return exit;
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill('SIGTERM');
+    let timer: NodeJS.Timeout | undefined;
+    const killed = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve(null);
+      }, 10_000);
+    });
+    try {
+      return await Promise.race([exit, killed.then(() => exit)]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
   review.onClose(async () => {
     await stop();
@@ -56,14 +70,24 @@ export function startStaffWorkerProcess(f: BrowserStaffFixture) {
   return {
     output: () => output,
     stop,
-    /** Wait for a fact the worker stores; fails with its recent output. */
+    /**
+     * Wait for a fact the worker stores; fails with its recent output.
+     * OWNER-JOURNEYS-4 (review M3): the wait ends at 90 s, well inside the
+     * test's limit, so the worker's output is printed; a design goes live in
+     * a few seconds at a 1 s interval. A worker child that exited (the
+     * supervisor restarts it forever) fails at once.
+     */
     async until(fact: () => Promise<boolean>, what: string) {
-      const deadline = Date.now() + 300_000;
+      const deadline = Date.now() + 90_000;
       while (!(await fact())) {
         assert.equal(
           child.exitCode,
           null,
           'the staff worker process ended: ' + output,
+        );
+        assert.ok(
+          !output.includes('STAFF_SERVICE_EXITED'),
+          'the staff worker child exited: ' + output,
         );
         assert.ok(Date.now() < deadline, what + ': ' + output);
         await new Promise((resolve) => setTimeout(resolve, 500));

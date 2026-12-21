@@ -8303,11 +8303,47 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       { 'x-rain-fragment': '1', 'sec-fetch-site': 'same-origin' },
       unknown,
     );
-    assert.equal(expired.status, 409);
+    // OWNER-JOURNEYS-4: answered without an error status (no console
+    // error); the header alone tells the script to repeat as the page.
+    assert.equal(expired.status, 200);
     assert.equal(expired.headers.get('x-rain-fragment-fallback'), 'page');
+    assert.equal(await expired.text(), '');
     assert.equal(f.executor.calls.length, 0);
   } finally {
     await close(server);
+  }
+  // BATCH-250B (OWNER-JOURNEYS-4 P1): a fragment whose handling throws is a
+  // server error (500), never a 200; the header still asks the script to
+  // repeat the request as the whole page.
+  const throwing = createSurfaceRuntimeServer(
+    new Proxy(f.entry, {
+      get(target, key) {
+        if (key === 'run')
+          return () => Promise.reject(new Error('a failing read'));
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+    f.gateways,
+  );
+  const failingUrl = await listen(throwing);
+  try {
+    const failed = await fetch(`${failingUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: 'a',
+        'content-type': 'application/x-www-form-urlencoded',
+        'x-rain-fragment': '1',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: new URLSearchParams({ draftAction: 'search:x:y' }),
+      redirect: 'manual',
+    });
+    assert.equal(failed.status, 500);
+    assert.equal(failed.headers.get('x-rain-fragment-fallback'), 'page');
+    assert.equal(await failed.text(), '');
+  } finally {
+    await close(throwing);
   }
 });
 

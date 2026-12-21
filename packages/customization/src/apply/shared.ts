@@ -46,7 +46,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID'
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
-  | 'CUSTOMIZE_GUARD_MOVE_INVALID';
+  | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID';
 
 export interface CustomizationRefusal {
   readonly code: CustomizationRefusalCode;
@@ -85,8 +86,12 @@ export const RECORD_RELATED_DISPLAY_LIMIT = 4;
 /** SurfaceCompositionSchema.children bounds the datasets on one record page. */
 export const LINE_TABLE_LIMIT = 12;
 
-export function recordTypeEntityId(namespace: string, label: string): string {
-  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${slug(label)}`;
+export function recordTypeEntityId(
+  namespace: string,
+  label: string,
+  key?: string,
+): string {
+  return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${key ?? slug(label)}`;
 }
 
 /** The record type `addLineTable` creates for a header's lines. */

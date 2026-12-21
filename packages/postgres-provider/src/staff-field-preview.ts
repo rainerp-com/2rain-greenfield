@@ -61,6 +61,7 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
 
 // The active, verified release an environment author may build on: the
 // pointer, fence and content the issued view pins, under the same snapshot.
@@ -84,6 +85,60 @@ export const ACTIVE_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
             AND pointer.physical_release_id = pointer.release_id
             AND pointer.physical_fence = pointer.fence
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
+
+/**
+ * BATCH-250B (OWNER-JOURNEYS-5 review F4): the definition a Customize PAGE is
+ * shown from. While the staff worker switches the release, the physical
+ * pointer moves before its verification (and a view issued just before the
+ * switch meets a pointer read just after), so the authoring read above finds
+ * no row and the Builder answered "Page not found". A page then shows the
+ * release the issued view itself serves (admitted, read by its id and
+ * content), never 404. Saving, sending and every other write keep the
+ * authoring read (`ACTIVE_STAFF_DEFINITION_SQL`), so nothing is drafted on a
+ * base that is being replaced.
+ */
+export const PINNED_STAFF_DEFINITION_SQL = `SELECT revision.desired_state
+           FROM platform.tenant_releases AS release
+           JOIN platform.tenant_release_admissions AS admission
+             ON admission.tenant_id = release.tenant_id
+            AND admission.environment_id = release.environment_id
+            AND admission.release_id = release.release_id
+            AND admission.verification_evidence_id = release.verification_evidence_id
+           JOIN platform.app_package_revisions AS revision
+             ON revision.tenant_id = release.tenant_id
+            AND revision.revision_id = release.app_package_revision_id
+          WHERE release.tenant_id = $1 AND release.environment_id = $2
+            AND release.release_id = $3 AND release.content_hash = $4
+            AND EXISTS (SELECT FROM platform.customization_permission_roles())`;
+
+async function staffPageDefinition(
+  client: Pick<PoolClient, 'query'>,
+  context: { tenantId: string; environmentId: string },
+  view: RequestRuntimeView,
+): Promise<Buffer | null> {
+  const { rows } = await client.query<{ desired_state: Buffer }>(
+    ACTIVE_STAFF_DEFINITION_SQL,
+    [
+      context.tenantId,
+      context.environmentId,
+      view.pointer.pointerId,
+      view.pointer.fence,
+      view.release.releaseId,
+      view.release.contentHash,
+    ],
+  );
+  if (rows.length === 1) return rows[0]!.desired_state;
+  const pinned = await client.query<{ desired_state: Buffer }>(
+    PINNED_STAFF_DEFINITION_SQL,
+    [
+      context.tenantId,
+      context.environmentId,
+      view.release.releaseId,
+      view.release.contentHash,
+    ],
+  );
+  return pinned.rows.length === 1 ? pinned.rows[0]!.desired_state : null;
+}
 
 // Both panels open inside one page snapshot. Read the author's recent designs
 // once. A digest match allows inspection only. Each panel independently
@@ -159,7 +214,7 @@ type StaffBannerNotice =
       readonly failures: number;
       readonly request: {
         readonly label: string;
-        readonly status: StaffReviewRequestStatus['status'];
+        readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
         readonly patchId: string;
       };
     };
@@ -229,8 +284,8 @@ export async function ownApprovedChanges(
     ownApproval: { label: string };
   }[]
 > {
-  const { rows } = await client.query<{ label: string; approved: string }>(
-    `SELECT coalesce(nullif(patch.display_label,''), 'Linked change') AS label,
+  const { rows } = await client.query<{ payload: Buffer; approved: string }>(
+    `SELECT patch.payload,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
@@ -243,10 +298,11 @@ export async function ownApprovedChanges(
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
-  return rows.map(({ label, approved }) => ({
+  return rows.map(({ payload, approved }) => ({
     reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
     failures: 0,
-    ownApproval: { label },
+    // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
+    ownApproval: { label: customizeChangeTitleFromPayload(payload) },
   }));
 }
 
@@ -496,18 +552,8 @@ export function staffFieldPreview(
           );
           return result.rowCount === 1 ? { status: 'eligible' as const } : null;
         }
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        if (rows.length !== 1) return null;
+        const definition = await staffPageDefinition(client, context, view);
+        if (!definition) return null;
         // BATCH-248A: HARDEN-1's named give-ups, the waits and staging
         // refusals, STAFF-APPROVAL-MERGE-1's request lines and (BATCH-248B)
         // SOLE-OWNER-APPROVAL-1's own-approved changes share a list.
@@ -523,7 +569,7 @@ export function staffFieldPreview(
         ];
         return {
           givenUp,
-          definition: rows[0]!.desired_state,
+          definition,
           policyEpoch: snapshot.policyVersion,
           saved:
             drafts && target.label === undefined
@@ -980,11 +1026,25 @@ export function staffFieldPreview(
             if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
             if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))
               return 'stale' as const;
-            const outcome = await drafts.write(
-              parsed.patch,
-              context,
-              generation,
-            );
+            let outcome: Awaited<ReturnType<typeof drafts.write>>;
+            try {
+              outcome = await drafts.write(parsed.patch, context, generation);
+            } catch (error) {
+              // BATCH-250: a save pressed while a change is going live is
+              // refused under the release lock. Nothing was saved, and it is
+              // no permission matter: the page shows the service's sentence.
+              if (
+                submit &&
+                error instanceof Error &&
+                'code' in error &&
+                error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
+              )
+                return Object.freeze({
+                  status: 'notSent' as const,
+                  message: error.message,
+                });
+              throw error;
+            }
             if (outcome.status === 'drafted') {
               const status = outcome.reused
                 ? ('reused' as const)
@@ -1001,6 +1061,13 @@ export function staffFieldPreview(
                   signature(outcome.patchId).toString('hex'),
               );
             }
+            // FIELD-ID-CHOICE-1 (review F4): the one plain sentence is shown
+            // on the page; nothing was saved.
+            if (submit && outcome.code === 'CUSTOMIZE_LABEL_KEY_TWO_STEPS')
+              return Object.freeze({
+                status: 'notSent' as const,
+                message: outcome.message,
+              });
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
               : ('refused' as const);

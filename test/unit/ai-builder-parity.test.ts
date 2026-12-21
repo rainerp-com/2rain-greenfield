@@ -1019,6 +1019,11 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
   'saveStaffRole',
+  // LABOUR-COST-1: its form is the declarative descriptor form
+  // (renderChangeKindForm), which proposes through changeKindMembers, the
+  // drafter's own conversion; form-drafter parity is asserted in
+  // declare-permission-by-name-customize.test.ts.
+  'declarePermissionByName',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

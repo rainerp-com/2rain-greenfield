@@ -74,6 +74,7 @@ import {
 } from './customize-screen.js';
 import {
   loadWorkflowApprovals,
+  workflowStepReadState,
   WORKFLOW_APPROVALS_HREF,
   type WorkflowApprovalsService,
 } from './workflow-approvals.js';
@@ -938,9 +939,11 @@ async function handleRequest(
   if (fragment) {
     const site = request.headers['sec-fetch-site'];
     response.setHeader(FRAGMENT_REQUEST_HEADER, 'fragment');
+    // OWNER-JOURNEYS-4: the script reads only the header; an error status
+    // made every ordinary "repeat as the page" answer a browser console error.
     const fallback = () => {
       response.setHeader(`${FRAGMENT_REQUEST_HEADER}-fallback`, 'page');
-      writeHtml(response, { html: '', statusCode: 409 });
+      writeHtml(response, { html: '', statusCode: 200 });
     };
     const origin = request.headers.origin;
     let sameOrigin = site === 'same-origin';
@@ -982,7 +985,7 @@ async function handleRequest(
             `${FRAGMENT_REQUEST_HEADER}-refresh`,
             result.location,
           );
-          writeHtml(response, { html: '', statusCode: 409 });
+          writeHtml(response, { html: '', statusCode: 200 });
         } else if (result.html === '' && result.statusCode === 409) fallback();
         else writeHtml(response, result);
         return;
@@ -994,7 +997,13 @@ async function handleRequest(
       else writeHtml(response, result);
     } catch {
       if (taskFragment) writeHtml(response, { html: '', statusCode: 500 });
-      else fallback();
+      else {
+        // BATCH-250B (OWNER-JOURNEYS-4 P1): a thrown error is a server error,
+        // not a 200; the fallback header still makes the page submit itself
+        // whole, and a watching journey fails on the 500.
+        response.setHeader(`${FRAGMENT_REQUEST_HEADER}-fallback`, 'page');
+        writeHtml(response, { html: '', statusCode: 500 });
+      }
     }
     return;
   }
@@ -1091,6 +1100,9 @@ async function handleRequest(
               trustedContextForRequestRuntimeView(view),
               workflowApprovals,
               submission,
+              gateways?.queryGateway &&
+                ((plan) =>
+                  workflowStepReadState(view, gateways.queryGateway, plan)),
             ),
           ),
       );

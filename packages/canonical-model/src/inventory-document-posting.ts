@@ -87,7 +87,7 @@ export const STOCK_PRICED_RECEIVE_OPERATION_READER = 125;
 
 /** UNIT-STOCK-1: a runtime below this rung would hand a unit over without
  * moving its stock. */
-export const STOCK_TRANSFER_OPERATION_READER = 141;
+export const STOCK_TRANSFER_OPERATION_READER = 142;
 
 export function declaresDocumentStock(operation: object): boolean {
   if (!('documentPosting' in operation)) return false;

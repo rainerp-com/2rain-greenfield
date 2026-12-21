@@ -3675,6 +3675,15 @@ const DATE_TIME_COMPONENT_CONTRACTS: Record<
     },
   },
 };
+/** FIELD-ID-CHOICE-1 (review F1): every type a logical date-time's
+ *  component columns compile to, so a test can hold each against the
+ *  catalog's spelling. */
+export const DATE_TIME_COMPONENT_POSTGRESQL_TYPES: readonly string[] =
+  Object.freeze(
+    Object.values(DATE_TIME_COMPONENT_CONTRACTS).map(
+      (contract) => contract.postgresqlType,
+    ),
+  );
 function text(
   maximumLength: number,
 ): Omit<DateTimeComponentSpec, 'component' | 'logicalFieldId'> {

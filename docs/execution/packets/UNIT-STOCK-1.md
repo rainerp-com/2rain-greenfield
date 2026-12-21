@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0215_unit_stock_custody.sql` (provisional: batch 250 also takes 0215-0217; it had to be contiguous here). Reader rung 141 (provisional). No table, role, permission, table grant or EXECUTE grant added.
+Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0219_unit_stock_custody.sql` (provisional: batch 250 also takes 0215-0217; it had to be contiguous here). Reader rung 141 (provisional). No table, role, permission, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds
 - Existed: a tracked booking's Hand over / Return (`booking_apply`) and the stock kernel's transfer (`#post`), each in its own transaction. A rented unit was a record, not stock.

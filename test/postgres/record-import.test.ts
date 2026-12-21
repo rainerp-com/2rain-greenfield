@@ -366,12 +366,14 @@ test(
           );
           // An unrelated keyless type has no natural key to catch a replay.
           const delivery = taskId(keyless);
+          // TIME-ZONE-DATA-1: Alberta no longer repeats 01:00-02:00 on
+          // 2026-11-01 (IANA 2026c); Denver still does, at the same offsets.
           const localVisit = (civil: string, offset?: number) =>
             '"' +
             JSON.stringify({
               schemaVersion: 'northstar.date-time-value/v1',
               civil,
-              zone: 'America/Edmonton',
+              zone: 'America/Denver',
               ...(offset === undefined ? {} : { offsetSeconds: offset }),
             }).replaceAll('"', '""') +
             '"';

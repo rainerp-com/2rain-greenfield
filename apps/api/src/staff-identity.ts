@@ -24,6 +24,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import type pg from 'pg';
+import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
 
 function field(value: unknown, limit: number): string {
   check(
@@ -33,6 +34,28 @@ function field(value: unknown, limit: number): string {
   );
   return value.trim();
 }
+/**
+ * OWNER-JOURNEYS-5 (ruling 4): the title of a reviewed Customize change from
+ * its terms (the patches the review shows), or undefined when the terms name
+ * no patch.
+ */
+export function customizeDecisionTitle(terms: unknown): string | undefined {
+  const target = (terms as { targets?: unknown } | null)?.targets;
+  const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
+  const patches = (first as { patches?: unknown } | undefined)?.patches;
+  if (!Array.isArray(patches) || patches.length === 0) return undefined;
+  const changes = patches.map(
+    (patch) => (patch as { change?: unknown } | null)?.change,
+  );
+  return customizeChangeTitle(
+    changes.length === 1 ? changes[0] : { kind: 'changeSet', patches: changes },
+  );
+}
+/**
+ * BATCH-250B (OWNER-JOURNEYS-5 review R9): how many pending Customize rows one
+ * Decisions listing titles from their terms (one review read each).
+ */
+export const DECISION_TITLE_READS = 16;
 export async function scoped<T>(
   pool: pg.Pool,
   realm: StaffRealm,
@@ -502,7 +525,7 @@ export class StaffIdentity {
         "SELECT set_config('north_star.staff_people_search',$1,true), set_config('north_star.staff_people_after',$2,true)",
         [search.trim(), after],
       );
-      return (
+      const listed = (
         await c.query<{
           kind: string;
           target: string;
@@ -514,7 +537,24 @@ export class StaffIdentity {
           digest(identity),
         ])
       ).rows;
+      return listed;
     });
+    // OWNER-JOURNEYS-5 (ruling 4, F3): a pending Customize change is named by
+    // the record type and what changes, from the same terms this person's
+    // review shows (the database's own answer for this session, so nothing
+    // beyond what they may review), never by its cut diff text.
+    // BATCH-250B (review R9): after the listing committed, each title is read
+    // in a short transaction of its own, so its share lock on the release
+    // pointer ends with that read and none is added to the listing's; at most
+    // DECISION_TITLE_READS rows are titled per listing, the rest keep the
+    // database's label (the review still shows the full terms).
+    for (const row of rows
+      .filter((one) => one.kind === 'customize')
+      .slice(0, DECISION_TITLE_READS))
+      await this.scoped((c) => this.titleRow(c, identity, row)).catch(
+        // The row keeps the database's label; the review shows the terms.
+        () => undefined,
+      );
     const people = rows.filter((row) => row.kind === 'approver');
     if (people.length <= PEOPLE_PAGE) return rows;
     const shown = people.slice(0, PEOPLE_PAGE);
@@ -528,6 +568,31 @@ export class StaffIdentity {
         label: `More than ${String(PEOPLE_PAGE)} people match. Type part of a name in Search people, or show the next people.`,
       },
     ];
+  }
+  /** The title of one pending Customize row, from this person's review. */
+  private async titleRow(
+    c: pg.PoolClient,
+    identity: string,
+    row: {
+      kind: string;
+      target: string;
+      company: string | null;
+      label: string;
+    },
+  ) {
+    const { rows: reviewed } = await c.query<{ terms: unknown }>(
+      'SELECT terms FROM platform.staff_review_decision($1,$2,$3,$4,$5,$6,NULL)',
+      [
+        this.realm.tenantId,
+        this.realm.environmentId,
+        digest(identity),
+        row.company,
+        row.kind,
+        [row.target],
+      ],
+    );
+    const title = customizeDecisionTitle(reviewed[0]?.terms);
+    if (title) row.label = title;
   }
   async decisionKinds() {
     return (

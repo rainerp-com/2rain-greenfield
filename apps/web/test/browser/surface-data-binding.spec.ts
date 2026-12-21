@@ -420,6 +420,13 @@ const SEEDED = Object.freeze({
   [FIXTURE_IDS.fieldIds.parentName]: 'Round trip master',
 });
 
+// OWNER-JOURNEYS-5: what each control shows and posts. A long closed list
+// (more than five options) shows the option's words, never its id.
+const SHOWN = Object.freeze({
+  ...SEEDED,
+  [EVERY_KIND_FIELD_IDS.region]: 'West',
+});
+
 function formUrl(recordId: string): string {
   return `${fieldKindUrl}/?surface=${encodeURIComponent(`${FIXTURE_IDS.namespace}:surface.master_form`)}&record=${encodeURIComponent(recordId)}`;
 }
@@ -468,7 +475,7 @@ test('the string wire is normalised before the real provider parser admits it', 
 
   // Read through the live IDL, not the markup: a control that truncated or
   // refused its value reports what the user would actually submit.
-  for (const [fieldId, value] of Object.entries(SEEDED)) {
+  for (const [fieldId, value] of Object.entries(SHOWN)) {
     expect(await idleValue(page, fieldId), fieldId).toBe(value);
   }
   expect(await idleValue(page, EVERY_KIND_FIELD_IDS.active)).toBe('true');
@@ -550,7 +557,7 @@ test('the string wire is normalised before the real provider parser admits it', 
   expect(valueEntries.length).toBe(
     new Set(valueEntries.map(([key]) => key)).size,
   );
-  for (const [fieldId, value] of Object.entries(SEEDED)) {
+  for (const [fieldId, value] of Object.entries(SHOWN)) {
     expect(
       valueEntries.find(([key]) => key === `value:${fieldId}`),
       fieldId,
@@ -570,6 +577,11 @@ test('the string wire is normalised before the real provider parser admits it', 
   const stored = fieldKindExecutor.readRecord(recordId);
   assert.ok(stored);
   assert.equal(stored.values[EVERY_KIND_FIELD_IDS.active], true);
+  // OWNER-JOURNEYS-5: the long list posted its words; the record keeps the id.
+  assert.equal(
+    stored.values[EVERY_KIND_FIELD_IDS.region],
+    SEEDED[EVERY_KIND_FIELD_IDS.region],
+  );
   assert.equal(
     Object.hasOwn(stored.values, EVERY_KIND_FIELD_IDS.weight),
     false,

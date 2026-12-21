@@ -45,11 +45,16 @@ export {
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
+  byNameOnlyPermissions,
   CONTENT_HASH_ALGORITHM,
   canonicalize,
   canonicalizeAndHash,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
+
+type ParsedApplicationOperations = ReturnType<
+  typeof parseNormalizedApplicationPackageJson
+>['operations'];
 import type {
   CompileSuccess,
   ContentAddressedArtifact,
@@ -812,7 +817,7 @@ async function selectBootRelease(
     if (tenantServing && options.releaseSelection?.kind === 'rollback') {
       refuseReverseTransition(
         'ROLLBACK_TARGET_NOT_IMMEDIATE_PREDECESSOR',
-        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback',
+        'the active release is a tenant customization; roll it back with corepack pnpm customize rollback (a change that gives a permission back to every full role is rolled back from the Customize screen by someone who holds it)',
       );
     }
     const activeLineageIndex = tenantServing
@@ -1213,9 +1218,8 @@ export async function provisionLocalDemoReleaseAuthorization(
   normalizedDefinitionBytes: Uint8Array,
   capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
 ): Promise<void> {
-  const { operations, queries } = parseNormalizedApplicationPackageJson(
-    normalizedDefinitionBytes,
-  );
+  const { operations, queries, permissions } =
+    parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
   const withEngineGrants = (
     granted: readonly CurrentPolicyPermissionBinding[],
   ) => [
@@ -1253,23 +1257,10 @@ export async function provisionLocalDemoReleaseAuthorization(
   // published-role rule is `staff_selected_grants` (0192, 0197, 0201).
   const withheldBy = (
     withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
-  ) => {
-    const ids = new Set(
-      capabilityFactories
-        .filter(withheld)
-        .map((factory) => factory.capabilityId),
-    );
-    return new Set<string>(
-      operations.flatMap((op) =>
-        op.effect.kind === 'registeredCapabilityEffect' &&
-        ids.has(op.effect.capability.targetId)
-          ? [op.permission.targetId]
-          : [],
-      ),
-    );
-  };
-  const explicitOnly = withheldBy(
-    (factory) => factory.explicitRoleOnly === true,
+  ) => permissionsOfCapabilities(operations, capabilityFactories, withheld);
+  const explicitOnly = localDemoFullRoleWithheld(
+    { operations, permissions },
+    capabilityFactories,
   );
   const ownerWithheld = withheldBy(
     (factory) =>
@@ -1284,6 +1275,11 @@ export async function provisionLocalDemoReleaseAuthorization(
         (binding) => !explicitOnly.has(binding.permissionId),
       ),
     ),
+    'local-demo-full-release',
+    // BATCH-250A (LABOUR-COST-1 review M3): the demo's full role is the
+    // stand-in for a role with all permissions, so, as at a published role's
+    // go-live (0217), it loses what a release gives by name only.
+    [...byNameOnlyPermissions({ permissions })],
   );
   await provisionLocalDemoAuthorization(
     adminPool,
@@ -1295,6 +1291,49 @@ export async function provisionLocalDemoReleaseAuthorization(
     ),
     'local-demo-manager',
   );
+}
+
+/** The app permissions of operations whose capability a factory test picks. */
+function permissionsOfCapabilities(
+  operations: ParsedApplicationOperations,
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+  withheld: (factory: PostgresCapabilityOperationExecutorFactory) => boolean,
+): Set<string> {
+  const ids = new Set(
+    capabilityFactories.filter(withheld).map((factory) => factory.capabilityId),
+  );
+  return new Set<string>(
+    operations.flatMap((op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      ids.has(op.effect.capability.targetId)
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
+}
+
+/**
+ * What the local demo's full role (its stand-in for a role with every
+ * permission) is never granted: the app permission of every operation whose
+ * capability is `explicitRoleOnly`, and (LABOUR-COST-1) every permission
+ * declared given by name only (0216 for published roles). The manager, the
+ * owner's stand-in, holds the by-name permissions as the owner seat does.
+ */
+export function localDemoFullRoleWithheld(
+  definition: {
+    readonly operations: ParsedApplicationOperations;
+    readonly permissions: readonly unknown[];
+  },
+  capabilityFactories: readonly PostgresCapabilityOperationExecutorFactory[],
+): ReadonlySet<string> {
+  return new Set([
+    ...permissionsOfCapabilities(
+      definition.operations,
+      capabilityFactories,
+      (factory) => factory.explicitRoleOnly === true,
+    ),
+    ...byNameOnlyPermissions({ permissions: definition.permissions }),
+  ]);
 }
 
 /**
@@ -1583,6 +1622,8 @@ export async function provisionLocalDemoAuthorization(
   identity: AuthenticatedIdentity,
   applicationBindings: readonly CurrentPolicyPermissionBinding[],
   roleKey = 'local-demo-full-release',
+  /** Permissions this role no longer holds, revoked if held (review M3). */
+  revoke: readonly string[] = [],
 ): Promise<void> {
   const roleId = stableUuid(
     `${identity.tenantId}:${identity.environmentId}:${roleKey === 'local-demo-full-release' ? 'local-demo-role' : roleKey}`,
@@ -1623,6 +1664,14 @@ export async function provisionLocalDemoAuthorization(
         ],
       );
     }
+    if (revoke.length)
+      await client.query(
+        `UPDATE platform.current_policy_permission_grants
+            SET revoked_at = clock_timestamp()
+          WHERE (tenant_id, environment_id, role_id) = ($1, $2, $3)
+            AND permission_id = ANY($4::text[]) AND revoked_at IS NULL`,
+        [identity.tenantId, identity.environmentId, roleId, [...revoke]],
+      );
     await client.query(
       `INSERT INTO platform.current_policy_memberships (
          tenant_id, environment_id, membership_id, principal_id, role_id,
