@@ -115,6 +115,7 @@ export const reachabilityProducers = [
     'test/unit/unit-parts.test.ts',
     'test/unit/posting-rule.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
+    'test/unit/named-approver.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
