@@ -207,9 +207,8 @@ test(
               ends: -7.25,
             });
             assert.equal(await w.generate(hire.hire.recordId), 'succeeded');
-            const time = (await hire.lines()).filter(
-              (l) => l.role === role('revenue'),
-            );
+            // Only the time binding was generated: its one line.
+            const time = await hire.lines();
             assert.deepEqual(
               time.map((l) => l.amount),
               ['90.00'],
