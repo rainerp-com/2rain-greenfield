@@ -9,9 +9,7 @@
       "original": "  // one storage lock for every company without limit.\n  await client.query(\"SELECT set_config('lock_timeout', $1, true)\", [\n",
       "replacement": "  // one storage lock for every company without limit.\n  await client.query('SELECT $1::text', [\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "    return storageLockBusy(error) ? null : 'STORAGE_REFUSED';\n",
       "replacement": "    return 'STORAGE_REFUSED';\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -47,9 +43,7 @@
       "original": "    if (\n      !(await loadInFlightTables(\n        client,\n        accountedReleaseIds,\n        inFlight,\n        inFlightTables,\n      ))\n    )\n      inFlightUnreadable = true;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -71,9 +65,7 @@
       "original": "                 AND element.element_kind <> 'addColumn'\n            ) AS attempted",
       "replacement": "                 AND false\n            ) AS attempted",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -120,9 +112,7 @@
       "original": "     AND north_star_internal.staff_review_go_live_failed(t,e,generation);\n",
       "replacement": "     AND false;\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -139,9 +129,7 @@
       "original": "         OR clock_timestamp() >= a.expires_at\n",
       "replacement": "         OR true\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -158,9 +146,7 @@
       "original": "     AND NOT (\n       preparation.staff_review_patch_id IS NOT NULL\n",
       "replacement": "     AND NOT (\n       false\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -177,9 +163,7 @@
       "original": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true\n",
       "replacement": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true,updated_at=clock_timestamp()\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -196,9 +180,7 @@
       "original": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n    ...unsettled,\n  ])) {\n",
       "replacement": "  for (const [key, options] of abandonedEnumOptionsOf([\n    ...accountedRoots,\n  ])) {\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -215,9 +197,7 @@
       "original": "          throw notConvergedRefusal(error, element, inertPreparation);\n",
       "replacement": "          throw error;\n",
       "test": {
-        "files": [
-          "test/postgres/staff-revise-after-lapse.test.ts"
-        ]
+        "files": ["test/postgres/staff-revise-after-lapse.test.ts"]
       },
       "kills": [
         {
@@ -234,9 +214,7 @@
       "original": "                 AND attempt_generation.target_release_id = generation.target_release_id\n",
       "replacement": "                 AND attempt_generation.generation_id = generation.generation_id\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -253,9 +231,7 @@
       "original": "        if (row.attempted || backfilled.has(row.target_release_id)) {\n",
       "replacement": "        if (row.attempted) {\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -277,9 +253,7 @@
       "original": "  if (retiredStorage.inFlightUnreadable === true) abandonedEnumOptions.clear();\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -296,9 +270,7 @@
       "original": "  'MIGRATION_LOCK_TIMEOUT',\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -315,9 +287,7 @@
       "original": "  PERFORM 1 FROM platform.active_release_pointers ptr\n    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -334,9 +304,7 @@
       "original": "  IF settled = 1 THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -353,9 +321,7 @@
       "original": "     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -372,9 +338,7 @@
       "original": "  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN\n    RETURN false; END IF;\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -391,9 +355,7 @@
       "original": "           AND o.pointer_outcome NOT IN ('NOT_ATTEMPTED','NOT_SWAPPED'))\n",
       "replacement": "           AND false)\n",
       "test": {
-        "files": [
-          "test/postgres/staff-settle-failed-go-live.test.ts"
-        ]
+        "files": ["test/postgres/staff-settle-failed-go-live.test.ts"]
       },
       "kills": [
         {
@@ -410,9 +372,7 @@
       "original": "      failedAttemptObjects.has(lastSegment(key)) &&\n",
       "replacement": "      failedAttemptObjects.size < 0 &&\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -449,9 +409,7 @@
       "original": "  if (reused.length > 0)\n",
       "replacement": "  if (reused.length < 0)\n",
       "test": {
-        "files": [
-          "test/postgres/module-storage-in-flight-guard.test.ts"
-        ]
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
       },
       "kills": [
         {
@@ -468,9 +426,7 @@
       "original": "          !storageStillReady ||\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-closed-go-live-notice.test.ts"
-        ]
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
       },
       "kills": [
         {
@@ -487,9 +443,7 @@
       "original": "  PERFORM set_config('lock_timeout','5s',true);\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/staff-closed-go-live-notice.test.ts"
-        ]
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
       },
       "kills": [
         {
@@ -506,9 +460,7 @@
       "original": "            AND given.recorded_at > clock_timestamp() - make_interval(days => $5)))\n",
       "replacement": "            AND $5::int < 0))\n",
       "test": {
-        "files": [
-          "test/postgres/staff-closed-go-live-notice.test.ts"
-        ]
+        "files": ["test/postgres/staff-closed-go-live-notice.test.ts"]
       },
       "kills": [
         {
