@@ -678,13 +678,15 @@ function stockTransferProblem(
       const booking = bookingOf(o);
       return (
         booking?.bindingVersion === 'booking.fulfilment/v1' &&
-        booking.operation === 'start' &&
+        ['start', 'recordExisting', 'swap', 'correctActuals'].includes(
+          booking.operation,
+        ) &&
         booking.resourceEntity === b.header.entity &&
         !booking.stock
       );
     })
   )
-    return 'Every role that hands this unit over moves its stock.';
+    return 'Every role that hands this unit over moves its stock: another role cannot hand it over, import it as in use, exchange it or correct its use.';
   const slotIds = new Set<string>(slot.map((o) => o.operationId));
   if (
     active.some((o) => {

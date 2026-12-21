@@ -200,6 +200,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
       returnsToEntry: false,
     },
+    'booking.stockLinkRemoved': {
+      sentence: (w) =>
+        `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
+      returnsToEntry: false,
+    },
     'booking.stockLinkedRole': {
       sentence: (w) =>
         `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,

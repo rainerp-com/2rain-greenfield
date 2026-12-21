@@ -111,6 +111,29 @@ test('each operation that would leave stock wrong is refused in words', () => {
   );
 });
 
+for (const [verb, can] of [
+  ['start', 'hand it over'],
+  ['recordExisting', 'import it as in use'],
+  ['swap', 'exchange it'],
+  ['correctActuals', 'correct its use'],
+] as const)
+  test(`another role that can ${can} without moving stock is refused in words`, () => {
+    const elsewhere = { slotId: 'northstar.app:slot.another_role' };
+    const reason = String(problem((app) => also(app, verb, elsewhere)));
+    assert.match(
+      reason,
+      /Every role that hands this unit over moves its stock/u,
+    );
+    assert.ok(reason.includes(can), reason);
+    // The same operation for a unit of another record type is no concern here.
+    assert.equal(
+      problem((app) =>
+        also(app, verb, { ...elsewhere, resourceEntity: visitId }),
+      ),
+      undefined,
+    );
+  });
+
 test('a pool, a kit member and a class member are refused', () => {
   assert.match(
     String(

@@ -203,7 +203,7 @@ export function pricedReceiptFixture() {
 
 // A separate issue reads the frozen value of the new stock. Give it its
 // own record ids, transitions and permissions on the same release.
-function addValuedIssue(app: Authored) {
+export function addValuedIssue(app: Authored) {
   const name = 'custom_material_take';
   const issue = stockIssueFixture(name);
   issue.block.bindingVersion = 'documentStock/v3';

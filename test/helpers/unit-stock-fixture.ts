@@ -13,6 +13,7 @@ import {
   applyCustomizationPatches,
   bookableResourceTargets,
   bookingOwnerTargets,
+  draftBookableResource,
   draftBookingSlot,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -22,6 +23,7 @@ import {
   equipmentId,
   visitId,
 } from './booking-rule-fixture.js';
+import { addFullReturn, addValuedIssue } from './document-stock-fixture.js';
 import type { Authored } from './open-item-fixture.js';
 
 const id = (kind: string, local: string) => `northstar.app:${kind}.${local}`;
@@ -36,7 +38,7 @@ export const UNIT_LINKS = {
 } as const;
 
 /** The authored definition, before any mutation a compile test makes. */
-export function unitStockDefinition(linked = true): Authored {
+export function unitStockDefinition(linked = true, itemRole = false): Authored {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Authored;
@@ -61,9 +63,35 @@ export function unitStockDefinition(linked = true): Authored {
     },
     [chain.at(-2)],
   );
+  // The stocked item is itself bookable, by the same record.
+  const items = () => {
+    const resource = draftBookableResource(bookableResourceTargets(a), {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: id('entity', 'item') },
+    });
+    return [
+      resource,
+      draftBookingSlot(
+        bookableResourceTargets(a),
+        bookingOwnerTargets(a),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: visitId,
+            resourceEntityId: id('entity', 'item'),
+            role: 'spare',
+            roleLabel: 'Spare part',
+          },
+        },
+        [resource],
+      ),
+    ];
+  };
   const result = applyCustomizationPatches(base, [
     ...chain,
     slot,
+    ...(itemRole ? items() : []),
   ] as CustomizationPatch[]);
   assert.equal(result.status, 'applied', JSON.stringify(result).slice(0, 600));
   const app = result.authored as Authored;
@@ -146,10 +174,32 @@ export function unitStockDefinition(linked = true): Authored {
   return app;
 }
 
-export function unitStockRelease(app = unitStockDefinition()) {
-  return nextPlatformRelease(
-    readCompiledRelease('apps/web/release/app.compiled'),
-    app,
-    customPermissionBindings(app),
-  );
+export function unitStockRelease(
+  app = unitStockDefinition(),
+  previous: unknown = readCompiledRelease('apps/web/release/app.compiled'),
+) {
+  return nextPlatformRelease(previous, app, customPermissionBindings(app));
+}
+
+/**
+ * The same link beside a costed "take from stock" and its full return, with the
+ * item itself bookable by the same record. `after` is the release that follows:
+ * the same application with the unit's role no longer linked to stock.
+ */
+export function costedUnitStock() {
+  const definition = (linked: boolean) => {
+    const app = unitStockDefinition(linked, true);
+    const take = addValuedIssue(app);
+    const back = addFullReturn(
+      { app, block: take.block, operation: take.operation },
+      take.name,
+    );
+    back.block.bindingVersion = 'documentStock/v3';
+    back.block.costing = 'movingAverage';
+    return { app, take, back };
+  };
+  const { app, take, back } = definition(true);
+  const release = unitStockRelease(app);
+  const after = () => unitStockRelease(definition(false).app, release);
+  return { release, after, take, back };
 }

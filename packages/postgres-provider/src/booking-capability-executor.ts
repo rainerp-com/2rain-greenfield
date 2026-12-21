@@ -575,7 +575,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       return refused();
     const input = request.input;
     const args = request.input.arguments;
-    const command = buildBookingCommand(
+    let command = buildBookingCommand(
       args,
       input.recordId as string,
       input.expectedRevision as number,
@@ -585,6 +585,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     await refuseSecondPossession(this.service, request);
     await refuseCancelledOwner(this.service, request);
     const unitStock = await this.#unitStock(request, command);
+    // The booking keeps microseconds and stock milliseconds: one stated time,
+    // at the coarser precision, for both halves.
+    if (unitStock?.subject.effectiveAt)
+      command = { ...command, effectiveAt: unitStock.subject.effectiveAt };
     const actor = await this.service.actorIssuer.issue(request.context);
     let verifiedGrantId: string | undefined;
     if (
@@ -877,7 +881,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         error instanceof CustodyImageChanged ||
         (error instanceof InventoryPostingError &&
           (error.code === 'INVENTORY_POSTING_LOCK_TIMEOUT' ||
-            error.details.sqlstate === '40P01'))
+            error.details.sqlstate === '40P01' ||
+            // booking.endpointChanged: the unit's booking moved under us.
+            error.details.sqlstate === '40001'))
       )
         return refused('booking.tryAgain');
       throw error;

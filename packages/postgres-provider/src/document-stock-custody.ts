@@ -31,8 +31,8 @@ export interface CustodyBinding {
   readonly header: Entity;
   readonly item: { readonly entity: Entity; readonly column: string };
   readonly baseUnit: string;
-  readonly location: string;
-  readonly outLocation: string;
+  readonly location: { readonly entity: Entity; readonly column: string };
+  readonly outLocation: { readonly entity: Entity; readonly column: string };
   readonly movement: Entity;
 }
 
@@ -138,8 +138,8 @@ export function custodyBinding(
       item.entity.columns.find((c) =>
         c.canonicalFieldId?.endsWith(':field.item_base_unit'),
       )?.physicalName ?? unavailable(),
-    location: link(block.roles.location).column,
-    outLocation: link(block.roles.outLocation).column,
+    location: link(block.roles.location),
+    outLocation: link(block.roles.outLocation),
     movement: movement[0]!,
   };
 }
@@ -205,6 +205,13 @@ async function currentUnit(
   b: CustodyBinding,
   subject: CustodySubject,
 ): Promise<StoredTransfer> {
+  // A missing, archived or other company's target leaves a null: refused below.
+  const target = (
+    alias: string,
+    link: { readonly entity: Entity; readonly column: string },
+  ) => `LEFT JOIN ${table(link.entity)} ${alias} ON (${alias}.tenant_id,${alias}.environment_id,${alias}.record_id)=
+         (u.tenant_id,u.environment_id,u.${q(link.column)}) AND ${alias}.archived_at IS NULL
+         ${link.entity.legalEntity ? `AND ${alias}.legal_entity_id=u.legal_entity_id` : ''}`;
   const { rows } = await client.query<{
     revision: string;
     item: string | null;
@@ -213,11 +220,11 @@ async function currentUnit(
     out: string | null;
   }>(
     `SELECT u.revision::text, i.record_id::text AS item, i.${q(b.baseUnit)} AS unit,
-            u.${q(b.location)}::text AS location, u.${q(b.outLocation)}::text AS out
+            p.record_id::text AS location, o.record_id::text AS out
        FROM ${table(b.header)} u
-       LEFT JOIN ${table(b.item.entity)} i ON (i.tenant_id,i.environment_id,i.record_id)=
-         (u.tenant_id,u.environment_id,u.${q(b.item.column)}) AND i.archived_at IS NULL
-         ${b.item.entity.legalEntity ? 'AND i.legal_entity_id=u.legal_entity_id' : ''}
+       ${target('i', b.item)}
+       ${target('p', b.location)}
+       ${target('o', b.outLocation)}
       WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id)=($1,$2,$3,$4) AND u.archived_at IS NULL`,
     [ctx.tenantId, ctx.environmentId, subject.company, subject.unitId],
   );

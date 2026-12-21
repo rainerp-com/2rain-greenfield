@@ -98,7 +98,7 @@
     {
       "name": "booking-endpoint-lock-order",
       "claim": "A booking locks a child endpoint before its parent, the generic writer's order, even when the parent's entity id sorts first.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0219_unit_stock_custody.sql",
       "original": "ORDER BY north_star_internal.booking_entity_height(storage,entity_id) DESC,entity_id,record_id",
       "replacement": "ORDER BY entity_id,record_id",
       "test": {

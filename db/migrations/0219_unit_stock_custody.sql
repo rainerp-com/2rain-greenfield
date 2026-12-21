@@ -29,6 +29,8 @@ CREATE UNIQUE INDEX inventory_document_terminal_source ON platform.inventory_doc
 CREATE UNIQUE INDEX inventory_custody_terminal_source ON platform.inventory_document_grants
   (tenant_id,environment_id,(reviewed#>>'{custody,bookingId}'),(reviewed#>>'{custody,phase}'))
   WHERE consumed_at IS NOT NULL AND reviewed ? 'custody';
+CREATE INDEX inventory_custody_request ON platform.inventory_document_grants
+  (tenant_id,environment_id,(reviewed#>>'{custody,requestKey}')) WHERE reviewed ? 'custody';
 
 -- The stock operation a role's unit moves through in this release, or NULL.
 CREATE FUNCTION north_star_internal.booking_stock_link(t uuid,e uuid,r uuid,slot text) RETURNS text
@@ -69,7 +71,12 @@ DECLARE phase text; BEGIN
       OR NOT EXISTS (SELECT FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
         AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}',a.reviewed#>>'{custody,phase}')=
           (NEW.tenant_id,NEW.environment_id,NEW.booking_id::text,'out')) THEN RETURN NULL; END IF;
-    phase:='back'; END IF;
+    phase:='back';
+    -- The unit left as stock and this release no longer links its role: say that,
+    -- not "use Return", which is what the person did.
+    IF north_star_internal.booking_stock_link(NEW.tenant_id,NEW.environment_id,(SELECT b.release_id FROM platform.booking_receipts b
+      WHERE (b.tenant_id,b.environment_id,b.receipt_id)=(NEW.tenant_id,NEW.environment_id,NEW.receipt_id)),NEW.after_fact->>'slot_id') IS NULL
+      THEN RAISE EXCEPTION 'booking.stockLinkRemoved'; END IF; END IF;
   IF NOT EXISTS (SELECT FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
     AND (a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}',a.reviewed#>>'{custody,phase}')=
       (NEW.tenant_id,NEW.environment_id,NEW.booking_id::text,phase)
@@ -79,6 +86,85 @@ CREATE CONSTRAINT TRIGGER booking_stock_paired AFTER INSERT ON platform.booking_
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (NEW.before_fact->>'state'='inUse' OR NEW.after_fact->>'state'='inUse')
   EXECUTE FUNCTION north_star_internal.booking_stock_paired();
+
+-- 0166 whole, plus one branch: a unit's transfer carries its document grant and no
+-- legacy row, so it is checked against that grant. Its cost stays null: value does
+-- not move. A transfer with neither grant still makes the whole answer NULL.
+CREATE OR REPLACE FUNCTION north_star_internal.inventory_book_history(op text,c uuid,r uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); answer jsonb; enrolled boolean; BEGIN
+  enrolled:=EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c));
+  IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes
+    WHERE (tenant_id,environment_id,company_id,release_id,operation_id)=(t,e,c,r,op)) THEN RETURN NULL; END IF;
+  IF north_star_internal.inventory_valued_route(op,c,r) IS NULL THEN RETURN NULL; END IF;
+  SELECT CASE WHEN bool_or(CASE WHEN m.effect='receive' THEN
+      a.grant_id IS NULL OR a.reviewed->>'effect' IS DISTINCT FROM 'receive' OR a.operation_id<>m.operation_id
+      OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id
+      OR a.source_revision<>m.source_revision OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
+    WHEN m.effect IN ('issue','return') THEN
+      a.grant_id IS NULL OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
+    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN
+      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id
+      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'
+      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
+    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR
+      (m.disposition<>'quantityOnly' AND NOT (enrolled AND m.disposition='complete'
+       AND m.effect IN ('receipt','shipment') AND EXISTS (
+         SELECT FROM platform.stock_accounting_outcomes o JOIN platform.inventory_cost_components k
+           ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id,k.currency)=(t,e,c,m.movement_id,o.currency_code)
+         WHERE (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,c,m.transaction_id)
+           AND m.movement_id=ANY(o.movement_ids)))) END) THEN NULL ELSE
+    coalesce(jsonb_object_agg(m.movement_id,CASE WHEN m.disposition='quantityOnly' THEN 'null'::jsonb ELSE north_star_internal.inventory_frozen_cost(m) END),'{}') END
+    INTO answer FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_document_grants a
+    USING (tenant_id,environment_id,company_id,transaction_id) LEFT JOIN platform.inventory_legacy_posts p
+    USING (tenant_id,environment_id,company_id,transaction_id) LEFT JOIN platform.inventory_legacy_grants legacy
+    ON (legacy.tenant_id,legacy.environment_id,legacy.company_id,legacy.grant_id)=(p.tenant_id,p.environment_id,p.company_id,p.grant_id)
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c);
+  RETURN CASE WHEN answer IS NOT NULL THEN jsonb_build_object('stockJournal',enrolled,'facts',answer,'minorUnits',
+    (SELECT jsonb_object_agg(currency_code,minor_unit) FROM platform.ledger_currencies)) END; END $$;
+
+-- 0059 whole (renamed by 0091), plus the item whose stock a hand-over moves. The
+-- posting locks that item's row after the booking; when the item type is itself
+-- bookable, a Hold on it by the same record takes the item and the record in this
+-- order, so the item takes its place in it. The posting's own lock mode; an
+-- archived item is not locked and does not refuse a return.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_lock_endpoint_plans(t uuid,e uuid,storage jsonb,plans jsonb)
+RETURNS void LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE closure jsonb; locked jsonb; node record; pass integer; live boolean; stock boolean;
+  items jsonb:=(SELECT jsonb_agg(p->'stockItem') FROM jsonb_array_elements(plans) p WHERE p ? 'stockItem'); BEGIN
+  FOR pass IN 1..2 LOOP
+    closure:='[]';
+    FOR node IN WITH endpoints AS (
+      SELECT p->'binding'->>'ownerEntity' AS entity,(p->'member'->>'recordId')::uuid AS id FROM jsonb_array_elements(plans) p
+      UNION SELECT p->'binding'->>'resourceEntity',(p->>'target')::uuid FROM jsonb_array_elements(plans) p
+      UNION SELECT i->>'entity',(i->>'id')::uuid FROM jsonb_array_elements(items) i),
+      nodes AS (SELECT DISTINCT tree.* FROM endpoints ep CROSS JOIN LATERAL
+        north_star_internal.booking_endpoint_tree(t,e,storage,ep.entity,ep.id) tree)
+      SELECT * FROM nodes ORDER BY north_star_internal.booking_entity_height(storage,entity_id) DESC,entity_id,record_id LOOP
+      closure:=closure||jsonb_build_array(to_jsonb(node));
+      IF pass=1 THEN
+        stock:=coalesce(items @> jsonb_build_array(jsonb_build_object('entity',node.entity_id,'id',node.record_id)),false);
+        EXECUTE format('SELECT true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL FOR %s',
+          node.table_name,CASE WHEN stock THEN 'NO KEY UPDATE' ELSE 'UPDATE' END)
+          INTO live USING t,e,node.record_id;
+        IF live IS DISTINCT FROM true AND NOT stock THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF; END IF; END LOOP;
+    IF pass=1 THEN locked:=closure; ELSIF closure<>locked THEN RAISE EXCEPTION 'booking.endpointChanged' USING ERRCODE='40001'; END IF; END LOOP; END $$;
+
+-- The unit's own item and locations, as the hand-over's reviewed line names them.
+-- Asked once, when the grant is consumed: the unit may be edited afterwards.
+CREATE FUNCTION north_star_internal.inventory_custody_declared(a platform.inventory_document_grants) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE plan jsonb:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id); roles jsonb; cols jsonb; ok boolean; BEGIN
+  SELECT v#>'{block,roles}' INTO STRICT roles FROM jsonb_array_elements(plan#>'{documentStock,operations}') v
+    WHERE v->>'operationId'=a.operation_id AND v#>>'{block,effect}'='transfer';
+  SELECT jsonb_object_agg(k.key,rel#>>'{relationColumn,physicalName}') INTO cols FROM jsonb_each_text(roles) k
+    JOIN jsonb_array_elements(plan->'relations') rel ON rel->>'relationId'=k.value AND rel->>'sourceEntityId'=a.source_entity_id;
+  EXECUTE format('SELECT (u.%I::text,u.%I::text,u.%I::text)=($1->>''itemId'',$1->>''fromLocationId'',$1->>''toLocationId'')
+      FROM north_star_module.%I u WHERE (u.tenant_id,u.environment_id,u.legal_entity_id,u.record_id,u.revision)=($2,$3,$4,$5,$6)',
+    cols->>'item',cols->>'location',cols->>'outLocation',
+    (SELECT ent->>'physicalTableName' FROM jsonb_array_elements(plan->'entities') ent WHERE ent->>'entityId'=a.source_entity_id))
+    INTO ok USING a.reviewed#>'{lines,0}',a.tenant_id,a.environment_id,a.company_id,a.source_record_id,a.source_revision;
+  RETURN coalesce(ok,false); END $$;
 
 -- The reviewed pair against the facts AND the stored stock rows: one unit out of
 -- one location and into another. A return is the exact opposite of the stored
@@ -257,6 +343,9 @@ DECLARE a platform.inventory_document_grants; BEGIN
   IF EXISTS (SELECT FROM jsonb_array_elements(facts) x WHERE (x->>'basis_digest') IS DISTINCT FROM (a.reviewed->>'costDigest'))
     OR north_star_internal.inventory_reviewed_movements(a,tx,facts) IS NOT TRUE THEN
     RAISE EXCEPTION 'inventory.documentIncomplete'; END IF;
+  -- Its own IF: only a hand-over has a phase, and NULL AND x still asks x.
+  IF a.reviewed#>>'{custody,phase}'='out' THEN IF NOT north_star_internal.inventory_custody_declared(a) THEN
+    RAISE EXCEPTION 'inventory.documentIncomplete'; END IF; END IF;
   IF a.book_plan IS NOT NULL AND EXISTS (SELECT FROM jsonb_to_recordset(facts) x(item_id uuid,effective_at timestamptz,
       recorded_at timestamptz,source_line_id uuid,movement_id uuid) JOIN platform.inventory_movement_facts m ON
       (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(a.tenant_id,a.environment_id,a.company_id,x.item_id) AND m.basis_digest IS NOT NULL
@@ -354,7 +443,8 @@ AS $function$ BEGIN
   RETURN NULL; END $function$;
 
 -- 0141 whole, plus one refusal: on a role whose unit is stock, each of these four
--- would change who holds the unit or when without moving its stock.
+-- would change who holds the unit or when without moving its stock. And one lock: a
+-- stock-linked Hand over or Return locks its item with the endpoints, in their order.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply(r uuid, expected_fence bigint, action text, key uuid, input jsonb, actor jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -432,7 +522,15 @@ DECLARE
     named_keys:=named_keys||ARRAY(SELECT p.resource_key FROM platform.booking_commitments p
       JOIN platform.booking_commitments c ON c.booking_id=p.parent_id
       WHERE c.resource_key=diary.resource_key AND c.booking_id=(input->>'bookingId')::uuid AND p.state<>'cancelled'); END IF;
-  IF cardinality(named_keys)=1 THEN
+  IF command IN ('start','return') AND released_binding ? 'stock' THEN
+    PERFORM north_star_internal.booking_lock_kit_endpoints(t,e,storage,jsonb_build_array(jsonb_build_object('binding',released_binding,
+      'member',jsonb_build_object('recordId',owner_id),'target',target)||coalesce((SELECT jsonb_build_object('stockItem',jsonb_build_object(
+        'entity',(SELECT rel->>'targetEntityId' FROM jsonb_array_elements(north_star_internal.inventory_stock_plan(t,e,r)#>'{documentStock,operations}') v
+          JOIN jsonb_array_elements(storage->'relations') rel ON rel->>'relationId'=v#>>'{block,roles,item}'
+          WHERE v->>'operationId'=released_binding#>>'{stock,operationId}'),'id',g.reviewed#>>'{lines,0,itemId}'))
+      FROM platform.inventory_document_grants g WHERE g.reviewed ? 'custody' AND (g.tenant_id,g.environment_id,g.principal_id,g.operation_id,
+        g.reviewed#>>'{custody,requestKey}')=(t,e,principal,released_binding#>>'{stock,operationId}',key::text) ORDER BY g.attested_at DESC LIMIT 1),'{}')));
+  ELSIF cardinality(named_keys)=1 THEN
     PERFORM north_star_internal.booking_lock_endpoints(t,e,storage,released_binding->>'ownerEntity',owner_id,released_binding->>'resourceEntity',target);
   ELSE PERFORM north_star_internal.booking_lock_resource_endpoints(t,e,storage,released_binding->>'ownerEntity',owner_id,named_keys); END IF;
   owner_company := north_star_internal.booking_endpoint(t,e,storage,released_binding->>'ownerEntity',owner_id,false);
@@ -613,4 +711,5 @@ EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endp
 REVOKE ALL ON FUNCTION north_star_internal.booking_stock_link(uuid,uuid,uuid,text),
   north_star_internal.booking_stock_matches(platform.inventory_document_grants,platform.booking_history,text),
   north_star_internal.booking_stock_paired(),
+  north_star_internal.inventory_custody_declared(platform.inventory_document_grants),
   north_star_internal.inventory_custody_movements(platform.inventory_document_grants,jsonb,jsonb,uuid,jsonb) FROM PUBLIC;
