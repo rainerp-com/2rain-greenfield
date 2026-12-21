@@ -130,7 +130,13 @@ export async function checkStaffPostingReview(
     | {
         readonly summary: string;
         readonly rows: readonly (readonly string[])[];
-      },
+      }
+    // OWNER-JOURNEYS-3: the preview as the page shows it, checked by the
+    // caller against its own expected amounts (no service preview).
+    | ((shown: {
+        readonly summary: string;
+        readonly rows: readonly (readonly string[])[];
+      }) => void),
 ) {
   const ns = 'northstar.app:';
   const scope = ns + 'parameter.' + type + '_get_legal_entity_scope';
@@ -183,7 +189,26 @@ export async function checkStaffPostingReview(
     await page.setContent(offered.html);
     const preview = page.locator('main[data-confirmation-step="preview"]');
     assert.equal(await preview.count(), 1);
-    if (review !== 'void') {
+    if (typeof review === 'function') {
+      const paragraphs = (
+        await preview
+          .locator('p:not([role="alert"]):not(.eyebrow)')
+          .allTextContents()
+      ).filter((text) => text !== 'Check the details, then confirm.');
+      review({
+        summary: paragraphs[0] ?? '',
+        rows: await preview
+          .locator('tbody tr')
+          .evaluateAll((rows) =>
+            rows.map((row) =>
+              Array.from(
+                row.querySelectorAll('td'),
+                (cell) => cell.textContent ?? '',
+              ),
+            ),
+          ),
+      });
+    } else if (review !== 'void') {
       assert.equal(
         await preview.getByText(review.summary, { exact: true }).count(),
         1,

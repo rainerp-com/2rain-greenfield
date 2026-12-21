@@ -6,6 +6,7 @@ import {
 } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
 import { projectionBinding } from './serving-gateways.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
@@ -571,7 +572,8 @@ export interface StaffReviewRequestStatus {
 export interface StaffReviewRequestLine {
   readonly patchId: string;
   readonly label: string;
-  readonly status: StaffReviewRequestStatus['status'];
+  /** OWNER-JOURNEYS-5: LIVE is an APPROVED request the worker made live. */
+  readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly sentence: string;
 }
@@ -661,25 +663,13 @@ export function staffReviewRequestSentence(
   }
 }
 
-/** What one saved change is, in a few words, from its stored payload. */
-function staffReviewLabel(kind: string, payload: Buffer): string {
-  let change: Record<string, unknown> = {};
-  try {
-    change = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
-  } catch {
-    // An unreadable payload is named by its kind only.
-  }
-  const named = (value: unknown) =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { label?: unknown }).label === 'string'
-      ? String((value as { label: string }).label).slice(0, 80)
-      : undefined;
-  if (kind === 'addField')
-    return 'New field ' + (named(change.field) ?? '').trim();
-  if (kind === 'saveStaffRole')
-    return 'Staff role ' + (named(change.role) ?? '').trim();
-  return 'Linked change';
+/**
+ * What one saved change is, in a few words, from its stored payload
+ * (OWNER-JOURNEYS-5 ruling 4: the record type and what changes, the same
+ * words Decisions shows).
+ */
+function staffReviewLabel(_kind: string, payload: Buffer): string {
+  return customizeChangeTitleFromPayload(payload);
 }
 
 /** One request the worker handled in a pass, as the pass reports it. */
@@ -4139,12 +4129,36 @@ export class PostgresCustomizationService {
             refusalDetail: found.refusal_detail,
             recoverySentence: found.recovery_sentence,
           };
+          // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
+          // live (its activation verified after the switch), so waiting ends
+          // on this line too.
+          const live =
+            status.status === 'APPROVED' &&
+            (
+              await client.query<{ live: boolean }>(
+                `SELECT EXISTS (
+                   SELECT FROM platform.release_activation_preparations AS prep
+                   JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                   JOIN platform.release_activation_verification_receipts AS receipt
+                     ON receipt.activation_attempt_id = approval.activation_attempt_id
+                    AND receipt.status = 'SWAPPED_VERIFIED'
+                  WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                    AND prep.staff_review_patch_id = $3) AS live`,
+                [actor.tenantId, actor.environmentId, row.patch_id],
+              )
+            ).rows[0]?.live === true;
           lines.push({
             patchId: row.patch_id,
             label: staffReviewLabel(row.patch_kind, row.payload),
-            status: status.status,
+            status: live ? 'LIVE' : status.status,
             refusalCode: status.refusalCode,
-            sentence: staffReviewRequestSentence(status),
+            // BATCH-250B: once live, an own approval still says so in the
+            // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
+            sentence: live
+              ? status.ownApproved
+                ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
+                : 'Live: approved and made live by the staff worker.'
+              : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }

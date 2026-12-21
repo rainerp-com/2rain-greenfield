@@ -50,6 +50,86 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   wide.addEventListener('change', apply);
 })();
 (() => {
+  // OWNER-JOURNEYS-5 (ruling 6): while one of the author's review requests
+  // waits for the staff worker (to prepare it, or to make it live), Customize
+  // fetches this same page again every few seconds and replaces only the
+  // list, so the line changes by itself and nobody reloads to wait. It stops
+  // once nothing waits, or after 30 minutes.
+  // BATCH-250B (review R4): a failed answer (an error status, a redirect, a
+  // network failure, a page without the list) is tried again, up to five
+  // times in a row with a growing pause; then the list says that it stopped
+  // changing by itself and to reload. (review R8): only the <ul> is replaced;
+  // keyboard focus on a line's control returns to the same control of the
+  // same line; one short sentence per changed line is announced in the
+  // section's own status line; nothing is fetched while the tab is hidden.
+  // BATCH-250B: a line ready on Decisions (waiting for a person, who may
+  // approve in another page) is watched every 15 seconds instead of 4.
+  const selector = '[data-review-requests]';
+  if (!document.querySelector(selector + '[data-review-requests-waiting], ' + selector + '[data-review-requests-watching]')) return;
+  const pace = () => (document.querySelector(selector + '[data-review-requests-waiting]') ? 4000 : 15000);
+  const until = Date.now() + 30 * 60 * 1000;
+  const retries = 5;
+  let failed = 0;
+  let timer = null;
+  const again = (ms) => { clearTimeout(timer); timer = setTimeout(update, ms); };
+  const lineKey = (line) => (line.querySelector('strong')?.textContent || '') + '\u0000' + line.getAttribute('data-review-request');
+  const lineTitle = (line) => line.querySelector('strong')?.textContent || '';
+  const stop = (shown) => {
+    const said = shown.querySelector('[data-review-requests-stopped]');
+    if (said) { said.textContent = 'This list stopped changing by itself after the server did not answer. Reload the page to see the latest.'; said.hidden = false; }
+    const status = shown.querySelector('[data-review-requests-announce]');
+    if (status) status.textContent = 'The list stopped changing by itself. Reload the page.';
+  };
+  const update = async () => {
+    const shown = document.querySelector(selector);
+    if (!shown || Date.now() > until) return;
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) again(0); }, { once: true });
+      return;
+    }
+    let next = null;
+    try {
+      const response = await fetch(location.href, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+      if (response.ok && !response.redirected)
+        next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector(selector);
+    } catch { next = null; }
+    if (!next) {
+      failed += 1;
+      if (failed > retries) { stop(shown); return; }
+      again(Math.max(pace(), 4000 * failed));
+      return;
+    }
+    failed = 0;
+    const list = shown.querySelector('ul');
+    const fresh = next.querySelector('ul');
+    if (list && fresh && list.innerHTML !== fresh.innerHTML) {
+      // Where the keyboard was: the same control (by its words) of the same
+      // line (by its title), if the new list still has it.
+      const active = document.activeElement;
+      const from = active && list.contains(active) ? active.closest('[data-review-request]') : null;
+      const title = from ? lineTitle(from) : null;
+      const words = active && from ? active.textContent : null;
+      const before = new Set([...list.querySelectorAll('[data-review-request]')].map(lineKey));
+      const imported = document.importNode(fresh, true);
+      list.replaceWith(imported);
+      shown.querySelector('[data-review-waiting]:not(li [data-review-waiting])')?.remove();
+      if (title !== null) {
+        const line = [...imported.querySelectorAll('[data-review-request]')].find((one) => lineTitle(one) === title);
+        const control = line && [...line.querySelectorAll('a, button')].find((one) => one.textContent === words);
+        (control || line?.querySelector('a, button'))?.focus();
+      }
+      const changed = [...imported.querySelectorAll('[data-review-request]')].filter((line) => !before.has(lineKey(line)));
+      const status = shown.querySelector('[data-review-requests-announce]');
+      const spoken = (line) => { const copy = line.cloneNode(true); copy.querySelectorAll('form, button').forEach((one) => one.remove()); return copy.textContent.replace(/\s+/g, ' ').trim(); };
+      if (status && changed.length) status.textContent = changed.map(spoken).join(' ');
+    }
+    for (const mark of ['data-review-requests-waiting', 'data-review-requests-watching'])
+      shown.toggleAttribute(mark, next.hasAttribute(mark));
+    if (next.hasAttribute('data-review-requests-waiting') || next.hasAttribute('data-review-requests-watching')) again(pace());
+  };
+  again(pace());
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;

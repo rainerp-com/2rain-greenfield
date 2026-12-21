@@ -27,6 +27,17 @@ private CA, set the ERP’s `STAFF_IDENTITY_CA_FILE` to the trusted CA certifica
 process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
 Use a stable key shared by replicas of the same service.
+**Run more than one ERP replica only behind sticky routing** (OWNER-JOURNEYS-4): route every
+request carrying a given `__Host-erp-session` cookie to the same replica. A Task's steps and a
+confirmation page are held in the memory of the process that issued them (it signs confirmation
+pages with a key it makes at start, and keeps Task steps in a process map); on another replica the
+confirm is refused and a Task step says "Task unavailable". **Sticky routing does not cover a
+restart, a deploy or a crash**: with one process too, every confirmation page and Task open at that
+moment fails once and must be started again. This is a product defect, filed (a shared
+confirmation key and stored Task steps). The owner click-through journeys run on one server
+process: two in-process instances behind a sticky test balancer (`sticky` in
+`test/helpers/staff-browser-fixture.ts`), the owner's session pinned to one; the other serves none
+of the clicked requests.
 Use separate service accounts and restrict access to each process’s files and database login.
 `STAFF_ERP_DRAFTING` sets what the ERP's drafting screens send to the staff worker for review: `no-storage` (the default) sends staff roles and other changes without storage, and does not offer a change that adds storage for review: the screen says so in place of "Send for review", and a press from an older page reads the same sentence; `on` sends every change; `off` leaves the drafting screens out. Keep `no-storage` until packet STORAGE-RETIRE-2 is installed. Storage a review prepared and that was then refused stays in its table; since STORAGE-RETIRE-1 it no longer blocks later storage changes (the storage checker accounts for it, and the same field proposed again reuses it), but a later field with the same label and another type is refused with a sentence asking for another label. `no-storage` does not cover two ways into that state: a platform upgrade whose storage was staged and whose verification then failed (or whose worker was killed before it recorded the decision) leaves its columns until the same release is staged again, which the worker retries by itself; and with `on`, an author who presses Withdraw while the worker prepares the review leaves the column that preparation staged.
 
