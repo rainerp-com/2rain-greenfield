@@ -267,11 +267,14 @@ export function frozenValueIds(
     [];
   for (const op of catalog) {
     if (!isRecord(op)) continue;
-    if (op.documentPosting !== undefined)
-      for (const reference of postingFieldReferences(
-        DocumentPostingBinding.parse(op.documentPosting),
-      ))
-        if (reference.class === 'frozen') frozen.add(reference.id);
+    if (op.documentPosting !== undefined) {
+      const block = DocumentPostingBinding.parse(op.documentPosting);
+      // UNIT-STOCK-1: a booked unit is never a posted document. Its links may
+      // change; what its hand-over moved is read from the stored movements.
+      if (!('custody' in block))
+        for (const reference of postingFieldReferences(block))
+          if (reference.class === 'frozen') frozen.add(reference.id);
+    }
     if ('openItem' in op && op.openItem !== undefined)
       for (const reference of postingFieldReferences(
         OpenItemOperationBinding.parse(op.openItem),
@@ -385,6 +388,14 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   options: 'frozen',
   relation: 'frozen',
   // Moved only by the cores (issue, settle, void, post), never a figure.
+  // UNIT-STOCK-1: a unit's own links, read afresh at each hand-over.
+  item: 'free',
+  location: 'free',
+  outLocation: 'free',
+  // UNIT-STOCK-1: the booking role and its two operations.
+  slotId: 'structural',
+  out: 'structural',
+  back: 'structural',
   stateFieldId: 'free',
   field: 'free',
   // Carry-in only: a due date and the old system's gross, never posted.
