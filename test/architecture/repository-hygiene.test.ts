@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { expandPostgresShardStep } from '../../scripts/postgres-shards.mjs';
+import { expandUnitPartStep, partProblems } from '../../scripts/unit-parts.mjs';
 import {
   postgresGeneralShardNumbers,
   readPostgresSuiteMembers,
@@ -51,6 +52,7 @@ const suiteDefinitions = [
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/approval-composes.test.ts',
+      'test/unit/approval-read-state.test.ts',
       'test/unit/bank-completion-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
@@ -80,13 +82,16 @@ const suiteDefinitions = [
       'test/unit/catalog-planning-fields.test.ts',
       'test/unit/cca-pool.test.ts',
       'test/unit/change-kind-descriptors.test.ts',
+      'test/unit/change-title.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
+      'test/unit/close-in-order.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/compile-chain-work.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-signing-http.test.ts',
+      'test/unit/cost-object-sources-followups.test.ts',
       'test/unit/custody.test.ts',
       'test/unit/customer-credit-refund-parity.test.ts',
       'test/unit/customer-credit-refund.test.ts',
@@ -114,6 +119,8 @@ const suiteDefinitions = [
       'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/dated-factor-oracle.test.ts',
+      'test/unit/decisions-title-reads.test.ts',
+      'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
@@ -137,6 +144,7 @@ const suiteDefinitions = [
       'test/unit/fixed-asset-review.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
+      'test/unit/from-blank-debts.test.ts',
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',
@@ -149,6 +157,7 @@ const suiteDefinitions = [
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/item-flow-customize.test.ts',
+      'test/unit/label-key.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/learn-guide.test.ts',
@@ -176,6 +185,7 @@ const suiteDefinitions = [
       'test/unit/logic-block-use.test.ts',
       'test/unit/logic-block.test.ts',
       'test/unit/logical-field.test.ts',
+      'test/unit/long-list-words.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
@@ -257,6 +267,8 @@ const suiteDefinitions = [
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/task-dismiss-edit.test.ts',
+      'test/unit/task-journal-refused-missing.test.ts',
+      'test/unit/task-refusal-certainty.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
@@ -264,6 +276,7 @@ const suiteDefinitions = [
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
+      'test/unit/unit-parts.test.ts',
       'test/unit/universal-calculations-2.test.ts',
       'test/unit/universal-calculations.test.ts',
       'test/unit/upgrade-staging-retry.test.ts',
@@ -285,7 +298,12 @@ const suiteDefinitions = [
       'test/unit/x30-approval-block.test.ts',
       'test/unit/x30-capability-moves.test.ts',
       'test/unit/xlsx-writer.test.ts',
+      'test/unit/zone-data-entries.test.ts',
+      'test/unit/zone-data-guard.test.ts',
     ],
+    // CI-SPEED-4: one ci.yml `unit` matrix job runs each part; every file
+    // runs in exactly one, and test:unit:core runs them all in order.
+    parts: ['test:unit:core:1', 'test:unit:core:2', 'test:unit:core:3'],
     script: 'test:unit:core',
   },
   {
@@ -362,6 +380,7 @@ const suiteDefinitions = [
       'test/integration/observability-ci-contract.test.ts',
       'test/integration/party-runtime.test.ts',
       'test/integration/pinned-catalog-memo.test.ts',
+      'test/integration/review-request-list-browser.test.ts',
       'test/integration/security-scan-contract.test.ts',
       'test/integration/semantic-gateways.test.ts',
       'test/integration/semantic-query-legal-entity-scope.test.ts',
@@ -512,7 +531,18 @@ test('suite commands exactly cover all independently discovered test files', () 
   const scripts = packageJson.scripts ?? {};
 
   for (const suite of suiteDefinitions) {
-    const scriptNames: readonly string[] = [suite.script];
+    const scriptNames: readonly string[] =
+      'parts' in suite ? suite.parts : [suite.script];
+    if ('parts' in suite) {
+      // The aggregate runs each part once, in order, and nothing else.
+      assert.equal(
+        scripts[suite.script],
+        `node scripts/run-with-test-lock.mjs shared -- bash -c '${suite.parts
+          .map((part) => `corepack pnpm ${part}`)
+          .join(' && ')}'`,
+        `${suite.script} does not run exactly its parts`,
+      );
+    }
     const command = scriptNames
       .map((script) => {
         assert.ok(scripts[script], `package.json is missing ${script}`);
@@ -536,6 +566,15 @@ test('suite commands exactly cover all independently discovered test files', () 
       `${suite.discoveryPattern} diverges from its reviewed inventory`,
     );
 
+    if ('parts' in suite) {
+      // CI-SPEED-4: every discovered file runs in exactly one part.
+      const partFiles = suite.parts.map((part) =>
+        shellTokens(scripts[part]!)
+          .map((token) => token.value)
+          .filter((value) => value.endsWith('.test.ts')),
+      );
+      assert.deepEqual(partProblems(partFiles, discoveredFiles), []);
+    }
     const commandFiles = shellTokens(command)
       .filter((token) => /\.(?:spec|test)\.ts$/u.test(token.value))
       .flatMap((token) =>
@@ -995,7 +1034,9 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 
 test('CI runs every scaffold gate from a frozen install', () => {
   // CI-SPEED-1: the generic shard step stands for each matrix shard.
-  const workflow = expandPostgresShardStep(readFileSync(workflowPath, 'utf8'));
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',
@@ -1003,7 +1044,9 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
-    'corepack pnpm test:unit:core',
+    'corepack pnpm test:unit:core:1',
+    'corepack pnpm test:unit:core:2',
+    'corepack pnpm test:unit:core:3',
     'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',

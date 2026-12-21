@@ -285,6 +285,8 @@ export async function inviteNamedReviewer(
   await owner
     .locator('select[name=kind]')
     .selectOption({ label: 'Name design reviewer · appoint' });
+  // OWNER-JOURNEYS-4: the reviewer's id comes from the storage read above.
+  f.debts?.record('reviewerIdReadFromStorage');
   await owner.locator('textarea[name=targets]').fill(approver);
   await owner.getByRole('button', { name: 'Review terms' }).click();
   await owner.waitForFunction(
@@ -315,6 +317,9 @@ export async function inviteNamedReviewer(
       );
       probed = true;
     }
+    // OWNER-JOURNEYS-4: `target` is the preparation id the caller read from
+    // storage; the reviewer presses the pending row that carries it.
+    f.debts?.record('designChosenByStoredId');
     const { proof } = await confirm(page, origin, target);
     const live = async () =>
       (

@@ -13,7 +13,7 @@
     "build:app-release": "node --import tsx scripts/compile-app-release.ts",
     "build:demo-release": "node --import tsx scripts/compile-demo-release.ts",
     "check:demo-release": "node --import tsx scripts/compile-demo-release.ts --check",
-    "serve:shell-fixture": "node --import tsx src/demo-server.ts",
+    "serve:shell-fixture": "ICU_TIMEZONE_FILES_DIR=${ICU_TIMEZONE_FILES_DIR:-../../zone-data/icu} node --import tsx src/demo-server.ts",
     "test:contracts": "node ../../scripts/run-with-test-lock.mjs shared -- bash ../../scripts/run-suite.sh contracts -- env REACHABILITY_SUITE_ID=contracts node --import tsx --test --test-reporter=../../test/helpers/node-test-evidence-reporter.mjs --test-reporter-destination=../../test-results/reachability/contracts.json --test-reporter=tap --test-reporter-destination=stdout test/surface-runtime-contract.test.ts"
   },
   "dependencies": {

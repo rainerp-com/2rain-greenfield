@@ -1,4 +1,5 @@
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
+import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
 import { changeMemberTitle } from './change-member.js';
 import { retiredBookingRules, isBookingRule } from './booking-rules.js';
@@ -257,6 +258,9 @@ export function applyCustomizationPatches(
           ...memberOf(change, memberIndex),
         });
       previous.push(effectivePatch);
+      // LABOUR-COST-1 (owner ruling 4): a permission minted for a record
+      // type given by name only is born given by name only.
+      keepByNameFamilies(authored);
       if (
         onLastSetMember &&
         change.kind === 'changeSet' &&

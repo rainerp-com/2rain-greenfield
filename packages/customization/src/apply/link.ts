@@ -118,9 +118,10 @@ export function checkCreateTimeLinks(
   const members = change.kind === 'changeSet' ? change.patches : [change];
   const headers = new Set(existingLineHeaders);
   const newTypes = new Set<string>();
-  const newLabels = new Set<string>();
+  const newLabels = new Set<readonly [string, string | undefined]>();
   for (const [memberIndex, member] of members.entries()) {
-    if (member.kind === 'addRecordType') newLabels.add(member.label);
+    if (member.kind === 'addRecordType')
+      newLabels.add([member.label, member.key]);
     if (member.kind === 'addLineTable') {
       newTypes.add(
         lineTableEntityId(
@@ -134,8 +135,8 @@ export function checkCreateTimeLinks(
       member.kind === 'addLink' &&
       !newTypes.has(member.entity) &&
       ![...newLabels].some(
-        (label) =>
-          recordTypeEntityId(member.entity.split(':', 1)[0]!, label) ===
+        ([label, key]) =>
+          recordTypeEntityId(member.entity.split(':', 1)[0]!, label, key) ===
           member.entity,
       )
     ) {

@@ -74,7 +74,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_review_go_live_failed(uuid,uuid,uuid) FROM PUBLIC;
 
--- 0215's live-root reader, its newest body, with one more clause (item 3).
+-- 0218's live-root reader, its newest body, with one more clause (item 3).
 CREATE OR REPLACE FUNCTION north_star_internal.module_storage_read_kernel_live_roots(
   requested_tenant_id uuid,
   requested_environment_id uuid
@@ -205,7 +205,7 @@ AS $$
      )
      -- BATCH-250C (item 3): a staff review whose approved go-live failed for
      -- good and whose generation the staff worker then expired
-     -- (staff_review_generation_released, 0216) is no root. An EXPIRED
+     -- (staff_review_generation_released, 0219) is no root. An EXPIRED
      -- generation can never swap (a switch needs it READY_TO_SWAP) and a staff
      -- preparation admits no second approval; the history still keeps a target
      -- that was ever swapped in or out.
@@ -256,7 +256,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
    ORDER BY r.updated_at,r.request_id LIMIT 16
 $$;
 
--- 0215's body; the failed go-live branch added (item 3); updated_at kept (item 6).
+-- 0218's body; the failed go-live branch added (item 3); updated_at kept (item 6).
 CREATE OR REPLACE FUNCTION platform.staff_review_generation_released(t uuid,e uuid,requested uuid,generation uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE changed integer; settled integer; BEGIN

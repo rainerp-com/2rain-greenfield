@@ -123,6 +123,10 @@ import {
   STOCK_COST_OBJECT_OPERATION_READER,
   type DocumentPostingEngine,
 } from './document-posting.js';
+import {
+  PERMISSION_BY_NAME_OPERATION_READER,
+  declaresPermissionByName,
+} from './permission-by-name.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
@@ -291,6 +295,10 @@ export function postingOperationReaderFloors(
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))
     declared.push(STOCK_COST_OBJECT_OPERATION_READER);
+  // LABOUR-COST-1: a runtime below this rung would let "all" give a
+  // permission declared given by name only.
+  if (declaresPermissionByName(revision))
+    declared.push(PERMISSION_BY_NAME_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

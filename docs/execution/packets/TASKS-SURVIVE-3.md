@@ -1,7 +1,7 @@
 # TASKS-SURVIVE-3 — the two halves of "nothing is lost by a restart", for a signed-in person
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Critical: money-posting Tasks, confirmation authority, migrations `0213_confirmation_grants.sql` (TS-2) and `0214_task_journal.sql` (TS-1, widened here; provisional numbers) · Branch `packet/TASKS-SURVIVE-3` = TS-1 tip + TS-2 `5e54921f2` + TS-1 `f502aa88f`.
 
 ## Start (what existed, what was missing, the slice)

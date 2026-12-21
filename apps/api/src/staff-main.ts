@@ -17,6 +17,12 @@ import { contactUploads } from './contact-upload-http.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
+import {
+  ZoneDataOutOfDate,
+  assertZoneDataCurrentAt,
+  refuseStaleNodeZoneData,
+} from '../../../packages/postgres-provider/src/zone-data-guard.js';
 import {
   assertPilotDatabase,
   check,
@@ -45,7 +51,24 @@ function confirmationGrantRowsSetting(value: string | undefined) {
   return { confirmationGrantRows: 'issue' as const };
 }
 
+/**
+ * TIME-ZONE-DATA-1 (R1): every mode that opens a database checks that
+ * database's zone data once, before its first use of it.
+ */
+const zoneDataChecked = new Set<string>();
+async function databaseSetting(name: string) {
+  const url = setting(name);
+  if (!zoneDataChecked.has(url)) {
+    await assertZoneDataCurrentAt(url);
+    zoneDataChecked.add(url);
+  }
+  return url;
+}
+
 async function main() {
+  // TIME-ZONE-DATA-1 (R1): every mode, before any setting, service or
+  // database connection; the sentence names the fix.
+  refuseStaleNodeZoneData();
   const mode = process.argv[2];
   // The old setting stops every mode that reads or supervises it, before any
   // service or database connection opens.
@@ -65,7 +88,7 @@ async function main() {
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
-      setting('DOCUMENT_SCANNER_DATABASE_URL'),
+      await databaseSetting('DOCUMENT_SCANNER_DATABASE_URL'),
       setting('DOCUMENT_SCANNER_SOCKET'),
       setting('DOCUMENT_CLAMD_SOCKET'),
       setting('DOCUMENT_SCANNER_POLICY_REVISION'),
@@ -95,7 +118,7 @@ async function main() {
   if (mode === 'contact-provision' || mode === 'contact-restore') {
     check(contactRealm);
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_INSTALLER_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
       max: 1,
     });
     try {
@@ -145,7 +168,7 @@ async function main() {
   check(!process.env.NORTH_STAR_LOCAL_DEMO_IDENTITY);
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),
       max: 2,
     });
     try {
@@ -170,7 +193,7 @@ async function main() {
     // login; its storage worker on the materializer login, checked on open).
     // `worker` runs the pass on its loop; `activations` runs one pass.
     const verifier = new pg.Pool({
-      connectionString: setting('STAFF_ACTIVATION_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),
       // One more connection holds the review-request LISTEN (STAFF-DRAFTS-1).
       max: 3,
     });
@@ -187,7 +210,7 @@ async function main() {
       const upgrades = process.env.STAFF_WORKER_UPGRADES ?? 'activate';
       check(upgrades === 'activate' || upgrades === 'hold');
       const opened = await openStaffPublisher(
-        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
         realm,
         verifier,
         await readStaffRelease(
@@ -336,7 +359,7 @@ async function main() {
       // one plain line, never the activation worker.
       const { openStaffSweepsOrNone } = await import('./staff-sweeps.js');
       const sweeps = await openStaffSweepsOrNone(
-        setting('STAFF_PUBLISHING_DATABASE_URL'),
+        await databaseSetting('STAFF_PUBLISHING_DATABASE_URL'),
         process.env.STAFF_WORKFLOW_WORKER_DATABASE_URL,
         (line) => process.stderr.write(line),
       );
@@ -415,7 +438,7 @@ async function main() {
           }
         : undefined;
     const pool = new pg.Pool({
-      connectionString: setting('STAFF_INSTALLER_DATABASE_URL'),
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
       max: 1,
     });
     const file = await open(setting('STAFF_INVITATION_FILE'), 'wx', 0o600);
@@ -483,7 +506,7 @@ async function main() {
     const drafts =
       draftingSetting !== 'off'
         ? await openStaffDraftingService(
-            setting('STAFF_RUNTIME_DATABASE_URL'),
+            await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
             realm,
             await readStaffRelease(
               process.env.STAFF_AUTHORED_APPLICATION_FILE ??
@@ -518,7 +541,7 @@ async function main() {
             },
           }
         : {}),
-      runtimeDatabaseUrl: setting('STAFF_RUNTIME_DATABASE_URL'),
+      runtimeDatabaseUrl: await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
       ...(process.env.FAKE_CARD_DIRECTORY
         ? {
             fakeHostedCheckout: {
@@ -537,11 +560,13 @@ async function main() {
   } else if (mode === 'contact') {
     check(contactRealm);
     const channelKey = await readFile(setting('CONTACT_CHANNEL_KEY_FILE'));
-    const reader = new pg.Pool({
-      connectionString: setting('CONTACT_READER_DATABASE_URL'),
-      max: 4,
-      statement_timeout: 10000,
-    });
+    const reader = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: await databaseSetting('CONTACT_READER_DATABASE_URL'),
+        max: 4,
+        statement_timeout: 10000,
+      }),
+    );
     try {
       check(
         (
@@ -600,10 +625,12 @@ async function main() {
     }
   } else {
     check(mode === 'identity' && rateKey);
-    const pool = new pg.Pool({
-      connectionString: setting('STAFF_IDENTITY_DATABASE_URL'),
-      max: 6,
-    });
+    const pool = survivePoolClientErrors(
+      new pg.Pool({
+        connectionString: await databaseSetting('STAFF_IDENTITY_DATABASE_URL'),
+        max: 6,
+      }),
+    );
     try {
       await assertPilotDatabase(pool, 'north_star_identity', realm);
       const { identityHandler } = await import('./staff-identity-http.js');
@@ -656,7 +683,9 @@ void main().catch((error: unknown) => {
   process.stderr.write(
     // Named refusals carry sentences written for the operator (setting names,
     // never values); anything else gets the fixed setup line.
-    error instanceof CompiledReleaseRefusal ||
+    // TIME-ZONE-DATA-1: a zone-data refusal is its own operator sentence.
+    error instanceof ZoneDataOutOfDate ||
+      error instanceof CompiledReleaseRefusal ||
       error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',

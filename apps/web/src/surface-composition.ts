@@ -60,6 +60,8 @@ import {
 import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
+import { plainRefusalSentence } from './plain-refusals.js';
+import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
   bookingCode,
@@ -115,7 +117,11 @@ import {
   WORK_LOG_READ_BINDING,
   type WorkLogReadRow,
 } from '../../../packages/canonical-model/src/work-log.js';
-import { messageAttributes, messageBody } from './message-render.js';
+import {
+  messageAttributes,
+  messageBody,
+  surfaceMessage,
+} from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
   RecordApprovalGateway,
@@ -244,7 +250,7 @@ export interface CompositionData {
   taskJournalMayEdit?: boolean;
 }
 /** One unfinished Task as the record page shows it. */
-interface TaskJournalNotice {
+export interface TaskJournalNotice {
   readonly journalId: string;
   readonly actionId: string;
   readonly label: string;
@@ -259,6 +265,8 @@ interface TaskJournalNotice {
   readonly started: boolean;
   /** BATCH-249B (P2): touched in the last two minutes; no Dismiss. */
   readonly running: boolean;
+  /** BATCH-249E: its next step was refused, for certain: this sentence. */
+  readonly refusedReason: string | null;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -997,7 +1005,7 @@ export async function loadSurfaceComposition(
     ?.history(view, { ...record, companyId: scope })
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
-  if (gateways.taskJournal) {
+  if (gateways.taskJournal && journalsCanExist(surface)) {
     const actions = new Set([
       ...composition.actions.map((action) => action.actionId),
       ...(surface.popupActions ?? []).map((popup) => popup.revision.actionId),
@@ -1022,6 +1030,7 @@ export async function loadSurfaceComposition(
             uncertain: journal.uncertain,
             started: journal.started,
             running: journal.running,
+            refusedReason: journal.refusedReason,
           })),
       )
       .catch(() => 'failed' as const);
@@ -1037,6 +1046,37 @@ export async function loadSurfaceComposition(
       );
   }
   return data;
+}
+
+/**
+ * BATCH-249D: a Task journal is written only for a plan of two or more runs
+ * (TASKS-SURVIVE-3, M6). BATCH-249G (F2): but one written under an earlier
+ * release survives a design that cut its Task to one step, and starting any
+ * action is checked against the record's unfinished journals; so a record
+ * page with any action reads them and shows the box that clears them. A
+ * record page with no action reads no journal.
+ */
+export function journalsCanExist(surface: CompiledSurfaceDefinition): boolean {
+  return (
+    (surface.composition?.actions.length ?? 0) > 0 ||
+    (surface.popupActions?.length ?? 0) > 0
+  );
+}
+
+/**
+ * BATCH-249D: the record's unfinished Tasks are read first in the page's read
+ * snapshot, while it still runs as the login role that may call the journal
+ * function: no role switch. The store answers later asks in the same snapshot
+ * from its memo, so a page reads them once. Failure is the later reader's.
+ */
+export async function readTaskJournalsFirst(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string | null,
+  gateways: Pick<CompositionGateways, 'taskJournal'>,
+): Promise<void> {
+  if (!gateways.taskJournal || !recordId || !journalsCanExist(surface)) return;
+  await gateways.taskJournal.onRecord(view, recordId).catch(() => undefined);
 }
 
 function resolveValue(
@@ -2807,6 +2847,8 @@ interface TaskSession {
   journaled?: boolean;
   /** The run whose input was written and whose outcome was not recorded. */
   uncertainRun?: number;
+  /** BATCH-249E: names this process's last step-input write (a refusal). */
+  attempt?: string;
   /** TASKS-SURVIVE-3: rebuilt from its journal (Finish), not from memory. */
   resumed?: boolean;
 }
@@ -3171,10 +3213,15 @@ export async function submitCompositionAction(
 /**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
- * executor failure, anything unrecognised).
+ * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
+ * by meaning: a refusal class is counted only when what it carries is a
+ * business or policy "no" decided from committed facts; anything that says
+ * "busy", "timed out", "cancelled" or "lost" (`uncertainFailure`) is never a
+ * refusal, so the journal stays unknown.
  */
-function typedRefusal(failure: unknown): boolean {
+export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
+  if (uncertainFailure(failure)) return false;
   if (failure.message === 'The operation was refused.') return true;
   if (
     [
@@ -3199,6 +3246,27 @@ function typedRefusal(failure: unknown): boolean {
     workLogCode(failure) !== null ||
     /^(?:timeClock|worker)\.[A-Za-z]+$/u.test(failure.message)
   );
+}
+
+/**
+ * BATCH-249E: the plain sentence a refused step's record-page notice gives:
+ * a field rule's message, a refusal that carries a plain sentence, or the
+ * catalog's sentence with the refusal code. Never a typed value.
+ */
+function taskRefusalSentence(
+  view: RequestRuntimeView,
+  operationId: string,
+  failure: unknown,
+): string {
+  const rule = validationRefusalForOperation(view, operationId, failure);
+  if (rule) return rule.message;
+  const plain = plainRefusalSentence(failure);
+  if (plain) return plain;
+  const ref = operationMessageRef(failure);
+  const message = surfaceMessage(ref.code);
+  return message.subject === 'refusalCode' && ref.subject
+    ? `${message.sentence} (${ref.subject}).`
+    : `${message.sentence}.`;
 }
 
 /**
@@ -3431,6 +3499,12 @@ async function submitTaskStage(
     displayChoices = {};
     if (session) {
       try {
+        await readTaskJournalsFirst(
+          view,
+          surface,
+          session.data.record.recordId,
+          gateways,
+        );
         const result = await query(
           view,
           gateways,
@@ -3836,8 +3910,40 @@ async function submitTaskStage(
           () =>
             '<div role="alert" data-task-journal-refusal><p>Unfinished tasks on this record could not be checked, so this task was not started. Try again.</p></div>',
         );
+      // BATCH-249E: a refused Task never blocks. The starter's own is
+      // dismissed by starting again (the same audit line as Dismiss; what
+      // was typed is erased); another person's stays for them or an editor.
+      // Should its Dismiss fail (a Finish elsewhere has it running again),
+      // it blocks as a running one does. BATCH-249F: the database dismisses
+      // it only if it holds it refused when the dismissal locks it.
+      const mine = journals.filter(
+        (journal) =>
+          journal.actionId === action.actionId &&
+          journal.refusedReason != null &&
+          journal.startedByMe,
+      );
+      const name = mine.length
+        ? ((await gateways.viewer
+            ?.displayName(view as never)
+            .catch(() => null)) ?? null)
+        : null;
+      const dismissed = new Set<string>();
+      for (const journal of mine)
+        if (
+          await gateways.taskJournal
+            .dismiss(view, journal.journalId, false, name, true)
+            .then(
+              (result) => result !== null,
+              () => false,
+            )
+        )
+          dismissed.add(journal.journalId);
       const started = journals.find(
-        (journal) => journal.actionId === action.actionId && journal.started,
+        (journal) =>
+          journal.actionId === action.actionId &&
+          journal.started &&
+          !dismissed.has(journal.journalId) &&
+          !(journal.refusedReason != null && !journal.startedByMe),
       );
       if (started)
         return taskDocument(
@@ -4443,6 +4549,108 @@ async function submitTaskStage(
     }
     if (!current.confirmed)
       current.requestingApproval = submission.taskStage === 'requestApproval';
+    // BATCH-249D: runs whose input this request wrote to the journal, and
+    // the run that committed since the last journal write (written with the
+    // next run's input, or with the end).
+    const journalWritten = new Set<number>();
+    let pendingDone: {
+      readonly run: number;
+      readonly produced: ImmutableJsonValue;
+    } | null = null;
+    // A run's exact input, bound from the reviewed values, its row and what
+    // earlier runs produced (BATCH-249D: shared by the opening and the loop).
+    const bindRunInput = (
+      index: number,
+      catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+    ): Record<string, ImmutableJsonValue> => {
+      const run = current.plan![index]!;
+      const step = current.action.steps[run.step]!;
+      const operation = catalog.find(
+        (candidate) => candidate.operationId === step.operation.targetId,
+      );
+      if (!operation) throw new Error('The declared operation is unavailable.');
+      // A per-row run reads its row as the selection and its row's values.
+      const row = run.row === null ? undefined : frozenRow(run.row);
+      if (run.row !== null && (!row || !taskRowsDeclared))
+        throw new Error('A task row is unavailable.');
+      const context = row
+        ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
+        : current.data;
+      const bound = current.boundInputs ?? current.inputs;
+      const values =
+        run.row === null ? bound : { ...bound, ...current.rowInputs[run.row] };
+      const object: Record<string, ImmutableJsonValue> = {};
+      for (const binding of step.bindings) {
+        let target = object;
+        for (const part of binding.path.slice(0, -1)) {
+          if (['__proto__', 'constructor', 'prototype'].includes(part))
+            throw new Error('Invalid input path');
+          target[part] ??= {};
+          target = target[part] as Record<string, ImmutableJsonValue>;
+        }
+        const key = binding.path.at(-1)!;
+        if (['__proto__', 'constructor', 'prototype'].includes(key))
+          throw new Error('Invalid input path');
+        const resolved = resolveValue(
+          binding.value,
+          context,
+          values,
+          run.row === null
+            ? current.results
+            : { ...current.results, ...current.rowResults[run.row] },
+          current.generated,
+          `${step.stepId}${run.row === null ? '' : `@${run.row}`}:${binding.path.join('.')}`,
+        );
+        // T1: an interval input is bound whole, as booking takes it.
+        const intervalInput =
+          binding.value.source === 'input'
+            ? current.action.inputs.find(
+                (candidate) =>
+                  binding.value.source === 'input' &&
+                  candidate.inputId === binding.value.inputId &&
+                  candidate.type === 'interval',
+              )
+            : undefined;
+        const value: ImmutableJsonValue =
+          intervalInput && typeof resolved === 'string'
+            ? (JSON.parse(resolved) as ImmutableJsonValue)
+            : resolved;
+        // A create binds an optional relation only when a target was chosen.
+        if (
+          value === null &&
+          binding.path.length === 2 &&
+          binding.path[0] === 'relations' &&
+          operation.inputContract?.relationInputs.some(
+            (relation) => relation.relationId === key && !relation.required,
+          )
+        )
+          continue;
+        // An integer field's value is its canonical decimal string; a
+        // bound record revision arrives as a number and is written as one.
+        const boundKind =
+          binding.path.length === 2 &&
+          (binding.path[0] === 'values' || binding.path[0] === 'patch')
+            ? operation.inputContract?.fields.find(
+                (field) => field.fieldId === key,
+              )?.fieldKind
+            : undefined;
+        // A decimal field takes its canonical form, as a typed one does:
+        // a stored decimal read back from a record -- a receipt line's
+        // cost -- arrives at its column's scale ("2.500000000000000000"),
+        // which the provider refuses as input.
+        target[key] =
+          boundKind === 'integerFieldType' &&
+          typeof value === 'number' &&
+          Number.isSafeInteger(value)
+            ? String(value)
+            : boundKind &&
+                DECIMAL_KINDS.includes(boundKind) &&
+                typeof value === 'string'
+              ? (canonicalDecimal(value) ?? value)
+              : value;
+      }
+      return object;
+    };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
     // its request keys, rows and reviewed values go to the Task journal. A
     // journal that cannot be written refuses the Task; nothing runs.
@@ -4497,36 +4705,55 @@ async function submitTaskStage(
             ),
           },
         };
-        await gateways.taskJournal.open(view, token!, {
-          starterName:
-            (await gateways.viewer
-              ?.displayName(view as never)
-              .catch(() => null)) ?? null,
-          surfaceId: surface.surfaceId,
-          actionId: current.action.actionId,
-          recordId: current.data.record.recordId,
-          label: taskLabel(current.action, current.data),
-          runLabels: current.plan!.map((run) => {
-            const step = current.action.steps[run.step]!;
-            const words =
-              catalog.find(
-                (candidate) =>
-                  candidate.operationId === step.operation.targetId,
-              )?.label ??
-              (step.stepId.split(/[.:]/u).at(-1) ?? step.stepId).replaceAll(
-                '_',
-                ' ',
-              );
-            const row = run.row === null ? undefined : frozenRow(run.row);
-            return row && rowsDataset
-              ? `${words} (${rowName(rowsDataset.definition, row)})`
-              : words;
-          }),
-          frame: frame as unknown as Readonly<
-            Record<string, ImmutableJsonValue>
-          >,
-        });
-        current.journaled = true;
+        // BATCH-249D: the opening carries the first run's exact input, so
+        // the journal is open and its first step written in one statement.
+        // A binding that cannot be made here fails the same way in the loop,
+        // before any door: then no journal is opened and nothing runs.
+        let firstInput: Record<string, ImmutableJsonValue> | undefined;
+        try {
+          firstInput = current.stepInputs[0] ?? bindRunInput(0, catalog);
+        } catch {
+          firstInput = undefined;
+        }
+        // BATCH-249F (J2): the opening's first run is this Task's first
+        // attempt at it (BATCH-249E).
+        if (firstInput) current.attempt = randomUUID();
+        if (firstInput)
+          current.stepInputs[0] = (await gateways.taskJournal.write(
+            view,
+            token!,
+            {
+              next: { run: 0, input: firstInput, attempt: current.attempt! },
+              opening: {
+                surfaceId: surface.surfaceId,
+                actionId: current.action.actionId,
+                recordId: current.data.record.recordId,
+                label: taskLabel(current.action, current.data),
+                runLabels: current.plan!.map((run) => {
+                  const step = current.action.steps[run.step]!;
+                  const words =
+                    catalog.find(
+                      (candidate) =>
+                        candidate.operationId === step.operation.targetId,
+                    )?.label ??
+                    (
+                      step.stepId.split(/[.:]/u).at(-1) ?? step.stepId
+                    ).replaceAll('_', ' ');
+                  const row = run.row === null ? undefined : frozenRow(run.row);
+                  return row && rowsDataset
+                    ? `${words} (${rowName(rowsDataset.definition, row)})`
+                    : words;
+                }),
+                frame: frame as unknown as Readonly<
+                  Record<string, ImmutableJsonValue>
+                >,
+              },
+            },
+          )) as Record<string, ImmutableJsonValue>;
+        if (firstInput) {
+          current.journaled = true;
+          journalWritten.add(0);
+        }
       } catch (failure) {
         const reason =
           failure instanceof Error && 'reason' in failure
@@ -4568,102 +4795,24 @@ async function submitTaskStage(
         );
         if (!operation)
           throw new Error('The declared operation is unavailable.');
-        let input = current.stepInputs[current.next];
-        if (!input) {
-          // A per-row run reads its row as the selection and its row's values.
-          const row = run.row === null ? undefined : frozenRow(run.row);
-          if (run.row !== null && (!row || !taskRowsDeclared))
-            throw new Error('A task row is unavailable.');
-          const context = row
-            ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
-            : current.data;
-          const bound = current.boundInputs ?? current.inputs;
-          const values =
-            run.row === null
-              ? bound
-              : { ...bound, ...current.rowInputs[run.row] };
-          const object: Record<string, ImmutableJsonValue> = {};
-          for (const binding of step.bindings) {
-            let target = object;
-            for (const part of binding.path.slice(0, -1)) {
-              if (['__proto__', 'constructor', 'prototype'].includes(part))
-                throw new Error('Invalid input path');
-              target[part] ??= {};
-              target = target[part] as Record<string, ImmutableJsonValue>;
-            }
-            const key = binding.path.at(-1)!;
-            if (['__proto__', 'constructor', 'prototype'].includes(key))
-              throw new Error('Invalid input path');
-            const resolved = resolveValue(
-              binding.value,
-              context,
-              values,
-              run.row === null
-                ? current.results
-                : { ...current.results, ...current.rowResults[run.row] },
-              current.generated,
-              `${step.stepId}${run.row === null ? '' : `@${run.row}`}:${binding.path.join('.')}`,
-            );
-            // T1: an interval input is bound whole, as booking takes it.
-            const intervalInput =
-              binding.value.source === 'input'
-                ? current.action.inputs.find(
-                    (candidate) =>
-                      binding.value.source === 'input' &&
-                      candidate.inputId === binding.value.inputId &&
-                      candidate.type === 'interval',
-                  )
-                : undefined;
-            const value: ImmutableJsonValue =
-              intervalInput && typeof resolved === 'string'
-                ? (JSON.parse(resolved) as ImmutableJsonValue)
-                : resolved;
-            // A create binds an optional relation only when a target was chosen.
-            if (
-              value === null &&
-              binding.path.length === 2 &&
-              binding.path[0] === 'relations' &&
-              operation.inputContract?.relationInputs.some(
-                (relation) => relation.relationId === key && !relation.required,
-              )
-            )
-              continue;
-            // An integer field's value is its canonical decimal string; a
-            // bound record revision arrives as a number and is written as one.
-            const boundKind =
-              binding.path.length === 2 &&
-              (binding.path[0] === 'values' || binding.path[0] === 'patch')
-                ? operation.inputContract?.fields.find(
-                    (field) => field.fieldId === key,
-                  )?.fieldKind
-                : undefined;
-            // A decimal field takes its canonical form, as a typed one does:
-            // a stored decimal read back from a record -- a receipt line's
-            // cost -- arrives at its column's scale ("2.500000000000000000"),
-            // which the provider refuses as input.
-            target[key] =
-              boundKind === 'integerFieldType' &&
-              typeof value === 'number' &&
-              Number.isSafeInteger(value)
-                ? String(value)
-                : boundKind &&
-                    DECIMAL_KINDS.includes(boundKind) &&
-                    typeof value === 'string'
-                  ? (canonicalDecimal(value) ?? value)
-                  : value;
-          }
-          input = object;
-          current.stepInputs[current.next] = input;
-        }
+        let input: Record<string, ImmutableJsonValue> =
+          current.stepInputs[current.next] ??
+          bindRunInput(current.next, catalog);
+        current.stepInputs[current.next] = input;
         // TASKS-SURVIVE-1: the step's exact input is written before it runs;
         // one written earlier (a run that may have committed) is kept and used.
-        if (current.journaled) {
-          input = (await gateways.taskJournal!.step(
-            view,
-            token!,
-            current.next,
-            input,
-          )) as Record<string, ImmutableJsonValue>;
+        // BATCH-249D: with it, in the same statement, the run that committed
+        // before it and what that run produced.
+        // BATCH-249F (J2): each write of a next run is a new attempt
+        // (BATCH-249E), sent with it.
+        if (current.journaled && !journalWritten.has(current.next)) {
+          current.attempt = randomUUID();
+          input = (await gateways.taskJournal!.write(view, token!, {
+            ...(pendingDone ? { done: pendingDone } : {}),
+            next: { run: current.next, input, attempt: current.attempt },
+          })) as Record<string, ImmutableJsonValue>;
+          pendingDone = null;
+          journalWritten.add(current.next);
           current.stepInputs[current.next] = input;
         }
         if (current.requestingApproval) {
@@ -4713,12 +4862,10 @@ async function submitTaskStage(
               throw new Error('The committed step cannot be read back.');
             if (run.row === null) current.results[step.stepId] = readBack;
             else (current.rowResults[run.row] ??= {})[step.stepId] = readBack;
-            await gateways.taskJournal!.done(
-              view,
-              token!,
-              current.next,
-              readBack as unknown as ImmutableJsonValue,
-            );
+            pendingDone = {
+              run: current.next,
+              produced: readBack as unknown as ImmutableJsonValue,
+            };
             continue;
           }
         }
@@ -4762,23 +4909,39 @@ async function submitTaskStage(
         if (run.row === null) current.results[step.stepId] = result.readBack;
         else
           (current.rowResults[run.row] ??= {})[step.stepId] = result.readBack;
-        // What it produced, and the next run, once it committed.
+        // What it produced, once it committed: written with the next run's
+        // input, or with the end (BATCH-249D).
         if (current.journaled)
-          await gateways.taskJournal!.done(
-            view,
-            token!,
-            current.next,
-            result.readBack as unknown as ImmutableJsonValue,
-          );
+          pendingDone = {
+            run: current.next,
+            produced: result.readBack as unknown as ImmutableJsonValue,
+          };
       }
-      // A finished Task's journal is erased at once.
+      // A finished Task's journal is erased at once, in the statement that
+      // records its last run. BATCH-249G (F4): every step committed and was
+      // read back in this request, so a failure of that last write (or a lost
+      // answer) does not undo "done": the page says so, with the receipt, and
+      // the record page's box (Finish finds the receipt) clears what is left.
+      // The journal then stays (`journaled`), so Finish claims it from the
+      // store, finds the last step's receipt and only closes it.
+      let journalLeft = false;
       if (current.journaled) {
-        await gateways.taskJournal!.close(view, token!).catch(() => undefined);
-        current.journaled = false;
+        const finishing = pendingDone;
+        pendingDone = null;
+        journalLeft = await gateways
+          .taskJournal!.write(view, token!, {
+            ...(finishing ? { done: finishing } : {}),
+            finish: true,
+          })
+          .then(
+            () => false,
+            () => true,
+          );
+        current.journaled = journalLeft;
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,
@@ -4787,6 +4950,18 @@ async function submitTaskStage(
         outcome,
       );
     } catch (failure) {
+      // BATCH-249D: a run that committed before this failure is recorded
+      // now, as it was before its write was merged with the next run's.
+      const committedRun = pendingDone;
+      pendingDone = null;
+      if (
+        committedRun &&
+        current.journaled &&
+        !(failure instanceof Error && failure.name === 'TaskJournalRefusal')
+      )
+        await gateways
+          .taskJournal!.write(view, token!, { done: committedRun })
+          .catch(() => undefined);
       // TASKS-SURVIVE-3 (M5): the journal refused the step (another server
       // moved it on): this process's memory is dropped; Finish claims it again.
       if (failure instanceof Error && failure.name === 'TaskJournalRefusal') {
@@ -4803,7 +4978,9 @@ async function submitTaskStage(
       // refusal and writes its receipt with its business write, and no
       // receipt under the first key exists. Anything else stays "unknown"
       // for Finish or Dismiss to resolve.
-      if (current.journaled && current.next === 0) {
+      // BATCH-249G (F1): never on a resumed session -- another server may
+      // still be inside the first door; Dismiss or the sweep resolves it.
+      if (current.journaled && current.next === 0 && !current.resumed) {
         const firstOperation = parsePinnedOperationCatalog(
           view.projections.operation.payload,
         ).find(
@@ -4811,7 +4988,7 @@ async function submitTaskStage(
             candidate.operationId ===
             current.action.steps[current.plan![0]!.step]?.operation.targetId,
         );
-        let nothing = invokedRun === null && !current.resumed;
+        let nothing = invokedRun === null;
         if (
           !nothing &&
           (invokedRun === null || typedRefusal(failure)) &&
@@ -4828,6 +5005,39 @@ async function submitTaskStage(
             .catch(() => undefined);
           current.journaled = false;
         }
+      }
+      // BATCH-249E: a step its own door refused, for certain as B1 defines
+      // it (a typed refusal from a door that writes its receipt with its
+      // business write; the database checks there is no receipt under the
+      // step's key and that this attempt wrote the step last), is recorded
+      // as refused in the write that follows the step. A refused Task is
+      // never "running": it is dismissed at once and does not stop a new
+      // Task on this record. Anything else stays unknown.
+      if (
+        current.journaled &&
+        invokedRun !== null &&
+        invokedRun === current.next &&
+        current.attempt &&
+        typedRefusal(failure)
+      ) {
+        const refusedOperation = parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ).find(
+          (candidate) =>
+            candidate.operationId ===
+            current.action.steps[current.plan![current.next]!.step]?.operation
+              .targetId,
+        );
+        if (refusedOperation && writesReceiptWithBusiness(refusedOperation))
+          await gateways
+            .taskJournal!.refused(
+              view,
+              token!,
+              current.next,
+              current.attempt,
+              taskRefusalSentence(view, refusedOperation.operationId, failure),
+            )
+            .catch(() => false);
       }
       // TASKS-SURVIVE-3 (M1): Finish binds what was confirmed; a step whose
       // record moved on since is refused by its own check, said plainly.
@@ -5258,19 +5468,36 @@ async function referenceChoices(
  * Task, presenting its token.
  */
 export interface TaskJournalGateway {
-  open(
+  /**
+   * BATCH-249D: one boundary of a confirmed Task in one statement: the
+   * opening with the first run's input, the run that committed with what it
+   * produced, then the next run's input (returned as stored) or the end.
+   */
+  write(
     view: RequestRuntimeView,
     token: string,
-    opening: {
-      readonly starterName: string | null;
-      readonly surfaceId: string;
-      readonly actionId: string;
-      readonly recordId: string;
-      readonly label: string;
-      readonly runLabels: readonly string[];
-      readonly frame: Readonly<Record<string, ImmutableJsonValue>>;
+    boundary: {
+      readonly opening?: {
+        readonly surfaceId: string;
+        readonly actionId: string;
+        readonly recordId: string;
+        readonly label: string;
+        readonly runLabels: readonly string[];
+        readonly frame: Readonly<Record<string, ImmutableJsonValue>>;
+      };
+      readonly done?: {
+        readonly run: number;
+        readonly produced: ImmutableJsonValue;
+      };
+      readonly next?: {
+        readonly run: number;
+        readonly input: ImmutableJsonValue;
+        /** BATCH-249F (J2): this write's attempt id (BATCH-249E). */
+        readonly attempt: string;
+      };
+      readonly finish?: true;
     },
-  ): Promise<void>;
+  ): Promise<ImmutableJsonValue>;
   claim(
     view: RequestRuntimeView,
     token: string,
@@ -5290,24 +5517,23 @@ export interface TaskJournalGateway {
       readonly committed: boolean;
     }[];
   } | null>;
-  step(
-    view: RequestRuntimeView,
-    token: string,
-    run: number,
-    input: ImmutableJsonValue,
-  ): Promise<ImmutableJsonValue>;
   /** Whether a write with this run's own request key committed. */
   committed(
     view: RequestRuntimeView,
     token: string,
     key: string,
   ): Promise<{ readonly recordId: string | null } | null>;
-  done(
+  /**
+   * BATCH-249E: the step `attempt` wrote was refused by its own door; true
+   * when the database found the refusal certain and recorded it.
+   */
+  refused(
     view: RequestRuntimeView,
     token: string,
     run: number,
-    produced: ImmutableJsonValue,
-  ): Promise<void>;
+    attempt: string,
+    reason: string,
+  ): Promise<boolean>;
   close(view: RequestRuntimeView, token: string): Promise<void>;
   /** TASKS-SURVIVE-3 (M3): ends an unfinished Task; null when not allowed. */
   dismiss(
@@ -5315,6 +5541,8 @@ export interface TaskJournalGateway {
     journalId: string,
     mayEdit: boolean,
     dismisserName: string | null,
+    /** BATCH-249F: only when the database holds it refused right now. */
+    refusedOnly?: boolean,
   ): Promise<{
     readonly label: string;
     readonly done: readonly string[];
@@ -5340,6 +5568,7 @@ export interface TaskJournalGateway {
       readonly uncertain: boolean;
       readonly started: boolean;
       readonly running: boolean;
+      readonly refusedReason: string | null;
     }[]
   >;
 }
@@ -5392,7 +5621,7 @@ export function withTaskCookieToken(
   }
   return submission;
 }
-function renderTaskJournals(
+export function renderTaskJournals(
   journals: readonly TaskJournalNotice[] | 'failed',
   url: string,
   mayEdit: boolean,
@@ -5416,11 +5645,16 @@ function renderTaskJournals(
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><button name="taskStage" value="finish">${h(`Finish ${journal.label}`)}</button></form>`
           : `<p>Only ${h(who)} can finish it.</p>`;
       // TASKS-SURVIVE-3 (M3): the starter, or anyone who may edit the record.
-      // BATCH-249B (P2): never while the Task may still be running.
+      // BATCH-249B (P2): never while the Task may still be running
+      // (BATCH-249E: a refused one is not running).
       const dismiss =
         !journal.running && (journal.startedByMe || mayEdit)
           ? `<form method="post" action="${h(url)}"><input type="hidden" name="compositionAction" value="${h(journal.actionId)}"><input type="hidden" name="taskJournal" value="${h(journal.journalId)}"><button class="secondary-action" name="taskStage" value="dismiss">${h(`Dismiss ${journal.label}`)}</button></form>`
           : '';
+      // BATCH-249E: a refused step says so, with its reason, what stays done
+      // and what was not done; starting the Task again is open to everyone.
+      if (journal.refusedReason != null)
+        return `<section class="composition-rail__group" data-task-journal-refused data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and was refused at ${h(journal.remaining[0] ?? '')}: ${h(journal.refusedReason)}</p><p>Done, and staying done: ${list(journal.done)}.</p><p>Not done: ${list(journal.remaining)}.</p><p>${journal.startedByMe ? 'Starting it again dismisses this one first.' : 'It does not stop anyone starting it again.'}</p>${finish}${dismiss}</section>`;
       return `<section class="composition-rail__group" data-task-journal="${h(journal.actionId)}"><h3>Unfinished task</h3><p role="status"><strong>${h(journal.label)}</strong> was started by ${h(who)} at ${h(when)} UTC and ${journal.running ? 'is still running. Dismiss is offered if it stays still for two minutes' : 'did not finish'}.</p><p>Done: ${list(journal.done)}.</p><p>Still to do: ${list(journal.remaining)}.</p>${journal.uncertain ? `<p>${h(journal.remaining[0] ?? '')} may already be done; finishing checks it and never does it twice.</p>` : ''}${finish}${dismiss}</section>`;
     })
     .join('');

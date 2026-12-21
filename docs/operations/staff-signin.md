@@ -27,6 +27,17 @@ private CA, set the ERP’s `STAFF_IDENTITY_CA_FILE` to the trusted CA certifica
 process only `STAFF_IDENTITY_DATABASE_URL` as `north_star_identity`.
 For each service, set `STAFF_RATE_KEY_FILE` to a protected file of at least 32 random bytes.
 Use a stable key shared by replicas of the same service.
+**Run more than one ERP replica only behind sticky routing** (OWNER-JOURNEYS-4): route every
+request carrying a given `__Host-erp-session` cookie to the same replica. A Task's steps and a
+confirmation page are held in the memory of the process that issued them (it signs confirmation
+pages with a key it makes at start, and keeps Task steps in a process map); on another replica the
+confirm is refused and a Task step says "Task unavailable". **Sticky routing does not cover a
+restart, a deploy or a crash**: with one process too, every confirmation page and Task open at that
+moment fails once and must be started again. This is a product defect, filed (a shared
+confirmation key and stored Task steps). The owner click-through journeys run on one server
+process: two in-process instances behind a sticky test balancer (`sticky` in
+`test/helpers/staff-browser-fixture.ts`), the owner's session pinned to one; the other serves none
+of the clicked requests.
 Use separate service accounts and restrict access to each process’s files and database login.
 `STAFF_ERP_DRAFTING` sets what the ERP's drafting screens send to the staff worker for review: `no-storage` (the default) sends staff roles and other changes without storage, and does not offer a change that adds storage for review: the screen says so in place of "Send for review", and a press from an older page reads the same sentence; `on` sends every change; `off` leaves the drafting screens out. Keep `no-storage` until every item under "Ready to switch on by default" in `docs/execution/packets/BATCH-250C.md` is closed; STORAGE-RETIRE-2 being installed is not by itself permission to switch. Storage a review prepared and that was then refused stays in its table; since STORAGE-RETIRE-1 it no longer blocks later storage changes (the storage checker accounts for it, and the same field proposed again reuses it), but a later field with the same label and another type is refused with a sentence asking for another label. `no-storage` does not cover two ways into that state: a platform upgrade whose storage was staged and whose verification then failed (or whose worker was killed before it recorded the decision) leaves its columns until the same release is staged again, which the worker retries by itself; and with `on`, an author who presses Withdraw while the worker prepares the review leaves the column that preparation staged. Every storage step of a review is the staff worker's: while no worker runs, no review is prepared, a lapsed or withdrawn review keeps its staged storage (and so keeps a revised change of the same field waiting) until a worker pass releases it, and an approved review whose go-live failed for good keeps the company's other storage reviews waiting until a worker pass settles it. A worker pass settles such a go-live by itself (its approval expired, its fence moved, its attempt ended or was given up, and nothing was switched): its staged storage is retired and never goes live; storage it added before its switch is accounted when its go-live only added columns, and is named in the refusal of later storage changes when its go-live tightened or rewrote a stored table, which still needs an operator. A busy storage lock is retried on the next pass and never spends one of a review's three attempts.
 
@@ -38,6 +49,23 @@ the TCP peer. Behind an ingress, set `STAFF_TRUSTED_INGRESS_ADDRESSES` to its co
 IP addresses and configure it to overwrite `X-Real-IP` with one verified client address on every
 request. A missing or invalid address from a listed ingress refuses the attempt.
 Keep bodies, query strings, fragments, cookies and enrollment links out of diagnostics.
+
+**Time-zone data.** Every staff process (each mode of `staff`, and the services it supervises)
+first checks the time-zone data it will convert typed times with, and the database's, before it
+serves or writes anything. The `corepack pnpm … staff` script points Node at the repository's
+`zone-data/icu` by itself; nothing needs to be set. Node reads that setting
+(`ICU_TIMEZONE_FILES_DIR`) only when it starts, so a process started some other way (a service
+unit calling `node` directly) sets `ICU_TIMEZONE_FILES_DIR` to the absolute path of
+`zone-data/icu` in its environment; a value already set is kept and checked, never replaced.
+When either side is older than the recorded rules, the process stops with one sentence that names
+the zone, the two offsets and the fix, and stores nothing. For Node: start through the script, or
+set the variable to the path the sentence gives. For PostgreSQL (its zone data must be IANA 2026c
+or newer): back up the database, then run a new container from the pinned image on the same data
+volume, which keeps the data (16.14 to 16.15 is a minor update in place); `zone-data/README.md`
+has the steps. A PostgreSQL installed on the host (not in a container) is fixed by updating the
+OS `tzdata` package and restarting PostgreSQL. A sentence that says the rules *differ* (rather than *out of date*) means the
+server is newer than this version expects: follow "When a government changes a zone" in that
+README.
 
 The owner opens the invitation, chooses **Create a passkey**, follows **Sign in to the ERP**,
 chooses **Continue to staff sign-in**, and confirms the passkey again. **Manage sign-in** offers spare keys, lost-key revocation and

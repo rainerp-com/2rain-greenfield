@@ -2,7 +2,7 @@
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/HOLD-EDIT-1` from `packet/MOVE-KIND-1` `d6c05f6cb`; merged `claude/batch-246b` (`855e9dfa`) and `packet/HOLD-WRITERS-1` at `3e5cd971` (`5d6c0452`). No migration of its own (HOLD-WRITERS-1's 0203 rides unchanged), no permission or grant, no serializer or kernel change. Run time: one read on the record page (why a customer decision is refused, below). Reader rung 139 (provisional). Critical: stock. Shards `postgres-154` (hold-edit, 565 s) and `postgres-155` (hold-edit-customer-decide, 560 s), provisional (HOLD-WRITERS-1 holds 153); touches `.github/workflows/ci.yml`, so a Critical read is owed.
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 
 ## Today, missing, slice (≤20 lines)
 - **Exists.** A "Lines take stock" binding (`canonical-model/src/line-stock.ts`) was written once by `declareLineStock`; `extendLifecycle` never touched it: (a) a new move on a type with take steps failed compile; (b) MOVE-KIND-1 M3 could not add the hold it needed; (c) `rederiveHoldsForMeanings` dropped attributes it did not know.

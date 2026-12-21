@@ -6,6 +6,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   composeStaffRole,
+  rolesMissingRead,
   staffRoleChoices,
   type StaffRolePermissionChoice,
   type StaffRoleTerms,
@@ -55,6 +56,7 @@ export type StaffRoleDraftResult =
       readonly choices: readonly StaffRolePermissionChoice[];
       /** A saved role (from either channel) the form reopens with. */
       readonly saved?: StaffRoleDraftRequest;
+      readonly unread?: ReturnType<typeof rolesMissingRead>;
     }
   | {
       readonly status: 'preview';
@@ -64,6 +66,7 @@ export type StaffRoleDraftResult =
         /** Present for a changed role; null when the count was unreadable. */
         readonly losses?: StaffRoleHolderLosses | null;
       };
+      readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly draft: {
         readonly token: string;
         save(token: string): Promise<
@@ -246,6 +249,11 @@ export function staffRoleDraft(
     )
       return null;
     const choices = staffRoleChoices(definition, source.held.offered);
+    // BATCH-250A fix (ruling): existing roles that may write an owner-built
+    // record but not view it, named on the roles page; nothing is widened.
+    const unread = rolesMissingRead(
+      definition as unknown as Record<string, unknown>,
+    );
     if (request === undefined) {
       for (const patch of source.saved) {
         const role = (patch as { kind?: unknown; role?: unknown }).role as
@@ -277,9 +285,10 @@ export function staffRoleDraft(
           entityLabel: paired.label,
           choices,
           saved: choice,
+          unread,
         };
       }
-      return { status: 'ready', entityLabel: paired.label, choices };
+      return { status: 'ready', entityLabel: paired.label, choices, unread };
     }
     const composed = composeStaffRole(
       definition,
@@ -289,7 +298,7 @@ export function staffRoleDraft(
       request,
     );
     if (composed.status !== 'proposed')
-      return { status: 'invalid', entityLabel: paired.label, choices };
+      return { status: 'invalid', entityLabel: paired.label, choices, unread };
     // Narrowing ruling: the preview says how many people lose what when a
     // narrower version goes live. Nobody gains an added permission then.
     // Review fix S1 / ruling 2: a count that cannot be read is null, and the
@@ -352,6 +361,7 @@ export function staffRoleDraft(
       status: 'preview',
       entityLabel: paired.label,
       choices,
+      unread,
       role: {
         ...composed.terms,
         ...(losses !== undefined && { losses }),

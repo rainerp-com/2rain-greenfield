@@ -94,6 +94,8 @@ import {
   RequestRuntimeViewIntegrityError,
   assertRequestRuntimeView,
   authorizeCurrentPolicy,
+  type InvocationDecisionRead,
+  withInvocationDecisionRead,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
   type ImmutableJsonValue,
@@ -2043,6 +2045,20 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
+    // BATCH-249G: the decisions before this invocation's door share one live
+    // read taken after it began, passed to them explicitly; the door ends it
+    // (`decisionRead.door()`). A nested invocation never receives it.
+    return withInvocationDecisionRead(view, (decisionRead) =>
+      this.#invoke(view, requestInput, invocation, decisionRead),
+    );
+  }
+
+  async #invoke(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    decisionRead: InvocationDecisionRead,
+  ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     let operationId = attemptedOperationId(requestInput);
     let policyDecision: 'ALLOW' | 'DENY' = 'DENY';
@@ -2062,6 +2078,7 @@ export class SemanticOperationGateway {
           requestId: view.requestId,
           schemaVersion: OPERATION_POLICY_INPUT_VERSION,
         }),
+        decisionRead,
       );
       policyDecision = boundaryDecision.decision;
       policyVersion = boundaryDecision.policyVersion;
@@ -2215,6 +2232,7 @@ export class SemanticOperationGateway {
           definition.lineFill,
           operationTargetBinding(request.input).targetRecordId,
         );
+        decisionRead.door();
         return await this.executor.executeLineFill(
           context,
           request,
@@ -2293,11 +2311,14 @@ export class SemanticOperationGateway {
         permissionId: string,
         decisionInput: ImmutableJsonValue,
       ) => {
+        // Before the door only: `door()` ends the read, and a decision after
+        // it (inside a record write) is read live as before.
         const decision = await authorizeCurrentPolicy(
           this.currentPolicy,
           view,
           permissionId,
           decisionInput,
+          decisionRead,
         );
         policyDecision = decision.decision;
         policyVersion = decision.policyVersion;
@@ -2361,11 +2382,44 @@ export class SemanticOperationGateway {
         readBackDefinition,
         view,
       } as const;
+      // LABOUR-COST-1 (owner ruling 4): an operation on an owner-built record
+      // type returns the record through its read-back, so it needs the read
+      // too, in the record's company. Without it a person who may change or
+      // add a record they may not read (a role naming a write permission of
+      // a record type given by name only, and not its view) would receive
+      // the record back.
+      const authorizeReadBack = async (company: unknown) => {
+        if (
+          !isOwnerBuiltId(recordEffectEntityId) ||
+          readBackDefinition.permissionId === definition.permissionId
+        )
+          return;
+        const { permissionId: readPermission } = readBackDefinition;
+        await authorizeRequired(
+          readPermission,
+          Object.freeze({
+            arguments: {
+              ...(isRecord(request.input) &&
+              typeof request.input.recordId === 'string'
+                ? { recordId: request.input.recordId }
+                : {}),
+              ...(typeof company === 'string'
+                ? { legalEntityId: company }
+                : {}),
+            },
+            kind: 'registeredSemanticQueryPolicyInput',
+            queryId: readBackDefinition.queryId,
+            requestId: view.requestId,
+            schemaVersion: 'northstar.semantic-query-policy-input/v1',
+          }),
+        );
+      };
       if (
         !isRegisteredCapabilityOperation(definition) &&
         definition.effect.kind !== 'createRecordEffect' &&
         this.executor?.executeWithRecordCompany
       ) {
+        decisionRead.door();
         return await this.executor.executeWithRecordCompany(
           Object.freeze({
             ...commonExecution,
@@ -2401,12 +2455,13 @@ export class SemanticOperationGateway {
                 }
               : {}),
           }),
-          async (company) =>
-            (
-              await authorizeOperation(
-                company === null ? {} : { legalEntityId: company },
-              )
-            ).policyVersion,
+          async (company) => {
+            const decision = await authorizeOperation(
+              company === null ? {} : { legalEntityId: company },
+            );
+            await authorizeReadBack(company);
+            return decision.policyVersion;
+          },
         );
       }
       const createCompany =
@@ -2523,6 +2578,7 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
             ...commonExecution,
@@ -2539,9 +2595,12 @@ export class SemanticOperationGateway {
           }) as RegisteredCapabilityOperationExecutionRequest,
         );
       }
+      if (!isRegisteredCapabilityOperation(definition))
+        await authorizeReadBack(createCompany ?? null);
       if (!this.executor) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      decisionRead.door();
       return await this.executor.execute(
         Object.freeze({
           ...commonExecution,
@@ -2725,6 +2784,13 @@ function readPinnedOperationCatalog(
  * collision that the gateway refused. Callers may select only after this
  * function has admitted the complete payload.
  */
+/** An id of something the owner built in Customize (`…:entity.custom_…`). */
+function isOwnerBuiltId(id: string | null): boolean {
+  return (
+    (id?.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') === true
+  );
+}
+
 export function parsePinnedOperationCatalog(
   payload: unknown,
 ): readonly RegisteredOperationDefinition[] {

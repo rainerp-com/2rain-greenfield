@@ -75,6 +75,7 @@ import {
 import {
   compositionRelationTargets,
   loadSurfaceComposition,
+  readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
@@ -132,6 +133,10 @@ import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-v
 import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
+import {
+  APPROVAL_READ_UNAVAILABLE_SENTENCE,
+  approvalReadSentence,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
@@ -288,7 +293,15 @@ export function withStaffSession(
         '<a href="/auth/signin">Sign in with a passkey</a></main>',
       ),
     };
+  // OWNER-JOURNEYS-5 (ruling 5): "Ready on Decisions" links to Decisions at
+  // the configured identity origin, never at an address built from input.
+  const decisions = escapeHtml(staff.identityOrigin + '/decisions');
   const html = page.html
+    .replace(
+      /<span data-staff-decisions>([^<]*)<\/span>/gu,
+      (_, words: string) =>
+        '<a data-staff-decisions href="' + decisions + '">' + words + '</a>',
+    )
     .replace(
       '<div class="shell-account__menu">',
       '<div class="shell-account__menu">' + account,
@@ -368,7 +381,9 @@ type FieldDraftOutcome =
   | 'refused'
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
   // Review r2 R4: storage reviews are off for this change; say so instead.
-  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string }
+  // FIELD-ID-CHOICE-1 (review F4): nothing was saved; the page says why.
+  | { readonly status: 'notSent'; readonly message: string };
 // Review r2 R4: a refused "Send for review" shows its sentence on the page.
 type FieldReviewOutcome =
   | 'submitted'
@@ -834,6 +849,16 @@ async function renderSurfaceRuntimeWithDataInContext(
     return render();
   };
   const selection = selectSurface(view, requestUrl);
+  // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
+  if (!('statusCode' in selection))
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   if ('statusCode' in selection) {
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -2546,6 +2571,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 invalid: shown.status === 'invalid',
                 role: {
                   choices: shown.choices,
+                  ...(shown.unread?.length && { unread: shown.unread }),
                   request: roleRequest,
                   ...(shown.status === 'preview' && { terms: shown.role }),
                   ...(roleDraft &&
@@ -2564,6 +2590,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ...data.fieldPreview,
                 role: {
                   choices: shown.choices,
+                  ...(shown.unread?.length && { unread: shown.unread }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),
                 },
@@ -2609,13 +2636,22 @@ async function renderSurfaceRuntimeWithDataInContext(
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
     if (typeof result === 'object' && result.status === 'notSent') {
       // Review r2 R4: nothing was sent; the author reads why on this page.
-      if (reads.preview.review === undefined)
+      // FIELD-ID-CHOICE-1 (review F4): a save refused with the label-key
+      // sentence (nothing saved) is shown the same way.
+      if (
+        reads.preview.review === undefined &&
+        reads.preview.save === undefined
+      )
         return renderApplicationDiagnostic(403, {
           code: 'OPERATION_PERMISSION_DENIED',
         });
       data = {
         ...data,
-        fieldPreview: { ...data.fieldPreview, reviewRefusal: result.message },
+        fieldPreview: {
+          ...data.fieldPreview,
+          reviewRefusal: result.message,
+          saveRefused: reads.preview.review === undefined,
+        },
       };
       statusCode = 409;
     } else if (
@@ -3225,6 +3261,16 @@ export async function submitSurfaceRuntimeIntent(
     ),
   );
 }
+/** Task stages whose request writes (BATCH-249D). */
+const TASK_WRITING_STAGES: ReadonlySet<string> = new Set([
+  'apply',
+  'confirm',
+  'dismissConfirm',
+  'finish',
+  'requestApproval',
+  'retry',
+]);
+
 async function submitSurfaceRuntimeIntentInContext(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
@@ -3238,6 +3284,21 @@ async function submitSurfaceRuntimeIntentInContext(
   if ('statusCode' in selection) return selection;
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+  // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
+  // record's unfinished Tasks first in its snapshot. A step that writes
+  // reads them after its writes, in the page it draws then.
+  if (
+    submission.compositionAction &&
+    !TASK_WRITING_STAGES.has(submission.taskStage ?? '')
+  )
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   const popup = selection.selected.popupActions?.find(
     (p) => p.task && p.revision.actionId === submission.compositionAction,
   );
@@ -3366,7 +3427,7 @@ async function submitSurfaceRuntimeIntentInContext(
     try {
       const cardPage = (title: string, content: string) => ({
         statusCode: 200,
-        html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>${escapeHtml(title)}</h1>${content}${back}</main></body></html>`,
+        html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>${escapeHtml(title)}</h1>${content}${back}</main></body></html>`,
       });
       const back =
         '<p><a href="' +
@@ -5707,7 +5768,7 @@ function fieldInput(
     const mutation = formFieldMutation(
       field,
       intent,
-      submission[`value:${fieldId}`],
+      enumChoiceFromWords(surface, fieldId, submission[`value:${fieldId}`]),
       submission[`${FORM_EMPTY_INTENT_PREFIX}${fieldId}`],
     );
     if (mutation.kind === 'nothing') continue;
@@ -5741,6 +5802,26 @@ function fieldInput(
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
   }
   return Object.freeze(Object.fromEntries(entries));
+}
+
+/**
+ * OWNER-JOURNEYS-5: a long closed list is a box with suggestions that show
+ * each option's words (`renderEnumControl`). Words that name exactly one
+ * option become that option; an option id is kept as posted (an older page),
+ * and anything else goes on to the provider, which refuses it by name.
+ */
+export function enumChoiceFromWords(
+  surface: Pick<CompiledSurfaceDefinition, 'fields'>,
+  fieldId: string,
+  raw: string | undefined,
+): string | undefined {
+  if (raw === undefined || raw === '') return raw;
+  const field = surface.fields?.find((entry) => entry.fieldId === fieldId);
+  if (field?.kind !== 'enumFieldType') return raw;
+  if (field.options.some((option) => option.optionId === raw)) return raw;
+  const words = raw.trim();
+  const named = field.options.filter((option) => option.label === words);
+  return named.length === 1 ? named[0]!.optionId : raw;
 }
 
 function formFieldMutation(
@@ -6010,6 +6091,7 @@ export function semanticOperationRequestFor(
 function operationDiagnostic(
   code: Exclude<
     OperationDiagnosticCode,
+    | 'OPERATION_COST_RECORD_UNAVAILABLE'
     | 'OPERATION_LEGAL_ENTITY_INACTIVE'
     | 'OPERATION_REFUSED'
     | 'OPERATION_SLIP_WAITING'
@@ -7271,7 +7353,7 @@ export function renderTargetIssueSourceChoice(
     ? `<form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose a ${label}</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`
     : `<p>No ${label} in this company can be applied.</p><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a>`;
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}${hidden}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}${hidden}</main></body></html>`,
     statusCode: options.length ? 200 : 422,
   });
 }
@@ -7301,7 +7383,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -7366,7 +7448,7 @@ function printDocumentPage(
   statusCode: number,
 ): SurfaceRuntimeResponse {
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone print-page"><main class="print-shell" data-release-id="${escapeHtml(view.release.releaseId)}" data-release-content-hash="${escapeHtml(view.release.contentHash)}" data-pointer-fence="${view.pointer.fence}">${body}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone print-page"><main class="print-shell" data-release-id="${escapeHtml(view.release.releaseId)}" data-release-content-hash="${escapeHtml(view.release.contentHash)}" data-pointer-fence="${view.pointer.fence}">${body}</main></body></html>`,
     statusCode,
   });
 }
@@ -7376,7 +7458,7 @@ export function renderApplicationDiagnostic(
   ref: SurfaceMessageRef,
 ): SurfaceRuntimeResponse {
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}</main></body></html>`,
     statusCode,
   });
 }
@@ -7462,6 +7544,9 @@ export function renderRecordApprovals(
     selfRefused: 'Another authorized person must decide this request.',
     alreadyDecided: 'This request already has a decision.',
     notDecidable: 'This request is no longer available to you.',
+    readRequired:
+      'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
+    readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
   const cards = requests
@@ -7513,17 +7598,38 @@ export function renderRecordApprovals(
                 return `<div><dt>${escapeHtml(label)}</dt><dd data-approval-field="${escapeHtml(field)}">${escapeHtml(display)}</dd></div>`;
               })
               .join('')
-          : '';
-      const record = recordHref
-        ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
-        : escapeHtml(request.recordId);
+          : request.valuesHidden
+            ? `<div><dt>Proposed values</dt><dd data-approval-values-hidden>${request.readRefused === 'policy' ? 'Not shown: you may not read this record.' : 'Not shown: this record could not be read just now.'}</dd></div>`
+            : '';
+      const record =
+        recordHref && !request.valuesHidden
+          ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
+          : escapeHtml(request.recordId);
       const target = request.reviewedLine
         ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div>${request.reviewedLine.references.map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}`
         : request.targetRecordId && request.targetRecordId !== request.recordId
           ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
           : '';
       const replacement = request.status === 'APPROVED';
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}</form></article>`;
+      // BATCH-250A (review M2): no Approve for a record the person may not
+      // read; Decline stays, and the sentence says who approves. Review fix
+      // M2-a/M2-c: the owner is named only where the owner truly can approve
+      // this request, and a read that failed for another reason is said apart.
+      type MayDecide = {
+        readonly requesterMayDecide?: boolean;
+      };
+      const requesterMayDecide =
+        (operation as { readonly changeApproval?: MayDecide } | undefined)
+          ?.changeApproval?.requesterMayDecide ??
+        (operation?.effect as { readonly approval?: MayDecide } | undefined)
+          ?.approval?.requesterMayDecide ??
+        false;
+      const buttons = `${
+        request.valuesHidden
+          ? `<p data-approval-read-required>${escapeHtml(approvalReadSentence(request, requesterMayDecide))}</p>`
+          : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
+      }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form></article>`;
     })
     .join('');
   const message =
@@ -7549,6 +7655,16 @@ export function renderRecordApprovals(
   };
 }
 
+/**
+ * BATCH-250A fix (review M2-b, M2-c): a workflow step on a record the
+ * operator may not read, or that could not be read. No owner is named: who
+ * else may approve a workflow step is not known here.
+ */
+export const WORKFLOW_READ_REQUIRED_SENTENCE =
+  'You may not read this record, so you cannot approve this step. You can decline it; another person who may read the record and approve workflow steps approves it.';
+export const WORKFLOW_READ_UNAVAILABLE_SENTENCE =
+  'This record could not be read just now, so this step cannot be approved. Try again in a moment, or decline it.';
+
 function renderApprovalPlan(plan: ApprovalPlan): string {
   const identity = {
     runId: plan.runId,
@@ -7557,11 +7673,11 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
     digest: plan.digest,
   };
   return `<article class="panel" data-workflow-approval>
-    <h3>${escapeHtml(plan.summary)}</h3>
+    <h3>${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? 'A step on a record that could not be read just now' : 'A step on a record you may not read') : escapeHtml(plan.summary)}</h3>
     <dl><dt>Company</dt><dd>${plan.companyId === null ? 'Tenant-wide' : `<code>${escapeHtml(plan.companyId)}</code>`}</dd>
         <dt>Operation</dt><dd><code>${escapeHtml(plan.operationId)}</code></dd></dl>
     <h4>Exact inputs</h4>
-    <pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>
+    ${plan.valuesHidden ? (plan.readRefused === 'unavailable' ? `<p data-approval-values-hidden>Not shown: this record could not be read just now.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_UNAVAILABLE_SENTENCE)}</p>` : `<p data-approval-values-hidden>Not shown: you may not read this record.</p><p data-approval-read-required>${escapeHtml(WORKFLOW_READ_REQUIRED_SENTENCE)}</p>`) : `<pre class="workflow-plan-input"><code>${escapeHtml(JSON.stringify(plan.input, null, 2))}</code></pre>`}
     <form action="${WORKFLOW_APPROVALS_HREF}" method="post">
       ${Object.entries(identity)
         .map(
@@ -7569,7 +7685,7 @@ function renderApprovalPlan(plan: ApprovalPlan): string {
             `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
         )
         .join('')}
-      <button name="action" value="approve">Approve</button>
+      ${plan.valuesHidden ? '' : '<button name="action" value="approve">Approve</button>'}
       <button name="action" value="decline">Decline</button>
     </form>
   </article>`;
@@ -7608,7 +7724,7 @@ export function taskRecoveryNotice(
             `<section class="panel" role="alert" data-task-recovery ${messageAttributes(ref)}>${content}</section>`,
           ),
         )
-      : `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" data-task-recovery ${messageAttributes(ref)}>${content}</main></body></html>`,
+      : `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" data-task-recovery ${messageAttributes(ref)}>${content}</main></body></html>`,
     statusCode: 409,
   });
 }
@@ -7617,7 +7733,7 @@ function diagnosticDocument(
   view: RuntimeViewContract.RequestRuntimeView,
   ref: SurfaceMessageRef,
 ): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}<p class="diagnostic-release">Release ${escapeHtml(shortIdentity(view.release.releaseId))} · fence ${view.pointer.fence}</p></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true)}<p class="diagnostic-release">Release ${escapeHtml(shortIdentity(view.release.releaseId))} · fence ${view.pointer.fence}</p></main></body></html>`;
 }
 
 /**
@@ -9777,7 +9893,7 @@ function guidePage(
     ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone guide-page"><main data-role-guide ${attributes}>${body}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone guide-page"><main data-role-guide ${attributes}>${body}</main></body></html>`,
     statusCode,
   });
 }

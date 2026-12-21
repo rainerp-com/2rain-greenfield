@@ -1,7 +1,7 @@
 # BATCH-249 — integration batch 249
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 Branch `packet/BATCH-249` from `packet/BATCH-248` `1ca9e937d`, 248 merged again at `402aa3e02`. Critical: publishing, posting rules, approvals, migrations 0210-0214 (from 249B/249C; none of its own). No grant or permission added or widened; no workflow dispatched.
 
 ## Merges (one merge commit each)

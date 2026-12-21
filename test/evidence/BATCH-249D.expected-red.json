@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "packet": "BATCH-249D",
+  "entries": [
+    {
+      "name": "batch-249d-one-journal-statement-per-boundary",
+      "claim": "A confirmed Task writes its journal in one statement per boundary: the run that committed is recorded with the next run's input (or with the end), never in a second statement of its own, so the page work ceilings hold and a held boundary is exactly before or after itself.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        if (current.journaled && !journalWritten.has(current.next)) {\n          current.attempt = randomUUID();\n          input = (await gateways.taskJournal!.write(view, token!, {",
+      "replacement": "        if (current.journaled && !journalWritten.has(current.next)) {\n          current.attempt = randomUUID();\n          if (pendingDone)\n            await gateways.taskJournal!.write(view, token!, { done: pendingDone });\n          pendingDone = null;\n          input = (await gateways.taskJournal!.write(view, token!, {",
+      "test": {
+        "files": ["test/postgres/tasks-survive-today.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "k. BATCH-249D: a journal boundary the database already holds when its process is killed may still commit; the journal says what it knows either way, and Finish does exactly the rest, once",
+          "expected": "neither before nor after the boundary|journal statements are not one per boundary"
+        },
+        {
+          "file": "test/postgres/tasks-survive-today.test.ts",
+          "name": "l. BATCH-249D: a confirmed Task writes its journal in one statement per boundary (its runs plus one), and calls no other journal write",
+          "expected": "neither before nor after the boundary|journal statements are not one per boundary"
+        }
+      ]
+    }
+  ]
+}

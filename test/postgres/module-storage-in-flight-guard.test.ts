@@ -107,7 +107,7 @@ async function attemptSteps(
 }
 
 /** The go-live's outcome is recorded: it failed, nothing was swapped (the
- *  preparation is then no root, 0215), and the worker expires it. */
+ *  preparation is then no root, 0218), and the worker expires it. */
 async function failedForGood(
   harness: Harness,
   generationId: string,
@@ -307,7 +307,7 @@ test('a failed go-live that tightened a live table inside its attempt is named, 
       `the attempt ran no tightening: ${JSON.stringify(steps.rows)}`,
     );
     // The go-live's outcome is recorded: it failed, nothing was swapped. The
-    // preparation is then no root (0215), and the worker expires it.
+    // preparation is then no root (0218), and the worker expires it.
     await harness.admin.query(
       `INSERT INTO platform.release_activation_attempt_outcomes (
          tenant_id, environment_id, activation_attempt_id, outcome_id,

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Tier: Critical (money) · Critical paths: `db/migrations/0207_intercompany_reversal_asset.sql` (provisional number) · Stops: none
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 
 ## Scope (what exists, what was missing, the slice)
 - Exists: a step's "to" account may be any account of the to-company, a fixed-asset one included (0189 `ledger_intercompany_account`); step and reversal are `manual` entries, reverses_entry_id NULL (0189 `ledger_intercompany_write_pair`), linked only through `ledger_intercompany_transactions` / `_reversals` (0185).

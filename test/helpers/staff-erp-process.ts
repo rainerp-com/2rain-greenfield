@@ -14,6 +14,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { StaffRealm } from '../../apps/api/src/staff-protocol.js';
 
+/** The `application_name` of every database connection a staff ERP process opens. */
+export const STAFF_ERP_PROCESS_APPLICATION = 'staff-erp-process';
+
 export interface StaffErpProcess {
   readonly port: number;
   readonly child: ChildProcess;
@@ -37,6 +40,8 @@ export async function startStaffErpProcess(settings: {
     {
       env: {
         ...process.env,
+        // Names its database connections, so a test can find this process's.
+        PGAPPNAME: STAFF_ERP_PROCESS_APPLICATION,
         STAFF_ERP_PROCESS_SETTINGS: JSON.stringify({
           runtimeDatabaseUrl: settings.runtimeDatabaseUrl,
           approvalDatabaseUrl: settings.approvalDatabaseUrl,

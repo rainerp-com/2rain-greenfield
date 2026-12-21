@@ -1,7 +1,7 @@
 # BATCH-249A — HOLD-EDIT-1 (b554085e1, accepted r3) integrated on batch 248, with its owed fixes
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50675249833
 
 Branch `packet/BATCH-249A` from `origin/packet/BATCH-248B` `2c7bc45e3`, with `origin/packet/BATCH-248A` merged (`cf8b59c44`, later `e1297c042`) and 248B's later tips (`10261284b`, `0e2588a7d`). HOLD-EDIT-1 merged in `98adfeadc`. No migration (0203 is identical on both sides), no permission or grant, no new Customize kind, no AI exception.
 

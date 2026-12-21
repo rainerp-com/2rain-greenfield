@@ -1,7 +1,7 @@
 # POSTING-RULES-3 — Posting rules finished: the review's points, and the Customize form an owner uses without the assistant
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 Finished by BATCH-249C: the ruled grant (`posting_rule_holds`, EXECUTE to the module role only) narrows an ended rule's hold; see docs/execution/packets/BATCH-249C.md.
 Branch `packet/POSTING-RULES-3` from `packet/POSTING-RULES-2` (c3b1f1ad6). Critical (money). No migration. Shard: new file on postgres-161 (provisional). Lands with POSTING-RULES-2.
 

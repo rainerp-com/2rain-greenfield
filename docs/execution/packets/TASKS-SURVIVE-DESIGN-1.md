@@ -1,7 +1,7 @@
 # TASKS-SURVIVE-DESIGN-1 — a confirmation page and a half-filled Task survive a restart, a deploy and a second process
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/arpabove/arp/actions/runs/50639313586
 
 Design with proof. No product code changed. Base `origin/claude/batch-246b` @ `656114d50`.
 

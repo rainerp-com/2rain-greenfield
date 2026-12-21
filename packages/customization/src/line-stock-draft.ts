@@ -9,6 +9,7 @@ import {
   LINE_STOCK_SENTENCES,
   declareLineStock,
   heldLinesLabel,
+  recordedLineStock,
 } from './apply/line-stock.js';
 import { isLineEntity } from './apply/editor.js';
 import { isTenantId, namespaceOf } from './apply/shared.js';
@@ -103,6 +104,10 @@ export interface LineStockTarget {
   /** COST-OBJECT-SOURCES-1: the record type is a cost object, so a take
    * with cost can record its cost of sales on the record. */
   readonly recordsCost: boolean;
+  /** COST-OBJECT-SOURCES-2 (review L5): these lines already take stock with
+   * cost; the only choice left is to add the record's cost link. Every other
+   * choice lists exactly what was recorded. */
+  readonly adds?: 'costObjectLink';
 }
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
@@ -170,6 +175,53 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
           targetOf(f.entity) === entityId && keep((f.fieldType ?? {}) as Row),
       )
       .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+  const fieldLabel = (fieldId: string) =>
+    String(fields.find((f) => f.fieldId === fieldId)?.label ?? fieldId);
+  const linkTarget = (
+    lines: string,
+    recordType: string,
+  ): LineStockTarget | undefined => {
+    const recorded = recordedLineStock(source as never, lines);
+    if (!recorded) return undefined;
+    const host = (recorded.take.lineStock as Row).host as Row;
+    const binding = recorded.issue.documentPosting as Row;
+    const location = host.location as Row;
+    if (
+      binding.costing !== 'movingAverage' ||
+      binding.costObjectLink !== undefined ||
+      host.limitPerSlip !== undefined ||
+      !rows(source, 'costObjects').some((c) => c.entityId === recordType)
+    )
+      return undefined;
+    const relation = String(location.relation);
+    return {
+      recordType,
+      label: label(recordType),
+      lines,
+      linesLabel: label(lineEntityOfRelation(lines)),
+      items: [{ id: String(host.item), label: linkLabel(String(host.item)) }],
+      quantities: [
+        { id: String(host.quantity), label: fieldLabel(String(host.quantity)) },
+      ],
+      units:
+        host.unit === undefined
+          ? []
+          : [{ id: String(host.unit), label: fieldLabel(String(host.unit)) }],
+      locations: [
+        {
+          id: relation,
+          label: linkLabel(relation),
+          on: location.on === 'line' ? 'line' : 'header',
+        },
+      ],
+      costings: ['withCost'],
+      moves: [],
+      approval: false,
+      states: [],
+      recordsCost: true,
+      adds: 'costObjectLink',
+    };
+  };
   const targets: LineStockTarget[] = [];
   for (const parent of relations) {
     if (parent.ownership !== 'parentScopedChild') continue;
@@ -182,11 +234,16 @@ export function lineStockTargets(source: unknown): LineStockTarget[] {
       host.companyOwnership !== 'entityOwned' ||
       isLineEntity(source as never, recordType) ||
       !active(entities.get(lineEntityId)) ||
-      lineEntityOfRelation(String(parent.relationId)) !== lineEntityId ||
-      // L8: these lines already take stock.
-      entities.has(deriveLineStockIds(lineEntityId).slipEntityId)
+      lineEntityOfRelation(String(parent.relationId)) !== lineEntityId
     )
       continue;
+    // L8: these lines already take stock; review L5: unless they take it
+    // with cost, without the link, on a record type that is a cost object.
+    if (entities.has(deriveLineStockIds(lineEntityId).slipEntityId)) {
+      const edit = linkTarget(String(parent.relationId), recordType);
+      if (edit) targets.push(edit);
+      continue;
+    }
     const items = links(lineEntityId, 'item');
     const quantities = ofKind(
       lineEntityId,
@@ -378,6 +435,20 @@ export function draftLineStock(
     throw new Error(
       `Choose a number field on ${target.linesLabel} for how many are used: ${target.quantities.map((c) => c.label).join(', ')}.`,
     );
+  if (
+    target.adds === 'costObjectLink' &&
+    (choice.costObjectLink !== 'record' ||
+      choice.costing !== 'withCost' ||
+      choice.unit !== target.units[0]?.id ||
+      // Review C2: an edit adds the link only; a hold, a take step or an
+      // approval exception asked for with it is refused, never dropped.
+      choice.hold !== undefined ||
+      choice.takeIn !== undefined ||
+      choice.beforeApproval !== undefined)
+  )
+    throw new Error(
+      `${target.label} ${target.linesLabel} already take stock with cost; the only change left is to record part costs on each ${target.label}.`,
+    );
   if (choice.unit !== undefined && !listed(target.units, choice.unit))
     throw new Error(
       `Choose a text or choice field on ${target.linesLabel} for the unit, or none.`,
@@ -500,6 +571,8 @@ export function lineStockSentence(
   costing: 'quantityOnly' | 'withCost' = 'quantityOnly',
   recordsCost = false,
 ): string {
+  if (target.adds === 'costObjectLink')
+    return `${target.label} ${target.linesLabel} already take stock at moving average cost. When stock accounting is on, each slip confirmed from now on also records its cost of sales on its ${target.label}, so the parts count in its profit; a put back reverses it on the same ${target.label}. Slips already confirmed keep the posting they had.`;
   return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
 }
 

@@ -10,6 +10,11 @@
 import { createInterface } from 'node:readline/promises';
 
 import {
+  refuseStaleNodeZoneData,
+  refuseStaleZoneDataAt,
+} from '@north-star/postgres-provider/zone-data-guard';
+
+import {
   anthropicModel,
   agentPreamble,
   assistantRoute,
@@ -32,6 +37,9 @@ import {
   openComposedApplicationRuntime,
   readCompiledApplication,
 } from './composition-root.js';
+
+// TIME-ZONE-DATA-1 (R1): refuse old Node zone data before anything else.
+refuseStaleNodeZoneData();
 
 const request = process.argv.slice(2).join(' ').trim();
 if (!request) {
@@ -79,6 +87,8 @@ async function approveAtTerminal(plan: PlanForApproval): Promise<boolean> {
 
 const tenantSlug =
   process.env.NORTH_STAR_TENANT_SLUG ?? 'local-composed-application';
+// The database's zone data, once, before the first connection.
+await refuseStaleZoneDataAt(databaseUrl);
 const compiledApplication = await readCompiledApplication();
 const release = await checkTerminalRelease({
   databaseUrl,

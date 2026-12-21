@@ -67,6 +67,9 @@ concurrency:
 
 env:
   CI: '1'
+  # TIME-ZONE-DATA-1: the pinned Node reads current IANA zone data from the
+  # vendored, hash-checked ICU files (zone-data/README.md), not its built-in 2025c.
+  ICU_TIMEZONE_FILES_DIR: ${{ github.workspace }}/zone-data/icu
 
 defaults:
   run:

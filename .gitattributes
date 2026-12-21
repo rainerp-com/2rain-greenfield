@@ -8,3 +8,6 @@
 test/fixtures/ai-import/**/*.csv -text whitespace=cr-at-eol
 test/fixtures/ai-import/**/*.xlsx binary
 test/fixtures/ai-import/**/*.pdf binary
+
+# TIME-ZONE-DATA-1: vendored ICU zone data, hash-checked (zone-data/README.md).
+zone-data/icu/*.res binary

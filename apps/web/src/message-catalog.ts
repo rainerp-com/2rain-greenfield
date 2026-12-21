@@ -436,6 +436,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Nothing was taken from stock',
     subject: 'refusalCode',
   },
+  // LABOUR-COST-1 (COST-OBJECT-SOURCES-2 review M1): the record a take is
+  // for cannot carry its stock cost. Nothing posted; no record is named.
+  OPERATION_COST_RECORD_UNAVAILABLE: {
+    consequence: 'blocking',
+    detail:
+      'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. The cost is never posted without its record.',
+    nextAction:
+      'Restore the record, ask for access to it, or mark its type as recording costs again, then try again.',
+    placements: ['page'],
+    sentence: 'The stock cost has no record to post on',
+    subject: 'refusalCode',
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -732,6 +744,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_ARCHIVE_HAS_DEPENDENTS',
   'OPERATION_CONFIRMATION_REQUIRED',
   'OPERATION_CONFIRMATION_STALE',
+  'OPERATION_COST_RECORD_UNAVAILABLE',
   'OPERATION_INPUT_INVALID',
   'OPERATION_LEGAL_ENTITY_INACTIVE',
   'OPERATION_PERMISSION_DENIED',

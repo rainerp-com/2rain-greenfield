@@ -78,7 +78,7 @@
     {
       "name": "settle-failed-go-live",
       "claim": "Item 3: the staff worker expires the generation of an approved review whose go-live can never run, so the company's other storage reviews are no longer ANOTHER_REVIEW_PENDING and no operator is needed. The mutant never settles it.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "     AND north_star_internal.staff_review_go_live_failed(t,e,generation);\n",
       "replacement": "     AND false;\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "settle-only-dead-approvals",
       "claim": "Item 3: only an approval the worker never runs again is settled (terminal or consumed outcome, give-up, expiry, moved fence); a current approval keeps its generation and goes live. The mutant treats every approval as dead; an approved review is expired before its go-live.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "         OR clock_timestamp() >= a.expires_at\n",
       "replacement": "         OR true\n",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "settled-go-live-no-root",
       "claim": "Item 3: a settled staff go-live (approval dead, generation EXPIRED, never swapped) is no live root, so its unapplied in-attempt checks are not expected of the catalog. The mutant keeps it a root (fix round 1: asserted on the reader itself, before the next review's pass result).",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "     AND NOT (\n       preparation.staff_review_patch_id IS NOT NULL\n",
       "replacement": "     AND NOT (\n       false\n",
       "test": {
@@ -128,8 +128,8 @@
     },
     {
       "name": "released-request-stays-closed",
-      "claim": "Item 6: releasing a lapsed review's storage leaves the request's updated_at alone, so it does not read as waiting for approval for another 23 hours. The mutant resets it, as 0207/0215 did.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "claim": "Item 6: releasing a lapsed review's storage leaves the request's updated_at alone, so it does not read as waiting for approval for another 23 hours. The mutant resets it, as 0207/0218 did.",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true\n",
       "replacement": "  UPDATE platform.staff_customize_review_requests r SET generation_released=true,updated_at=clock_timestamp()\n",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "settle-waits-for-switch",
       "claim": "Fix round 1 (review S3): the settle takes the company's pointer FOR SHARE first; a switch holds it FOR UPDATE until it commits its swap receipt and history, so the settle reads that switch as committed and never expires a generation that just went live. The mutant takes no pointer lock; the settle runs while a switch holds the pointer.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "  PERFORM 1 FROM platform.active_release_pointers ptr\n    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;\n",
       "replacement": "",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "settle-tells-the-owner",
       "claim": "Fix round 1 (review S5): settling an approved change records why it did not go live as a give-up row, which the drafting screen's notices show (marked as lapsed, not as refused). The mutant writes nothing; an approved change quietly never goes live.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "  IF settled = 1 THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "settle-list-own-company",
       "claim": "Fix round 1 (review S6): the settle list answers only the caller's own company (its session scope), as the readers do. The mutant drops the scope comparison; a caller scoped to another company lists this company's settle-able review.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
       "replacement": "",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "settle-own-company",
       "claim": "Fix round 1 (review S6): the settle step changes only the caller's own company (its session scope); an unset scope changes nothing. The mutant drops the guard; a caller scoped to another company expires this company's failed go-live.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN\n    RETURN false; END IF;\n",
       "replacement": "",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "settle-never-a-switched-attempt",
       "claim": "Review section 3: an attempt whose outcome says its switch committed (SWAPPED, cut before its verification) is never settled, even once its approval lapsed (CONSUMED counts as dead). The fixture writes that outcome alone, with no swap receipt or history, so this guard alone holds it. The mutant drops the guard; the worker expires the generation of a go-live that switched.",
-      "file": "db/migrations/0216_staff_settle_failed_go_live.sql",
+      "file": "db/migrations/0219_staff_settle_failed_go_live.sql",
       "original": "           AND o.pointer_outcome NOT IN ('NOT_ATTEMPTED','NOT_SWAPPED'))\n",
       "replacement": "           AND false)\n",
       "test": {

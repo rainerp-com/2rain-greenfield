@@ -6,7 +6,9 @@ import {
 } from './verification-leftovers.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { previewReportIndexes } from './report-index-build.js';
+import { customizeChangeTitleFromPayload } from './change-title.js';
 import { projectionBinding } from './serving-gateways.js';
+import { chooseLabelKeysFromCatalog } from './label-key-choice.js';
 import { AuthenticatedRequestEntryAdapter } from '../../runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../runtime/src/request-runtime-view.js';
 import { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
@@ -98,6 +100,7 @@ import {
   type ConsentRevisionPlan,
   type GuideAudience,
   staffLineReferenceTargets,
+  draftedRoleMissingRead,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -237,6 +240,7 @@ export type AuthoringChannel = (typeof AUTHORING_CHANNELS)[number];
 export type CustomizationRefusalCode =
   | UpgradeCode
   | 'CUSTOMIZE_TARGET_NOT_FOUND'
+  | 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD'
   | 'CUSTOMIZE_NOT_STARTED'
   | 'CUSTOMIZE_BASE_STALE'
   | 'CUSTOMIZE_BASE_MOVED'
@@ -569,7 +573,8 @@ export interface StaffReviewRequestStatus {
 export interface StaffReviewRequestLine {
   readonly patchId: string;
   readonly label: string;
-  readonly status: StaffReviewRequestStatus['status'];
+  /** OWNER-JOURNEYS-5: LIVE is an APPROVED request the worker made live. */
+  readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
   readonly refusalCode: StaffReviewRefusalCode | null;
   readonly sentence: string;
 }
@@ -609,6 +614,16 @@ const STAFF_REVIEW_DETAIL_SENTENCES: Readonly<Record<string, string>> =
   });
 
 /** The status line's sentence for one request (ruling 4). */
+/**
+ * FIELD-ID-CHOICE-1 (review F4): a field or record type whose label was used
+ * before with another type needs a new internal name, and the other parts of
+ * the same change still name it by its label. One plain sentence, shown
+ * before any part's own.
+ */
+export function labelKeyTwoStepsSentence(label: string): string {
+  return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
+}
+
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
@@ -661,25 +676,13 @@ export function staffReviewRequestSentence(
   }
 }
 
-/** What one saved change is, in a few words, from its stored payload. */
-function staffReviewLabel(kind: string, payload: Buffer): string {
-  let change: Record<string, unknown> = {};
-  try {
-    change = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
-  } catch {
-    // An unreadable payload is named by its kind only.
-  }
-  const named = (value: unknown) =>
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { label?: unknown }).label === 'string'
-      ? String((value as { label: string }).label).slice(0, 80)
-      : undefined;
-  if (kind === 'addField')
-    return 'New field ' + (named(change.field) ?? '').trim();
-  if (kind === 'saveStaffRole')
-    return 'Staff role ' + (named(change.role) ?? '').trim();
-  return 'Linked change';
+/**
+ * What one saved change is, in a few words, from its stored payload
+ * (OWNER-JOURNEYS-5 ruling 4: the record type and what changes, the same
+ * words Decisions shows).
+ */
+function staffReviewLabel(_kind: string, payload: Buffer): string {
+  return customizeChangeTitleFromPayload(payload);
 }
 
 /** One request the worker handled in a pass, as the pass reports it. */
@@ -850,6 +853,53 @@ async function undelegablePermission(
     [actor.tenantId, actor.environmentId, actor.principalId, permissionIds],
   );
   return rows[0]?.permission_id ?? null;
+}
+
+/**
+ * LABOUR-COST-1 (owner ruling 3): the permissions a change stops giving by
+ * name only: given by name only in the live release, active and held by
+ * every full role in the candidate.
+ */
+function openedByName(
+  live: { readonly permissions: readonly unknown[] },
+  candidate: { readonly permissions: readonly unknown[] },
+): { permissionId: string; label: string }[] {
+  type Entry = {
+    permissionId: string;
+    label?: string;
+    lifecycle?: string;
+    byNameOnly?: boolean;
+  };
+  const was = new Set(
+    (live.permissions as Entry[])
+      .filter((entry) => entry.byNameOnly === true)
+      .map((entry) => entry.permissionId),
+  );
+  return (candidate.permissions as Entry[])
+    .filter(
+      (entry) =>
+        entry.lifecycle === 'active' &&
+        entry.byNameOnly !== true &&
+        was.has(entry.permissionId),
+    )
+    .map((entry) => ({
+      permissionId: entry.permissionId,
+      label: entry.label ?? entry.permissionId,
+    }));
+}
+
+function unmarkNotHeld(permission: { permissionId: string; label: string }) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+    `Only a person who holds a permission may let every full role have it again. You do not hold “${permission.label}” (${permission.permissionId}); ask someone who holds it, such as the owner, to make this change.`,
+  );
+}
+
+function rollbackNotHeld(permission: { permissionId: string; label: string }) {
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD',
+    `Rolling back this change lets every full role have “${permission.label}” (${permission.permissionId}) again. Only a person who holds it may do that, and you do not; ask someone who holds it, such as the owner, to roll it back.`,
+  );
 }
 
 function roleNotDelegable(permissionId: string) {
@@ -2977,7 +3027,8 @@ export class PostgresCustomizationService {
       // release lock; its refusal is an ordinary refused draft.
       if (
         error instanceof CustomizationServiceRefusal &&
-        error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
+        (error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE' ||
+          error.code === 'CUSTOMIZE_PERMISSION_BY_NAME_NOT_HELD')
       )
         return { status: 'refused', code: error.code, message: error.message };
       throw error;
@@ -3147,43 +3198,111 @@ export class PostgresCustomizationService {
       parsed = again;
       reuse = resolved.report;
     }
-    const admitted = await this.#admitChange(context, active, parsed.patch);
-    if (admitted.status !== 'admitted') return admitted;
-    const { workflowReview, change } = admitted;
-    await this.#assertCurrentBase(context, active);
-    const reproduced = await this.#reproduce(context, active);
-    const provisional = preparePatchForRecording(
-      change,
-      parseNormalizedApplicationPackageJson(
-        reproduced.candidate.normalizedDefinitionBytes,
-      ),
-    );
-    // PUBLISH-SET-1: a set too large to record is refused before compiling.
-    const tooLarge = oversizedChange(provisional);
-    if (tooLarge) return tooLarge;
-    const compiled = await this.#compile(
-      [...(await this.#readPatches(context, active.chain)), provisional],
-      await this.#loadRelease(context, active.baseReleaseId),
-      reproduced.candidate,
-      active.chain.length,
-      false,
-      undefined,
-      await this.#origins(
-        context,
-        active.chain,
-        this.#tip.compiled.releaseRoot,
+    // FIELD-ID-CHOICE-1: admitted and compiled as sent; when an added
+    // field's or record type's label identity is taken by storage of another
+    // shape no live item holds, once more with the key chosen here (stored in
+    // the change, never chosen again).
+    const prepare = async (input: CustomizationPatch) => {
+      const admitted = await this.#admitChange(context, active, input);
+      if (admitted.status !== 'admitted') return admitted;
+      await this.#assertCurrentBase(context, active);
+      const reproduced = await this.#reproduce(context, active);
+      const provisional = preparePatchForRecording(
+        admitted.change,
+        parseNormalizedApplicationPackageJson(
+          reproduced.candidate.normalizedDefinitionBytes,
+        ),
+      );
+      // PUBLISH-SET-1: a set too large to record is refused before compiling.
+      const tooLarge = oversizedChange(provisional);
+      if (tooLarge) return tooLarge;
+      const compiled = await this.#compile(
+        [...(await this.#readPatches(context, active.chain)), provisional],
+        await this.#loadRelease(context, active.baseReleaseId),
+        reproduced.candidate,
+        active.chain.length,
         false,
-      ),
-      undefined,
-      undefined,
-      true,
+        undefined,
+        await this.#origins(
+          context,
+          active.chain,
+          this.#tip.compiled.releaseRoot,
+          false,
+        ),
+        undefined,
+        undefined,
+        true,
+      );
+      if (compiled.status !== 'compiled') return compiled;
+      const step = compiled.steps.at(-1)!;
+      const candidate = parseSerializedRelease(step.release);
+      return {
+        status: 'prepared' as const,
+        workflowReview: admitted.workflowReview,
+        change: admitted.change,
+        provisional,
+        step,
+        candidate,
+        normalized: parseNormalizedApplicationPackageJson(
+          candidate.normalizedDefinitionBytes,
+        ),
+        live: reproduced.candidate,
+      };
+    };
+    // Review F2: a change compiled once is not compiled again (the record
+    // type compiled under a number to compare is the one then stored).
+    let last: {
+      readonly bytes: string;
+      readonly outcome: Awaited<ReturnType<typeof prepare>>;
+    } | null = null;
+    const prepareOnce = async (input: CustomizationPatch) => {
+      const bytes = JSON.stringify(input);
+      if (last?.bytes !== bytes)
+        last = { bytes, outcome: await prepare(input) };
+      return last.outcome;
+    };
+    let prepared = await prepareOnce(parsed.patch);
+    if (prepared.status !== 'prepared') return prepared;
+    const keys = await chooseLabelKeysFromCatalog(
+      this.connection.runtimePool,
+      parsed.patch,
+      prepared.normalized,
+      prepared.candidate,
+      prepared.live,
+      async (keyed) => {
+        const under = await prepareOnce(keyed);
+        return under.status === 'prepared'
+          ? under.candidate
+          : { refusal: under };
+      },
     );
-    if (compiled.status !== 'compiled') return compiled;
-    const { steps } = compiled;
-    const step = steps.at(-1)!;
-    const candidate = parseSerializedRelease(step.release);
-    const normalized = parseNormalizedApplicationPackageJson(
-      candidate.normalizedDefinitionBytes,
+    if (keys.status === 'notCompiled') return keys.refusal;
+    // Review F4: the one plain sentence, before any member's own.
+    if (keys.status === 'twoSteps')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LABEL_KEY_TWO_STEPS',
+        message: labelKeyTwoStepsSentence(keys.label),
+      };
+    if (keys.status === 'exhausted')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DUPLICATE_LABEL',
+        message: `"${keys.label}" has been used too many times with other types; choose another name.`,
+      };
+    if (keys.status === 'keyed') {
+      prepared = await prepareOnce(keys.change);
+      if (prepared.status !== 'prepared') return prepared;
+    }
+    const { workflowReview, change, provisional, step, candidate, normalized } =
+      prepared;
+    // LABOUR-COST-1: compared with the live release after the label keys are
+    // chosen, so it reads the change that is recorded.
+    const opened = openedByName(
+      parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      ),
+      normalized,
     );
     // SANDBOXED-LOGIC-2 (review S2, S5; owner ruling 2): a calculation use
     // that cannot meet its fields, or targets a field the platform writes,
@@ -3200,6 +3319,19 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED',
         message: useIssues.join(' '),
+      };
+    // BATCH-250A fix (review F1, ruling): a role written by this change, and
+    // only by this change, must also view what it may change. Roles recorded
+    // earlier replay as they were (apply/staff-role.ts).
+    const unreadRole = draftedRoleMissingRead(
+      provisional,
+      normalized as unknown as Record<string, unknown>,
+    );
+    if (unreadRole !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND',
+        message: unreadRole.message,
       };
     const patch = pinCompiledPostings(provisional, normalized);
     if (!patch)
@@ -3281,6 +3413,20 @@ export class PostgresCustomizationService {
               change.role.applicationPermissions,
             );
             if (missing !== null) throw roleNotDelegable(missing);
+          }
+          // LABOUR-COST-1 (owner ruling 3): only a person who holds the
+          // permissions an unmark opens may author it (the signed terms
+          // check the same in 0217); the approver needs none of them.
+          if (opened.length) {
+            const missing = await undelegablePermission(
+              client,
+              context,
+              opened.map(({ permissionId }) => permissionId),
+            );
+            if (missing !== null)
+              throw unmarkNotHeld(
+                opened.find(({ permissionId }) => permissionId === missing)!,
+              );
           }
           return client.query<{
             authored_by: string;
@@ -4072,12 +4218,36 @@ export class PostgresCustomizationService {
             refusalDetail: found.refusal_detail,
             recoverySentence: found.recovery_sentence,
           };
+          // OWNER-JOURNEYS-5 (ruling 6): an approved request says when it is
+          // live (its activation verified after the switch), so waiting ends
+          // on this line too.
+          const live =
+            status.status === 'APPROVED' &&
+            (
+              await client.query<{ live: boolean }>(
+                `SELECT EXISTS (
+                   SELECT FROM platform.release_activation_preparations AS prep
+                   JOIN platform.release_approvals AS approval USING (tenant_id, environment_id, preparation_id)
+                   JOIN platform.release_activation_verification_receipts AS receipt
+                     ON receipt.activation_attempt_id = approval.activation_attempt_id
+                    AND receipt.status = 'SWAPPED_VERIFIED'
+                  WHERE prep.tenant_id = $1 AND prep.environment_id = $2
+                    AND prep.staff_review_patch_id = $3) AS live`,
+                [actor.tenantId, actor.environmentId, row.patch_id],
+              )
+            ).rows[0]?.live === true;
           lines.push({
             patchId: row.patch_id,
             label: staffReviewLabel(row.patch_kind, row.payload),
-            status: status.status,
+            status: live ? 'LIVE' : status.status,
             refusalCode: status.refusalCode,
-            sentence: staffReviewRequestSentence(status),
+            // BATCH-250B: once live, an own approval still says so in the
+            // words SOLE-OWNER-APPROVAL-1 keeps in the history for ever.
+            sentence: live
+              ? status.ownApproved
+                ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
+                : 'Live: approved and made live by the staff worker.'
+              : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }
@@ -5642,8 +5812,11 @@ export class PostgresCustomizationService {
   async rollback(
     expectedReleaseId?: string,
     expectedFence?: string,
+    actor?: TrustedRequestContext,
   ): Promise<ActivationOutcome> {
     const context = await this.#context();
+    // BATCH-250A (review M1): the person rolling back, for the holder check.
+    const operator = await this.#context(actor);
     return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
@@ -5671,6 +5844,33 @@ export class PostgresCustomizationService {
         const candidate = await this.#loadRelease(context, pointer.releaseId);
         assertOpenItemRolesKept(candidate, parent);
         assertSignatureLineageKept(candidate, parent, 'rollback');
+        // BATCH-250A (review M1): a rollback that stops giving permissions by
+        // name only is an unmark, so the operator must hold them, as the
+        // author of an unmark must (owner ruling 3).
+        const opened = openedByName(
+          parseNormalizedApplicationPackageJson(
+            candidate.normalizedDefinitionBytes,
+          ),
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
+        );
+        if (opened.length) {
+          const missing = await withTrustedRequestTransaction(
+            this.connection.runtimePool,
+            operator,
+            (client) =>
+              undelegablePermission(
+                client,
+                operator,
+                opened.map(({ permissionId }) => permissionId),
+              ),
+          );
+          if (missing !== null)
+            throw rollbackNotHeld(
+              opened.find(({ permissionId }) => permissionId === missing)!,
+            );
+        }
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(

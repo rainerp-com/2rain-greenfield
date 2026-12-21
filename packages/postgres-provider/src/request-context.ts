@@ -402,19 +402,43 @@ export interface SnapshotRoleSwitch {
 export interface ReadSnapshotHandle {
   readonly policyVersion: string;
   memo<T>(key: string, load: () => Promise<T>): Promise<T>;
+  /**
+   * BATCH-249D: a read whose answer is fixed by the live-policy epoch (the
+   * principal's grants: every policy row change bumps it), reused by this
+   * request's later snapshots at the same epoch. Every snapshot of one
+   * request is opened at the epoch its first one saw, or the request is
+   * refused, so the answer cannot change inside the request. Kept per epoch
+   * and per identity (tenant, environment, person).
+   */
+  memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T>;
 }
 
-function snapshotHandle(policyVersion: string): ReadSnapshotHandle {
+function snapshotHandle(
+  policyVersion: string,
+  atEpoch: Map<string, Promise<unknown>>,
+  identity: TrustedRequestContext,
+): ReadSnapshotHandle {
+  const scope = `${policyVersion}\u0000${identity.tenantId}\u0000${identity.environmentId}\u0000${identity.principalId}\u0000`;
   const memo = new Map<string, Promise<unknown>>();
+  const remember = <T>(
+    store: Map<string, Promise<unknown>>,
+    key: string,
+    load: () => Promise<T>,
+  ): Promise<T> => {
+    let value = store.get(key) as Promise<T> | undefined;
+    if (!value) {
+      value = load();
+      store.set(key, value);
+    }
+    return value;
+  };
   return Object.freeze({
     policyVersion,
     memo<T>(key: string, load: () => Promise<T>): Promise<T> {
-      let value = memo.get(key) as Promise<T> | undefined;
-      if (!value) {
-        value = load();
-        memo.set(key, value);
-      }
-      return value;
+      return remember(memo, key, load);
+    },
+    memoAtEpoch<T>(key: string, load: () => Promise<T>): Promise<T> {
+      return remember(atEpoch, `${scope}${key}`, load);
     },
   });
 }
@@ -428,6 +452,11 @@ const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 function currentReadSnapshot(pool: Pool): ReadSnapshot | undefined {
   const snapshot = heldSnapshots.getStore();
   return snapshot?.pool === pool ? snapshot : undefined;
+}
+
+/** Whether `withTrustedRequestRead` on `pool` would join a page's snapshot here. */
+export function readSnapshotAcceptsReads(pool: Pool): boolean {
+  return currentReadSnapshot(pool)?.acceptsReads === true;
 }
 
 const SNAPSHOT_POLICY_VERSION_SQL = `SELECT COALESCE(
@@ -449,6 +478,8 @@ class ReadSnapshot {
   #identity: TrustedRequestContext | null = null;
   /** The epoch the request's first snapshot saw; every later one must agree. */
   #policyVersion: string | null = null;
+  /** Reads fixed by that epoch, for every snapshot of this request. */
+  readonly #atEpoch = new Map<string, Promise<unknown>>();
   #held: ReadSnapshotHandle | null = null;
   /** The role the open snapshot runs as (null: the runtime login role). */
   #role: SnapshotRoleSwitch | null = null;
@@ -749,7 +780,7 @@ class ReadSnapshot {
       ]);
       this.#watchAbort(result.rows[0]!.backend_pid);
       const version = result.rows[0]?.policy_version ?? '0';
-      this.#held = snapshotHandle(version);
+      this.#held = snapshotHandle(version, this.#atEpoch, context);
       if (this.#policyVersion === null) this.#policyVersion = version;
       else if (this.#policyVersion !== version)
         throw new ReadSnapshotPolicyChangedError(
@@ -904,6 +935,41 @@ export function staffSessionHandleParameter(
 ): Buffer | null {
   assertTrustedRequestContext(context);
   return staffSessions.get(context)?.digest ?? null;
+}
+/**
+ * BATCH-249D: one statement on `pool`, outside this request's read snapshot
+ * and outside any transaction of its own, calling a SECURITY DEFINER function
+ * that takes the trusted identity as its first five parameters (tenant,
+ * environment, person, the staff session handle or null, foreground) and
+ * verifies and sets it itself, as the envelope would (the login role, the
+ * staff session). An AI employee's context is refused: its envelope names
+ * its issuance, which such a call cannot carry.
+ */
+export async function callTrustedDefiner<R extends QueryResultRow>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  sql: string,
+  parameters: readonly unknown[],
+): Promise<R | undefined> {
+  assertTrustedRequestContext(context);
+  if (agentDelegationOf(context))
+    throw new UnsafeDatabaseRoleError(
+      'a trusted definer call carries no AI employee issuance',
+    );
+  const session = staffSessions.get(context);
+  return withoutReadSnapshot(
+    async () =>
+      (
+        await pool.query<R>(sql, [
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          session?.digest ?? null,
+          session?.foreground ?? false,
+          ...parameters,
+        ])
+      ).rows[0],
+  );
 }
 /** Keep the original verified staff credential private when the host assigns
  * a separate audit request to a row of the same signed-in person's job. */
