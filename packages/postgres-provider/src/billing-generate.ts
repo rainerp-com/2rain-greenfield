@@ -90,6 +90,14 @@ function refused(reason: string): never {
   throw refusal(reason);
 }
 
+/** Live charges of this record under plans that no longer bill its type. */
+const coverageUnknown = (planIds: readonly string[]) =>
+  new BillingReviewRefusal(
+    'billing.coverageUnknown',
+    'Live coverage under a plan not bound to the record type',
+    `Nothing was drafted. This record was already billed under rate plan ${planIds.map((id) => `“${id}”`).join(' and ')}, which no longer bills this kind of record, so billing it again could charge the same thing twice. Void the invoice that carries those charges (issue it first if it is still a draft), then generate charges again.`,
+  );
+
 /** Why a binding cannot be drafted, for the refusals named only by a key. */
 const REASONS: Readonly<Record<string, string>> = {
   'billing.sourceChanged':
@@ -102,33 +110,50 @@ const REASONS: Readonly<Record<string, string>> = {
     'its issued charges were sent to another customer; void them first',
   'A billed date-time was captured in another zone than the plan':
     'one of its dates was entered in another time zone than the plan',
-  'Missing effective rate table': 'no price is published for it yet',
+  'billing.invalidServicePeriod':
+    'its end is not after its start, or its start moved past days already charged',
+  'billing.checkpointRequiresCutoverEvidence':
+    'its dates no longer line up with the periods already charged',
+  'No published rate table': 'no price is published for it yet',
+  'Missing effective rate table':
+    'no published price applies on the date it needs one',
   'Ambiguous rate table selection':
     'more than one published price applies to it equally',
+  'Billing requires one identifiable actual engagement in its subject: none has use':
+    'no hand-over is recorded for this record yet, so its time cannot be worked out',
+  'Billing source identity, currency or interval disagrees':
+    'the record’s customer, currency, dates or quantity do not fit the plan',
+  'Billing requires readings for every meter cycle':
+    'a meter reading it bills by is missing',
+  'Billing meter reading decreased':
+    'a meter reading is lower than the one before it',
 };
-/** The coded refusals a binding's own review raises; any other code (the
- * database's, the connection's) is not a billing answer. */
+/** The coded refusals a binding's own review raises. */
 const REVIEW_CODES: ReadonlySet<unknown> = new Set([
-  undefined,
   'SEMANTIC_OPERATION_INPUT_INVALID',
   'BILLING_SOURCE_ZONE_MISMATCH',
 ]);
 
 /**
  * The refusal of a whole Generate by one of several bindings, naming its rate
- * plan. A failure (a lock, a lost connection) and a refusal about the
- * whole record pass unchanged; the domain's own unnamed errors keep their
- * text as the cause, never in the sentence a person reads.
+ * plan. Only an error known to be a billing answer is worded: a billing
+ * refusal, a denied quote, or a domain error `REASONS` names. A refusal about
+ * the whole record and everything else pass unchanged, so a failure stays a
+ * system error (fix round 2, N4: a lost connection or a pool timeout carries
+ * no code either). The domain's own text is kept as the cause.
  */
-function bindingRefused(error: unknown, planId: string): unknown {
+export function bindingRefused(error: unknown, planId: string): unknown {
   if (!(error instanceof Error)) return error;
   const code = (error as { code?: unknown }).code;
   const answered =
     error instanceof SemanticQueryPolicyDeniedError ||
     error instanceof BillingReviewRefusal;
   if (
-    (!answered && !REVIEW_CODES.has(code)) ||
-    error.message === 'billing.coverageUnknown'
+    (!answered &&
+      !REVIEW_CODES.has(code) &&
+      !(code === undefined && Object.hasOwn(REASONS, error.message))) ||
+    (error instanceof BillingReviewRefusal &&
+      error.code === 'billing.coverageUnknown')
   )
     return error;
   const why =
@@ -407,7 +432,16 @@ function generateExecutor(
         !item.lines
       )
         throw unbound();
-      const activePlans = new Set(plans.map((p) => p.id));
+      // Fix round 2 (B1): known coverage is that of a plan BOUND to this
+      // record type (the same evidence query), never one merely declared: a
+      // binding rolled back leaves its plan declared and its charges issued.
+      const boundPlans = new Set(
+        plans
+          .filter(
+            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,
+          )
+          .map((p) => p.id),
+      );
       const quoteRequest = {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: r.readBackDefinition.queryId,
@@ -514,10 +548,10 @@ function generateExecutor(
             held: CoverageRow,
             stored: StoredCoverage,
           ) => {
-            // Fix 6: coverage under a plan the active release does not declare
-            // would be billed again by a replacement plan.
-            const unknown = unknownCoveragePlans(stored.livePlans, activePlans);
-            if (unknown.length) refused('billing.coverageUnknown');
+            // Fix 6: coverage under a plan the active release does not bind
+            // to this record type would be billed again by its replacement.
+            const unknown = unknownCoveragePlans(stored.livePlans, boundPlans);
+            if (unknown.length) throw coverageUnknown(unknown);
             const states = await suppliedLineStates(
               client,
               storage,

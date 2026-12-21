@@ -534,7 +534,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   page.composition.actions.push({
     actionId: `${NS}:action.custom_agreement_billing_generate`,
     label: 'Generate charges',
-    description: "Draft this Agreement's charges onto a new Fee note.",
+    description: "Draft this Agreement's charges onto a draft Fee note.",
     orderKey: 20,
     conditions: [],
     inputs: [],

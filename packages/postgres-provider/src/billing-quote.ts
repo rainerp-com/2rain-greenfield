@@ -332,10 +332,9 @@ export async function billingServiceReview(
         return result.rows[0]!;
       },
     );
-    // No price was ever published for the plan: the domain's own words, not
-    // the evidence schema's (an empty list does not parse).
-    if (!snapshot.tables.length)
-      throw new Error('Missing effective rate table');
+    // No price was ever published for the plan (an empty list does not parse
+    // as evidence); a price that does not reach the date is the domain's.
+    if (!snapshot.tables.length) throw new Error('No published rate table');
     const assignments = snapshot.assignments.map((row) => {
       if (!row || typeof row !== 'object' || !('publishedAt' in row))
         throw new Error('Missing assignment publication');

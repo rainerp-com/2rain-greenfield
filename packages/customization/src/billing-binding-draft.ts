@@ -328,25 +328,19 @@ export function draftRatePlanBinding(
   // BILLING-MANY-1: a billed type takes another binding only for other work
   // than its bindings bill already (apply's own check, before the advice to
   // name it), under a new name, on the same customer and invoice type.
+  const nameUsed = type.boundAs?.includes(choice.binding ?? '');
+  if (nameUsed && choice.binding !== undefined)
+    throw new Error(
+      `${type.label} already has a binding named "${choice.binding}"; choose another name.`,
+    );
   const twice =
     type.bound &&
     plan.bills &&
-    billedTwiceProblem(
-      type.label,
-      {
-        ...plan.bills,
-        ...(choice.source.kind === 'bookingPossession' && {
-          slotId: choice.source.slotId,
-        }),
-      },
-      type.bound,
-    );
+    billedTwiceProblem(type.label, plan.bills, type.bound);
   if (twice) throw new Error(twice);
-  if (type.boundAs?.includes(choice.binding ?? ''))
+  if (nameUsed)
     throw new Error(
-      choice.binding === undefined
-        ? `${type.label} is billed already; name this binding, such as "fees", to bill it a second way.`
-        : `${type.label} already has a binding named "${choice.binding}"; choose another name.`,
+      `${type.label} is billed already; name this binding, such as "fees", to bill it a second way.`,
     );
   if (
     type.boundCustomer !== undefined &&

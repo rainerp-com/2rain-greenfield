@@ -12,6 +12,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.startNotAgreed'
       | 'billing.checkpointRequiresCutoverEvidence'
       | 'billing.customerChanged'
+      | 'billing.coverageUnknown'
       | 'billing.possessionBeforeStart'
       | 'billing.agreedEndDiffersFromBooking'
       | 'billing.oneBookingPerRecord'

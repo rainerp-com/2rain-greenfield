@@ -182,22 +182,22 @@ export interface BilledWork {
   readonly time: boolean;
   /** The meter streams its components rate. */
   readonly streams: readonly string[];
-  /** Possession of this tracked slot; absent reads the agreed dates. */
-  readonly slotId?: string;
+  /** The component IDs of its fixed fees, recurring and one-off. */
+  readonly fees: readonly string[];
 }
 
-/** The work of an authored plan, by its components and (once bound) source. */
-export function billedWork(
-  plan: {
-    readonly id?: unknown;
-    readonly components?: unknown;
-    readonly bindings?: unknown;
-  },
-  slotId: string | undefined = boundSlot(plan.bindings),
-): BilledWork {
+/** The work of an authored plan, by its components. */
+export function billedWork(plan: {
+  readonly id?: unknown;
+  readonly components?: unknown;
+}): BilledWork {
   const components = (
     Array.isArray(plan.components) ? plan.components : []
-  ) as readonly { readonly kind?: unknown; readonly streamId?: unknown }[];
+  ) as readonly {
+    readonly id?: unknown;
+    readonly kind?: unknown;
+    readonly streamId?: unknown;
+  }[];
   return {
     planId: String(plan.id),
     time: components.some((c) => c.kind === 'time'),
@@ -208,36 +208,23 @@ export function billedWork(
           .map((c) => String(c.streamId)),
       ),
     ].sort(),
-    ...(slotId !== undefined && { slotId }),
+    fees: components
+      .filter((c) => c.kind === 'fixed')
+      .map((c) => String(c.id))
+      .sort(),
   };
-}
-
-function boundSlot(bindings: unknown): string | undefined {
-  const source = (
-    bindings as
-      | {
-          readonly arrearsSource?: {
-            readonly kind?: string;
-            readonly subjectId?: string;
-            readonly slotId?: string;
-          };
-        }
-      | undefined
-  )?.arrearsSource;
-  return source?.kind === 'evidenceQuery'
-    ? source.subjectId
-    : source?.kind === 'bookingActuals'
-      ? source.slotId
-      : undefined;
 }
 
 /**
  * BILLING-MANY-1 fix round 1 (D1; ADR-0083, "Which service is billable"):
- * two bindings of one record type must never rate the same time or the same
- * meter. Coverage and the "never twice" key are kept per plan, so nothing
- * later would catch it. The one safe pair is possession of two DIFFERENT
- * tracked slots: two units, each its own time. Apply and the drafter the
- * screen and the AI share both ask here.
+ * two bindings of one record type must never rate the same time, the same
+ * meter or the same fixed fee. Coverage and the "never twice" key are kept
+ * per plan, so nothing later would catch it. Time beside time is refused
+ * whatever each reads, possession of two different tracked slots included
+ * (fix round 2, B2). A fee is the same when its component ID is (N1): two
+ * bindings of one service and charge component are one entitlement, one-off
+ * or recurring. Apply and the drafter the screen and the AI share both ask
+ * here.
  */
 export function billedTwiceProblem(
   label: string,
@@ -245,15 +232,14 @@ export function billedTwiceProblem(
   others: readonly BilledWork[],
 ): string | null {
   for (const other of others) {
-    const twoSlots =
-      next.slotId !== undefined &&
-      other.slotId !== undefined &&
-      next.slotId !== other.slotId;
-    if (next.time && other.time && !twoSlots)
+    if (next.time && other.time)
       return `${label}'s time is already billed by rate plan ${other.planId}; a second time charge would bill the same days twice. Put both rates in one plan.`;
     const stream = next.streams.find((s) => other.streams.includes(s));
     if (stream !== undefined)
       return `${label}'s meter ${stream} is already billed by rate plan ${other.planId}; a second charge on it would bill the same readings twice.`;
+    const fee = next.fees.find((id) => other.fees.includes(id));
+    if (fee !== undefined)
+      return `${label}'s fee ${fee} is already billed by rate plan ${other.planId}; a second fee with the same ID would bill it twice. If it is a different fee, give it its own ID in the plan.`;
   }
   return null;
 }

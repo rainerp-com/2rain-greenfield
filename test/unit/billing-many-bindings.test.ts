@@ -24,6 +24,8 @@ import {
   deriveBindingIds,
 } from '../../packages/customization/src/billing-binding.js';
 import { billingBindingProblem } from '../../packages/compiler/src/billing.js';
+import { BillingReviewRefusal } from '../../packages/canonical-model/src/billing-evidence.js';
+import { bindingRefused } from '../../packages/postgres-provider/src/billing-generate.js';
 import { reviewArrearsCharges } from '../../packages/domain/src/billing/arrears.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import {
@@ -64,11 +66,19 @@ const addFees = {
   ratePlan: feesPlan,
 };
 
-/** The release with the time binding only, ready for a second. */
-function withTimeBinding(): Authored {
+/** The release with the time binding only, before any fees plan. */
+function withTimeBindingOnly(): Authored {
   const unbound = billingDraftsAuthored({ ...OPTIONS, unbound: true }).authored;
   const r = customization.applyCustomizationPatches(unbound, [
     parse(bindRatePlanMember(OPTIONS)),
+  ]);
+  assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
+  return r.authored as Authored;
+}
+
+/** The same with the fees plan listed, ready for a second binding. */
+function withTimeBinding(): Authored {
+  const r = customization.applyCustomizationPatches(withTimeBindingOnly(), [
     parse(addFees),
   ]);
   assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
@@ -273,34 +283,33 @@ for (const binding of ['new', undefined])
     );
   });
 
-test('the double-billing check: one meter once; possession of two different slots is two units of time', () => {
+test('the double-billing check: time once, one meter once, one fee once', () => {
   const work = (planId: string, more: object = {}) => ({
     planId,
     time: false,
     streams: [],
+    fees: [],
     ...more,
   });
   const time = { time: true };
   const ask = (next: object, other: object) =>
     billedTwiceProblem('Agreement', work('b', next), [work('a', other)]);
   assert.match(String(ask(time, time)), /same days twice/u);
-  assert.match(
-    String(ask({ ...time, slotId: 's1' }, { ...time, slotId: 's1' })),
-    /same days twice/u,
-  );
-  assert.match(
-    String(ask({ ...time, slotId: 's1' }, time)),
-    /same days twice/u,
-  );
-  assert.equal(ask({ ...time, slotId: 's1' }, { ...time, slotId: 's2' }), null);
   assert.equal(
     ask({ streams: ['km'] }, { streams: ['h', 'km'] }),
     "Agreement's meter km is already billed by rate plan a; a second charge on it would bill the same readings twice.",
   );
   assert.equal(ask({ streams: ['km'] }, { ...time, streams: ['h'] }), null);
+  assert.equal(
+    ask({ fees: ['rent'] }, { fees: ['cleaning', 'rent'] }),
+    "Agreement's fee rent is already billed by rate plan a; a second fee with the same ID would bill it twice. If it is a different fee, give it its own ID in the plan.",
+  );
+  assert.equal(ask({ ...time, fees: ['rent'] }, { fees: ['cleaning'] }), null);
 });
 
-test('possession of two different tracked slots binds twice (apply and the drafter)', () => {
+// Fix round 2 (B2, ruled): the case that let two slots bind twice is turned
+// around; with one of the slots unused, nothing could ever be drafted.
+test('time beside time is refused whatever the slots: two different tracked slots too (apply and the drafter)', () => {
   const options = { ...OPTIONS, possession: { attachment: true } };
   const base = billingDraftsAuthored({ ...options, unbound: true }).authored;
   const first = bindRatePlanMember(options);
@@ -311,33 +320,124 @@ test('possession of two different tracked slots binds twice (apply and the draft
     ),
   );
   assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
-  const on = (slotId: string) =>
-    ({
+  const targets = targetsOf(r.authored as Authored);
+  for (const slotId of [ATTACHMENT_SLOT, POSSESSION_SLOT]) {
+    const member = {
       ...first,
       binding: 'attachment',
       plan: { id: SECOND, version: '1' },
       source: { kind: 'bookingPossession', slotId },
-    }) as Authored;
-  const second = bindOver(r.authored as Authored, on(ATTACHMENT_SLOT));
-  assert.ok(second.status === 'applied', JSON.stringify(second).slice(0, 400));
-  const targets = targetsOf(r.authored as Authored);
-  assert.ok(
-    customization.draftRatePlanBinding(targets, choiceOf(on(ATTACHMENT_SLOT))),
-  );
-  // The slot already billed is refused by both.
-  const same = bindOver(r.authored as Authored, on(POSSESSION_SLOT));
-  assert.equal(
-    same.status === 'refused' ? same.message : same.status,
-    TIME_TWICE,
-  );
-  assert.throws(
-    () =>
-      customization.draftRatePlanBinding(
-        targets,
-        choiceOf(on(POSSESSION_SLOT)),
+    } as Authored;
+    const second = bindOver(r.authored as Authored, member);
+    assert.equal(
+      second.status === 'refused' ? second.message : second.status,
+      TIME_TWICE,
+    );
+    assert.throws(
+      () => customization.draftRatePlanBinding(targets, choiceOf(member)),
+      { message: TIME_TWICE },
+    );
+  }
+});
+
+for (const [kind, occurrence] of [
+  ['one-off', feesPlan.components[0]!.occurrence],
+  [
+    'recurring',
+    {
+      kind: 'recurring',
+      cadence: { kind: 'fixedDays', days: 7 },
+      fixedFeeDuringPause: 'continue',
+    },
+  ],
+] as const)
+  for (const same of [true, false])
+    test(`a second ${kind} fee with ${same ? 'the same component ID is refused' : 'its own component ID is accepted'} (apply and the drafter)`, () => {
+      const plan = (id: string, componentId: string) => ({
+        ...feesPlan,
+        id,
+        components: [
+          { ...feesPlan.components[0]!, id: componentId, occurrence },
+        ],
+      });
+      const lines = (componentId: string) => [
+        { componentId, roleId: 'northstar.ledger:role.other_income' },
+      ];
+      const component = same ? 'cleaning' : 'insurance';
+      const base = customization.applyCustomizationPatches(
+        withTimeBindingOnly(),
+        [
+          parse(addPlan(plan(FEES_PLAN, 'cleaning'))),
+          parse(
+            bindFeesMember({ ...OPTIONS, fees: { lines: lines('cleaning') } }),
+          ),
+          parse(addPlan(plan('agreement-fees-2', component))),
+        ],
+      );
+      assert.ok(base.status === 'applied', JSON.stringify(base).slice(0, 400));
+      const member = {
+        ...bindFeesMember({ ...OPTIONS, fees: { lines: lines(component) } }),
+        binding: 'more_fees',
+        plan: { id: 'agreement-fees-2', version: '1' },
+      } as Authored;
+      const targets = targetsOf(base.authored as Authored);
+      const r = bindOver(base.authored as Authored, member);
+      if (!same) {
+        assert.ok(r.status === 'applied', JSON.stringify(r).slice(0, 400));
+        assert.ok(
+          customization.draftRatePlanBinding(targets, choiceOf(member)),
+        );
+        return;
+      }
+      const message = `Agreement's fee cleaning is already billed by rate plan ${FEES_PLAN}; a second fee with the same ID would bill it twice. If it is a different fee, give it its own ID in the plan.`;
+      assert.equal(
+        r.status === 'refused' ? r.message : r.status,
+        message,
+        'one service and charge component must never be billed under two plans (the same fee twice)',
+      );
+      assert.throws(
+        () => customization.draftRatePlanBinding(targets, choiceOf(member)),
+        { message },
+      );
+    });
+
+test('one binding’s refusal is worded; a lost connection or a pool timeout stays a system error', () => {
+  const PLAN = 'agreement-fees';
+  const worded = (error: Error) => bindingRefused(error, PLAN) as Error;
+  // What pg raises for these carries no code.
+  for (const message of [
+    'Connection terminated unexpectedly',
+    'timeout exceeded when trying to connect',
+    'Client has encountered a connection error and is not queryable',
+  ]) {
+    const failure = new Error(message);
+    assert.equal(
+      worded(failure),
+      failure,
+      'a failure must never read as a billing answer',
+    );
+  }
+  for (const [error, why] of [
+    [new Error('No published rate table'), 'no price is published for it yet'],
+    [
+      new Error('Missing effective rate table'),
+      'no published price applies on the date it needs one',
+    ],
+    [
+      new Error(
+        'Billing requires one identifiable actual engagement in its subject: none has use',
       ),
-    { message: TIME_TWICE },
-  );
+      'no hand-over is recorded for this record yet, so its time cannot be worked out',
+    ],
+    [
+      new BillingReviewRefusal('billing.invalidServicePeriod', 'x'),
+      'its end is not after its start, or its start moved past days already charged',
+    ],
+  ] as const)
+    assert.equal(
+      worded(error).message,
+      `Nothing was drafted. The charges under rate plan “${PLAN}” cannot be drafted: ${why}.`,
+    );
 });
 
 test('one plan carries both time rates, as the refusal advises: each is rated on its own', () => {
@@ -507,6 +607,7 @@ test('the preview names the binding, its real buttons, the other plan and the sh
     'Adds actions “Publish fees prices”, “Override fees price” and “Assign fees price”; “Generate charges” drafts these charges too (drafts “Fee note”: cleaning → posting role',
     '“Agreement” is also billed by rate plan “agreement-weekly”.',
     '“Generate charges” drafts every one of them onto the same “Fee note”: if one cannot be drafted, nothing is.',
+    'the next “Generate charges” on an existing “Agreement” also drafts these charges for its earlier dates, even when its other charges are already invoiced.',
   ])
     assert.ok(text.includes(sentence), `${sentence}\n---\n${text}`);
   assert.ok(!text.includes('billed in advance holds back'));

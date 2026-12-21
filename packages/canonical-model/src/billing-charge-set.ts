@@ -371,16 +371,16 @@ export function reusableDraft(
 }
 
 /**
- * Design read fix 6: live coverage of the billed record under a plan id the
- * active release does not declare. A replaced plan would otherwise start
- * with no coverage and bill every period again (ADR-0083: "refuse unknown
- * coverage"). Two active plans on one record type keep their own coverage.
+ * Design read fix 6: live coverage of the billed record under a plan id that
+ * the active release does not bind to its record type (BILLING-MANY-1 fix
+ * round 2: declared is not enough, a rolled back binding leaves its plan
+ * declared). A replaced plan would otherwise start with no coverage and bill
+ * every period again (ADR-0083: "refuse unknown coverage"). Two plans bound
+ * to one record type keep their own coverage.
  */
 export function unknownCoveragePlans(
   livePlanIds: readonly string[],
-  activePlanIds: ReadonlySet<string>,
+  boundPlanIds: ReadonlySet<string>,
 ): string[] {
-  return [...new Set(livePlanIds)]
-    .filter((id) => !activePlanIds.has(id))
-    .sort();
+  return [...new Set(livePlanIds)].filter((id) => !boundPlanIds.has(id)).sort();
 }

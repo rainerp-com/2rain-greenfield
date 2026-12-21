@@ -2484,7 +2484,7 @@ function billingBindingSentence(
     );
     if (drafts && together.length)
       parts.push(
-        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is.`,
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.`,
       );
     const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
     if (quoted.length && quoted.length <= beside.length)

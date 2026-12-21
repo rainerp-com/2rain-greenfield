@@ -251,7 +251,7 @@ export function bindRatePlan(
   // BILLING-MANY-1: a record type may carry several named bindings, each
   // under its own plan; a second binding under the same name (the first is
   // unnamed) or the same plan is still refused, and so is one that would
-  // bill the same time or meter again (fix round 1, D1). Every binding on
+  // bill the same time, meter or fee again (fix round 1, D1; round 2, N1). Every binding on
   // one type reads one customer and drafts onto one invoice type in one
   // currency, so one Generate charges drafts them onto one invoice.
   const named = (patch.ids ?? deriveBindingIds(patch)).quoteQueryId;
@@ -271,22 +271,19 @@ export function bindRatePlan(
     if ((other.bindings as Json).quoteQueryId === named)
       sameName = { id: String(other.id), label };
   }
+  // A name already used is said first; a new or missing name never hides
+  // that the work itself is billed already.
+  if (sameName && patch.binding !== undefined)
+    return invalid(alreadyBills(sameName.label, sameName.id));
   const twice = billedTwiceProblem(
     billedLabel,
-    billedWork(
-      plan,
-      patch.source.kind === 'bookingPossession'
-        ? patch.source.slotId
-        : undefined,
-    ),
+    billedWork(plan),
     siblings.map((sibling) => billedWork(sibling)),
   );
   if (twice) return invalid(twice);
   if (sameName)
     return invalid(
-      patch.binding === undefined
-        ? `${sameName.label} already bills under rate plan ${sameName.id}. Name this binding, such as "fees", to bill it a second way.`
-        : alreadyBills(sameName.label, sameName.id),
+      `${sameName.label} already bills under rate plan ${sameName.id}. Name this binding, such as "fees", to bill it a second way.`,
     );
   // The record type's one Generate charges, once a binding drafts.
   let sharedGenerateId: string | undefined;
@@ -665,7 +662,7 @@ export function bindRatePlan(
     actions.push({
       actionId: taskId,
       label: generateLabel,
-      description: `Draft this ${billedLabel}'s charges onto a new ${document.label}.`,
+      description: `Draft this ${billedLabel}'s charges onto a draft ${document.label}.`,
       orderKey: nextOrder(actions),
       conditions: [],
       inputs: [],
