@@ -174,6 +174,7 @@ export async function activationGiveUps(
     failures: number;
     attempt: string;
     change: string | null;
+    lapsed?: true;
   }[]
 > {
   const { rows } = await client.query<{
@@ -181,9 +182,14 @@ export async function activationGiveUps(
     failures: number;
     attempt: string;
     change: string | null;
+    lapsed: boolean;
   }>(
     `SELECT given.reason, given.failures,
             given.activation_attempt_id::text AS attempt,
+            -- BATCH-250C fix round 1 (review S5): recorded once the approval
+            -- had lapsed, so by the worker settling it (it never gives up
+            -- an expired approval), not after counted refusals.
+            given.recorded_at >= approval.expires_at AS lapsed,
             coalesce(nullif(btrim(patch.display_label), ''),
                      CASE WHEN approval.customization_upgrade_id IS NOT NULL
                           THEN 'an upgrade' END) AS change
@@ -206,11 +212,12 @@ export async function activationGiveUps(
       LIMIT 4`,
     [context.tenantId, context.environmentId, fence],
   );
-  return rows.map(({ reason, failures, attempt, change }) => ({
+  return rows.map(({ reason, failures, attempt, change, lapsed }) => ({
     reason,
     failures,
     attempt,
     change,
+    ...(lapsed && { lapsed: true as const }),
   }));
 }
 

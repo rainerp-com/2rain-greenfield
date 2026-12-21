@@ -26,6 +26,11 @@
 -- updated_at is younger than 23 hours, so the reset made a lapsed request read
 -- open again for another 23 hours although it can never be approved.
 --
+-- Fix round 1 (review S3, S5, S6): both functions answer only the caller's own
+-- company (its session scope, as the readers do); settling waits for a switch
+-- that holds the pointer; and a settled approval records why it did not go
+-- live in the give-ups the drafting screen already shows.
+--
 -- No grant changes: both functions keep their signatures and 0207's grant to
 -- north_star_activation_verifier.
 
@@ -243,6 +248,9 @@ RETURNS TABLE (request_id uuid,generation_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT r.request_id,r.generation_id FROM platform.staff_customize_review_requests r
    WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.generation_id IS NOT NULL AND NOT r.generation_released
+     -- Review S6: the caller's own company only (its session scope).
+     AND t = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     AND e = nullif(current_setting('north_star.environment_id', true), '')::uuid
      AND (north_star_internal.staff_review_request_spent(r)
        OR north_star_internal.staff_review_go_live_failed(t,e,r.generation_id))
    ORDER BY r.updated_at,r.request_id LIMIT 16
@@ -251,7 +259,18 @@ $$;
 -- 0215's body; the failed go-live branch added (item 3); updated_at kept (item 6).
 CREATE OR REPLACE FUNCTION platform.staff_review_generation_released(t uuid,e uuid,requested uuid,generation uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE changed integer; BEGIN
+DECLARE changed integer; settled integer; BEGIN
+  -- Review S6: the caller's own company only (its session scope); an unset
+  -- scope answers nothing.
+  IF t IS DISTINCT FROM nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     OR e IS DISTINCT FROM nullif(current_setting('north_star.environment_id', true), '')::uuid THEN
+    RETURN false; END IF;
+  -- Review S3: a switch holds the company's pointer FOR UPDATE until it
+  -- commits (its swap receipt and history with it), so the statements below
+  -- read a switch that already holds the pointer as committed. Pointer
+  -- before the request rows, as an approval takes them.
+  PERFORM 1 FROM platform.active_release_pointers ptr
+    WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;
   PERFORM 1 FROM platform.staff_customize_review_requests r
     WHERE (r.tenant_id,r.environment_id,r.request_id)=(t,e,requested) FOR UPDATE;
   UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'
@@ -261,15 +280,37 @@ DECLARE changed integer; BEGIN
          AND north_star_internal.staff_review_request_spent(r))
      AND NOT EXISTS (SELECT FROM platform.release_approvals a
        WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,g.preparation_id));
-  -- Item 3: the generation row is locked by this UPDATE, so a storage step of
-  -- the (already terminal) attempt that is still finishing either committed
-  -- first and is read here, or finds the generation EXPIRED and stops.
+  -- Item 3: this UPDATE waits for a storage step that holds the generation
+  -- row and then reads its state again. A step that starts later is not
+  -- stopped by EXPIRED (in-attempt steps check the approval, never this
+  -- state: assertApprovedAttempt); what any step changed is read by the
+  -- materializer from its step and backfill rows: unaccounted and named.
   UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'
    WHERE (g.tenant_id,g.environment_id,g.generation_id)=(t,e,generation)
      AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
      AND EXISTS (SELECT FROM platform.staff_customize_review_requests r
        WHERE (r.tenant_id,r.environment_id,r.request_id,r.generation_id)=(t,e,requested,generation))
      AND north_star_internal.staff_review_go_live_failed(t,e,generation);
+  GET DIAGNOSTICS settled = ROW_COUNT;
+  -- Review S5: an approved change the worker settles tells the owner why it
+  -- did not go live, in the give-ups the drafting screen shows (a give-up the
+  -- worker recorded first keeps its own reason).
+  IF settled = 1 THEN
+    INSERT INTO platform.staff_activation_give_ups
+      (tenant_id,environment_id,activation_attempt_id,failures,reason)
+    SELECT a.tenant_id,a.environment_id,a.activation_attempt_id,1,
+      CASE WHEN EXISTS (SELECT FROM platform.release_activation_attempt_outcomes o
+             WHERE (o.tenant_id,o.environment_id,o.activation_attempt_id)=(a.tenant_id,a.environment_id,a.activation_attempt_id))
+        THEN 'Its go-live ended without switching it on, so the staff worker closed it.'
+        WHEN a.expires_at <= clock_timestamp()
+        THEN 'Its approval lapsed before it went live, so the staff worker closed it.'
+        ELSE 'Another change went live before it, so the staff worker closed it.' END
+      FROM north_star_internal.module_storage_generations g
+      JOIN platform.release_approvals a
+        ON (a.tenant_id,a.environment_id,a.preparation_id)=(g.tenant_id,g.environment_id,g.preparation_id)
+     WHERE (g.tenant_id,g.environment_id,g.generation_id)=(t,e,generation)
+       AND a.staff_proof_id IS NOT NULL
+    ON CONFLICT DO NOTHING; END IF;
   UPDATE platform.staff_customize_review_requests r SET generation_released=true
    WHERE (r.tenant_id,r.environment_id,r.request_id,r.generation_id)=(t,e,requested,generation)
      AND (north_star_internal.staff_review_request_spent(r)

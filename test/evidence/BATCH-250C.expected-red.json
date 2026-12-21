@@ -55,7 +55,7 @@
     },
     {
       "name": "tightened-attempt-never-accounted",
-      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a backfill, a tightening on a live table) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table.",
+      "claim": "Item 3: a go-live that ran a step other than a generated column inside its attempt (a tightening on a live table: here a choice field's check) and failed is expired by the worker but explains nothing; its leftovers stay unaccounted and it is named, so no later go-live passes the catalog check over them. The mutant accounts it as refused storage; the check is green over the tightened table. (Fix round 1: killed by the choice-field test, whose attempt has no backfill, since a backfill now counts on its own, S2.)",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "                 AND element.element_kind <> 'addColumn'\n            ) AS attempted",
       "replacement": "                 AND false\n            ) AS attempted",
@@ -65,8 +65,8 @@
       "kills": [
         {
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
-          "name": "a failed go-live that tightened a live table inside its attempt is named, never accounted (item 3)",
-          "expected": "a go-live that tightened a live table and failed was accounted as refused storage"
+          "name": "a failed go-live that added a choice check to a live table inside its attempt is named, never accounted (item 3)",
+          "expected": "a go-live that added a choice check to a live table and failed was accounted as refused storage"
         }
       ]
     },
@@ -169,6 +169,57 @@
           "file": "test/postgres/staff-revise-after-lapse.test.ts",
           "name": "a choice field whose review lapsed or was withdrawn is sent again with other options and goes live",
           "expected": "a refused record type that held rows was not refused with its plain next step"
+        }
+      ]
+    },
+    {
+      "name": "sibling-generation-never-accounts",
+      "claim": "Fix round 1 (review S1): whether a failed go-live changed stored tables is decided per target release, because a retired plan is accounted per release. A sibling generation of the same release that never entered go-live (a worker pass cut after staging, a review sent again unchanged) does not account the tightened table. The mutant decides per generation row again; the sibling accounts it and the live check is green over the check no live design declares.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "                 AND attempt_generation.target_release_id = generation.target_release_id\n",
+      "replacement": "                 AND attempt_generation.generation_id = generation.generation_id\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a sibling generation that never entered go-live does not account a failed go-live of its release (S1)",
+          "expected": "a sibling generation accounted a failed go-live that tightened a live table"
+        }
+      ]
+    },
+    {
+      "name": "cut-backfill-never-accounted",
+      "claim": "Fix round 1 (review S2): a backfill records no step row until it finished, only its committed batches' checkpoint; a go-live cut after a committed batch wrote into live rows and is named, never accounted. The mutant ignores the checkpoint; the cut go-live is accounted as an ordinary refused change.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "        if (row.attempted || backfilled.has(row.target_release_id)) {\n",
+      "replacement": "        if (row.attempted) {\n",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
+        }
+      ]
+    },
+    {
+      "name": "unreadable-in-flight-keeps-options",
+      "claim": "Fix round 1 (review S4): an in-flight plan that cannot be read names no options (and only the tables its generation created), so while one exists no choice option is treated as abandoned. The mutant abandons them anyway; a design without an option the unreadable in-flight design may admit is accepted.",
+      "file": "packages/postgres-provider/src/module-storage-materializer.ts",
+      "original": "  if (retiredStorage.inFlightUnreadable === true) abandonedEnumOptions.clear();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/module-storage-in-flight-guard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "no choice option is abandoned while an in-flight plan cannot be read (S4)",
+          "expected": "an option an unreadable in-flight design may admit was treated as abandoned"
         }
       ]
     }

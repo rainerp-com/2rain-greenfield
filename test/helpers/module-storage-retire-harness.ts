@@ -182,6 +182,11 @@ export interface Harness {
   runtime: pg.Pool;
   /** The same pools in a second company's scope (review F1). */
   otherCompany?: Harness;
+  /** BATCH-250C fix round 1: the materializer's fault hooks, set by a test
+   *  (shared by both companies; read when each hook would run). */
+  faults: {
+    afterBackfillCheckpointCommitted?: () => Promise<void> | void;
+  };
 }
 
 export interface Staged {
@@ -247,9 +252,14 @@ export async function withHarness(
     moduleRuntimePool.on('error', () => undefined);
     moduleWriter.on('error', () => undefined);
     try {
+      const faults: Harness['faults'] = {};
       const materializer = new PostgresModuleStorageMaterializer(
         materializerPool,
         moduleRuntimePool,
+        {
+          afterBackfillCheckpointCommitted: () =>
+            faults.afterBackfillCheckpointCommitted?.(),
+        },
       );
       const scoped = async (
         tenantId: string,
@@ -271,6 +281,7 @@ export async function withHarness(
             headers: { authorization: 'approver' },
           }),
           context: await entry.enter({ headers: { authorization: 'a' } }),
+          faults,
           materializer,
           moduleWriter,
           runtime,

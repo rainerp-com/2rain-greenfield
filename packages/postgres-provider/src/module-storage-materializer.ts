@@ -1789,7 +1789,7 @@ async function planInertPreparation(
   accountedRoots: readonly StorageTargetPayloadV1[],
   retiredStorage: Pick<
     RetiredStorage,
-    'inFlight' | 'inFlightTables' | 'settled' | 'targets'
+    'inFlight' | 'inFlightTables' | 'inFlightUnreadable' | 'settled' | 'targets'
   >,
 ): Promise<InertPreparation> {
   const retired = retiredStorage.targets;
@@ -1819,6 +1819,10 @@ async function planInertPreparation(
   ])) {
     for (const option of options) abandonedEnumOptions.get(key)?.delete(option);
   }
+  // Fix round 1 (review S4): an in-flight plan that cannot be read gives no
+  // options and only the tables its generation created (not the live tables
+  // it altered), so while one exists no option is treated as abandoned.
+  if (retiredStorage.inFlightUnreadable === true) abandonedEnumOptions.clear();
   const unsettledTables = new Set([
     ...unsettled.flatMap((plan) =>
       plan.entities.map((entity) => entity.physicalTableName),
@@ -4496,6 +4500,8 @@ interface RetiredStorage {
   readonly inFlightTables?: ReadonlySet<string>;
   /** the plans behind `inFlightTables` that could be read */
   readonly inFlight?: readonly StorageTargetPayloadV1[];
+  /** Fix round 1 (review S4): one of those plans could not be read */
+  readonly inFlightUnreadable?: boolean;
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
@@ -4570,15 +4576,22 @@ async function loadRetiredStorage(
             ) AS settled,
             -- BATCH-250C (item 3): an in-attempt step other than a generated
             -- column (search key, folded column: additive, never refuses a
-            -- write) may have tightened or rewritten a live table.
+            -- write) may have tightened or rewritten a live table. Fix round
+            -- 1 (review S1): decided per target release, since a plan is
+            -- accounted per release; a sibling generation of the same release
+            -- that never entered go-live does not account it.
             EXISTS (
               SELECT 1
-                FROM north_star_internal.module_storage_element_applications AS step
+                FROM north_star_internal.module_storage_generations AS attempt_generation
+                JOIN north_star_internal.module_storage_element_applications AS step
+                  ON step.tenant_id = attempt_generation.tenant_id
+                 AND step.environment_id = attempt_generation.environment_id
+                 AND step.generation_id = attempt_generation.generation_id
                 JOIN north_star_internal.module_storage_elements AS element
                   ON element.element_id = step.element_id
-               WHERE step.tenant_id = generation.tenant_id
-                 AND step.environment_id = generation.environment_id
-                 AND step.generation_id = generation.generation_id
+               WHERE attempt_generation.tenant_id = generation.tenant_id
+                 AND attempt_generation.environment_id = generation.environment_id
+                 AND attempt_generation.target_release_id = generation.target_release_id
                  AND step.attempt_id IS NOT NULL
                  AND element.element_kind <> 'addColumn'
             ) AS attempted
@@ -4612,6 +4625,7 @@ async function loadRetiredStorage(
   const settled: StorageTargetPayloadV1[] = [];
   const inFlight: StorageTargetPayloadV1[] = [];
   const inFlightTables = new Set<string>();
+  let inFlightUnreadable = false;
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
     if (accountedReleaseIds.has(row.target_release_id)) continue;
@@ -4647,7 +4661,27 @@ async function loadRetiredStorage(
           )
         ).rows.map((release) => release.release_id),
       );
+      // Fix round 1 (review S2): a backfill records no step row until it
+      // finished, only its committed batches' checkpoint (scoped to this
+      // company, so read here, after the scope is set). Any checkpoint of a
+      // target release means that go-live wrote into live rows.
+      const backfilled = new Set(
+        (
+          await client.query<{ release_id: string }>(
+            `SELECT DISTINCT generation.target_release_id AS release_id
+               FROM north_star_internal.module_storage_backfill_checkpoints AS checkpoint
+               JOIN north_star_internal.module_storage_generations AS generation
+                 ON generation.tenant_id = checkpoint.tenant_id
+                AND generation.environment_id = checkpoint.environment_id
+                AND generation.generation_id = checkpoint.generation_id
+              WHERE checkpoint.tenant_id = $1
+                AND checkpoint.environment_id = $2`,
+            [tenantId, environmentId],
+          )
+        ).rows.map((release) => release.release_id),
+      );
       const loaded = new Map<string, string>();
+      const namedAttempts = new Set<string>();
       // Review F8: another company's generation is never named.
       const own =
         tenantId === restoreContext.tenantId &&
@@ -4661,25 +4695,30 @@ async function loadRetiredStorage(
         const recordedRoot = Buffer.from(row.target_manifest_root).toString(
           'hex',
         );
-        if (row.attempted) {
+        if (row.attempted || backfilled.has(row.target_release_id)) {
           // BATCH-250C (item 3): the staff worker expires a review whose
-          // go-live failed for good. One that ran a step other than a
-          // generated column inside its attempt (a tightening, a backfill or
-          // an index on a live table) explains nothing: its leftovers stay
-          // unaccounted and it is named.
-          unreadable.push(
-            `${named}, which entered go-live and changed stored tables before it failed (an operator compares those tables with the design or, before the first tenant, re-baselines the lineage)`,
-          );
-          await collectInFlight(
-            client,
-            tenantId,
-            environmentId,
-            row.target_release_id,
-            recordedRoot,
-            row.generation_id,
-            inFlight,
-            inFlightTables,
-          );
+          // go-live failed for good. A release one of whose generations ran a
+          // step other than a generated column inside its attempt (a
+          // tightening, a backfill or an index on a live table) explains
+          // nothing: its leftovers stay unaccounted and it is named, once.
+          if (!namedAttempts.has(row.target_release_id))
+            unreadable.push(
+              `${own ? `release ${row.target_release_id}` : 'a retired release of another company'}, which entered go-live and changed stored tables before it failed (an operator compares those tables with the design or, before the first tenant, re-baselines the lineage)`,
+            );
+          namedAttempts.add(row.target_release_id);
+          if (
+            !(await collectInFlight(
+              client,
+              tenantId,
+              environmentId,
+              row.target_release_id,
+              recordedRoot,
+              row.generation_id,
+              inFlight,
+              inFlightTables,
+            ))
+          )
+            inFlightUnreadable = true;
           continue;
         }
         const seen = loaded.get(row.target_release_id);
@@ -4737,12 +4776,15 @@ async function loadRetiredStorage(
         loaded.set(row.target_release_id, recordedRoot);
       }
     }
-    await loadInFlightTables(
-      client,
-      accountedReleaseIds,
-      inFlight,
-      inFlightTables,
-    );
+    if (
+      !(await loadInFlightTables(
+        client,
+        accountedReleaseIds,
+        inFlight,
+        inFlightTables,
+      ))
+    )
+      inFlightUnreadable = true;
   } finally {
     retiredStorageCache.trim();
     await setMaterializerScope(client, restoreContext);
@@ -4774,6 +4816,7 @@ async function loadRetiredStorage(
     drift,
     inFlight,
     inFlightTables,
+    inFlightUnreadable,
     settled,
     targets,
     unreadable,
@@ -4794,7 +4837,8 @@ async function loadInFlightTables(
   accountedReleaseIds: ReadonlySet<string>,
   inFlight: StorageTargetPayloadV1[],
   inFlightTables: Set<string>,
-): Promise<void> {
+): Promise<boolean> {
+  let readable = true;
   const rows = await client.query<{
     environment_id: string;
     generation_id: string;
@@ -4837,22 +4881,26 @@ async function loadInFlightTables(
     );
     for (const row of scoped) {
       if (settledAway.has(row.target_release_id)) continue;
-      await collectInFlight(
-        client,
-        tenantId,
-        environmentId,
-        row.target_release_id,
-        Buffer.from(row.target_manifest_root).toString('hex'),
-        row.generation_id,
-        inFlight,
-        inFlightTables,
-      );
+      if (
+        !(await collectInFlight(
+          client,
+          tenantId,
+          environmentId,
+          row.target_release_id,
+          Buffer.from(row.target_manifest_root).toString('hex'),
+          row.generation_id,
+          inFlight,
+          inFlightTables,
+        ))
+      )
+        readable = false;
     }
   }
+  return readable;
 }
 
 /** One in-flight plan's tables; an unreadable plan gives the tables its own
- *  generation recorded as created. */
+ *  generation recorded as created. True when the plan was read. */
 async function collectInFlight(
   client: PoolClient,
   tenantId: string,
@@ -4862,7 +4910,7 @@ async function collectInFlight(
   generationId: string,
   inFlight: StorageTargetPayloadV1[],
   inFlightTables: Set<string>,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const storage = await loadRetiredReleaseStorage(
       client,
@@ -4875,7 +4923,7 @@ async function collectInFlight(
       inFlight.push(storage.target);
       for (const entity of storage.target.entities)
         inFlightTables.add(entity.physicalTableName);
-      return;
+      return true;
     }
   } catch (error) {
     if (!(error instanceof ModuleStorageMaterializationError)) throw error;
@@ -4892,6 +4940,7 @@ async function collectInFlight(
     [tenantId, environmentId, generationId],
   );
   for (const table of created.rows) inFlightTables.add(table.name);
+  return false;
 }
 
 /** Review F5: a surplus entry for an object an unreadable plan's own
