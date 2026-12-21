@@ -1523,6 +1523,18 @@ const cases = {
       subject: read,
     };
   })(),
+  // LABOUR-COST-2: a retired record type identifies it.
+  declareLabourCost: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareLabourCost',
+      entity: id('entity.custom_repair_order'),
+      worker: id('entity.party'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

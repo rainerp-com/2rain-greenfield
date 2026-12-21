@@ -124,6 +124,17 @@ export function timeClockCommand(
   };
 }
 
+interface LabourRateResult {
+  readonly lineId: string;
+  readonly effectiveFrom: string;
+}
+/** The added line's ID and date only: the rate is never echoed back. */
+function labourRateDecision(
+  result: LabourRateResult,
+): Record<string, ImmutableJsonValue> {
+  return { lineId: result.lineId, effectiveFrom: result.effectiveFrom };
+}
+
 class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = TIME_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -220,7 +231,11 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       async (client) =>
         (
           await client.query<{ result: WriterResult }>(
-            'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
+            // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
+            // writer checks the add permission and the rate read in SQL.
+            binding.operation === 'setRate'
+              ? 'SELECT platform.labour_rate_apply($1,$2,$3,$4,$5,$6) AS result'
+              : 'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
             [
               request.view.release.releaseId,
               request.view.pointer.fence,
@@ -259,7 +274,10 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       operationId: request.definition.operationId,
       outcome: 'succeeded',
       readBack: record,
-      capabilityResult: timeClockDecision(result),
+      capabilityResult:
+        binding.operation === 'setRate'
+          ? labourRateDecision(result as unknown as LabourRateResult)
+          : timeClockDecision(result),
       trust: {
         changeDocumentId: result.changeDocumentId,
         domainEventId: result.domainEventId,

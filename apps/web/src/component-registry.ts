@@ -469,7 +469,9 @@ interface SurfaceMoveRefusal {
 }
 
 export type SurfaceOperationFeedback =
-  SurfaceOperationReceipt | SurfaceValidationRefusal | SurfaceMoveRefusal;
+  | SurfaceOperationReceipt
+  | SurfaceValidationRefusal
+  | SurfaceMoveRefusal;
 const validationMessageId = 'record-form-validation';
 
 export interface SurfaceDataComponentContext {
@@ -3572,7 +3574,87 @@ function renderCostObjectProfitAndLoss(
           : '<p>No attributed journal lines.</p>') +
         renderRecordProfitability(report);
   return (
-    '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+    '<section class="panel"><h2>Profit and loss</h2>' +
+    body +
+    renderLabourCost(record) +
+    '</section>'
+  );
+}
+
+/** Exact `a - b` of two plain decimal strings (no exponent). */
+function decimalMinus(a: string, b: string): string {
+  const parse = (v: string) => {
+    const negative = v.startsWith('-');
+    const [whole = '0', fraction = ''] = v.replace(/^[-+]/u, '').split('.');
+    return { negative, whole, fraction };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  const scale = Math.max(x.fraction.length, y.fraction.length, 2);
+  const big = (p: ReturnType<typeof parse>) =>
+    (p.negative ? -1n : 1n) * BigInt(p.whole + p.fraction.padEnd(scale, '0'));
+  const diff = big(x) - big(y);
+  const digits = (diff < 0n ? -diff : diff).toString().padStart(scale + 1, '0');
+  return (
+    (diff < 0n ? '-' : '') +
+    digits.slice(0, -scale) +
+    '.' +
+    digits.slice(-scale)
+  );
+}
+
+// LABOUR-COST-2: two lines behind the pay-rate permission, beside the posted
+// margin, which is the same for everyone. The server sends figures only when
+// the viewer may read the rate of every entry on the record; otherwise it
+// sends no number at all and the panel says so.
+export function renderLabourCost(
+  record: SemanticRecordDto | undefined,
+): string {
+  const labour = record?.labourCost;
+  if (!labour) return '';
+  if (labour.status !== 'shown')
+    return '<p class="labour-cost">Labour cost is not shown to you.</p>';
+  const report = record.costObjectProfitAndLoss;
+  const totals =
+    report?.status === 'available' ? (report.totals ?? undefined) : undefined;
+  const complete = labour.missing === 0;
+  const missing = complete
+    ? ''
+    : '<p class="labour-cost-missing">' +
+      escapeHtml(
+        labour.missing === 1
+          ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and margin after labour is not shown.'
+          : String(labour.missing) +
+              ' time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown.',
+      ) +
+      '</p>';
+  if (!labour.totals.length)
+    return (
+      '<div class="labour-cost">' +
+      (labour.entries === 0
+        ? '<p>Labour (not posted): no ended time entries.</p>'
+        : '') +
+      missing +
+      '</div>'
+    );
+  return (
+    '<div class="labour-cost">' +
+    htmlTable(
+      'Labour',
+      ['Currency', 'Labour (not posted)', 'Margin after labour'],
+      labour.totals.map((t) => {
+        const margin = totals?.find((m) => m.currency === t.currency)?.margin;
+        return [
+          t.currency,
+          t.amount,
+          complete && totals
+            ? decimalMinus(margin ?? '0', t.amount)
+            : 'Not shown',
+        ];
+      }),
+    ) +
+    missing +
+    '</div>'
   );
 }
 
@@ -4649,7 +4731,8 @@ function appendLegalEntitySelection(
   parameters: URLSearchParams,
   surface: CompiledSurfaceDefinition,
   linkContext:
-    Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'> | undefined,
+    | Pick<SurfaceComponentContext, 'legalEntitySelection' | 'view'>
+    | undefined,
 ): void {
   const selection = linkContext?.legalEntitySelection ?? [];
   if (!linkContext || selection.length === 0) return;
@@ -5601,7 +5684,8 @@ export interface DeclaredListRenderInput {
     action: DeclaredListRowAction,
   ) => string | null;
   readonly selectionCell:
-    ((record: SemanticRecordDto, title: string) => string) | null;
+    | ((record: SemanticRecordDto, title: string) => string)
+    | null;
   readonly state: DeclaredListState;
 }
 

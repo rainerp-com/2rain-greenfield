@@ -74,15 +74,25 @@ CREATE FUNCTION north_star_internal.labour_rates_readable(
          AND north_star_internal.time_holds(t,e,i.human_id,company,permission,entity))) $$;
 REVOKE ALL ON FUNCTION north_star_internal.labour_rates_readable(uuid,uuid,uuid,uuid,text,text) FROM PUBLIC;
 
--- The labour of one record. `permission`, `entity` and `block` come from the
--- compiled release. It never raises for a viewer, so a page never fails on it.
+-- The labour of one record. The block and its rate read permission are read
+-- from the pinned release's Add a pay rate, never from a request: NULL when
+-- the record type has none. It never raises for a viewer, so a page never
+-- fails on it.
 CREATE FUNCTION platform.labour_cost_for_record(
-  r uuid, permission text, entity text, block text, record uuid, company uuid
+  r uuid, entity text, record uuid, company uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; withheld jsonb := '{"status":"withheld"}'; BEGIN
-  IF p IS NULL OR r IS NULL OR permission IS NULL OR entity IS NULL OR block IS NULL OR record IS NULL THEN RETURN NULL; END IF;
+  p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; withheld jsonb := '{"status":"withheld"}';
+  binding jsonb; permission text; block text; BEGIN
+  IF p IS NULL OR r IS NULL OR entity IS NULL OR record IS NULL THEN RETURN NULL; END IF;
+  SELECT value->'timeClock' INTO binding FROM jsonb_array_elements(
+      north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+    WHERE value->>'lifecycle'='active' AND value->'effect'->'capability'->>'targetId'='northstar.time:capability.entries'
+      AND value->'timeClock'->>'bindingVersion'='time.entry/v1' AND value->'timeClock'->>'operation'='setRate'
+      AND value->'timeClock'->>'entityId'=entity LIMIT 1;
+  permission := binding->>'rateReadPermission'; block := binding->>'blockId';
+  IF permission IS NULL OR block IS NULL THEN RETURN NULL; END IF;
   -- The record's own company first: no rate read there, nothing at all.
   IF NOT north_star_internal.labour_rates_readable(t,e,p,company,permission,entity) THEN RETURN withheld; END IF;
   -- Every entry on the record, whatever its company: one unreadable entry
@@ -109,8 +119,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'missing',(SELECT count(*) FROM counted WHERE rate IS NULL),
       'totals',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',currency,
           'amount',to_char(amount,'FM999999999999990.00'),'entries',entries) ORDER BY currency) FROM totals),'[]'::jsonb))); END $$;
-REVOKE ALL ON FUNCTION platform.labour_cost_for_record(uuid,text,text,text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.labour_cost_for_record(uuid,text,text,text,uuid,uuid) TO north_star_runtime;
+REVOKE ALL ON FUNCTION platform.labour_cost_for_record(uuid,text,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.labour_cost_for_record(uuid,text,uuid,uuid) TO north_star_runtime;
 
 -- The trust rows and receipt of one added line (time_evidence's shape). The
 -- event and change document name the line and its date only, never the rate.

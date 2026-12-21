@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "LABOUR-COST-2",
+  "entries": [
+    {
+      "name": "declare-labour-cost-first-party-refused",
+      "claim": "declareLabourCost never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-labour-cost.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-labour-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "declareLabourCost refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}
