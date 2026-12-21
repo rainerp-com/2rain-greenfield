@@ -52,6 +52,7 @@ import { escapeHtml as h } from './html.js';
 import {
   recordApprovalDecider,
   recordApprovalFacts,
+  recordApprovalFieldLabels,
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
@@ -2333,6 +2334,7 @@ export function renderCompositionChildren(
     const operations = view
       ? parsePinnedOperationCatalog(view.projections.operation.payload)
       : [];
+    const fieldLabels = recordApprovalFieldLabels(view);
     const status = {
       PENDING: { label: 'Pending', role: 'attention' },
       APPROVED: { label: 'Approved', role: 'success' },
@@ -2356,7 +2358,7 @@ export function renderCompositionChildren(
                       ' data-record-approval-decide',
                     )
                   : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );

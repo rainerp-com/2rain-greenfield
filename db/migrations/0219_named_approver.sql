@@ -503,6 +503,7 @@ GRANT EXECUTE ON FUNCTION
 -- row now; deciders names the people who can (their staff names) and
 -- nobody_can is true when no one at all can, both for a waiting request under
 -- a named approver, on a record's own history and for its asker.
+-- requested_by_name is the asker's staff name, where they have an account.
 -- Same grant as 0120.
 DROP FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint);
 CREATE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid, p_company uuid, p_release uuid, p_fence bigint)
@@ -510,7 +511,8 @@ RETURNS TABLE (
   approval_id uuid, approval_kind text, record_id uuid, record_type text, company_id uuid,
   operation_id text, staged_input jsonb, requested_by uuid,
   approval_status text, decided_by uuid, decision_reason text, target_id uuid,
-  viewer_basis text, decided_as text, departures jsonb, approver_label text, deciders jsonb, nobody_can boolean
+  viewer_basis text, decided_as text, departures jsonb, approver_label text, deciders jsonb, nobody_can boolean,
+  requested_by_name text
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.approval_id, a.approval_kind, a.record_id, a.record_type, a.legal_entity_id,
@@ -521,7 +523,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
            WHERE (d.tenant_id, d.environment_id, d.approval_id) = (a.tenant_id, a.environment_id, a.approval_id)
              AND a.decided_as = 'sole-owner'
            ORDER BY d.recorded_at DESC, d.decision_id LIMIT 1),
-         named.label, CASE WHEN w.wanted THEN can.names END, CASE WHEN w.wanted THEN can.nobody END
+         named.label, CASE WHEN w.wanted THEN can.names END, CASE WHEN w.wanted THEN can.nobody END,
+         (SELECT s.display_name FROM platform.staff_accounts s
+           WHERE (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, a.requested_by))
     FROM platform.record_move_approvals AS a
     JOIN jsonb_to_recordset(p_bindings) AS binding(
       operation text, record_type text, permission text, resource text, excluded text[],

@@ -545,8 +545,11 @@ test(
                     approvalId,
                   );
                   assert.match(shown, /Proposed 777/u);
-                  assert.match(shown, /<dt>name<\/dt>/iu);
-                  assert.match(shown, /Requested by/u);
+                  assert.match(shown, /<dt>Name<\/dt>/u);
+                  assert.match(
+                    shown,
+                    /<dt>Requested by<\/dt><dd>Olive Owner<\/dd>/u,
+                  );
                   await press('manager', approvalId);
                   assert.equal(
                     (await world.read('custom_quote', sent)).values[nameField],

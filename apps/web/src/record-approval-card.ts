@@ -11,7 +11,34 @@ import {
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import type { RegisteredOperationDefinition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { escapeHtml as h } from './html.js';
+
+/** The label the application's own screens give each field, by field ID. */
+export function recordApprovalFieldLabels(
+  view: RequestRuntimeView | undefined,
+): ReadonlyMap<string, string> {
+  type Placed = { fieldId?: unknown; label?: unknown };
+  const surfaces = (
+    view?.projections.surface.payload as
+      | {
+          surfaces?: readonly {
+            form?: { fields?: readonly Placed[] };
+            documentEditor?: { headerFields?: readonly Placed[] };
+          }[];
+        }
+      | undefined
+  )?.surfaces;
+  const labels = new Map<string, string>();
+  for (const surface of surfaces ?? [])
+    for (const { fieldId, label } of [
+      ...(surface.form?.fields ?? []),
+      ...(surface.documentEditor?.headerFields ?? []),
+    ])
+      if (typeof fieldId === 'string' && typeof label === 'string')
+        labels.set(fieldId, label);
+  return labels;
+}
 
 const operationOf = (
   operations: readonly RegisteredOperationDefinition[],
@@ -45,7 +72,10 @@ export function recordApprovalTarget(request: RecordApprovalRequest): string {
 }
 
 /** Who asked, and every proposed value (or why none is shown). */
-export function recordApprovalFacts(request: RecordApprovalRequest): string {
+export function recordApprovalFacts(
+  request: RecordApprovalRequest,
+  labels: ReadonlyMap<string, string>,
+): string {
   const values =
     request.kind === 'change' ? request.input?.patch : request.input;
   const inputs =
@@ -54,6 +84,7 @@ export function recordApprovalFacts(request: RecordApprovalRequest): string {
           .map(([field, value]) => {
             const label =
               request.reviewedLine?.fieldLabels?.[field] ??
+              labels.get(field) ??
               field.split(':field.').at(-1)!.replaceAll('_', ' ');
             const dateTime = SavedDateTimeSchema.safeParse(
               request.resolvedDateTimes?.[field],
@@ -77,7 +108,9 @@ export function recordApprovalFacts(request: RecordApprovalRequest): string {
             ' data-approval-values-hidden',
           )
         : '';
-  return row('Requested by', request.requestedBy) + inputs;
+  return (
+    row('Requested by', request.requestedByName ?? request.requestedBy) + inputs
+  );
 }
 
 /** What the request says about who decides or decided it, or nothing. */

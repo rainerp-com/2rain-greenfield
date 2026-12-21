@@ -366,6 +366,7 @@ export class PostgresMoveApprovalService {
           approver_label: string | null;
           deciders: readonly string[] | null;
           nobody_can: boolean | null;
+          requested_by_name: string | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -415,6 +416,9 @@ export class PostgresMoveApprovalService {
             ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
             reviewedLine,
             requestedBy: row.requested_by,
+            ...(row.requested_by_name
+              ? { requestedByName: row.requested_by_name }
+              : {}),
             status: row.approval_status,
             decidedBy: row.decided_by,
             decisionReason: row.decision_reason,

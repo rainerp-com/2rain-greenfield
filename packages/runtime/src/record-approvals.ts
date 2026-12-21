@@ -22,6 +22,8 @@ export interface RecordApprovalRequest {
   readonly companyName?: string | null;
   readonly operationId: string;
   readonly requestedBy: string;
+  /** OWNER-APPROVER-1: the asker's staff name, where they have an account. */
+  readonly requestedByName?: string;
   readonly input: Readonly<Record<string, ImmutableJsonValue>> | null;
   readonly targetRecordId?: string;
   readonly reviewedLine?: {

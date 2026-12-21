@@ -60,7 +60,6 @@ import { availablePopups } from '../../../packages/runtime/src/popup-actions.js'
 import {
   AddressProjectionSchema,
   SavedAddressSchema,
-  SavedDateTimeSchema,
 } from '@north-star/canonical-model';
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
@@ -92,6 +91,7 @@ import {
 import {
   recordApprovalDecider,
   recordApprovalFacts,
+  recordApprovalFieldLabels,
   recordApprovalForm,
   recordApprovalLabel,
   recordApprovalTarget,
@@ -143,7 +143,6 @@ import type {
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
   APPROVAL_READ_UNAVAILABLE_SENTENCE,
-  approvalReadSentence,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
@@ -7552,6 +7551,7 @@ export function renderRecordApprovals(
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
+  const fieldLabels = recordApprovalFieldLabels(view);
   const cards = requests
     .map((request) => {
       const recordSurface = selection.surfaces.find(
@@ -7586,7 +7586,7 @@ export function renderRecordApprovals(
         request.approver && !request.viewerMayDecide
           ? ''
           : recordApprovalForm(operations, request);
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request)}</dl>${recordApprovalDecider(request)}${form}</article>`;
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =
