@@ -456,18 +456,42 @@ function generateExecutor(
             }))
           )
             throw unbound();
+          const coverageKey = (planId: string) => [
+            company,
+            entity.entityId,
+            recordId,
+            planId,
+          ];
+          const lockCoverage = async () => {
+            const rows: CoverageRow[] = [];
+            for (const { plan } of bindings) {
+              const row = await client.query<CoverageRow>(
+                'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
+                coverageKey(plan.id),
+              );
+              if (!row.rows[0]) throw unbound();
+              rows.push(row.rows[0]);
+            }
+            return rows;
+          };
+          const readCoverage = async () => {
+            const states: StoredCoverage[] = [];
+            for (const { plan } of bindings)
+              states.push(
+                (
+                  await client.query<{ state: StoredCoverage }>(
+                    'SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state',
+                    coverageKey(plan.id),
+                  )
+                ).rows[0]!.state,
+              );
+            return states;
+          };
           // Q1: the coverage row exists before it is locked. Every binding's
           // row is locked before anything is read, in the group's one order:
           // two presses queue here and never wait on each other in a circle.
-          const held: CoverageRow[] = [];
-          for (const { plan } of bindings) {
-            const row = await client.query<CoverageRow>(
-              'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
-              [company, entity.entityId, recordId, plan.id],
-            );
-            if (!row.rows[0]) throw unbound();
-            held.push(row.rows[0]);
-          }
+          const held = await lockCoverage();
+          const stored = await readCoverage();
           /** One binding's charges against its own coverage; writes nothing. */
           const review = async (
             {
@@ -478,13 +502,8 @@ function generateExecutor(
               arguments: quoteArguments,
             }: (typeof bindings)[number],
             held: CoverageRow,
+            stored: StoredCoverage,
           ) => {
-            const stored = (
-              await client.query<{ state: StoredCoverage }>(
-                'SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state',
-                [company, entity.entityId, recordId, plan.id],
-              )
-            ).rows[0]!.state;
             // Fix 6: coverage under a plan the active release does not declare
             // would be billed again by a replacement plan.
             const unknown = unknownCoveragePlans(stored.livePlans, activePlans);
@@ -668,7 +687,7 @@ function generateExecutor(
           const charges: Awaited<ReturnType<typeof review>>[] = [];
           for (const [k, binding] of bindings.entries())
             try {
-              charges.push(await review(binding, held[k]!));
+              charges.push(await review(binding, held[k]!, stored[k]!));
             } catch (error) {
               throw named(error, binding.plan.id);
             }

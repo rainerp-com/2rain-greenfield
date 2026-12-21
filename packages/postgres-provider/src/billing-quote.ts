@@ -268,6 +268,14 @@ export async function billingServiceReview(
       currency = role('currency').value,
       anchor = role('start').value,
       end = role('end').value;
+    // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
+    // no service to bill, and the refusal says so.
+    if (anchor === null)
+      throw new BillingReviewRefusal(
+        'billing.startNotAgreed',
+        'The billed record has no agreed start',
+        'This record has no agreed start yet, so there is nothing to bill. Enter its start, then generate charges again.',
+      );
     const quantity = read.values.quantity
       ? agreedQuantity({ q: read.values.quantity.value }, 'q')
       : '1';
@@ -324,6 +332,10 @@ export async function billingServiceReview(
         return result.rows[0]!;
       },
     );
+    // No price was ever published for the plan: the domain's own words, not
+    // the evidence schema's (an empty list does not parse).
+    if (!snapshot.tables.length)
+      throw new Error('Missing effective rate table');
     const assignments = snapshot.assignments.map((row) => {
       if (!row || typeof row !== 'object' || !('publishedAt' in row))
         throw new Error('Missing assignment publication');

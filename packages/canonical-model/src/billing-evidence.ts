@@ -9,6 +9,7 @@ export class BillingReviewRefusal extends Error {
   constructor(
     readonly code:
       | 'billing.invalidServicePeriod'
+      | 'billing.startNotAgreed'
       | 'billing.checkpointRequiresCutoverEvidence'
       | 'billing.customerChanged'
       | 'billing.possessionBeforeStart'

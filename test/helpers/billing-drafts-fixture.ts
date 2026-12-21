@@ -55,7 +55,7 @@ const ref = (kind: string, targetId: string) => ({
 });
 
 /** CAD 30 a day, invoiced every seven days; time in advance (set below). */
-const weeklyPlan = {
+export const weeklyPlan = {
   schemaVersion: 'v6',
   id: WEEKLY_PLAN,
   version: '1',
@@ -88,7 +88,6 @@ export const weeklyPlanMember = () => ({
  * fee note as the time charges.
  */
 export const FEES_PLAN = 'agreement-fees';
-export const FEES_GENERATE = operation('agreement_fees_billing_generate');
 export const feesPlan = {
   schemaVersion: 'v6',
   id: FEES_PLAN,
@@ -238,6 +237,8 @@ export interface BillingDraftsOptions {
     readonly lines?: readonly unknown[];
     /** The fees plan's published rate table values (published at install). */
     readonly rates?: Readonly<Record<string, string>>;
+    /** Leave them unpublished until the case calls `publishFees`. */
+    readonly publishLater?: boolean;
   };
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
