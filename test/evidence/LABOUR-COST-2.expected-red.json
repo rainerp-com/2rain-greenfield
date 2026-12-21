@@ -3,19 +3,138 @@
   "packet": "LABOUR-COST-2",
   "entries": [
     {
-      "name": "declare-labour-cost-first-party-refused",
-      "claim": "declareLabourCost never writes onto a record type the owner did not build.",
+      "name": "lc2-viewer-without-permission",
+      "claim": "A viewer without the pay-rate read receives no labour figure: not a zero, not a count, only 'withheld' (claim 3).",
+      "file": "db/migrations/0218_labour_rate_lines.sql",
+      "original": "  IF NOT north_star_internal.labour_rates_readable(t,e,p,company,permission,entity) THEN RETURN withheld; END IF;",
+      "replacement": "  IF false THEN RETURN withheld; END IF;",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a role with all permissions gets no labour figure"
+        }
+      ]
+    },
+    {
+      "name": "lc2-one-unreadable-entry",
+      "claim": "One entry whose rate the viewer may not read withholds the whole labour figure, never a partial total (claim 3).",
+      "file": "db/migrations/0218_labour_rate_lines.sql",
+      "original": "        AND NOT coalesce(north_star_internal.labour_rates_readable(t,e,p,h.company_id,permission,entity),false))",
+      "replacement": "        AND false)",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: one entry Ben may not read withholds the whole figure",
+          "expected": "one unreadable entry withholds the whole figure"
+        }
+      ]
+    },
+    {
+      "name": "lc2-rate-change-old-entry",
+      "claim": "A rate effective later never changes an older entry: each entry is valued at the rate in force on its work day (claim 2).",
+      "file": "db/migrations/0218_labour_rate_lines.sql",
+      "original": "     AND l.effective_from <= day\n",
+      "replacement": "     AND true\n",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "a later rate leaves the 6 May entry at its own rate"
+        }
+      ]
+    },
+    {
+      "name": "lc2-missing-rate-zero",
+      "claim": "An entry with no rate in force is counted and named, never valued at zero (claim 2).",
+      "file": "db/migrations/0218_labour_rate_lines.sql",
+      "original": "      'missing',(SELECT count(*) FROM counted WHERE rate IS NULL),",
+      "replacement": "      'missing',0,",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "labour cost: by-name rates, valued per work day, all or nothing",
+          "expected": "Ben's entry has no rate: counted as missing, never as zero"
+        }
+      ]
+    },
+    {
+      "name": "lc2-all-role-rate-read",
+      "claim": "No role with all permissions holds the pay-rate read: Customize writes it given by name only (claim 1).",
       "file": "packages/customization/src/apply/declare-labour-cost.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "original": "      label: 'See ' + Type + ' pay rates',\n      byNameOnly: true,",
+      "replacement": "      label: 'See ' + Type + ' pay rates',",
       "test": {
         "files": ["test/unit/declare-labour-cost-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-labour-cost-customize.test.ts",
-          "name": "declareLabourCost refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "no role with all permissions holds a pay-rate permission",
+          "expected": "a role with all permissions holds northstar.app:permission.custom_repair_order_pay_rates"
+        }
+      ]
+    },
+    {
+      "name": "lc2-all-role-rate-compile",
+      "claim": "The compiler refuses a pay-rate permission that a role with all permissions would hold (claim 1).",
+      "file": "packages/canonical-model/src/time-clock.ts",
+      "original": "        (p as { byNameOnly?: unknown }).byNameOnly === true,",
+      "replacement": "        true,",
+      "test": {
+        "files": ["test/unit/declare-labour-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-labour-cost-customize.test.ts",
+          "name": "the compiler refuses pay rates whose read any full role would hold",
+          "expected": "the compiler refuses a pay-rate permission a full role would hold"
+        }
+      ]
+    },
+    {
+      "name": "lc2-ai-answer",
+      "claim": "An AI answer never carries labour or a rate: the model's record view is values only (claim 5).",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    recordId: record.recordId,\n    ...(record.archived ? { archived: true } : {}),",
+      "replacement": "    recordId: record.recordId,\n    ...(record.labourCost ? { labourCost: record.labourCost } : {}),\n    ...(record.archived ? { archived: true } : {}),",
+      "test": {
+        "files": ["test/unit/labour-cost-routes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/labour-cost-routes.test.ts",
+          "name": "the AI sees record values only: never labour, a rate or a margin after labour",
+          "expected": "the AI sees record values only"
+        }
+      ]
+    },
+    {
+      "name": "lc2-formula-reads-rates",
+      "claim": "A calculated value (formula or total) cannot read pay rates or labour: its time source is clocked seconds only (claim 5).",
+      "file": "packages/customization/src/derived-value.ts",
+      "original": "      source: z.strictObject({ kind: z.literal('timeEntries') }).optional(),",
+      "replacement": "      source: z.strictObject({ kind: z.enum(['timeEntries', 'payRates']) }).optional(),",
+      "test": {
+        "files": ["test/unit/labour-cost-routes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/labour-cost-routes.test.ts",
+          "name": "a calculated value cannot read pay rates or labour",
+          "expected": "a calculated value cannot read payRates"
         }
       ]
     }

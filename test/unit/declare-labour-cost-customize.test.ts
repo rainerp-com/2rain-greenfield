@@ -87,7 +87,11 @@ test('no role with all permissions holds a pay-rate permission', async () => {
   const marked = model.byNameOnlyPermissions(authored);
   for (const id of [RATE_READ, RATE_ADD]) {
     assert.ok(marked.has(id), id);
-    assert.equal(model.selectionHolds('all', id, marked), false, id);
+    assert.equal(
+      model.selectionHolds('all', id, marked),
+      false,
+      'a role with all permissions holds ' + id,
+    );
     assert.equal(model.selectionHolds([id], id, marked), true, id);
   }
 });
@@ -141,7 +145,8 @@ test('the compiler refuses pay rates whose read any full role would hold', () =>
     assert.equal(
       problem?.rule,
       'Pay rates need one Add a pay rate on a record type with time entries, under add and read permissions given by name only.',
-      id,
+      'the compiler refuses a pay-rate permission a full role would hold: ' +
+        id,
     );
   }
 });

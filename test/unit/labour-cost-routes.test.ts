@@ -102,10 +102,11 @@ test('the AI sees record values only: never labour, a rate or a margin after lab
       },
     }),
   );
-  assert.deepEqual(Object.keys(compact as object).sort(), [
-    'recordId',
-    'values',
-  ]);
+  assert.deepEqual(
+    Object.keys(compact as object).sort(),
+    ['recordId', 'values'],
+    'the AI sees record values only',
+  );
   assert.doesNotMatch(JSON.stringify(compact), /labour|30\.00/iu);
 });
 
@@ -119,6 +120,6 @@ test('a calculated value cannot read pay rates or labour', () => {
         value: { kind: 'total', label: 'Labour', source: { kind } },
       }).success,
       false,
-      kind,
+      'a calculated value cannot read ' + kind,
     );
 });

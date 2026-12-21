@@ -145,7 +145,11 @@ test('labour cost: by-name rates, valued per work day, all or nothing', async ()
     await tried(addRate(w, w.ben, job, w.ben.worker, '2031-05-01', '60')),
     'succeeded',
   );
-  assert.deepEqual(await labour(w, w.ben.actor, job), { status: 'withheld' });
+  assert.deepEqual(
+    await labour(w, w.ben.actor, job),
+    { status: 'withheld' },
+    'a role with all permissions gets no labour figure',
+  );
 
   // The owner (Ana) sets her own rate by clicking Add a pay rate.
   const added = await addRate(
@@ -190,21 +194,29 @@ test('labour cost: by-name rates, valued per work day, all or nothing', async ()
     'succeeded',
   );
   await clocked(w, at, w.ana, job, '07', '08:00', '08:20');
-  assert.deepEqual(await labour(w, w.ana.actor, job), {
-    status: 'shown',
-    entries: 2,
-    missing: 0,
-    totals: [{ currency: 'CAD', amount: '60.00', entries: 2 }],
-  });
+  assert.deepEqual(
+    await labour(w, w.ana.actor, job),
+    {
+      status: 'shown',
+      entries: 2,
+      missing: 0,
+      totals: [{ currency: 'CAD', amount: '60.00', entries: 2 }],
+    },
+    'a later rate leaves the 6 May entry at its own rate',
+  );
 
   // Ben has no rate: his entry is counted as missing, never as zero.
   await clocked(w, at, w.ben, job, '07', '09:00', '09:45');
-  assert.deepEqual(await labour(w, w.ana.actor, job), {
-    status: 'shown',
-    entries: 3,
-    missing: 1,
-    totals: [{ currency: 'CAD', amount: '60.00', entries: 2 }],
-  });
+  assert.deepEqual(
+    await labour(w, w.ana.actor, job),
+    {
+      status: 'shown',
+      entries: 3,
+      missing: 1,
+      totals: [{ currency: 'CAD', amount: '60.00', entries: 2 }],
+    },
+    "Ben's entry has no rate: counted as missing, never as zero",
+  );
 
   // Ben is given the two permissions by name: he now sees the same figures.
   await giveByName(w, w.ben);
@@ -243,6 +255,15 @@ test('labour cost: by-name rates, valued per work day, all or nothing', async ()
     [w.tenant],
   );
   assert.equal(stored[0]!.n, '3');
+  const { rows: receipts } = await w.admin.query<{ input: unknown }>(
+    `SELECT r.input FROM platform.time_receipts r
+       JOIN platform.labour_rate_lines l ON (l.tenant_id,l.environment_id,l.request_key)=(r.tenant_id,r.environment_id,r.request_key)
+      WHERE r.tenant_id=$1`,
+    [w.tenant],
+  );
+  assert.equal(receipts.length, 3);
+  for (const r of receipts)
+    assert.deepEqual(Object.keys(r.input as object), ['digest']);
   const { rows: events } = await w.admin.query<{ payload: unknown }>(
     `SELECT payload FROM platform.trust_domain_events WHERE tenant_id=$1 AND event_type='time.rateLineAdded'`,
     [w.tenant],
@@ -275,5 +296,9 @@ test('labour cost: one entry Ben may not read withholds the whole figure', async
        SELECT tenant_id,environment_id,entry_id,revision,state,principal_id,block_id,entity_id,record_id,company_id,started_at,ended_at FROM copy`,
     [w.tenant, job, w.companyB],
   );
-  assert.deepEqual(await labour(w, w.ben.actor, job), { status: 'withheld' });
+  assert.deepEqual(
+    await labour(w, w.ben.actor, job),
+    { status: 'withheld' },
+    'one unreadable entry withholds the whole figure',
+  );
 });
