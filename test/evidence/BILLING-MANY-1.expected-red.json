@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "bm1-time-billed-twice",
-      "claim": "A record type's time is billed by one binding only: a second binding with a time component (or the same meter stream) is refused by apply and by the drafter the screen and the AI share, except possession of two different tracked slots (silent harm: the same days billed twice; coverage and the supply key are per plan, so nothing later catches it).",
+      "claim": "A record type's time is billed by one binding only: a second binding with a time component is refused by apply and by the drafter the screen and the AI share, whatever it reads, possession of two different tracked slots included (silent harm: the same days billed twice; coverage and the supply key are per plan, so nothing later catches it).",
       "file": "packages/customization/src/billing-binding.ts",
-      "original": "    if (next.time && other.time && !twoSlots)",
-      "replacement": "    if (next.time && other.time && !twoSlots && next.planId === other.planId)",
+      "original": "    if (next.time && other.time)",
+      "replacement": "    if (next.time && other.time && next.planId === other.planId)",
       "test": {
         "files": ["test/unit/billing-many-bindings.test.ts"]
       },
@@ -24,13 +24,62 @@
         },
         {
           "file": "test/unit/billing-many-bindings.test.ts",
-          "name": "the double-billing check: one meter once; possession of two different slots is two units of time",
+          "name": "the double-billing check: time once, one meter once, one fee once",
           "expected": "same days twice"
         },
         {
           "file": "test/unit/billing-many-bindings.test.ts",
-          "name": "possession of two different tracked slots binds twice (apply and the drafter)",
+          "name": "time beside time is refused whatever the slots: two different tracked slots too (apply and the drafter)",
           "expected": "same days twice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-fee-billed-twice",
+      "claim": "One service and charge component is billed by one binding only (ADR-0083): a second binding with a fixed fee, one-off or recurring, under a component ID already bound on the record type is refused by apply and the drafter (silent harm: the same fee billed twice; coverage is per plan).",
+      "file": "packages/customization/src/billing-binding.ts",
+      "original": "    if (fee !== undefined)",
+      "replacement": "    if (fee !== undefined && next.planId === other.planId)",
+      "test": {
+        "files": ["test/unit/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "the double-billing check: time once, one meter once, one fee once",
+          "expected": "would bill it twice"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second one-off fee with the same component ID is refused (apply and the drafter)",
+          "expected": "the same fee twice"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second recurring fee with the same component ID is refused (apply and the drafter)",
+          "expected": "the same fee twice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-rolled-back-plan-known",
+      "claim": "Coverage counts as known only under a plan the live release BINDS to the record type, not one it merely declares: after the product's own rollback of a binding, another time plan bound instead refuses the record already billed (silent harm: the same seven days drafted again, 210.00 on a second invoice). The mutation restores the old line.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,",
+      "replacement": "              p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId ||\n              true,",
+      "test": {
+        "files": ["test/postgres/billing-binding-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "an issued week under the plan rolled back: Generate refuses in words, names that plan and drafts nothing",
+          "expected": "must never be drafted again under another plan"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "a week only drafted under the plan rolled back refuses too",
+          "expected": "must never be drafted again under another plan"
         }
       ]
     },
@@ -179,7 +228,7 @@
         },
         {
           "file": "test/unit/billing-many-bindings.test.ts",
-          "name": "possession of two different tracked slots binds twice (apply and the drafter)",
+          "name": "time beside time is refused whatever the slots: two different tracked slots too (apply and the drafter)",
           "expected": "already bills under rate plan agreement-weekly"
         },
         {
