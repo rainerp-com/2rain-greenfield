@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 30 s)
+// postgres-suite: postgres-135 (estimate 60 s)
 // BATCH-250C (STORAGE-RETIRE-2 review J1, J3, R1), on the materializer:
 //  J1. converging a refused change's empty table waits for its table lock
 //      only as long as the search-key rebuild's lock timeout; a busy table
@@ -18,9 +18,18 @@
 //  S2. a backfill cut after a committed batch (no step row yet) counts as
 //      having entered go-live;
 //  S4. while an in-flight plan cannot be read, no choice option is abandoned.
+// Fix round 2 (review D1, D5): what a failed go-live left on a live table is
+// decided by object: no other retired RELEASE that names the same field
+// explains it, in either order, from either company, for a check, a unique
+// index or a cut backfill; and a design is not prepared over the default
+// values such a backfill wrote.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  LANGUAGE_VERSIONS,
+  NORMALIZATION_PROFILE_VERSIONS,
+} from '../../packages/canonical-model/src/index.js';
 import { clearRetiredStorageCache } from '../../packages/postgres-provider/src/module-storage-materializer.js';
 import {
   FIXTURE_IDS,
@@ -45,6 +54,7 @@ import {
   withHarness,
   withRoleOptions,
   type Harness,
+  type Staged,
 } from '../helpers/module-storage-retire-harness.js';
 
 const memo = { local: 'memo', label: 'Memo', type: textType(80) };
@@ -397,6 +407,16 @@ test('a sibling generation that never entered go-live does not account a failed 
       /changed stored tables before it failed/u,
       'a sibling generation accounted a failed go-live that tightened a live table',
     );
+    // Its plain column is unaccounted too: neither generation explains it
+    // (round 2: the check alone is now also held by the object rule, D1).
+    assert.match(
+      await liveCheck(harness),
+      new RegExp(
+        `surplus managed column ${masterTarget(choice).physicalTableName}\\.${columnOf(choice, 'gate')}(;|$)`,
+        'u',
+      ),
+      'a sibling generation accounted a failed go-live that tightened a live table',
+    );
   });
 });
 
@@ -503,5 +523,220 @@ test('no choice option is abandoned while an in-flight plan cannot be read (S4)'
       'ACCEPTED',
       'an option an unreadable in-flight design may admit was treated as abandoned',
     );
+  });
+});
+
+/** Round 2 (D1): the choice field alone goes live and fails for good after
+ *  its check was added to the live table. */
+async function failedGate(harness: Harness, live: Staged): Promise<Staged> {
+  const choice = await stage(
+    harness,
+    withFields(ordinaryModuleV1(), [gate]),
+    live.compiled,
+  );
+  const { generationId } = await goLiveThroughAttempt(
+    harness,
+    choice,
+    undefined,
+    { failBeforeSwap: true },
+  );
+  assert.ok(
+    (await attemptSteps(harness, generationId)).includes(
+      'addNotValidConstraint',
+    ),
+    'the failed go-live added no check to the live table',
+  );
+  await failedForGood(harness, generationId);
+  return choice;
+}
+
+test('another refused release with the same field, prepared first, does not account a failed go-live (D1)', async () => {
+  await withHarness('in-flight-sibling-release', async (harness) => {
+    const v1 = await liveV1(harness);
+    const lapsed = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [gate, memo]),
+      v1.compiled,
+    );
+    await expire(harness, await prepare(harness, lapsed));
+    await failedGate(harness, v1);
+    assert.match(
+      await liveCheck(harness),
+      /changed stored tables before it failed/u,
+      'another release that names the field accounted a check only a failed go-live added',
+    );
+  });
+});
+
+test('another refused release with the same field, prepared after the failure, does not account it (D1)', async () => {
+  await withHarness('in-flight-later-release', async (harness) => {
+    const v1 = await liveV1(harness);
+    await failedGate(harness, v1);
+    // The later design declares the check itself, so it is prepared.
+    const later = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [gate, memo]),
+      v1.compiled,
+    );
+    await expire(harness, await prepare(harness, later));
+    assert.match(
+      await liveCheck(harness),
+      /changed stored tables before it failed/u,
+      'a later lapsed release accounted a check only a failed go-live added',
+    );
+  });
+});
+
+test("another company's refused release with the same field does not account a failed go-live (D1)", async () => {
+  await withHarness('in-flight-other-company', async (harness) => {
+    const other = harness.otherCompany!;
+    const v1 = await liveV1(harness);
+    const v1B = await liveV1(other);
+    const lapsed = await stage(
+      other,
+      withFields(ordinaryModuleV1(), [gate, memo]),
+      v1B.compiled,
+    );
+    await expire(other, await prepare(other, lapsed));
+    await failedGate(harness, v1);
+    assert.match(
+      await liveCheck(harness),
+      /changed stored tables before it failed/u,
+      "another company's release accounted a check only a failed go-live added",
+    );
+  });
+});
+
+/** The same definition in the language that has scoped uniqueness. */
+const inV6 = (definition: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(
+    JSON.stringify(definition)
+      .replaceAll(`"${LANGUAGE_VERSIONS.v3}"`, `"${LANGUAGE_VERSIONS.v6}"`)
+      .replaceAll(
+        `"${NORMALIZATION_PROFILE_VERSIONS.v3}"`,
+        `"${NORMALIZATION_PROFILE_VERSIONS.v6}"`,
+      ),
+  ) as Record<string, unknown>;
+
+/** A text field no two records may share. */
+const badge = { local: 'badge', label: 'Badge', type: textType(40) };
+function uniqueBadge(): Record<string, unknown> {
+  const definition = withFields(ordinaryModuleV1(), [badge]) as {
+    fields: Array<Record<string, unknown>>;
+  };
+  const added = definition.fields.at(-1)!;
+  added.businessKey = { scope: 'everywhere' };
+  added.collation = 'unicodeCaseInsensitive';
+  return definition;
+}
+
+test('a unique index only a failed go-live built is not accepted for the same field without uniqueness (D1)', async () => {
+  await withHarness('in-flight-unique-index', async (harness) => {
+    const empty = await stage(harness, inV6(emptyModuleDefinition()), null);
+    await goLive(harness, empty);
+    const v1 = await stage(harness, inV6(ordinaryModuleV1()), empty.compiled);
+    await prepare(harness, v1);
+    await goLive(harness, v1);
+    // C1: the unique field beside Memo, lapsed.
+    const both = inV6(withFields(uniqueBadge(), [memo]));
+    const lapsed = await stage(harness, both, v1.compiled);
+    await expire(harness, await prepare(harness, lapsed));
+    // C2: the unique field; its go-live builds the index and fails.
+    const unique = await stage(harness, inV6(uniqueBadge()), v1.compiled);
+    const { generationId } = await goLiveThroughAttempt(
+      harness,
+      unique,
+      undefined,
+      { failBeforeSwap: true },
+    );
+    assert.ok(
+      (await attemptSteps(harness, generationId)).includes('createIndex'),
+      'the failed go-live built no unique index',
+    );
+    await failedForGood(harness, generationId);
+    // C3: the same label and type, not unique: its records would be refused
+    // by an index its design does not have.
+    const plainBadge = uniqueBadge();
+    delete (plainBadge.fields as Array<Record<string, unknown>>).at(-1)!
+      .businessKey;
+    const plain = await stage(harness, inV6(plainBadge), v1.compiled);
+    assert.match(
+      await refusal(prepare(harness, plain)),
+      /changed stored tables before it failed/u,
+      'a design without uniqueness was prepared over a unique index a failed go-live built',
+    );
+  });
+});
+
+/** Round 2 (D1 e, D5): the required field's go-live is cut after its first
+ *  committed backfill batch and has failed for good. */
+async function cutBackfill(harness: Harness, live: Staged): Promise<void> {
+  const required = await stage(harness, requiredRegion(), live.compiled);
+  const staged = await prepareForAttempt(harness, required);
+  harness.faults.afterBackfillCheckpointCommitted = () => {
+    throw new Error('cut after the first backfill batch');
+  };
+  await assert.rejects(
+    goLiveThroughAttempt(harness, required, staged, { failBeforeSwap: true }),
+  );
+  delete harness.faults.afterBackfillCheckpointCommitted;
+  await failedForGood(harness, staged.generationId);
+}
+
+test('another refused release with the same field does not account a cut backfill (D1)', async () => {
+  await withHarness('in-flight-backfill-release', async (harness) => {
+    const v1 = await liveV1(harness);
+    const lapsed = await stage(
+      harness,
+      withFields(requiredRegion(), [memo]),
+      v1.compiled,
+    );
+    await expire(harness, await prepare(harness, lapsed));
+    await cutBackfill(harness, v1);
+    assert.match(
+      await liveCheck(harness),
+      /changed stored tables before it failed/u,
+      'another release that names the field accounted a cut backfill',
+    );
+  });
+});
+
+test("a design is not prepared over the default values a failed go-live's backfill wrote (D5)", async () => {
+  await withHarness('in-flight-backfill-reused', async (harness) => {
+    const v1 = await liveV1(harness);
+    await cutBackfill(harness, v1);
+    const again = await stage(
+      harness,
+      withFields(
+        ordinaryModuleV1(),
+        [region, memo].map((field) => ({ ...field, required: false })),
+      ),
+      v1.compiled,
+    );
+    assert.match(
+      await refusal(prepare(harness, again)),
+      /^INERT_STORAGE_CONFLICT: .*already wrote its default value/u,
+      "a design was prepared over the values a failed go-live's backfill wrote",
+    );
+  });
+});
+
+test('a stored object changed after a failed go-live is refused with the plain sentence too (round 2)', async () => {
+  await withHarness('in-flight-altered-object', async (harness) => {
+    const v1 = await liveV1(harness);
+    const choice = await failedGate(harness, v1);
+    const table = masterTarget(choice).physicalTableName;
+    // Nothing is left over; one live column differs from its design.
+    await harness.admin.query(
+      `ALTER TABLE north_star_module."${table}" DROP COLUMN "${columnOf(choice, 'gate')}" CASCADE`,
+    );
+    const live = masterTarget(v1).columns[0]!.physicalName;
+    await harness.admin.query(
+      `ALTER TABLE north_star_module."${table}" ALTER COLUMN "${live}" SET DEFAULT 'x'`,
+    );
+    const check = await liveCheck(harness);
+    assert.doesNotMatch(check, /surplus managed/u);
+    assert.match(check, /altered managed column/u);
+    assert.match(check, /changed stored tables before it failed/u);
   });
 });

@@ -362,7 +362,7 @@ test('a storage review whose go-live failed for good is settled by the worker; t
         notices.some(
           (notice) =>
             notice.attempt === gateApproved.attempt &&
-            notice.lapsed === true &&
+            notice.closed === true &&
             notice.reason ===
               'Its approval lapsed before it went live, so the staff worker closed it.',
         ),

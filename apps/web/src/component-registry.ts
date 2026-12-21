@@ -337,8 +337,8 @@ export type SurfaceDataRenderState =
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
-          /** BATCH-250C (S5): closed by the worker after its approval lapsed. */
-          readonly lapsed?: true;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
@@ -2735,14 +2735,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               const named = entry.attempt
                 ? `<strong>${escapeHtml(change)}</strong> (attempt <code>${escapeHtml(entry.attempt)}</code>). `
                 : '';
-              // BATCH-250C (S5): one the worker closed after its approval
-              // lapsed was not refused; it did not go live.
-              return entry.lapsed
+              // BATCH-250C (S5, D2): one the worker closed was not refused;
+              // it did not go live.
+              return entry.closed
                 ? `<p>${named}It did not go live and will not be retried: ${escapeHtml(entry.reason)}</p>`
                 : `<p>${named}It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`;
             })
             .join('') +
-          '<p>Fix the cause, then send the change for review again.</p></section>'
+          // BATCH-250C (round 2, D2): the same change on the same
+          // application is never reviewed twice, so say what works.
+          (stopped.some((entry) => entry.change === 'an upgrade')
+            ? '<p>Upgrade: fix the cause, then have it approved again on Decisions.</p>'
+            : '') +
+          (stopped.some((entry) => entry.change !== 'an upgrade')
+            ? `<p>${escapeHtml(REDRAFT_NOT_LIVE)}</p>`
+            : '') +
+          '</section>'
         : '';
       const notices =
         givenUp + stillWaiting + notReady + requests + selfApproved + settings;
@@ -7214,6 +7222,9 @@ function renderPivotTable(
  * words. The list changes by itself in each of these states but PREPARED,
  * which waits for a person on Decisions.
  */
+const REDRAFT_NOT_LIVE =
+  'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
 const REVIEW_REQUEST_WAITS = Object.freeze({
   REQUESTED:
     'the staff worker to prepare it for review. This list changes by itself.',

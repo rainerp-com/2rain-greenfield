@@ -535,8 +535,8 @@ export interface SurfaceRuntimeGateways {
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
-          /** BATCH-250C (S5): closed by the worker after its approval lapsed. */
-          readonly lapsed?: true;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
@@ -588,8 +588,8 @@ export interface SurfaceRuntimeGateways {
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
-          /** BATCH-250C (S5): closed by the worker after its approval lapsed. */
-          readonly lapsed?: true;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */

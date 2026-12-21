@@ -426,6 +426,11 @@ export class PostgresModuleStorageMaterializer {
         command.context,
         new Set([pointer.release_id, command.targetReleaseId]),
       );
+      assertNoFailedBackfillReused(
+        source.target,
+        target.target,
+        retired.backfilledColumns,
+      );
       const inertPreparation = await planInertPreparation(
         client,
         target.target,
@@ -3589,6 +3594,7 @@ async function verifyCatalogOnClient(
     drift,
     retired.settled,
     retired.inFlightTables,
+    retired.failedAttemptObjects,
   );
 
   const registry = await loadObjectOwnershipRegistry(client);
@@ -4440,14 +4446,19 @@ async function verifyCatalogOnClient(
   const left = retired.unreadableObjects;
   if (left) {
     for (let index = drift.length - 1; index >= 0; index -= 1)
-      if (leftByUnreadablePlan(drift[index]!, left)) drift.splice(index, 1);
+      if (
+        leftByUnreadablePlan(drift[index]!, left, retired.failedAttemptObjects)
+      )
+        drift.splice(index, 1);
   }
-  if (
-    (retired.unreadable?.length ?? 0) > 0 &&
-    drift.some((entry) => entry.startsWith('surplus '))
-  ) {
+  // Round 2 (review section 3): one a failed go-live altered, not only one it
+  // added, is refused with the same plain sentence.
+  const leftKind = ['surplus', 'altered'].find((kind) =>
+    drift.some((entry) => entry.startsWith(`${kind} `)),
+  );
+  if ((retired.unreadable?.length ?? 0) > 0 && leftKind !== undefined) {
     drift.push(
-      `surplus objects may be left by ${retired.unreadable!.join('; ')}`,
+      `${leftKind} objects may be left by ${retired.unreadable!.join('; ')}`,
     );
   }
   return Object.freeze({ digest, drift: Object.freeze(drift.toSorted()) });
@@ -4502,6 +4513,17 @@ interface RetiredStorage {
   readonly inFlight?: readonly StorageTargetPayloadV1[];
   /** Fix round 1 (review S4): one of those plans could not be read */
   readonly inFlightUnreadable?: boolean;
+  /**
+   * Fix round 2 (review D1): the exact physical names of what a release that
+   * never went live (and is no root) applied inside an attempt other than a
+   * generated column, and of every column its backfill wrote. No retired plan
+   * explains one of these, whichever release names it: a plan that never
+   * entered go-live cannot have added it, so its leftover stays unaccounted.
+   */
+  readonly failedAttemptObjects?: ReadonlySet<string>;
+  /** Fix round 2 (review D5): this company's columns among them that hold
+   *  values a failed go-live's backfill wrote. */
+  readonly backfilledColumns?: ReadonlySet<string>;
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
@@ -4626,6 +4648,7 @@ async function loadRetiredStorage(
   const inFlight: StorageTargetPayloadV1[] = [];
   const inFlightTables = new Set<string>();
   let inFlightUnreadable = false;
+  let failedAttempts: FailedAttemptStorage;
   const byScope = new Map<string, typeof generations.rows>();
   for (const row of generations.rows) {
     if (accountedReleaseIds.has(row.target_release_id)) continue;
@@ -4785,6 +4808,11 @@ async function loadRetiredStorage(
       ))
     )
       inFlightUnreadable = true;
+    failedAttempts = await loadFailedAttemptObjects(
+      client,
+      restoreContext,
+      accountedReleaseIds,
+    );
   } finally {
     retiredStorageCache.trim();
     await setMaterializerScope(client, restoreContext);
@@ -4813,7 +4841,9 @@ async function loadRetiredStorage(
     );
   }
   return {
+    backfilledColumns: failedAttempts.backfilledColumns,
     drift,
+    failedAttemptObjects: failedAttempts.objects,
     inFlight,
     inFlightTables,
     inFlightUnreadable,
@@ -4822,6 +4852,133 @@ async function loadRetiredStorage(
     unreadable,
     unreadableObjects: { names: unreadableNames, tables: unreadableTables },
   };
+}
+
+interface FailedAttemptStorage {
+  readonly backfilledColumns: ReadonlySet<string>;
+  readonly objects: ReadonlySet<string>;
+}
+
+/**
+ * Fix round 2 (review D1, D5): what every company's never-live, non-root
+ * releases changed inside an attempt, by exact physical name (a name is the
+ * digest of a field's ID, so it is the same object in every draft and every
+ * company). Decided by object, not by release: another release that names the
+ * same field must not explain what a failed go-live left on a live table.
+ */
+async function loadFailedAttemptObjects(
+  client: PoolClient,
+  restoreContext: TrustedRequestContext,
+  accountedReleaseIds: ReadonlySet<string>,
+): Promise<FailedAttemptStorage> {
+  const objects = new Set<string>();
+  const backfilledColumns = new Set<string>();
+  const applied = await client.query<{
+    environment_id: string;
+    name: string;
+    release_id: string;
+    tenant_id: string;
+  }>(
+    `SELECT DISTINCT generation.tenant_id, generation.environment_id,
+            generation.target_release_id AS release_id,
+            element.physical_object_name AS name
+       FROM north_star_internal.module_storage_element_applications AS step
+       JOIN north_star_internal.module_storage_elements AS element
+         ON element.element_id = step.element_id
+       JOIN north_star_internal.module_storage_generations AS generation
+         ON generation.tenant_id = step.tenant_id
+        AND generation.environment_id = step.environment_id
+        AND generation.generation_id = step.generation_id
+      WHERE step.attempt_id IS NOT NULL
+        AND element.element_kind <> 'addColumn'`,
+  );
+  const scopes = await client.query<{
+    environment_id: string;
+    tenant_id: string;
+  }>(
+    `SELECT DISTINCT tenant_id, environment_id
+       FROM north_star_internal.module_storage_generations`,
+  );
+  for (const {
+    environment_id: environmentId,
+    tenant_id: tenantId,
+  } of scopes.rows) {
+    await client.query(
+      `SELECT set_config('north_star.tenant_id', $1, true),
+              set_config('north_star.environment_id', $2, true)`,
+      [tenantId, environmentId],
+    );
+    // The checkpoints are scoped to the company, so read once it is set.
+    const written = await client.query<{ name: string; release_id: string }>(
+      `SELECT DISTINCT generation.target_release_id AS release_id,
+              element.physical_object_name AS name
+         FROM north_star_internal.module_storage_backfill_checkpoints AS checkpoint
+         JOIN north_star_internal.module_storage_elements AS element
+           ON element.element_id = checkpoint.element_id
+         JOIN north_star_internal.module_storage_generations AS generation
+           ON generation.tenant_id = checkpoint.tenant_id
+          AND generation.environment_id = checkpoint.environment_id
+          AND generation.generation_id = checkpoint.generation_id
+        WHERE checkpoint.tenant_id = $1 AND checkpoint.environment_id = $2`,
+      [tenantId, environmentId],
+    );
+    const steps = applied.rows.filter(
+      (row) =>
+        row.tenant_id === tenantId && row.environment_id === environmentId,
+    );
+    if (steps.length === 0 && written.rows.length === 0) continue;
+    const live = new Set(
+      (
+        await client.query<{ release_id: string }>(
+          `SELECT release_id
+             FROM north_star_internal.module_storage_read_kernel_live_roots($1, $2)
+           UNION
+           SELECT release_id
+             FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+          [tenantId, environmentId],
+        )
+      ).rows.map((release) => release.release_id),
+    );
+    const failed = (row: { release_id: string }) =>
+      !live.has(row.release_id) && !accountedReleaseIds.has(row.release_id);
+    for (const row of steps.filter(failed)) objects.add(row.name);
+    for (const row of written.rows.filter(failed)) {
+      objects.add(row.name);
+      if (
+        tenantId === restoreContext.tenantId &&
+        environmentId === restoreContext.environmentId
+      )
+        backfilledColumns.add(row.name);
+    }
+  }
+  return { backfilledColumns, objects };
+}
+
+/**
+ * Fix round 2 (review D5): a backfill that a failed go-live committed wrote
+ * its default into this company's records. A later design with the same field
+ * would show those values as if a person had entered them, so it is refused
+ * unless the live release already has the column.
+ */
+function assertNoFailedBackfillReused(
+  source: StorageTargetPayloadV1,
+  target: StorageTargetPayloadV1,
+  backfilledColumns: ReadonlySet<string> = new Set(),
+): void {
+  if (backfilledColumns.size === 0) return;
+  const columns = (payload: StorageTargetPayloadV1) =>
+    payload.entities.flatMap((entity) =>
+      entity.columns.map((column) => column.physicalName),
+    );
+  const live = new Set(columns(source));
+  const reused = columns(target).filter(
+    (name) => backfilledColumns.has(name) && !live.has(name),
+  );
+  if (reused.length > 0)
+    throw failure(
+      'INERT_STORAGE_CONFLICT',
+      `a change that failed during its go-live already wrote its default value into this field's records; give the field another label (${reused.join(', ')})`,
+    );
 }
 
 /**
@@ -4943,13 +5100,21 @@ async function collectInFlight(
   return false;
 }
 
+/** The object's own name in a `table.name` catalog key. */
+function lastSegment(key: string): string {
+  return key.slice(key.lastIndexOf('.') + 1);
+}
+
 /** Review F5: a surplus entry for an object an unreadable plan's own
  *  generation recorded, by exact physical name. */
 function leftByUnreadablePlan(
   entry: string,
   left: NonNullable<RetiredStorage['unreadableObjects']>,
+  failedAttemptObjects: ReadonlySet<string> = new Set(),
 ): boolean {
   if (!entry.startsWith('surplus ')) return false;
+  // Fix round 2 (review D1): never what a failed go-live left on that table.
+  if (failedAttemptObjects.has(lastSegment(entry))) return false;
   for (const table of left.tables)
     if (entry.endsWith(` ${table}`) || entry.includes(` ${table}.`))
       return true;
@@ -5143,6 +5308,7 @@ function buildInertCatalog(
   drift: string[],
   settled: readonly StorageTargetPayloadV1[] = [],
   inFlightTables: ReadonlySet<string> = new Set(),
+  failedAttemptObjects: ReadonlySet<string> = new Set(),
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
@@ -5154,6 +5320,15 @@ function buildInertCatalog(
     key: string,
     shape: string,
   ) => {
+    // Fix round 2 (review D1): what a failed go-live left is explained by no
+    // retired plan. A name an accounted root claims is compared with that root
+    // as before.
+    if (
+      into === accepted &&
+      failedAttemptObjects.has(lastSegment(key)) &&
+      !live.get(label)?.has(key)
+    )
+      return;
     const byKey = into.get(label) ?? new Map<string, Set<string>>();
     into.set(label, byKey);
     const shapes = byKey.get(key) ?? new Set<string>();

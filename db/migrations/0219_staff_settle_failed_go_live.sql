@@ -15,7 +15,8 @@
 --     or NOT_SWAPPED (never AMBIGUOUS); no activation history shows the target
 --     swapped in or out; the target is not the live pointer.
 -- A staff preparation admits no second approval, and a switch needs its
--- generation READY_TO_SWAP (release-activation-service readiness), so an
+-- generation READY_TO_SWAP, read again once it holds the pointer
+-- (release-activation-service generationStillReady, review round 2 D3), so an
 -- EXPIRED generation can never swap.
 -- Nothing is dropped; the materializer decides what the expired generation's
 -- storage explains (a generation that changed stored tables inside its
@@ -268,7 +269,10 @@ DECLARE changed integer; settled integer; BEGIN
   -- Review S3: a switch holds the company's pointer FOR UPDATE until it
   -- commits (its swap receipt and history with it), so the statements below
   -- read a switch that already holds the pointer as committed. Pointer
-  -- before the request rows, as an approval takes them.
+  -- before the request rows, as an approval takes them. Round 2, D4: a
+  -- session that hangs holding the pointer ends this wait after the switch's
+  -- own 5 s (55P03); the worker logs it and its next pass tries again.
+  PERFORM set_config('lock_timeout','5s',true);
   PERFORM 1 FROM platform.active_release_pointers ptr
     WHERE (ptr.tenant_id,ptr.environment_id)=(t,e) FOR SHARE;
   PERFORM 1 FROM platform.staff_customize_review_requests r
@@ -280,11 +284,12 @@ DECLARE changed integer; settled integer; BEGIN
          AND north_star_internal.staff_review_request_spent(r))
      AND NOT EXISTS (SELECT FROM platform.release_approvals a
        WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,g.preparation_id));
-  -- Item 3: this UPDATE waits for a storage step that holds the generation
-  -- row and then reads its state again. A step that starts later is not
-  -- stopped by EXPIRED (in-attempt steps check the approval, never this
-  -- state: assertApprovedAttempt); what any step changed is read by the
-  -- materializer from its step and backfill rows: unaccounted and named.
+  -- Item 3: a storage step running now is neither waited for (it holds only a
+  -- key-share lock on the generation row, through its foreign key) nor stopped
+  -- by EXPIRED (in-attempt steps check the approval, never this state:
+  -- assertApprovedAttempt). What any step changed is read later, under the
+  -- storage lock, by the materializer from its step and backfill rows:
+  -- unaccounted and named.
   UPDATE north_star_internal.module_storage_generations g SET state='EXPIRED'
    WHERE (g.tenant_id,g.environment_id,g.generation_id)=(t,e,generation)
      AND g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP')
