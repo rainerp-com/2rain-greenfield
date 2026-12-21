@@ -6,8 +6,8 @@
       "name": "ai-review-builder-channel-only",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "An AI draft identifier alone never suffices to submit the proposal for staff review.",
-      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
-      "replacement": "AND authored_by=$4 AND channel IN ('visualBuilder','conversationalAi') AND patch_kind IN ('addField','changeSet')",
+      "original": "      (record.channel !== 'visualBuilder' && !confirmed)\n",
+      "replacement": "      false\n",
       "test": {
         "files": ["test/postgres/staff-guided-refund-review.test.ts"],
         "namePattern": "a saved guided AI refund is refused by the signed-in staff review route"
@@ -24,8 +24,8 @@
       "name": "shared-review-confirmation-required",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "A patch saved outside the Builder is admitted to staff review only with a screen's confirmation, never by its ID alone.",
-      "original": "      if (!confirmed) throw unavailable();",
-      "replacement": "",
+      "original": "      (record.channel !== 'visualBuilder' && !confirmed)\n",
+      "replacement": "      false\n",
       "test": {
         "files": ["test/postgres/staff-guided-refund-review.test.ts"],
         "namePattern": "fresh signed-in Builder confirmation"
@@ -42,8 +42,8 @@
       "name": "shared-review-exact-bytes",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "claim": "A confirmation admits the saved patch only when re-recording and re-pinning it reproduces the stored bytes.",
-      "original": "      if (confirmed) {\n        // Record and pin",
-      "replacement": "      if (false) {\n        // Record and pin",
+      "original": "    if (confirmed) {\n      // The confirmed change, recorded and pinned",
+      "replacement": "    if (false) {\n      // The confirmed change, recorded and pinned",
       "test": {
         "files": ["test/postgres/staff-guided-refund-review.test.ts"],
         "namePattern": "fresh signed-in Builder confirmation"

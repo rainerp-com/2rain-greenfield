@@ -6,8 +6,8 @@
       "name": "division-rounds-half-away",
       "claim": "A quotient is rounded once, half away from zero, to its declared places; a truncating division would store a silently wrong amount (16.66 for 50.00 / 3, -0.12 for -1 / 8).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "  if ((n % d) * 2n >= d) quotient += 1n;\n  return { coefficient: negative ? -quotient : quotient, scale };",
-      "replacement": "  if (false && (n % d) * 2n >= d) quotient += 1n;\n  return { coefficient: negative ? -quotient : quotient, scale };",
+      "original": "          : mode === 'halfAwayFromZero'\n            ? twice >= d\n",
+      "replacement": "          : mode === 'halfAwayFromZero'\n            ? false && twice >= d\n",
       "test": {
         "files": ["test/unit/fab-gaps-2.test.ts"],
         "namePattern": "a quotient is exact and rounded once, half away from zero, to its declared places"

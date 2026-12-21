@@ -24,13 +24,14 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { presentationDeclarationProblem } from '../../packages/postgres-provider/src/presentation-admission.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { compilePresentation as compilePresentationFn } from '../../packages/canonical-model/src/surface-presentation.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Json = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const authored: Json = JSON.parse(readFileSync(file, 'utf8'));
 delete authored.staffRoles;
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   file,

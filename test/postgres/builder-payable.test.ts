@@ -1,4 +1,4 @@
-// postgres-suite: postgres-66 (estimate 130 s)
+// postgres-suite: postgres-1 (estimate 54 s)
 /**
  * Feasibility probe for the AP half of Builder billing. X5 v1 rejects the
  * incoming-request mapping. The bill is entered separately, through the

@@ -1,4 +1,5 @@
-// postgres-suite: postgres-84 (estimate 150 s)
+// postgres-suite: postgres-112 (estimate 185 s)
+import { unseatOwner } from '../helpers/staff-books-start.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
@@ -227,6 +228,8 @@ test('a signed-in owner publishes an expense bill and payment with separate sett
       });
       // The unapply is granted only when the release journey asks for it,
       // after its refusal without that permission has been checked.
+      // OWNER-SEAT-1: the seat holds it from the verified design; unseat it.
+      await unseatOwner(pool, f.realm, prefix + 'allocation_archive');
       await staffSupplierSettlement(f, session, supplier, () =>
         grant(prefix + 'allocation_archive'),
       );

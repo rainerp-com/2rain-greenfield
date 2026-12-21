@@ -16,13 +16,14 @@ import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-p
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 export const authoredPath = resolve('apps/web/release/app.authored.json');
 export const firstPartyAuthored = JSON.parse(
   readFileSync(authoredPath, 'utf8'),
 ) as Record<string, unknown>;
-export const compiledApplication = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+export const compiledApplication = readCompiledRelease(
+  resolve('apps/web/release/app.compiled'),
 ) as unknown;
 export const migrationsDirectory = resolve('db/migrations');
 export const equipment = JSON.parse(
@@ -55,7 +56,9 @@ export function startRuntime(
   slug: string,
   inputs: Pick<
     Parameters<typeof createComposedApplicationRuntime>[0],
-    'compiledApplication' | 'customization'
+    | 'compiledApplication'
+    | 'customization'
+    | 'capabilityOperationExecutorFactories'
   > = { compiledApplication },
 ) {
   return createComposedApplicationRuntime({

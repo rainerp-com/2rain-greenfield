@@ -1,0 +1,23 @@
+{
+  "packet": "COVERAGE-RECURSION-1",
+  "rationale": {
+    "observedOutsideRelationScope": "COVERAGE-RECURSION-1: a recursive definition (derived value and derived total expressions, operation preconditions, query filters) is walked once at its first entry and owes one position axis per parent kind and operand slot (`$operandOf(<kind>)<slot>.$term`) instead of one axis per path; observation follows those positions to every depth, so a term the coverage samples nest (arithmetic under arithmetic, a path under arithmetic, predicates nested under all, any and not) is observed wherever it stands.",
+    "unobserved": "COVERAGE-RECURSION-1: the position obligations of the derived value, derived total, precondition and filter recursions that no coverage sample nests are unobserved; they are the same term kinds the first-entry axes already decide, credited below their position, and the per-path axes they replace (for example `$.derivedDecimals[].expression.amount.left.from.kind`) leave the ledger."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(arithmetic).left.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(arithmetic).right.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(duration).from.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(duration).to.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(shift).amount.$term",
+    "authoredLanguage:$.derivedDecimals[].expression.$operandOf(shift).from.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(arithmetic).left.$term",
+    "authoredLanguage:$.derivedTotals[].expression.$operandOf(arithmetic).right.$term",
+    "authoredLanguage:$.operations[].precondition.$operandOf(allPredicate).terms[].$term",
+    "authoredLanguage:$.operations[].precondition.$operandOf(anyPredicate).terms[].$term",
+    "authoredLanguage:$.operations[].precondition.$operandOf(notPredicate).term.$term",
+    "authoredLanguage:$.queries[].filter.$operandOf(allPredicate).terms[].$term",
+    "authoredLanguage:$.queries[].filter.$operandOf(anyPredicate).terms[].$term",
+    "authoredLanguage:$.queries[].filter.$operandOf(notPredicate).term.$term"
+  ]
+}

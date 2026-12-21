@@ -1,3 +1,5 @@
+import { collectTargets, type CollectTarget } from './collect-draft.js';
+import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
   type BookingStatesTarget,
@@ -6,16 +8,12 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
-import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
-import {
-  resourceRowsTargets,
-  type ResourceRowsTarget,
-} from './resource-rows-revision.js';
-import {
-  timelineViewTargets,
-  type TimelineViewTarget,
-} from './timeline-view-revision.js';
+import type { BookingSetTarget } from './booking-set.js';
+import type { ResourceRowsTarget } from './resource-rows-revision.js';
+import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import {
   timeEntriesChange,
   timeEntriesTargets,
@@ -34,6 +32,11 @@ import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
 import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
+import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
+import {
+  lineStockEditTargets,
+  type LineStockEditTarget,
+} from './line-stock-edit-draft.js';
 import {
   ratePlanBindingTargets,
   type RatePlanBindingTargets,
@@ -49,6 +52,7 @@ import {
   type BookingSlotTasksTarget,
 } from './booking-slot-tasks-draft.js';
 import type { CustomizationPatch } from './patch.js';
+import { relationLabels } from './relation-labels.js';
 import {
   customerUploadTargets,
   type CustomerLinkTarget,
@@ -56,7 +60,12 @@ import {
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
 import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
-import { postingRoles, targetPostingShape } from './open-item-posting.js';
+import {
+  postingCostObjectLinks,
+  creditInvoiceLinks,
+  postingRoles,
+  targetPostingShape,
+} from './open-item-posting.js';
 import {
   bookingRuleTargets,
   type BookingRuleTargets,
@@ -95,8 +104,8 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
-import { calendarTargets, type CalendarTarget } from './calendar-revision.js';
-import { boardTargets, type BoardTarget } from './board-revision.js';
+import type { CalendarTarget } from './calendar-revision.js';
+import type { BoardTarget } from './board-revision.js';
 import { currentLayout, type LayoutTarget } from './layout-revision.js';
 import { displayTypeForField } from '../../canonical-model/src/calculated-display-bindings.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
@@ -118,6 +127,7 @@ import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-valid
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
+  linkableBuiltInHeader,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -171,10 +181,16 @@ export interface CustomizationTargets {
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
+  /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
+  readonly moveKinds?: readonly MoveKindTarget[];
+  /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
+  readonly lineStockEdits?: readonly LineStockEditTarget[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
   readonly lineBilling?: readonly LineBillingTarget[];
+  /** RATED-SOURCES-1: invoice types a collect button can be put on. */
+  readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -207,6 +223,17 @@ export interface CustomizationTargets {
    * (DraftingOptions.supplierReadable); never taken from the caller.
    */
   readonly supplierSettlements?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
+  /**
+   * BANK-RECONCILIATION-1: customer invoice record types the signed-in author
+   * may link a customer receipt to, recomputed by the drafter from the live
+   * definition and the trusted caller's readable list
+   * (DraftingOptions.receiptReadable); never taken from the caller. A
+   * receipt waits in undeposited funds until a bank deposit takes it.
+   */
+  readonly customerReceipts?: readonly {
     readonly target: string;
     readonly label: string;
   }[];
@@ -257,8 +284,26 @@ export interface CustomizationTargets {
     label: string;
     lined: boolean;
     roleIds: readonly string[];
+    /** JOB-PROFITABILITY-2: line links to a cost-object record type. */
+    costObjectLinks?: readonly { relationId: string; label: string }[];
+    /** DEFERRED-REVENUE-1: a lined invoice may recognize lines over time. */
+    recognizable?: true;
+    /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
+    creditLinks?: readonly { relationId: string; label: string }[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
+  /**
+   * POSTING-RULES-1: owner-built company-owned types addPostingRule may post,
+   * with every ID it names (steps, date, currency, amounts, line tables,
+   * dimension links) and whether a rule already exists (then replace).
+   */
+  readonly postingRuleTargets?: readonly PostingRuleTarget[];
+  /**
+   * POSTING-RULES-3: the same types and choices, with the labels the
+   * Customize form "When <record> posts to the books" shows (screen only;
+   * the drafter reads `postingRuleTargets`).
+   */
+  readonly postingRuleForms?: readonly PostingRuleFormTarget[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
@@ -294,6 +339,15 @@ export interface CustomizationTargets {
     readonly entityId: string;
     readonly label: string;
     readonly companyOwned: boolean;
+  }[];
+  /**
+   * BUILTIN-LINKS-1: built-in company documents an optional link to a record
+   * type the owner built may be added to (`linkableBuiltInHeader`, the rule
+   * apply enforces). The screen form and the AI drafter both read this list.
+   */
+  readonly builtInLinkSources?: readonly {
+    readonly entityId: string;
+    readonly label: string;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -437,8 +491,17 @@ export function customizationTargets(definition: {
   readonly openItemPostings?:
     readonly { readonly openItemEntityId: string }[] | undefined;
   readonly postingRules?:
-    readonly { readonly sourceTypeId: string }[] | undefined;
+    | readonly {
+        readonly sourceTypeId: string;
+        readonly postStepId?: string | undefined;
+        readonly reverseStepId?: string | undefined;
+        readonly retired?: true | undefined;
+      }[]
+    | undefined;
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
+  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+  readonly ledgerDimensions?:
+    readonly { readonly entityId: string }[] | undefined;
   readonly openItems?:
     | readonly {
         readonly entityId: string;
@@ -903,9 +966,100 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // UNIVERSAL-CALCULATIONS-2 (a): the numbers of each record this
+          // record links to (a reference link), read by a stored formula.
+          const linkLabel = relationLabels(definition);
+          const linkFields = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.sourceEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.ownership !== 'reference' ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active'
+              )
+                return [];
+              const linkedId = (relation.targetEntity as Json | undefined)
+                ?.targetId;
+              const link = linkLabel(String(relation.relationId));
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== linkedId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal') ||
+                  computedTotals.has(String(field.fieldId))
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type && type.currency === null
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        link,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
+          // UNIVERSAL-CALCULATIONS-2 (b): the numbers of the records each
+          // collection of this record holds (a line table, or the records
+          // linking to it), totalled inside a formula.
+          const collections = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.targetEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.cardinality !== 'manyToOne' ||
+                relation.lifecycle !== 'active' ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return [];
+              const sourceId = String(
+                (relation.sourceEntity as Json | undefined)?.targetId,
+              );
+              if (sourceId === entityId) return [];
+              const collection = entityLabel.get(sourceId) ?? sourceId;
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== sourceId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal')
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        collection,
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
           return fields.length
             ? [
                 {
+                  ...(collections.length ? { collections } : {}),
                   entityId,
                   label,
                   operationIds,
@@ -913,6 +1067,7 @@ export function customizationTargets(definition: {
                   ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(headerFields.length ? { headerFields } : {}),
+                  ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
               ]
@@ -1200,6 +1355,15 @@ export function customizationTargets(definition: {
       };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const builtInLinkSources = definition.entities
+    .filter((entity) =>
+      linkableBuiltInHeader(definition, String(entity.entityId)),
+    )
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -1293,7 +1457,6 @@ export function customizationTargets(definition: {
       definition.openItemPostings?.some(
         (p) => p.openItemEntityId === item.entityId,
       ) ||
-      definition.postingRules?.some((p) => p.sourceTypeId === item.entityId) ||
       definition.operations?.some(
         (o) =>
           ((o.documentPosting as Json | undefined)?.header as Json | undefined)
@@ -1307,6 +1470,24 @@ export function customizationTargets(definition: {
         label: entityLabel.get(item.entityId) ?? item.entityId,
         lined: shape.lineEntityId !== null,
         roleIds: postingRoles(shape),
+        ...(() => {
+          const links = postingCostObjectLinks(
+            definition as Parameters<typeof postingCostObjectLinks>[0],
+            shape.lineEntityId,
+          ).map((l) => ({
+            relationId: l.relationId,
+            label: entityLabel.get(l.targetEntityId) ?? l.targetEntityId,
+          }));
+          return links.length ? { costObjectLinks: links } : {};
+        })(),
+        ...(shape.direction === 'receivable' &&
+        shape.side === 'debit' &&
+        shape.lineEntityId !== null
+          ? { recognizable: true as const }
+          : {}),
+        ...(creditInvoiceLinks(definition, item.entityId).length
+          ? { creditLinks: creditInvoiceLinks(definition, item.entityId) }
+          : {}),
       },
     ];
   });
@@ -1335,7 +1516,11 @@ export function customizationTargets(definition: {
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
+  const postingRuleTargets = postingRuleTargetsOf(definition, entityLabel);
+  const postingRuleForms = postingRuleFormsOf(definition, postingRuleTargets);
   return Object.freeze({
+    ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
+    ...(postingRuleForms.length ? { postingRuleForms } : {}),
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
@@ -1377,16 +1562,10 @@ export function customizationTargets(definition: {
     popupActions: definition.surfaces.flatMap((s) =>
       popupOptions(definition, s),
     ),
-    boards: boardTargets(definition),
-    calendars: calendarTargets(definition),
-    resourceRows: resourceRowsTargets(
-      definition as unknown as Parameters<typeof resourceRowsTargets>[0],
-    ),
-    timelines: timelineViewTargets(
-      definition as unknown as Parameters<typeof timelineViewTargets>[0],
-    ),
-    bookingSets: bookingSetTargets(
-      definition as unknown as Parameters<typeof bookingSetTargets>[0],
+    // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
+    ...changeKindTargets(
+      CHANGE_KINDS,
+      definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
@@ -1398,6 +1577,7 @@ export function customizationTargets(definition: {
     choiceFields,
     forms,
     linkTargets,
+    ...(builtInLinkSources.length ? { builtInLinkSources } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),
@@ -1461,7 +1641,13 @@ function decisionMoves(
     return operation.lifecycle === 'active' &&
       move &&
       !move.approval &&
-      !move.argumentFields
+      !move.argumentFields &&
+      // HOLD-WRITERS-1 (review H1): a move only staff may press is not offered.
+      !customerDecisionStaffOnly(
+        definition,
+        entityId,
+        String(operation.operationId),
+      )
       ? [
           {
             operationId: String(operation.operationId),
@@ -1548,8 +1734,10 @@ function structureOffers(definition: unknown): {
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   lineStock?: readonly LineStockTarget[];
+  lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
+  collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
 } {
@@ -1573,6 +1761,12 @@ function formOffers(definition: unknown): {
     [],
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
+  const moveKinds = safe('move meaning', () => moveKindTargets(definition), []);
+  const lineStockEdits = safe(
+    'line stock edit',
+    () => lineStockEditTargets(definition),
+    [],
+  );
   const ratePlanBindings = safe(
     'rate plan binding',
     () => ratePlanBindingTargets(definition),
@@ -1587,6 +1781,7 @@ function formOffers(definition: unknown): {
     () => lineBillingTargets(definition),
     [],
   );
+  const collect = safe('collect', () => collectTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -1599,10 +1794,13 @@ function formOffers(definition: unknown): {
   );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
+    ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),
+    ...(moveKinds.length ? { moveKinds } : {}),
+    ...(lineStockEdits.length ? { lineStockEdits } : {}),
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
@@ -1661,4 +1859,266 @@ function lineFillTargets(definition: unknown): {
   } catch {
     return {};
   }
+}
+
+/** A choice the posting-rule form offers: the submitted value and its label. */
+export interface PostingRuleFormChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/**
+ * POSTING-RULES-3: one type the form "When <record> posts to the books" may
+ * post, every choice labelled. Amount values are `field <fieldId>`,
+ * `lineSum <relationId> <fieldId>`, `line <relationId> <fieldId>` or
+ * `balance`; dimension values are `<scope> <relationId>` (scope `header` or
+ * the line table's relation). Only what `postingRuleTargetsOf` offers is
+ * listed, plus the dimension links the model accepts.
+ */
+export interface PostingRuleFormTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly hasRule: boolean;
+  /**
+   * BATCH-249C (review R3): the type's rule in force or ended. A new rule
+   * keeps its two steps (the apply function refuses any other); `ended`
+   * says the steps taken since posted nothing.
+   */
+  readonly rule?: {
+    readonly postStep: string;
+    readonly reverseStep?: string;
+    readonly ended: boolean;
+  };
+  readonly steps: readonly PostingRuleFormChoice[];
+  readonly dates: readonly PostingRuleFormChoice[];
+  readonly currencies: readonly PostingRuleFormChoice[];
+  readonly amounts: readonly PostingRuleFormChoice[];
+  readonly dimensions: readonly PostingRuleFormChoice[];
+  readonly roles: readonly PostingRuleFormChoice[];
+  /** Each field and link ID the choices name, by its label (the sentence's words). */
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+function postingRuleFormsOf(
+  definition: Parameters<typeof customizationTargets>[0],
+  targets: readonly PostingRuleTarget[],
+): PostingRuleFormTarget[] {
+  const fieldLabel = (id: string) =>
+    String(definition.fields.find((f) => f.fieldId === id)?.label ?? id);
+  const relations = (definition.relations ?? []).filter(
+    (r) => r.lifecycle !== 'retired',
+  );
+  const relationLabel = (id: string) =>
+    String(relations.find((r) => r.relationId === id)?.label ?? id);
+  const dimensionTargets = new Set([
+    ...(definition.costObjects ?? []).map((c) => c.entityId),
+    ...(definition.ledgerDimensions ?? []).map((d) => d.entityId),
+  ]);
+  const dimensionLinks = (owner: string, scope: string, suffix: string) =>
+    relations
+      .filter(
+        (r) =>
+          (r.sourceEntity as Json | undefined)?.targetId === owner &&
+          r.cardinality === 'manyToOne' &&
+          r.ownership === 'reference' &&
+          dimensionTargets.has(
+            String((r.targetEntity as Json | undefined)?.targetId),
+          ),
+      )
+      .map((r) => ({
+        value: `${scope} ${String(r.relationId)}`,
+        label: `${String(r.label)}${suffix}`,
+      }));
+  const choice = (id: string) => ({ value: id, label: fieldLabel(id) });
+  const roleLabel = (id: string) => {
+    const name = id.split('.').at(-1)!.replaceAll('_', ' ');
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  };
+  return targets.map((target) => {
+    const tables = target.lineTables.map((table) => ({
+      ...table,
+      label: relationLabel(table.relationId),
+      lineEntityId: String(
+        (
+          relations.find((r) => r.relationId === table.relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId ?? '',
+      ),
+    }));
+    const rule = (definition.postingRules ?? []).find(
+      (r) => r.sourceTypeId === target.entityId,
+    );
+    return {
+      entityId: target.entityId,
+      label: target.label,
+      hasRule: target.hasRule,
+      ...(rule?.postStepId === undefined
+        ? {}
+        : {
+            rule: {
+              postStep: rule.postStepId,
+              ...(rule.reverseStepId === undefined
+                ? {}
+                : { reverseStep: rule.reverseStepId }),
+              ended: rule.retired === true,
+            },
+          }),
+      steps: target.steps.map((step) => ({
+        value: step.transitionId,
+        label: step.label,
+      })),
+      dates: target.dateFields.map(choice),
+      currencies: target.currencyFields.map(choice),
+      amounts: [
+        ...target.amountFields.map((id) => ({
+          value: `field ${id}`,
+          label: fieldLabel(id),
+        })),
+        ...tables.flatMap((table) =>
+          table.amountFields.flatMap((id) => [
+            {
+              value: `lineSum ${table.relationId} ${id}`,
+              label: `Total of ${fieldLabel(id)} on the ${table.label}`,
+            },
+            {
+              value: `line ${table.relationId} ${id}`,
+              label: `Each line's ${fieldLabel(id)} (${table.label}, one line each)`,
+            },
+          ]),
+        ),
+        { value: 'balance', label: 'What the other lines leave' },
+      ],
+      dimensions: [
+        ...dimensionLinks(target.entityId, 'header', ''),
+        ...tables.flatMap((table) =>
+          dimensionLinks(
+            table.lineEntityId,
+            table.relationId,
+            ` (on each of the ${table.label})`,
+          ),
+        ),
+      ],
+      roles: target.roleIds.map((id) => ({ value: id, label: roleLabel(id) })),
+      labels: Object.fromEntries([
+        ...[
+          ...target.dateFields,
+          ...target.currencyFields,
+          ...target.amountFields,
+          ...tables.flatMap((table) => table.amountFields),
+        ].map((id) => [id, fieldLabel(id)]),
+        ...relations.map((r) => [
+          String(r.relationId),
+          relationLabel(String(r.relationId)),
+        ]),
+      ]),
+    };
+  });
+}
+
+/** POSTING-RULES-1: one type a posting rule may post, with what it may name. */
+export interface PostingRuleTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly hasRule: boolean;
+  readonly steps: readonly { transitionId: string; label: string }[];
+  readonly dateFields: readonly string[];
+  readonly currencyFields: readonly string[];
+  readonly amountFields: readonly string[];
+  readonly lineTables: readonly {
+    relationId: string;
+    amountFields: readonly string[];
+  }[];
+  readonly roleIds: readonly string[];
+}
+
+function postingRuleTargetsOf(
+  definition: Parameters<typeof customizationTargets>[0],
+  entityLabel: ReadonlyMap<string, string>,
+): PostingRuleTarget[] {
+  const live = (x: Json) => x.lifecycle !== 'retired';
+  const fieldsOf = (
+    entityId: string,
+    kind: string,
+    extra?: (f: Json) => boolean,
+  ) =>
+    definition.fields
+      .filter(
+        (f) =>
+          live(f) &&
+          (f.entity as Json | undefined)?.targetId === entityId &&
+          (f.fieldType as Json | undefined)?.kind === kind &&
+          (!extra || extra(f)),
+      )
+      .map((f) => String(f.fieldId))
+      .sort();
+  const posted = new Set(
+    (definition.operations ?? []).flatMap((op) => {
+      const header = (op.documentPosting as Json | undefined)?.header as
+        Json | undefined;
+      return header ? [String(header.entity)] : [];
+    }),
+  );
+  return definition.entities
+    .filter(
+      (e) =>
+        live(e) &&
+        isTenantId(String(e.entityId)) &&
+        e.companyOwnership === 'entityOwned' &&
+        !posted.has(String(e.entityId)),
+    )
+    .flatMap((e) => {
+      const entityId = String(e.entityId);
+      const machines = (definition.stateMachines ?? []).filter(
+        (m) => live(m) && (m.entity as Json | undefined)?.targetId === entityId,
+      );
+      if (machines.length !== 1) return [];
+      const steps = ((machines[0]!.transitions ?? []) as Json[]).map((t) => ({
+        transitionId: String(t.transitionId),
+        label: String(t.label),
+      }));
+      const dateFields = fieldsOf(
+        entityId,
+        'dateFieldType',
+        (f) => f.presence === 'required',
+      );
+      const currencyFields = fieldsOf(
+        entityId,
+        'textFieldType',
+        (f) =>
+          f.presence === 'required' &&
+          (f.fieldType as Json).maximumLength === 3,
+      );
+      if (!steps.length || !dateFields.length || !currencyFields.length)
+        return [];
+      const lineTables = (definition.relations ?? [])
+        .filter(
+          (r) =>
+            live(r) &&
+            r.ownership === 'parentScopedChild' &&
+            (r.targetEntity as Json | undefined)?.targetId === entityId,
+        )
+        .map((r) => ({
+          relationId: String(r.relationId),
+          amountFields: fieldsOf(
+            String((r.sourceEntity as Json).targetId),
+            'exactDecimalFieldType',
+          ),
+        }));
+      return [
+        {
+          entityId,
+          label: entityLabel.get(entityId) ?? entityId,
+          hasRule: (definition.postingRules ?? []).some(
+            (r) => r.sourceTypeId === entityId && r.retired !== true,
+          ),
+          steps,
+          dateFields,
+          currencyFields,
+          amountFields: fieldsOf(entityId, 'exactDecimalFieldType'),
+          lineTables,
+          roleIds: Object.keys(POSTING_RULE_ROLES).sort(),
+        },
+      ];
+    })
+    .sort((left, right) => left.label.localeCompare(right.label));
 }

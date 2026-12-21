@@ -50,6 +50,13 @@ import {
   LineFillRefusal,
 } from '../../canonical-model/src/line-fill.js';
 import {
+  LINE_STOCK_CANCEL_KEEPS,
+  LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+  LINE_STOCK_SECOND_HOLD,
+  LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+  moveMeaningProblem,
+} from '../../canonical-model/src/line-stock.js';
+import {
   hasRecordInquiries,
   RECORD_INQUIRY_QUERY_READER,
 } from '../../canonical-model/src/read-model-dependencies.js';
@@ -58,6 +65,7 @@ import {
   dateTimeComponentId,
   addressColumnId,
   addressComponents,
+  COMPILE_WORK,
 } from '@north-star/canonical-model';
 import {
   hasTransitionGuards,
@@ -189,6 +197,11 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  postingRuleCatalog,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -499,6 +512,7 @@ function compileApplicationInternal(
   // parameter is refused instead of silently ungoverning the release.
   permissionGovernance: 'required' | 'callerSupplied',
 ): CompileResult {
+  COMPILE_WORK.compiles += 1;
   const maximumDiagnostics = validDiagnosticLimit(input?.limits)
     ? input.limits.maximumDiagnostics
     : DEFAULT_COMPILER_LIMITS.maximumDiagnostics;
@@ -1001,6 +1015,23 @@ function compileApplicationInternal(
             approvalProblem.subject,
           ),
           rule: approvalProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // MOVE-KIND-1 (owner ruling 2): a line table's own move cannot cancel yet.
+  const meaningProblem = moveMeaningProblem(packageRevision);
+  if (meaningProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.stateMachines.transitions.meaning',
+            meaningProblem.subject,
+          ),
+          rule: meaningProblem.rule,
         },
       ],
       maximumDiagnostics,
@@ -2077,6 +2108,8 @@ function decorateV3ProjectionPlans(
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
       const dimensions = ledgerDimensionCatalogOf(packageRevision);
+      // POSTING-RULES-1: the rules the posting kernel reads (migration 0210).
+      const postingRules = postingRuleCatalog(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2119,6 +2152,7 @@ function decorateV3ProjectionPlans(
         ...plan,
         ...(costObjects ||
         dimensions ||
+        postingRules ||
         hasReadModels ||
         hasListSums ||
         rollups.size > 0
@@ -2136,6 +2170,7 @@ function decorateV3ProjectionPlans(
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
                   dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
+                  postingRules ? POSTING_RULE_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2161,6 +2196,7 @@ function decorateV3ProjectionPlans(
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
           ...(dimensions && { ledgerDimensions: dimensions }),
+          ...(postingRules && { postingRules }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2859,6 +2895,7 @@ function verifyCompleteness(
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
+    hasPostingRules(packageRevision) ? POSTING_RULE_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,
@@ -3113,6 +3150,12 @@ function verifyCompleteness(
           packageRevision.package.packageId,
       ),
       rule: documentPostingProblem?.reason ?? 'catalog',
+      ...(documentPostingProblem?.reason === LINE_STOCK_SECOND_HOLD && {
+        acceptedAlternative: LINE_STOCK_SECOND_HOLD_ALTERNATIVE,
+      }),
+      ...(documentPostingProblem?.reason === LINE_STOCK_CANCEL_KEEPS && {
+        acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
+      }),
     });
   }
   const storageFieldIds = isStorageTargetV1(emittedStorage)

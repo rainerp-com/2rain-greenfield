@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "packet": "ACCOUNTING-WIRING-2",
+  "entries": [
+    {
+      "name": "bank-complete-review-bound",
+      "claim": "1a, silent completion: a month completes only on the review the person confirmed (reconciliation, revision, digest of the listed items); without the refusal a same-amount swap, or a discard and restart with no items, completes a month nobody reviewed, on the SQL path and on the company page.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "    RAISE EXCEPTION 'bank.reviewChanged'; END IF;",
+      "replacement": "    RAISE NOTICE 'bank.reviewChanged'; END IF;",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a completion binds the review it confirms: a same-amount swap or a discard and restart is refused",
+          "expected": "a month completed with an outstanding item the person did not review"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the company page pages through every outstanding item, binds the review and lists match candidates",
+          "expected": "a restarted month completed on the review of the discarded one"
+        }
+      ]
+    },
+    {
+      "name": "bank-review-every-page",
+      "claim": "1b, items confirmed unseen: every outstanding item the confirmed count covers is reachable on a review page; without the page offset, items past the first 50 are counted and confirmed but never shown.",
+      "file": "packages/postgres-provider/src/bank-completion-review.ts",
+      "original": "  const first = (page - 1) * SHOWN_ITEMS;",
+      "replacement": "  const first = 0 * page;",
+      "test": {
+        "files": [
+          "test/unit/bank-completion-review.test.ts",
+          "test/postgres/bank-reconciliation.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-completion-review.test.ts",
+          "name": "the review names each outstanding item, 50 to a page, every page reachable",
+          "expected": "53 outstanding items \\(page 2 of 2, items 1 to 50\\)"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the company page pages through every outstanding item, binds the review and lists match candidates",
+          "expected": "an outstanding item past the first 50 cannot be reviewed"
+        }
+      ]
+    },
+    {
+      "name": "bank-voided-deposit-on-statement-matched",
+      "claim": "1d, a month that cannot complete: a deposit on the statement that is voided after the statement's end is matched (the pair nets only as of the void); refused regardless of the void's date, that month can never complete.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "       AND north_star_internal.bank_entry_netted_as_of(r.company_id, (m->>'entryId')::uuid, r.period_end)\n       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n",
+      "replacement": "       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit on the statement and voided the next month is matched; both months complete",
+          "expected": "a deposit on the statement and voided the next month could not be matched"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "the void of a deposit matched in a completed month is not the next month's open line"
+        }
+      ]
+    },
+    {
+      "name": "bank-matched-pair-does-not-net",
+      "claim": "1d, the next month: a voided deposit whose deposit entry is matched does not net with its void; netted anyway, the void is no open line, the bank's return cannot be matched and that month cannot complete.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "      WHERE NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m\n          WHERE (m.tenant_id, m.environment_id, m.company_id) = (d.tenant_id, d.environment_id, d.company_id)\n            AND m.entry_id IN (d.entry_id, d.void_entry_id) AND m.live)\n        AND (d.tenant_id",
+      "replacement": "      WHERE (d.tenant_id",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit on the statement and voided the next month is matched; both months complete",
+          "expected": "the void of a deposit matched last month is not an open line"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "the void of a deposit matched in a completed month is not the next month's open line"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-binding-own-company-account",
+      "claim": "Crossed company boundary (slice 2), refused at the first of two guards: an intercompany binding resolves account codes in the designating company only; resolving in any company hands the partner company's account to the engine guard (control intercompany-binding-storage-own-company proves the harm at the last guard).",
+      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "original": "    WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, code)\n",
+      "replacement": "    WHERE (a.tenant_id, a.environment_id, a.account_code)\n      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), code)\n    ORDER BY a.company_id <> company LIMIT 1\n",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "another company's account cannot be bound in a designation",
+          "expected": "another company's account was bound or resolved"
+        }
+      ]
+    },
+    {
+      "name": "bank-match-review-read-check",
+      "claim": "Crossed permission (review M3): the Match review read lists statement lines and journal lines only to a principal holding the reconcile permission in that company; without the check a deposit-only principal reads them.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;",
+      "replacement": "  IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence,\n      'northstar.ledger:permission.bank_reconcile') THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a completion needs the confirmed outstanding count and total; a changed set is refused",
+          "expected": "a principal without the reconcile permission read the statement lines and their candidates"
+        }
+      ]
+    },
+    {
+      "name": "bank-returned-deposit-matched-alone",
+      "claim": "Wrong match (ruling B i): a voided deposit that nets with its void as of the statement end is matched only together with its void in one step; without the pair condition the deposit alone is matched to a bank line although the bank also returned it.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "         WHERE y->>'entryId' = pair_entry::text) THEN",
+      "replacement": "         WHERE true) THEN",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit and its return on the same statement are matched together and the month completes",
+          "expected": "a voided deposit was matched without its return"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a voided deposit's entries are not matched (the match shares the deposit's lock)",
+          "expected": "a voided deposit's entry was matched: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-returned-deposit-same-statement",
+      "claim": "A month that cannot complete (review M2, ruling B i): a deposit and its return on the same statement are matched together and the month completes to the cent; refused whenever they net, that month can never complete.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'match', '[]')) y\n         WHERE y->>'entryId' = pair_entry::text) THEN",
+      "replacement": "       THEN",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit and its return on the same statement are matched together and the month completes",
+          "expected": "a deposit and its return on one statement could not be matched"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-dated-into-completed-month",
+      "claim": "Wrong amount (ruling B ii): a deposit matched in a completed month is voided only with a void dated after the latest completed reconciliation of its account; without the date check the void lands inside the completed month and changes its books' balance after completion.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "       OR day <= (SELECT max(x.period_end) FROM platform.bank_reconciliations x",
+      "replacement": "       OR day < (SELECT min(x.period_start) FROM platform.bank_reconciliations x",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "a void was dated into a completed month"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the review proposes exact-amount lines in the date window; confirmed matches complete at zero",
+          "expected": "a matched deposit was voided: admitted"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-matched-on-open-month",
+      "claim": "Wrong amount (ruling B ii): a deposit matched on a reconciliation that is still open is not voided (unmatch first); without the check the open month keeps a matched deposit whose void it also holds.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "           AND x.state <> 'completed')",
+      "replacement": "           AND false)",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "a deposit matched on an open reconciliation was voided"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-after-completed-month",
+      "claim": "A month that cannot be closed (review M2/L0, ruling B ii): a deposit matched in a completed month and returned the next month is voided without reopening anything; refused as before, the return can only be recorded by unwinding the completed month.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "     AND (EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_reconciliations x",
+      "replacement": "     AND (true OR EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_reconciliations x",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after its month was reconciled: the month stays completed; the void is the next statement line",
+          "expected": "a deposit matched in a completed month could not be voided in the next"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-partner-permission-before-existence",
+      "claim": "Crossed company boundary (review L5): a person with intercompany_post in one company cannot learn whether another company's account code exists; without the permission check before the account lookup a made-up code is refused by name and a real one is not.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF NOT north_star_internal.ledger_may_intercompany(company)\n     OR NOT north_star_internal.ledger_may_intercompany(to_company) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "a person permitted in one company learns nothing of the other's codes",
+          "expected": "a one-company person learned whether a partner account code exists"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-partner-company-unreadable",
+      "claim": "Crossed company boundary (review L5): a partner company resolves by code only for a person who may read it or post intercompany in it; without the check a real company code reads differently from one nobody has.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "  IF found IS NOT NULL AND NOT north_star_internal.ledger_may_read(found)\n     AND NOT north_star_internal.ledger_may_intercompany(found) THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "a person permitted in one company learns nothing of the other's codes",
+          "expected": "a person without access learned whether a company code exists"
+        }
+      ]
+    },
+    {
+      "name": "intercompany-binding-storage-own-company",
+      "claim": "Crossed company boundary (slice 2, review L6): another company's account cannot be bound in company A's intercompany designation. There are three guards: the code resolver (company A only, control intercompany-binding-own-company-account), the engine's company predicate, and the table's keys, which tie each designated account to the designating company. Without those keys, a row naming company B's accounts for company A is stored, so A's intercompany balances would post to B's accounts. The engine predicate is not controlled on its own: removing it leaves the keys, which refuse the row.",
+      "file": "db/migrations/0185_ledger_intercompany.sql",
+      "original": "  FOREIGN KEY (tenant_id, environment_id, company_id, due_from_account_id) REFERENCES platform.ledger_accounts,\n  FOREIGN KEY (tenant_id, environment_id, company_id, due_to_account_id) REFERENCES platform.ledger_accounts\n",
+      "replacement": "  CHECK (true)\n",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany-gateway.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany-gateway.test.ts",
+          "name": "another company's account cannot be bound in a designation",
+          "expected": "the storage bound another company's account"
+        }
+      ]
+    },
+    {
+      "name": "bank-review-pages-one-state",
+      "claim": "Items confirmed unseen (review L1, ruling C): every page of one Complete review comes from the same items; without the carried-reference check a page read after the items changed is shown as part of the same review and Confirm completes a month storing an item that was on no page the person saw.",
+      "file": "packages/postgres-provider/src/bank-completion-review.ts",
+      "original": "      if (shownPage > 1 && carriedReference !== token)",
+      "replacement": "      if (false && shownPage > 1 && carriedReference !== token)",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the company page pages through every outstanding item, binds the review and lists match candidates",
+          "expected": "a page read after the items changed was shown as part of the same review"
+        }
+      ]
+    },
+    {
+      "name": "bank-review-no-confirm-not-completable",
+      "claim": "Silent completion (review L4, ruling D): the Complete review offers no Confirm while the month cannot complete (difference not zero or unmatched lines); without the refusal a Confirm the screen called not completable completes the month once a colleague's unlisted change brings the difference to zero.",
+      "file": "packages/postgres-provider/src/bank-completion-review.ts",
+      "original": "      if (\n        BigInt(review.difference ?? 0) !== 0n ||\n        Number(review.unmatchedLines ?? 0) !== 0\n      )",
+      "replacement": "      if (\n        false\n      )",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "the company page pages through every outstanding item, binds the review and lists match candidates",
+          "expected": "the Complete review offered Confirm while the month could not complete"
+        }
+      ]
+    }
+  ]
+}

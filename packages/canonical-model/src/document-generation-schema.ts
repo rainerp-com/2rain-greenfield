@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+import {
+  collectPriceTermSchema,
+  type CollectPriceTerm,
+} from './line-totals-schema.js';
+
+/** RATED-SOURCES-1: most lookups one calculated price reads. */
+export const COLLECT_LOOKUP_CAP = 4;
+/** The canonical signed decimal (schemas.ts; repeated: that module imports this one). */
+const decimal = z
+  .string()
+  .regex(/^(?:0|-?(?:[1-9]\d*(?:\.\d*[1-9])?|0\.\d*[1-9]))$/);
+
 /**
  * X5-DOCGEN declarations (see document-generation.ts). One optional v6 key, a
  * list, emitted only when declared (the `documentTaxes` pattern), so a
@@ -25,7 +37,115 @@ export interface DocumentGenerationDeclaration {
   /** The source states a press is allowed in; absent: every state. */
   readonly gateStateIds?: readonly string[] | undefined;
   readonly target:
-    DocumentGenerationCreateTarget | DocumentGenerationBillTarget;
+    | DocumentGenerationCreateTarget
+    | DocumentGenerationBillTarget
+    | DocumentGenerationCollectTarget;
+}
+
+/**
+ * BILLABLE-SOURCES-1: one record type whose records are billable, each record
+ * one invoice line: quantity (a number, or the hours between two instants)
+ * times a price (a number of the record, or of a record it links to),
+ * rounded half-even to the cent. A record is collectable while it is in one
+ * of `billableStateIds`, links to the invoice's customer, is in the invoice's
+ * currency and was earned (`earnedFieldId`) inside the invoice's period.
+ */
+export interface DocumentGenerationBillableSource {
+  /** A tenant-built, company-owned record type (not a line table). */
+  readonly entityId: string;
+  /** A link of the record to the invoice's customer type. */
+  readonly counterpartyRelationId: string;
+  readonly currency: { readonly fieldId: string } | { readonly code: string };
+  /** The record states that make it billable (approved, delivered). */
+  readonly billableStateIds: readonly string[];
+  /** A date of the record: the day it was earned (inside the period). */
+  readonly earnedFieldId: string;
+  readonly quantity:
+    | { readonly kind: 'field'; readonly fieldId: string }
+    | {
+        readonly kind: 'duration';
+        readonly startFieldId: string;
+        readonly endFieldId: string;
+      };
+  readonly price:
+    | { readonly kind: 'field'; readonly fieldId: string }
+    | {
+        readonly kind: 'linked';
+        readonly relationId: string;
+        readonly fieldId: string;
+      }
+    | DocumentGenerationCalculatedPrice;
+  readonly role?: { readonly roleId: string } | undefined;
+  readonly taxCode?:
+    { readonly code: string } | { readonly fieldId: string } | undefined;
+  /** Plain record cells copied onto the invoice line. */
+  readonly copy?: readonly DocumentGenerationMapping[] | undefined;
+}
+
+/**
+ * RATED-SOURCES-1: the price of a billable record as a calculation in the
+ * one formula language (`NumberTerm`, the same terms a derived total reads:
+ * + - x /, min, max, round, if/else), evaluated at the press. A `field` term
+ * reads a stored number of the billed record (a typed value or a stored
+ * formula), or the `valueFieldId` of one of `lookups`: the value of the row of
+ * an owner-built table the lookup picks. A `path` term (RATED-SOURCES-2)
+ * reads a number of the record the billed record links to, at the press (a
+ * customer's discount as it is when the button is pressed, not as it was when
+ * the billed record was last saved). There is no closed list of price
+ * kinds: a band, a zone, a weight break or a customer rate is a lookup, and
+ * anything done to it is the formula. A draft is repriced from the current
+ * tables at every press until it is issued; the open-item core posts exactly
+ * the issued lines, so an issued invoice never reprices.
+ */
+export interface DocumentGenerationCalculatedPrice {
+  readonly kind: 'calculated';
+  readonly expression: CollectPriceTerm;
+  readonly lookups?: readonly DocumentGenerationLookup[] | undefined;
+}
+
+/**
+ * RATED-SOURCES-1: one lookup in an owner table (a company-owned record type
+ * you built; read in the invoice's company). The rows whose `match` keys
+ * equal the record's are its rows. With `band`, the row with the largest
+ * `fromFieldId` at or below the measured value (the record's
+ * `measureFieldId`, or else the billed quantity) is chosen, both edges exact:
+ * a value on an edge is in the band that starts there, never in two. Without
+ * `band`, exactly one row must match. The lookup's value is the chosen row's
+ * `valueFieldId`.
+ */
+export interface DocumentGenerationLookup {
+  readonly tableEntityId: string;
+  readonly valueFieldId: string;
+  readonly band?:
+    | {
+        /** A number of a table row: the band starts at this value. */
+        readonly fromFieldId: string;
+        /** A stored number of the billed record the band is chosen by. */
+        readonly measureFieldId?: string | undefined;
+      }
+    | undefined;
+  /** Equal keys (a field or link of each) that pick the record's rows. */
+  readonly match?:
+    | readonly {
+        readonly tableKey: string;
+        readonly recordKey: string;
+      }[]
+    | undefined;
+}
+
+/**
+ * BILLABLE-SOURCES-1: pressed on a draft invoice (the declaration's source),
+ * collects every open billable record of the declared types for the
+ * invoice's customer, currency and company, earned inside the invoice's
+ * period, one line per record, each record billed once until its invoice is
+ * voided (the open-item core's consume-once rows).
+ */
+export interface DocumentGenerationCollectTarget {
+  readonly kind: 'collect';
+  /** Date fields of the invoice: the period collected, both days included. */
+  readonly periodFromFieldId: string;
+  readonly periodToFieldId: string;
+  readonly sources: readonly DocumentGenerationBillableSource[];
 }
 
 /** X5-DOCGEN slice 2 (A1-A4, A11, A12, N3-N6): lines billed onto an invoice. */
@@ -107,6 +227,22 @@ export interface DocumentGenerationCreateTarget {
               readonly toFieldId: string;
             }
           | undefined;
+        /**
+         * BUILTIN-LINKS-2 (review S1): the source line's quantity is counted
+         * in a stored unit, and the target line holds no unit: its quantity
+         * is in the item's own (base) unit. The press reads each copied
+         * line's unit and its item's base unit in the same transaction and
+         * refuses, naming the line, unless an exact conversion exists. The
+         * binder derives it from both modules' declarations; it is never
+         * chosen by hand.
+         */
+        readonly unit?:
+          | {
+              readonly fromFieldId: string;
+              readonly itemFieldId: string;
+              readonly baseUnitFieldId: string;
+            }
+          | undefined;
       }
     | undefined;
   /**
@@ -144,6 +280,13 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 neededFieldId: canonicalId,
                 haveFieldId: canonicalId,
                 toFieldId: canonicalId,
+              })
+              .optional(),
+            unit: z
+              .strictObject({
+                fromFieldId: canonicalId,
+                itemFieldId: canonicalId,
+                baseUnitFieldId: canonicalId,
               })
               .optional(),
           })
@@ -195,6 +338,88 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         ]),
         fenceFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         holdStateIds: z.array(canonicalId).min(1).max(12).optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('collect'),
+        periodFromFieldId: canonicalId,
+        periodToFieldId: canonicalId,
+        sources: z
+          .array(
+            z.strictObject({
+              entityId: canonicalId,
+              counterpartyRelationId: canonicalId,
+              currency: z.union([
+                z.strictObject({ fieldId: canonicalId }),
+                z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
+              ]),
+              billableStateIds: z.array(canonicalId).min(1).max(12),
+              earnedFieldId: canonicalId,
+              quantity: z.discriminatedUnion('kind', [
+                z.strictObject({
+                  kind: z.literal('field'),
+                  fieldId: canonicalId,
+                }),
+                z.strictObject({
+                  kind: z.literal('duration'),
+                  startFieldId: canonicalId,
+                  endFieldId: canonicalId,
+                }),
+              ]),
+              price: z.discriminatedUnion('kind', [
+                z.strictObject({
+                  kind: z.literal('field'),
+                  fieldId: canonicalId,
+                }),
+                z.strictObject({
+                  kind: z.literal('linked'),
+                  relationId: canonicalId,
+                  fieldId: canonicalId,
+                }),
+                // RATED-SOURCES-1: a calculation over the record's numbers
+                // and the values of owner-table lookups.
+                z.strictObject({
+                  kind: z.literal('calculated'),
+                  expression: collectPriceTermSchema(canonicalId, decimal),
+                  lookups: z
+                    .array(
+                      z.strictObject({
+                        tableEntityId: canonicalId,
+                        valueFieldId: canonicalId,
+                        band: z
+                          .strictObject({
+                            fromFieldId: canonicalId,
+                            measureFieldId: canonicalId.optional(),
+                          })
+                          .optional(),
+                        match: z
+                          .array(
+                            z.strictObject({
+                              tableKey: canonicalId,
+                              recordKey: canonicalId,
+                            }),
+                          )
+                          .min(1)
+                          .max(4)
+                          .optional(),
+                      }),
+                    )
+                    .min(1)
+                    .max(COLLECT_LOOKUP_CAP)
+                    .optional(),
+                }),
+              ]),
+              role: z.strictObject({ roleId: canonicalId }).optional(),
+              taxCode: z
+                .union([
+                  z.strictObject({ code: z.string().min(1).max(64) }),
+                  z.strictObject({ fieldId: canonicalId }),
+                ])
+                .optional(),
+              copy: map.min(1).optional(),
+            }),
+          )
+          .min(1)
+          .max(8),
       }),
     ]),
   });

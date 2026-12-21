@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 3 s)
+// postgres-suite: postgres-49 (estimate 5 s)
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -13,7 +13,10 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  withReadSnapshot,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import {
   AuthenticatedRequestEntryAdapter,
   type AuthenticatedIdentity,
@@ -22,7 +25,9 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   authorizeCurrentPolicy,
+  withInvocationDecisionRead,
   type ImmutableJsonValue,
+  type InvocationDecisionRead,
   type LoadedRequestRuntimeDefinition,
   type RequestRuntimeProjectionFamily,
   type RuntimeProjection,
@@ -349,6 +354,182 @@ test('current policy evaluates live grants and scope under the non-admin runtime
               })
             ).decision,
             'DENY',
+          );
+        });
+      } finally {
+        await runtimePool.end();
+      }
+    },
+  );
+});
+
+test("BATCH-249G: the decisions before an invocation's door share one live read taken after it began, outside any page snapshot; after the door and in the next invocation the grants are read again", async () => {
+  await withEphemeralPostgres(
+    'current-policy-invocation-read',
+    async ({ connection, pool }) => {
+      const migrationClient = await pool.connect();
+      try {
+        await runMigrations(migrationClient, await loadMigrations(migrations));
+      } finally {
+        migrationClient.release();
+      }
+      await pool.query(
+        `INSERT INTO platform.tenants (id, slug) VALUES ($1, 'current-policy')`,
+        [tenantId],
+      );
+      await pool.query(
+        `INSERT INTO platform.environments (tenant_id, id, slug)
+       VALUES ($1, $2, 'production')`,
+        [tenantId, environmentId],
+      );
+      await pool.query(
+        `INSERT INTO platform.current_policy_roles (
+         tenant_id, environment_id, role_id, role_key
+       ) VALUES ($1,$2,$3,'reader')`,
+        [tenantId, environmentId, roleId],
+      );
+      await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants (
+         tenant_id, environment_id, role_id, permission_id, resource_id
+       ) VALUES ($1,$2,$3,$4,$5)`,
+        [tenantId, environmentId, roleId, permissionId, resourceId],
+      );
+      await pool.query(
+        `INSERT INTO platform.current_policy_memberships (
+         tenant_id, environment_id, membership_id, principal_id, role_id
+       ) VALUES ($1,$2,$3,$4,$5)`,
+        [tenantId, environmentId, membershipId, principalId, roleId],
+      );
+      const grant = (revoked: boolean) =>
+        pool.query(
+          `UPDATE platform.current_policy_permission_grants
+              SET revoked_at = ${revoked ? 'clock_timestamp()' : 'NULL'}
+            WHERE tenant_id = $1 AND environment_id = $2
+              AND role_id = $3 AND permission_id = $4`,
+          [tenantId, environmentId, roleId, permissionId],
+        );
+      const runtimePool = new pg.Pool({
+        ...connection,
+        max: 2,
+        user: 'north_star_runtime',
+      });
+      runtimePool.on('error', () => undefined);
+      // Count the transactions the runtime pool opens.
+      let transactions = 0;
+      runtimePool.on('connect', (client) => {
+        const query = client.query.bind(client) as (
+          ...args: unknown[]
+        ) => unknown;
+        (
+          client as unknown as { query: (...args: unknown[]) => unknown }
+        ).query = (...args: unknown[]) => {
+          if (typeof args[0] === 'string' && /^\s*BEGIN\b/iu.test(args[0]))
+            transactions += 1;
+          return query(...args);
+        };
+      });
+      try {
+        const identity = Object.freeze({
+          environmentId,
+          principalId,
+          tenantId,
+        });
+        const policy = new PostgresCurrentPolicyGateway(
+          runtimePool,
+          RECEIPT_AUTHORIZATION_DEPENDENCY_BINDINGS,
+        );
+        await requestEntry(identity, policy).run({}, async (view) => {
+          const decide = (
+            read?: InvocationDecisionRead,
+            input: ImmutableJsonValue = Object.freeze({}),
+          ) => authorizeCurrentPolicy(policy, view, permissionId, input, read);
+
+          // Ordered so each check runs before anything that could hide the
+          // next one's failure (a closed read, a restored grant).
+          // A withdrawal before the invocation began: refused, as today.
+          await grant(true);
+          await withInvocationDecisionRead(view, async (read) => {
+            assert.equal(
+              (await decide(read)).decision,
+              'DENY',
+              'a withdrawn grant was read as live',
+            );
+          });
+
+          // Each invocation reads again: nothing is carried to the next.
+          const carried =
+            "the next invocation was answered from the previous one's read";
+          await grant(false);
+          await withInvocationDecisionRead(view, async (read) => {
+            assert.equal((await decide(read)).decision, 'ALLOW', carried);
+          });
+          await grant(true);
+          await withInvocationDecisionRead(view, async (read) => {
+            assert.equal((await decide(read)).decision, 'DENY', carried);
+          });
+
+          // A decision outside any invocation: today's per-decision read.
+          await grant(false);
+          const single = await decide();
+          assert.equal(single.decision, 'ALLOW');
+          // Before the door: one read for every decision, taken at the first.
+          let afterDoor: Awaited<ReturnType<typeof decide>> | undefined;
+          let before: Awaited<ReturnType<typeof decide>>[] = [];
+          const opened = transactions;
+          await withInvocationDecisionRead(view, async (read) => {
+            before = [
+              await decide(read),
+              await decide(read),
+              await decide(read),
+            ];
+            assert.equal(transactions - opened, 1, 'one read before the door');
+            await grant(true);
+            before.push(await decide(read));
+            read.door();
+            afterDoor = await decide(read);
+          });
+          assert.deepEqual(
+            before.map((decision) => decision.decision),
+            ['ALLOW', 'ALLOW', 'ALLOW', 'ALLOW'],
+          );
+          assert.deepEqual(
+            [...new Set(before.map((decision) => decision.policyVersion))],
+            [single.policyVersion],
+            'the decisions of one read carry the one policy version a single decision reports at that epoch',
+          );
+          assert.equal(
+            afterDoor?.decision,
+            'DENY',
+            'a decision after the door was answered from the read before it',
+          );
+          assert.notEqual(afterDoor.policyVersion, before[0]!.policyVersion);
+
+          // Inside a page's read snapshot, an invocation's read is live: a
+          // grant the snapshot still shows, withdrawn since, is refused.
+          await grant(false);
+          let inSnapshot: Awaited<ReturnType<typeof decide>> | undefined;
+          await withReadSnapshot(
+            runtimePool,
+            async () => {
+              const shown = await decide(
+                undefined,
+                Object.freeze({ kind: 'registeredSemanticQueryPolicyInput' }),
+              );
+              assert.equal(shown.decision, 'ALLOW');
+              await grant(true);
+              await withInvocationDecisionRead(view, async (read) => {
+                inSnapshot = await decide(read);
+              });
+            },
+            { retry: false },
+          ).catch((error: unknown) => {
+            // The page itself is discarded: the epoch moved under it.
+            assert.match(String(error), /policy/iu);
+          });
+          assert.equal(
+            inSnapshot?.decision,
+            'DENY',
+            "an invocation's decision was served from the page snapshot",
           );
         });
       } finally {

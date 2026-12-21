@@ -1,4 +1,5 @@
-// postgres-suite: postgres-109 (estimate 420 s)
+// postgres-suite: postgres-11 (estimate 670 s)
+import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { staffRefundDraft } from '../../packages/postgres-provider/src/staff-refund-draft.js';
@@ -38,6 +39,7 @@ import {
   publishCustomerCredit,
 } from '../helpers/staff-customer-credit.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-AI-REVIEW-1: can a saved guided AI refund cross into the signed-in
 // staff review route? A signed-in author drafts a listed customer refund in
@@ -107,8 +109,8 @@ test('a saved guided AI refund is refused by the signed-in staff review route, a
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',
@@ -294,8 +296,8 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',
@@ -543,7 +545,14 @@ test('a fresh signed-in Builder confirmation of the identical guided refund reus
           /name="previewRefundReview"/u,
           'reopen: a changed choice offered the saved patch for review',
         );
-        // A policy change makes the held confirmation stale.
+        // A policy change makes the held confirmation stale. OWNER-SEAT-1:
+        // the seat already holds this read, so unseat it first; the grant
+        // then restores it and bumps the policy epoch either way.
+        await unseatOwner(
+          f.pool,
+          f.realm,
+          ns + 'permission.custom_payment_allocation_read',
+        );
         await planGrant(
           f,
           paid.permissions,

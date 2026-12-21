@@ -1,5 +1,6 @@
-// postgres-suite: postgres-3 (estimate 44 s)
+// postgres-suite: postgres-130 (estimate 95 s)
 import assert from 'node:assert/strict';
+import { visibleText } from '../helpers/visible-text.js';
 import test from 'node:test';
 
 import {
@@ -79,7 +80,7 @@ function rows(html: string, dataset?: string) {
           ...match[2]!.matchAll(
             /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
           ),
-        ].map((cell) => [cell[1]!, cell[2]!.replace(/<[^>]+>/gu, '').trim()]),
+        ].map((cell) => [cell[1]!, visibleText(cell[2]!).trim()]),
       ) as Record<string, string>,
     ]),
   );

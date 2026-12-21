@@ -86,6 +86,26 @@ export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
  */
 export const TARGET_ISSUE_OPERATION_READER = 126;
 export const TARGET_ISSUE_BINDING_VERSION = 'openItem.issueApply/v2' as const;
+/**
+ * JOB-PROFITABILITY-2: a posting rule whose lines name a cost-object record.
+ * A runtime below this rung would post the lines without their record, so a
+ * release declaring it is refused below it.
+ */
+export const LINE_COST_OBJECT_OPERATION_READER = 130;
+
+/** True when any open-item posting rule carries its lines' record link. */
+export function declaresLineCostObject(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItemPostings) &&
+    definition.openItemPostings.some(
+      (rule) =>
+        isRecord(rule) &&
+        isRecord(rule.counterRole) &&
+        rule.counterRole.costObjectLink !== undefined,
+    )
+  );
+}
 
 /** True when the definition declares a target issue on any application. */
 export function declaresTargetIssue(definition: unknown): boolean {
@@ -774,10 +794,7 @@ export function bindOpenItems(
       return reject('One distinct posting rule issues each open item type.');
     seenTypes.add(type);
     seenRules.add(rule.id);
-    if (
-      v6.operations.some((op) => op.documentPosting?.header.entity === type) ||
-      siblings.postingRules?.some((other) => other.sourceTypeId === type)
-    )
+    if (v6.operations.some((op) => op.documentPosting?.header.entity === type))
       return reject(
         'An open item posting owns all posting for its record type.',
       );
@@ -820,6 +837,71 @@ export function bindOpenItems(
           'The stock line flag must be a stored yes/no field of the item’s own lines.',
         );
     }
+    if (role.recognition && 'creditsRelationId' in role.recognition) {
+      // DEFERRED-REVENUE-1 (credit notes): a lined receivable credit whose
+      // stored, optional header link targets a lined invoice type whose own
+      // rule recognizes lines over time.
+      const link = relations.get(role.recognition.creditsRelationId);
+      const target = link?.targetEntity.targetId;
+      const invoice = items.find((candidate) => candidate.entityId === target);
+      const invoiceRule = postings.find(
+        (other) => other.openItemEntityId === target,
+      );
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'credit' ||
+        !item.lines ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.sourceEntity.targetId !== type ||
+        link.cardinality !== 'manyToOne' ||
+        !invoice ||
+        invoice.direction !== 'receivable' ||
+        invoice.side !== 'debit' ||
+        !invoiceRule?.counterRole.recognition ||
+        !('startFieldId' in invoiceRule.counterRole.recognition)
+      )
+        return reject(
+          'A credit note reduces recognition through a stored link from a lined receivable credit to an invoice type that recognizes lines over time.',
+        );
+    } else if (role.recognition) {
+      // DEFERRED-REVENUE-1: an invoice (receivable debit) with lines, whose
+      // dates (and count) are stored fields of its own lines. Stock lines and
+      // a line that may choose deferred revenue itself are refused, so the
+      // deferred credit at issue is exactly the scheduled lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const { startFieldId, endFieldId, periodsFieldId } = role.recognition;
+      const stored = (fieldId: string | undefined, kind: string) =>
+        source !== undefined &&
+        fieldId !== undefined &&
+        fieldOf(source, fieldId)?.fieldType.kind === kind &&
+        !computed.has(fieldId);
+      if (
+        item.direction !== 'receivable' ||
+        item.side !== 'debit' ||
+        !source ||
+        role.stockLineFieldId ||
+        role.stockLines ||
+        role.allowedRoleIds.includes('northstar.ledger:role.deferred_revenue')
+      )
+        return reject(
+          'Recognition over time needs a lined invoice whose lines take income roles.',
+        );
+      if (
+        !stored(startFieldId, 'dateFieldType') ||
+        (endFieldId !== undefined && !stored(endFieldId, 'dateFieldType')) ||
+        (periodsFieldId !== undefined &&
+          !stored(periodsFieldId, 'integerFieldType')) ||
+        new Set([startFieldId, endFieldId ?? periodsFieldId]).size !== 2
+      )
+        return reject(
+          'Recognition reads a stored start date and an end date or a whole number of periods on the invoice’s own lines.',
+        );
+    }
     if (rule.receiptComparison) {
       const stock = role.stockLines;
       const receipt = stock && relations.get(stock.receiptLink);
@@ -854,6 +936,43 @@ export function bindOpenItems(
       )
         return reject(
           'Choose the supplier link and stored unit price on the original request.',
+        );
+    }
+    if (role.costObjectLink) {
+      // JOB-PROFITABILITY-2: the lines' own stored to-one reference to a
+      // declared cost-object type; both ends company owned. The writer
+      // checks at posting that the record is live, readable and in the
+      // entry company.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = relations.get(role.costObjectLink);
+      const owned = (entityId: string | undefined) => {
+        const entity = entityId ? activeEntity(entityId) : undefined;
+        return (
+          !!entity &&
+          'companyOwnership' in entity &&
+          entity.companyOwnership === 'entityOwned'
+        );
+      };
+      if (
+        !source ||
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.cardinality !== 'manyToOne' ||
+        link.ownership !== 'reference' ||
+        link.sourceEntity.targetId !== source ||
+        !owned(source) ||
+        !owned(link.targetEntity.targetId) ||
+        !v6.costObjects?.some(
+          (type) => type.entityId === link.targetEntity.targetId,
+        ) ||
+        role.costObjectLink === role.stockLines?.itemFieldId ||
+        role.costObjectLink === role.stockLines?.receiptLink
+      )
+        return reject(
+          'The record link is a to-one link from the item’s own lines to a declared cost-object type.',
         );
     }
     if (role.stockLines) {

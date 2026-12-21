@@ -1,4 +1,4 @@
-// postgres-suite: postgres-102 (estimate 265 s)
+// postgres-suite: postgres-141 (estimate 262 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -27,6 +27,7 @@ import {
   partyRowSnapshot,
   setLatestForwardTransitionRecoveryMode,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // The advancement parent's reversal journey on a deployment of its own: the
 // same fresh install and the same storage-changing successor, reached through
@@ -38,8 +39,8 @@ test(
     await withEphemeralPostgres(
       'g2-1g-release-reversal',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const authoredApplication = JSON.parse(
           await readFile(authoredArtifactPath, 'utf8'),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-96 (estimate 480 s)
+// postgres-suite: postgres-6 (estimate 885 s)
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
@@ -27,6 +27,7 @@ import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import { field } from '../helpers/staff-preview-client.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // BUILDER-REFUND-DRAFT-1: a customer credit refund through the staff draft
 // workflow. The provider rebuilds the refund from the active release for the
@@ -107,9 +108,8 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
             environmentId,
             enabled,
             permission,
-            permission.endsWith('customize_author')
-              ? 'preview-author'
-              : 'staff-owner',
+            // OWNER-SEAT-1: the author grant is a seat row too.
+            'staff-owner',
           ],
         );
         assert.ok((result.rowCount ?? 0) >= 1, 'no grant of ' + permission);
@@ -586,8 +586,8 @@ test('a signed-in author drafts a listed customer refund in plain English, and a
           authored.package.packageId,
         ),
         firstPartyAuthored: authored,
-        compiledApplication: JSON.parse(
-          await readFile('apps/web/release/app.compiled.json', 'utf8'),
+        compiledApplication: readCompiledRelease(
+          'apps/web/release/app.compiled',
         ),
         databaseUrl: `postgresql://postgres@127.0.0.1:${String(port)}/postgres`,
         tenantSlug: 'staff-browser',

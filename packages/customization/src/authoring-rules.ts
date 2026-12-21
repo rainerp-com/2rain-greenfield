@@ -2,6 +2,16 @@ import {
   DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY,
   type CustomizationRefusalCode,
 } from './apply.js';
+import {
+  CHANGE_KINDS,
+  authoringRuleEntries,
+  boardView,
+  bookingSet,
+  calendarView,
+  inRegistryOrder,
+  resourceRowsView,
+  timelineView,
+} from './change-kinds/index.js';
 
 /**
  * The platform's own authoring rules, stated to the AI drafter so a
@@ -41,6 +51,10 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: [
+    'When a record type this change set adds already exists (the same label), add a reuse entry for it: use the existing record type (each incompatible field, link, line table or rule then needs map, add as new, or leave out) or keep both under a different label. A mapped field must have the same kind, unit, currency, scale, choices, required and unique settings.',
+    'A rule the existing record type does not have (an approval on or off, a lifecycle, a linked step, posting) changes it for everyone using it: the owner answers add (apply it) or leave out. A member the sharing check does not compare (a list view, layout, choice, stock or fill binding) can only be left out. Name each part exactly as the question names it.',
+  ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
     'A link is created in the same change set as the record type it starts from, or added later to a record type or line table that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
@@ -62,21 +76,16 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: [
     'A record template selects a listed collection, its declared context and compatible fields, including every required column.',
   ],
-  CUSTOMIZE_RESOURCE_ROWS_CONFLICT: [
-    "A resource-row calendar shows 1 to 20 declared unit roles of one company-owned record type, on the company business calendar, with up to three facts from its List. To show a new role, revise the existing calendar; a calendar that a booking set uses to choose resources cannot be removed or lose that set's roles.",
-  ],
-  CUSTOMIZE_BOOKING_SET_CONFLICT: [
-    'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
-  ],
-  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: [
-    'A timeline shows the records of a type with a List, one row per record a single link of that type points to, and a bar from a start to a finish field of the same kind, with up to three facts from its List.',
-  ],
-  CUSTOMIZE_CALENDAR_CONFLICT: [
-    'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
-  ],
-  CUSTOMIZE_BOARD_CONFLICT: [
-    "A board groups a list by its record type's lifecycle: choose stages from that lifecycle, moves between the chosen stages and at most three facts.",
-  ],
+  // CHANGE-KIND-SCAFFOLD-1: derived from each kind's descriptor.
+  ...authoringRuleEntries(
+    inRegistryOrder(CHANGE_KINDS, [
+      resourceRowsView,
+      bookingSet,
+      timelineView,
+      calendarView,
+      boardView,
+    ]),
+  ),
   CUSTOMIZE_MAP_CONFLICT: [
     'A map view names a listed map collection, one of its direct Address fields and one of its listed route-order fields; a route group, day field or saved view must be one listed for that collection. Editing or retiring a map view requires its current revision.',
   ],
@@ -104,6 +113,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_LINE_STOCK_INVALID: [
     'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',
+  ],
+  CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: [
+    "A calculation use binds each input to a field it can read (a whole number to a number or money field with at least the field's decimal places, text to text, choice or date, a date to a date, yes or no to yes or no) and each set output to a field it fits. It never sets a field the platform writes: the state, an assigned number, a calculated, resolved or quantity-entry value, or a field no create or edit action writes; a field only a create writes can only be a default (whenEmpty). It may set a field a formula reads (the platform recalculates the formula after it), but not a field a price or value lookup reads, and no calculation may read a value the platform calculates from a field a calculation on that record type sets. On a record type whose edits go through approved changes, it sets only fields the amendment writes. An input may be optional (null when the field is empty) only with an example where it is null.",
   ],
   CUSTOMIZE_LINE_FILL_INVALID: [
     "declareLineFill lets a company-owned record type you built fill its lines from the lines of the record one of its links names: the record type, its lines table, the link, that record type's lines table, a number field on the record for how many to make, optionally a number field on the source for how many it makes, the line fields or links to copy (scaled: true multiplies a number), and the lifecycle states where the button is offered. One fill per link. Never supply ids.",

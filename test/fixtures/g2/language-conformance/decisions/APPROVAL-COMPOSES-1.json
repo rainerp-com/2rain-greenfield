@@ -1,0 +1,14 @@
+{
+  "packet": "APPROVAL-COMPOSES-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus (no corpus package declares a hold, take steps or an approval on a holding record), test/unit/approval-composes.test.ts checks the derived hold facts (holding and waiting states, approved and decline moves), the take steps with their leave moves and what holds before an approval, as apply derives them and compile re-derives them. test/postgres/approval-composes.test.ts, test/postgres/move-kind.test.ts and test/postgres/move-kind-marked.test.ts run them on PostgreSQL: Take works only in a declared take step, a declined approval releases only for a move on toward one, and the next approved move holds again. Owed at MOVE-KIND-1 review (the base was red on these kinds)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.hold.holdingStates.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.hold.waitingStates.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.hold.approvedMoves.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.hold.declineMoves.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.takeIn.$presence",
+    "authoredLanguage:$.operations[].lineStock.host.beforeApproval.$presence"
+  ]
+}

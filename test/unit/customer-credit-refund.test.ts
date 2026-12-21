@@ -991,6 +991,9 @@ test('the two Builder panels share one saved-design read only for the same snaps
         if (!memo.has(key)) memo.set(key, load());
         return memo.get(key) as Promise<T>;
       },
+      memoAtEpoch<T>(key: string, load: () => Promise<T>) {
+        return this.memo(`epoch:${key}`, load);
+      },
     };
   };
   const actor = {

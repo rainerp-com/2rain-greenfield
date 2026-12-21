@@ -90,6 +90,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_POSTING_CONFLICT: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
   CUSTOMIZE_RECORD_TYPE_EXISTS: true,
+  // SHARED-RECORD-TYPE-1: the owner's choice; a refusal is final (the
+  // drafter may propose a reuse entry, never repair one away).
+  CUSTOMIZE_REUSE_CHOICE_NEEDED: false,
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: true,
   CUSTOMIZE_TARGET_NOT_CHOICE: true,
   CUSTOMIZE_TARGET_NOT_FOUND: true,
@@ -124,6 +127,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LINE_STOCK_INVALID: false,
   // BOM-1: the drafter emits declareLineFill as a choice over listed offers.
   CUSTOMIZE_LINE_FILL_INVALID: true,
+  // SANDBOXED-LOGIC-2: the drafter rebinds a use to a field it can meet.
+  CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED: true,
   // BOM-3a: the drafter emits declareStructure directly (design §8).
   CUSTOMIZE_STRUCTURE_INVALID: true,
   // BOM-5: the drafter does not emit declareItemFlow yet (BOM-6b).

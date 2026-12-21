@@ -1,4 +1,4 @@
-// postgres-suite: postgres-36 (estimate 84 s)
+// postgres-suite: postgres-146 (estimate 70 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -105,11 +105,33 @@ test(
               `UPDATE ${lineTable} SET ${column(entity, f.block.roles.quantity)}=$1,${link(f.block.roles.costObject)}=$2,revision=revision+1 WHERE record_id=$3`,
               ['9', source.id, source.line],
             );
+            // UI-GAPS-1: the review names each cost record by its title
+            // (this type's memo), so give each a distinct one to tell them apart.
+            const memo = column(
+              f.block.header.entity,
+              ns + 'field.' + f.name + '_memo',
+            );
+            for (const id of new Set([
+              source.id,
+              ...source.rows.map((r) => r.cost),
+            ]))
+              await pool.query(
+                `UPDATE ${table(f.block.header.entity)} SET ${memo}=$1 WHERE record_id=$2`,
+                ['Slip ' + id, id],
+              );
             const reviewed = await review(r1, returnOp);
             assert.deepEqual(
               reviewed.review.rows.map((r) => [r[2], r[4]]).sort(),
-              source.rows.map((r) => [r.quantity, r.cost]).sort(),
+              source.rows.map((r) => [r.quantity, 'Slip ' + r.cost]).sort(),
               'return used edited source operands',
+            );
+            assert.match(
+              reviewed.review.summary,
+              new RegExp(
+                `^Return all stock from issue Slip ${source.id} effective `,
+                'u',
+              ),
+              'the return names its issue by title, not by id',
             );
           },
         );

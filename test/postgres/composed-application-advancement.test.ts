@@ -1,4 +1,4 @@
-// postgres-suite: postgres-104 (estimate 271 s)
+// postgres-suite: postgres-47 (estimate 266 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -28,6 +28,7 @@ import {
   partySearchKeyColumns,
   rollbackFieldId,
 } from '../helpers/composed-application-suite.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 // Same harness limit: this parent performs one bounded fresh install and then
 // verifies and activates compiled successors through the normal upgrade path.
@@ -46,8 +47,8 @@ test(
     await withEphemeralPostgres(
       'g2-1g-release-advancement',
       async ({ connection, pool }) => {
-        const compiledApplication = JSON.parse(
-          await readFile(compiledArtifactPath, 'utf8'),
+        const compiledApplication = readCompiledRelease(
+          compiledArtifactPath,
         ) as unknown;
         const authoredApplication = JSON.parse(
           await readFile(authoredArtifactPath, 'utf8'),

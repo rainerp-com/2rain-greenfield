@@ -1,0 +1,252 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * OWNER-ACTIVATION-2: the staff deployment's composition. `staff services`
+ * starts each listed service (`STAFF_SERVICES`, default identity and erp) as
+ * its own child process running `staff <service>`, restarts one that exits
+ * with back-off, and stops them all on SIGINT or SIGTERM. Each child's
+ * environment holds only its own database credentials.
+ *
+ * HARDEN-1 (M1): that filter is not isolation. Every child runs under the
+ * supervisor's operating-system account and can read the supervisor's and
+ * its siblings' environment (`/proc/<pid>/environ`). So the supervisor
+ * refuses to start the worker (which holds the schema-owner publishing
+ * login) beside an internet-facing service, or to start an internet-facing
+ * service while its own environment holds a privileged database login (any
+ * database setting no listed service owns), unless
+ * `STAFF_SERVICES_SHARED_ACCOUNT=accept-worker-beside-internet-facing`.
+ */
+export const SERVICE_DATABASE_SETTINGS = Object.freeze({
+  identity: ['STAFF_IDENTITY_DATABASE_URL'],
+  erp: ['STAFF_RUNTIME_DATABASE_URL', 'STAFF_APPROVAL_DATABASE_URL'],
+  worker: [
+    'STAFF_ACTIVATION_DATABASE_URL',
+    'STAFF_PUBLISHING_DATABASE_URL',
+    'STAFF_WORKER_RUNTIME_DATABASE_URL',
+    'STAFF_MATERIALIZER_DATABASE_URL',
+    'STAFF_MODULE_RUNTIME_DATABASE_URL',
+    // TASKS-SURVIVE-3: the retention sweeps' login (north_star_workflow_worker).
+    'STAFF_WORKFLOW_WORKER_DATABASE_URL',
+  ],
+  contact: ['CONTACT_READER_DATABASE_URL'],
+  scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
+} as const);
+
+export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
+
+const isService = (name: string): name is StaffService =>
+  Object.hasOwn(SERVICE_DATABASE_SETTINGS, name);
+
+/**
+ * Services that answer requests from the internet, or parse what people
+ * upload (the scanner): none may share an account with a privileged login.
+ */
+export const INTERNET_FACING_SERVICES: readonly StaffService[] = Object.freeze([
+  'identity',
+  'erp',
+  'contact',
+  'scanner',
+]);
+
+/** The one value that accepts the worker beside an internet-facing service. */
+export const SHARED_ACCOUNT_ACCEPTANCE = 'accept-worker-beside-internet-facing';
+
+/**
+ * A database setting: every name the child filter withholds unless a service
+ * owns it. One list for the supervisor's refusal and the child filter, so a
+ * new `*_DATABASE_URL` name is refused beside an internet-facing service until
+ * a service names it in `SERVICE_DATABASE_SETTINGS`.
+ */
+export const isDatabaseSetting = (key: string) =>
+  /DATABASE_URL$/u.test(key) || /^PG[A-Z]+$/u.test(key);
+
+/** HARDEN-1 r2 M2: the files libpq reads from a home without any setting. */
+export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;
+
+/**
+ * HARDEN-1 r2 M1: with no worker in this composition nothing approved goes
+ * live; the supervisor says so at start (the default starts none). BATCH-249B:
+ * nor do the retention sweeps, which run in the worker.
+ */
+export function noWorkerNotice(
+  services: readonly StaffService[],
+): string | undefined {
+  return services.includes('worker')
+    ? undefined
+    : 'STAFF_SERVICES_NO_WORKER no staff worker in this composition: approved designs and requested reviews wait, and nothing goes live, until STAFF_SERVICES=worker runs under its own account; the retention sweeps of confirmation grants and Task journals do not run either';
+}
+
+/** HARDEN-1: the supervisor's refusal; its message names settings, never values. */
+export class StaffServicesRefusal extends Error {
+  override readonly name = 'StaffServicesRefusal';
+}
+
+/**
+ * HARDEN-1 (M1): refuse, before anything starts, a composition that puts a
+ * privileged database login (the worker's, the installer's, libpq's PG*
+ * settings or any database setting no listed service owns) within reach of an
+ * internet-facing process on one account.
+ */
+export function assertSeparateWorkerAccount(
+  services: readonly StaffService[],
+  environment: NodeJS.ProcessEnv,
+  /** HARDEN-1 r2 M2: the account's home, where libpq reads its files. */
+  home: string | undefined = environment.HOME,
+  exists: (path: string) => boolean = existsSync,
+) {
+  const facing = services.filter((service) =>
+    INTERNET_FACING_SERVICES.includes(service),
+  );
+  if (!facing.length) return;
+  // HARDEN-1 r2 M2: node-postgres and psql read a password file and a
+  // service file from the account's home without any setting; a privileged
+  // login left there is in reach of the internet-facing process too.
+  const files = home
+    ? LIBPQ_HOME_FILES.map((name) => join(home, name)).filter((path) =>
+        exists(path),
+      )
+    : [];
+  if (
+    files.length &&
+    environment.STAFF_SERVICES_SHARED_ACCOUNT !== SHARED_ACCOUNT_ACCEPTANCE
+  )
+    throw new StaffServicesRefusal(
+      `staff services will not start ${facing.join(', ')} while this account's home holds ${files.join(', ')}: ` +
+        'libpq reads a password or service file there without any setting, so a privileged database login in it can be read by an internet-facing process on the same account. ' +
+        "Remove the file from this account (keep it only under the installer's or the worker's own account), or set STAFF_SERVICES_SHARED_ACCOUNT=" +
+        SHARED_ACCOUNT_ACCEPTANCE +
+        ' to accept the risk.',
+    );
+  const owned = new Set<string>(
+    services
+      .filter((service) => service !== 'worker')
+      .flatMap((service) => SERVICE_DATABASE_SETTINGS[service]),
+  );
+  const held = Object.keys(environment)
+    .filter(
+      (key) =>
+        environment[key] !== undefined &&
+        isDatabaseSetting(key) &&
+        !owned.has(key),
+    )
+    .sort();
+  if (!services.includes('worker') && !held.length) return;
+  const accepted = environment.STAFF_SERVICES_SHARED_ACCOUNT;
+  if (accepted === SHARED_ACCOUNT_ACCEPTANCE) return;
+  throw new StaffServicesRefusal(
+    (services.includes('worker')
+      ? `staff services will not start the worker beside ${facing.join(', ')} under one operating-system account: ` +
+        'the worker holds the schema-owner publishing login, and an internet-facing process on the same account can read it. '
+      : `staff services will not start ${facing.join(', ')} while its environment holds ${held.join(', ')}: ` +
+        "a privileged database login (the worker's, the installer's or another service's) in the supervisor's environment can be read by an internet-facing process on the same account. ") +
+      'Run the worker as its own service under its own account (STAFF_SERVICES=worker there, STAFF_SERVICES=identity,erp here, ' +
+      'with only their own database settings), or set STAFF_SERVICES_SHARED_ACCOUNT=' +
+      SHARED_ACCOUNT_ACCEPTANCE +
+      ' to accept the risk.' +
+      (accepted === undefined
+        ? ''
+        : ' STAFF_SERVICES_SHARED_ACCOUNT is set to another value and accepts nothing.'),
+  );
+}
+
+/** Parse `STAFF_SERVICES`; an unknown or repeated name refuses. */
+export function staffServices(value: string | undefined): StaffService[] {
+  const names = (value ?? 'identity,erp').split(',').map((name) => name.trim());
+  if (
+    names.length === 0 ||
+    new Set(names).size !== names.length ||
+    !names.every(isService)
+  )
+    throw new Error('STAFF_SERVICES lists an unknown or repeated service');
+  return names as StaffService[];
+}
+
+/**
+ * The child's environment: everything except database credentials, plus that
+ * service's own. Any other `*_DATABASE_URL` (including the installer's) and
+ * libpq's PG* variables are withheld.
+ */
+export function serviceEnvironment(
+  service: StaffService,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const own = new Set<string>(SERVICE_DATABASE_SETTINGS[service]);
+  const child: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(environment)) {
+    if (value === undefined) continue;
+    if (isDatabaseSetting(key) && !own.has(key)) continue;
+    child[key] = value;
+  }
+  return child;
+}
+
+const MAX_BACKOFF_MILLISECONDS = 60_000;
+
+export async function superviseStaffServices(
+  environment: NodeJS.ProcessEnv = process.env,
+) {
+  const services = staffServices(environment.STAFF_SERVICES);
+  assertSeparateWorkerAccount(
+    services,
+    environment,
+    environment.HOME ?? homedir(),
+  );
+  const entry = fileURLToPath(new URL('./staff-main.ts', import.meta.url));
+  let stopping = false;
+  const running = new Map<StaffService, ChildProcess>();
+  // OWNER-ACTIVATION-3: a pending restart keeps the supervisor alive (its timer
+  // is not un-ref'd), so the last child exiting is restarted rather than ending
+  // the supervisor; a stop clears the pending restarts instead.
+  const restarts = new Set<NodeJS.Timeout>();
+  const exited: Promise<void>[] = [];
+  const start = (service: StaffService, backoff: number) => {
+    const started = Date.now();
+    const child = spawn(
+      process.execPath,
+      [...process.execArgv, entry, service],
+      { env: serviceEnvironment(service, environment), stdio: 'inherit' },
+    );
+    running.set(service, child);
+    exited.push(
+      new Promise<void>((resolve) => {
+        child.once('exit', (code, signal) => {
+          running.delete(service);
+          resolve();
+          if (stopping) return;
+          // A service that ran a minute is healthy again: reset its back-off.
+          const next =
+            Date.now() - started > MAX_BACKOFF_MILLISECONDS
+              ? 1000
+              : Math.min(backoff * 2, MAX_BACKOFF_MILLISECONDS);
+          process.stderr.write(
+            `STAFF_SERVICE_EXITED ${JSON.stringify({ service, code, signal, restartInMilliseconds: backoff })}\n`,
+          );
+          const timer = setTimeout(() => {
+            restarts.delete(timer);
+            if (!stopping) start(service, next);
+          }, backoff);
+          restarts.add(timer);
+        });
+      }),
+    );
+  };
+  for (const service of services) start(service, 1000);
+  process.stdout.write(`STAFF_SERVICES_STARTED ${JSON.stringify(services)}\n`);
+  const notice = noWorkerNotice(services);
+  if (notice) process.stderr.write(notice + '\n');
+  await new Promise<void>((resolve) => {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+      process.once(signal, () => {
+        stopping = true;
+        for (const timer of restarts) clearTimeout(timer);
+        restarts.clear();
+        for (const child of running.values()) child.kill('SIGTERM');
+        resolve();
+      });
+  });
+  await Promise.all(exited);
+}

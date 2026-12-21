@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleText } from './visible-text.js';
 import { randomUUID } from 'node:crypto';
 import { postedDeliveryPath } from '../../packages/canonical-model/src/posted-delivery.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
@@ -18,6 +19,7 @@ import { authorizeChargeSource } from './staff-charge-design.js';
 import { saveLinkedCharge } from './staff-save-charge.js';
 import { createMaterial, field } from './staff-preview-client.js';
 import { staffStockCommands } from './staff-priced-receipt.js';
+import { unseatOwner } from './staff-books-start.js';
 
 const ns = 'northstar.app:';
 const source = 'custom_source_requests';
@@ -123,7 +125,8 @@ export async function publishInflowDesign(
     const terms = pending.rows[0].terms;
     const decision = await review.approve(terms.preparation, actor.principalId);
     assert.notEqual(decision.approver, actor.principalId);
-    assert.equal((await review.activate(patch)).status, 'activated');
+    if (!decision.live)
+      assert.equal((await review.activate(patch)).status, 'activated');
     const model = await active();
     assert.equal(model.release, terms.candidate);
     assert.notEqual(model.release, before.release);
@@ -171,6 +174,18 @@ export async function publishInflowDesign(
     }
   }
   const authorize = await publish(requests);
+  // OWNER-SEAT-1: the verified design's reads are on the owner seat; unseat
+  // the source reads so their absence can be observed (disclosed state).
+  // OWNER-JOURNEYS-2: only for the probes; without them nothing is revoked
+  // and restored behind the owner.
+  if (probes)
+    await unseatOwner(pool, f.realm, ns + 'permission.' + source + '_read');
+  if (probes && againstLines)
+    await unseatOwner(
+      pool,
+      f.realm,
+      ns + 'permission.' + source + '_lines_read',
+    );
   const arrival = await proposal('Arrivals', 'Arrived');
   arrival.set('previewHeaderLink', ns + 'entity.' + source);
   arrival.set('previewHeaderLinkLabel', 'Source');
@@ -334,7 +349,7 @@ export async function staffFreshInflow(
         ...row[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((m) => [m[1]!, visibleText(m[2]!).trim()]),
     );
     for (const [label, value] of Object.entries({
       'On order': onOrder,
@@ -528,6 +543,9 @@ export async function staffFreshInflow(
         f.company,
       ),
     );
+  // OWNER-SEAT-1: a verified design now seats its permissions on the owner;
+  // unseat the post permission so the denial without it is still observed.
+  await unseatOwner(pool, f.realm, ns + 'permission.' + action);
   await assert.rejects(
     prepare,
     { code: 'SEMANTIC_OPERATION_POLICY_DENIED' },
@@ -584,11 +602,12 @@ export async function staffFreshInflow(
     decision.review.rows,
     [
       [
-        item,
-        f.locationId,
+        // UI-GAPS-1: the review names its records, never their ids.
+        'Seal kit (PART-AX19)',
+        'North depot (NORTH)',
         '5',
         'EA',
-        origin,
+        'Request 1',
         ...(priced ? ['CAD 4', 'complete', 'CAD 20.00', '0/1'] : []),
       ],
     ],
@@ -773,7 +792,7 @@ export async function staffFreshInflow(
   }
   await assert.rejects(
     edit(2, '6'),
-    { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+    { code: 'MODULE_POSTED_VALUE_FROZEN' },
     'a received line remained editable',
   );
   if (priced) {
@@ -783,7 +802,7 @@ export async function staffFreshInflow(
         expectedRevision: 2,
         patch: { [ns + 'field.' + line + '_unit_cost']: '7' },
       }),
-      { code: 'MODULE_OPERATION_PRECONDITION_REFUSED' },
+      { code: 'MODULE_POSTED_VALUE_FROZEN' },
       'a received line could be repriced',
     );
     await checkCost(true);

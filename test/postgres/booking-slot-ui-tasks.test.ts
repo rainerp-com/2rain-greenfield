@@ -1,4 +1,4 @@
-// postgres-suite: postgres-60 (estimate 310 s)
+// postgres-suite: postgres-99 (estimate 344 s)
 /**
  * BOOKING-SLOT-UI slice 1 (docs/design-notes/BOOKING-SLOT-UI.md §3.1, §3.5,
  * §3.7, §4 P): booking from the record page through the generic Task, on the
@@ -48,6 +48,7 @@ import {
   verb,
   visitWorld,
 } from '../helpers/booking-slot-ui-world.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 test('a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel (and Confirm of a live hold)', async () => {
   const { world, unit } = await visitWorld('booking-busy-record');
@@ -246,7 +247,7 @@ function placedButtonRelease() {
   const d = (placed as { authored: Record<string, unknown> }).authored;
   d.package = base.package;
   return nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
     d,
     customPermissionBindings(d),
   );

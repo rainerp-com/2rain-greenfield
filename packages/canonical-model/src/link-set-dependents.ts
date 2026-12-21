@@ -113,6 +113,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'an issued open item is a posted balance against its counterparty (open-item-schema.ts)',
   },
+  'openItemPostings[].counterRole.recognition.creditsRelationId': {
+    class: 'never',
+    reason:
+      'a credit note names the deferred invoice whose unrecognized revenue its next recognition run reduces (DEFERRED-REVENUE-1, open-item.ts)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:
@@ -133,6 +138,19 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'operations[].documentPosting.lines.relation': {
     class: 'never',
     reason: 'document posting reads its lines through it when it posts',
+  },
+  // POSTING-RULES-1/2 (classified by BATCH-249C): an owner's posting rule
+  // reads its lines and its legs' dimension members when it posts; the posted
+  // record's lock and freeze hold both until its reverse step.
+  'postingRules[].lineRelationId': {
+    class: 'never',
+    reason:
+      'the posting kernel reads the rule lines through it when it posts (posting-rule.ts, platform.posting_rule_step)',
+  },
+  'postingRules[].legs[].dimensionRelationId': {
+    class: 'never',
+    reason:
+      'a leg posts its dimension member on the journal line; the lock and freeze hold it (posted-amounts.ts postingRuleReadIds)',
   },
   // W5, X5 document generation and gathering: the back link is written by
   // the system on the generated record. A gathering (`bill`) target is not in
@@ -158,6 +176,10 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'operations[].generationTarget.lines.relation': {
     class: 'never',
     reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',
+  },
+  'queries[].generationSource.lines.relation': {
+    class: 'never',
+    reason: 'the line table a module admits a Raise to read (BUILTIN-LINKS-2)',
   },
   'documentGenerations[].target.header[].from': {
     class: 'emit',

@@ -1,8 +1,23 @@
-import type { PostgresCustomizationService } from '@north-star/postgres-provider/customization-service';
+import type { StaffDrafting } from './staff-drafting.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
-import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import {
+  staffActivationSettings,
+  staffFieldPreview,
+  staffReviewWithdraw,
+} from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
+import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
+import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
+import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import {
+  bankCompletionTaskInputReview,
+  bankMatchTaskInputReview,
+  composedTaskInputReview,
+} from '../../../packages/postgres-provider/src/bank-completion-review.js';
+import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -46,9 +61,14 @@ export async function createPilotApplication(options: {
   >;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
-  /** Draft capability only. The ERP listener has no release administration credentials. */
-  draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
-  prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
+  /** TASKS-SURVIVE-2: `'issue'` (needs the approval login) writes rendered grants as rows. */
+  confirmationGrantRows?: 'accept' | 'issue';
+  /**
+   * STAFF-DRAFTS-1: draft capability only, on this listener's own runtime
+   * login (`openStaffDraftingService`). The ERP listener has no release
+   * administration credentials; submitting asks the staff worker for a review.
+   */
+  drafting?: StaffDrafting;
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -63,13 +83,20 @@ export async function createPilotApplication(options: {
   validateRealm(options.realm);
   const r = options.realm;
   const pool = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
+    survivePoolClientErrors(
+      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
+    ),
   );
   const evidence = meterPoolStatements(
-    new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    survivePoolClientErrors(
+      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),
+    ),
   );
   const approvalPool = options.approvalDatabaseUrl
-    ? new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 2 })
+    ? // TASKS-SURVIVE-2: one grant row insert per rendered review besides the attestations.
+      survivePoolClientErrors(
+        new pg.Pool({ connectionString: options.approvalDatabaseUrl, max: 4 }),
+      )
     : undefined;
   const scanner =
     options.scanner &&
@@ -100,6 +127,7 @@ export async function createPilotApplication(options: {
       documents,
       recordTemplates,
       recordApprovals,
+      viewer,
     } = composeServingGateways(
       pool,
       evidence,
@@ -108,6 +136,9 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.confirmationGrantRows
+          ? { confirmationGrantRows: options.confirmationGrantRows }
+          : {}),
         ...(options.queryPolicyNarrowing !== undefined
           ? { queryPolicyNarrowing: options.queryPolicyNarrowing }
           : {}),
@@ -149,28 +180,48 @@ export async function createPilotApplication(options: {
       {
         companyCivilDays,
         chargeSources: staffChargeSources(pool, queryGateway),
+        activationSettings: staffActivationSettings(pool),
+        // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
+        ...(options.drafting && {
+          withdrawReview: staffReviewWithdraw(
+            options.drafting.withdrawStaffReview,
+          ),
+        }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
-          options.draftStaffPreview
+          options.drafting
             ? {
                 key: options.rateKey,
-                write: options.draftStaffPreview,
-                ...(options.prepareStaffReview && {
-                  submit: options.prepareStaffReview,
-                }),
+                write: options.drafting.draftStaffPreview,
+                submit: options.drafting.requestStaffReview,
+                // Review r2 R4: shown in place of "Send for review".
+                withheld: options.drafting.staffReviewWithheld,
+                // STAFF-APPROVAL-MERGE-1: the author's request status line.
+                requests: options.drafting.staffReviewRequestLines,
               }
             : undefined,
         ),
         // BUILDER-REFUND-SCREEN-1: the customer credit refund draft, only
         // where the staff draft writer is composed. Its token label differs.
-        ...(options.draftStaffPreview && {
+        ...(options.drafting && {
           refundDraft: staffRefundDraft(pool, queryGateway, {
             key: options.rateKey,
-            write: options.draftStaffPreview,
-            ...(options.prepareStaffReview && {
-              submit: options.prepareStaffReview,
-            }),
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
+        // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
+        // fix S1: it is composed only with the holder count, so its preview
+        // never says nobody loses anything without having counted.
+        ...(options.drafting && {
+          roleDraft: staffRoleDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+            losses: options.drafting.staffRoleHolderLosses,
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],
@@ -182,6 +233,21 @@ export async function createPilotApplication(options: {
         operationMediation,
         recordTemplates,
         recordApprovals,
+        // STOCK-ACCOUNT-SETUP-1: the stock setup Task's review step;
+        // ACCOUNTING-WIRING-1: the bank Complete Task's (F2).
+        taskInputReview: composedTaskInputReview(
+          stockSetupTaskInputReview(pool),
+          bankCompletionTaskInputReview(pool),
+          bankMatchTaskInputReview(pool),
+          intercompanyTaskInputReview(pool),
+          // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
+          fixedAssetTaskInputReview(pool),
+        ),
+        // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
+        // signed-in person too; the journal runs on the ERP's own login.
+        taskJournal: createTaskJournal(pool),
+        // The starter's name on an unfinished Task (and the viewer value).
+        viewer: viewer as never,
         ...(hosted
           ? {
               hostedCards: hostedCardGateway(

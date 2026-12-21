@@ -11,6 +11,7 @@ import {
 } from './formula-validation-examples.js';
 import {
   proveJointValidationWitnesses,
+  satisfiesValidations,
   type JointValidationWitnesses,
   type ValidationRelatedValues,
   type ValidationWitness,
@@ -242,6 +243,25 @@ export function compileLiteralFormulaRules(
       }
       lastRefusal = result;
     }
+    // BUILTIN-LINKS-2: an equality with a linked record's field (an order's
+    // customer equals its agreement's customer) has no single fixture with
+    // both a satisfying and a violating changed-field UPDATE: the linked
+    // record stays the same, so the field cannot change and still match.
+    // Only when every single fixture fails, the examples may each carry
+    // their own linked record, or none (an empty link reads as absent, which
+    // never refuses); the verifier arranges each example's own linked
+    // records, so every example is still executed exactly as proved.
+    const linked = related.filter(Boolean);
+    if (!proved && linked.length > 0) {
+      const result = proveInvocations(entityBindings, creates, updates, rows, [
+        ...linked,
+        emptyLinks(linked[0]!),
+      ]);
+      if (result.status === 'proved') {
+        witnesses.push(...result.witnesses);
+        proved = true;
+      }
+    }
     if (!proved)
       return (
         lastRefusal ?? {
@@ -265,12 +285,17 @@ export function compileLiteralFormulaRules(
   };
 }
 
+/** The same links, each empty. */
+function emptyLinks(fixture: ValidationRelatedValues): ValidationRelatedValues {
+  return Object.fromEntries(Object.keys(fixture).map((id) => [id, null]));
+}
+
 function proveInvocations(
   bindings: readonly BoundFormulaValidation[],
   creates: readonly string[],
   updates: readonly string[],
   rows: readonly ValidationWitness['values'][],
-  relatedValues?: ValidationRelatedValues,
+  relatedValues?: ValidationRelatedValues | readonly ValidationRelatedValues[],
 ):
   | Extract<FormulaValidationPlan, { status: 'refused' }>
   | {
@@ -278,10 +303,17 @@ function proveInvocations(
       readonly witnesses: readonly ProvedWitnesses[];
     } {
   const witnesses: ProvedWitnesses[] = [];
-  const candidates = rows.map((values) => ({
-    values,
-    ...(relatedValues ? { relatedValues } : {}),
-  }));
+  const mixed = Array.isArray(relatedValues);
+  const fixtureList: readonly (ValidationRelatedValues | undefined)[] =
+    Array.isArray(relatedValues)
+      ? (relatedValues as readonly ValidationRelatedValues[])
+      : [relatedValues as ValidationRelatedValues | undefined];
+  const candidates = fixtureList.flatMap((related) =>
+    rows.map((values) => ({
+      values,
+      ...(related ? { relatedValues: related } : {}),
+    })),
+  );
   let createFixture: ValidationWitness['values'] | undefined;
   for (const operationId of creates) {
     const proof = proveJointValidationWitnesses(
@@ -311,7 +343,32 @@ function proveInvocations(
     const proof = proveJointValidationWitnesses(
       { operationId, kind: 'update', businessDate: VERIFICATION_BUSINESS_DATE },
       bindings,
-      candidates.map((candidate) => ({ ...candidate, previousValues })),
+      candidates.flatMap((candidate) => {
+        if (!mixed) return [{ ...candidate, previousValues }];
+        // BUILTIN-LINKS-2: with examples on different linked records, the
+        // prior record is one that passes the rules on the example's own
+        // linked record, so the verifier can create it before the update.
+        const prior = rows.find((values) =>
+          satisfiesValidations(
+            {
+              operationId,
+              kind: 'create',
+              businessDate: VERIFICATION_BUSINESS_DATE,
+            },
+            bindings.map((binding) => ({
+              ...binding,
+              rule: { ...binding.rule, boundOperationIds: [operationId] },
+            })),
+            {
+              values,
+              ...(candidate.relatedValues && {
+                relatedValues: candidate.relatedValues,
+              }),
+            },
+          ),
+        );
+        return prior ? [{ ...candidate, previousValues: prior }] : [];
+      }),
     );
     if (proof.status === 'unproved')
       return {

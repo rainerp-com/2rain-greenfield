@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "packet": "ACCOUNTING-WIRING-1",
+  "entries": [
+    {
+      "name": "bank-complete-unconfirmed-items",
+      "claim": "Wrong amount / silent completion: a month completes only with the outstanding count and total the person confirmed. With the review reference in place this check protects the count or total a person typed: a completion that carries the current review reference but a count and total other than the items it stores is refused; without the refusal a month completes storing a cheque written after the review under a confirmed count of 1 (review M1 of ACCOUNTING-WIRING-2: the SQL test now carries the current reference, so the kill is the harm, not a later refusal). On the company page the review reference refuses this case first, under control bank-complete-review-bound.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "RAISE EXCEPTION 'bank.outstandingChanged: %'",
+      "replacement": "RAISE NOTICE 'bank.outstandingChanged: %'",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a completion needs the confirmed outstanding count and total; a changed set is refused",
+          "expected": "a month completed with outstanding items the person did not confirm"
+        }
+      ]
+    },
+    {
+      "name": "bank-completion-review-read-check",
+      "claim": "Crossed permission: the Complete review read lists outstanding items only to a principal holding the reconcile permission in that company; without the check a deposit-only principal reads them.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN",
+      "replacement": "IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a completion needs the confirmed outstanding count and total; a changed set is refused",
+          "expected": "a principal without the reconcile permission read the outstanding items"
+        }
+      ]
+    },
+    {
+      "name": "bank-void-nets-only-as-of-its-date",
+      "claim": "F1: a deposit voided after a statement's period end stays that period's outstanding item; netted regardless of the void's date, the period's outstanding items omit money the books hold at its end and the month cannot complete.",
+      "file": "db/migrations/0204_bank_completion_review.sql",
+      "original": "AND d.state = 'voided' AND $2 IN (d.entry_id, d.void_entry_id)\n        AND v.accounting_date <= $3)",
+      "replacement": "AND d.state = 'voided' AND $2 IN (d.entry_id, d.void_entry_id))",
+      "test": {
+        "files": ["test/postgres/bank-reconciliation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit voided after the period end stays an outstanding item of that period; the month completes",
+          "expected": "a deposit voided after the period end left the period impossible to complete"
+        },
+        {
+          "file": "test/postgres/bank-reconciliation.test.ts",
+          "name": "a deposit on the statement and voided the next month is matched; both months complete",
+          "expected": "a deposit on the statement and voided the next month could not be matched"
+        }
+      ]
+    }
+  ]
+}

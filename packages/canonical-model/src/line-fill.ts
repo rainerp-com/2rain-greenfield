@@ -3,6 +3,7 @@ import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
 import { quantityEntries, quantityOutputs } from './quantity-entry.js';
 import { canonicalDecimalText, exactOf } from './line-totals.js';
+import { postingRulesOf } from './posting-rule.js';
 import {
   CanonicalIdSchema,
   type VersionedNormalizedApplicationPackage,
@@ -227,6 +228,24 @@ function bind(pkg: Pkg, fill: LineFill) {
         item.entityId === fill.targetEntity &&
         item.lines?.relationId === fill.targetLines &&
         fill.allowedStates.some((state) => state !== item.states.draft),
+    )
+  )
+    refuse('frozenState');
+  // POSTING-RULES-1 (orchestrator ruling, third round): a posted record's
+  // lines are locked while a posting rule reads them, so a fill on a ruled
+  // type never names the rule's posted state (the press refuses it too).
+  if (
+    postingRulesOf(pkg).some(
+      (rule) =>
+        rule.sourceTypeId === fill.targetEntity &&
+        rule.lineRelationId === fill.targetLines &&
+        rule.legs.some(
+          (leg) => leg.scope === 'line' || leg.amount.kind === 'lineSum',
+        ) &&
+        fill.allowedStates.includes(
+          machine.transitions.find((t) => t.transitionId === rule.postStepId)
+            ?.toState.targetId ?? '',
+        ),
     )
   )
     refuse('frozenState');

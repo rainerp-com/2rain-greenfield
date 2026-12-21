@@ -1,4 +1,4 @@
-// postgres-suite: postgres-66 (estimate 120 s)
+// postgres-suite: postgres-89 (estimate 114 s)
 /**
  * UNIT-DOWN-1 (docs/design-notes/UNIT-DOWN.md §1, slice 1): a unit put in repair
  * by a move a person confirms cannot be held or confirmed, a booking it already
@@ -37,6 +37,7 @@ import {
   visitWorld,
   type World,
 } from '../helpers/booking-slot-ui-world.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const stateField = lifecycleStateField(`${NS}:machine.custom_equipment`);
@@ -80,7 +81,7 @@ function repairRelease() {
   const authored = result.authored;
   authored.package = base.package;
   return nextPlatformRelease(
-    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    readCompiledRelease('apps/web/release/app.compiled'),
     authored,
     customPermissionBindings(authored),
   );

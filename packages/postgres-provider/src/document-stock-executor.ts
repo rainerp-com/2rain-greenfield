@@ -35,6 +35,7 @@ import {
 } from './inventory-posting-service.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -243,13 +244,62 @@ export class DocumentStockExecutor {
             : '')
         );
       }
+      // COST-OBJECT-SOURCES-1: the issue names its record on the cost line;
+      // a return mirrors the original, record included.
+      const issueBlock =
+        binding.block.effect === 'return'
+          ? this.storage.documentStock?.operations.find(
+              (d) =>
+                binding.block.effect === 'return' &&
+                d.operationId === binding.block.issueOperation,
+            )?.block
+          : binding.block;
+      const named =
+        !!issueBlock &&
+        'costObjectLink' in issueBlock &&
+        issueBlock.costObjectLink !== undefined;
       return (
         (image.original
-          ? '. Restore inventory and reverse the original cost of sales.'
-          : '. Debit cost of sales and credit inventory using the confirmed value.') +
+          ? named
+            ? '. Restore inventory and reverse the original cost of sales on the same record.'
+            : '. Restore inventory and reverse the original cost of sales.'
+          : named
+            ? '. Debit cost of sales on the record these lines are taken for and credit inventory using the confirmed value.'
+            : '. Debit cost of sales and credit inventory using the confirmed value.') +
         hold
       );
     };
+    // UI-GAPS-1: the rows name each linked record as the person may see it.
+    // Display only -- the input, its digests and the grant stay on the ids.
+    const label = async (link: DocumentStockBinding['item'], ids: string[]) =>
+      readRecordLabels(
+        this.service.queryGateway,
+        request.view,
+        link.target.entityId,
+        ids,
+        request.company,
+        !!binding.original,
+      );
+    const [items, locations, costs] = await Promise.all([
+      label(
+        binding.item,
+        image.lines.map((l) => l.itemId),
+      ),
+      label(
+        binding.location,
+        image.lines.map((l) => l.locationId),
+      ),
+      label(
+        binding.cost,
+        image.lines.map((l) => l.costId),
+      ),
+    ]);
+    const original =
+      binding.original && image.original
+        ? (await label(binding.original.link, [image.original.record])).get(
+            image.original.record,
+          )!
+        : undefined;
     return {
       input: {
         recordId: request.recordId,
@@ -272,7 +322,7 @@ export class DocumentStockExecutor {
               ? 'Receive stock at actual cost effective '
               : 'Receive stock without a cost effective ') + image.effectiveAt
           : image.original
-            ? `Return all stock from issue ${image.original.record} effective ${image.effectiveAt}`
+            ? `Return all stock from issue ${original ?? UNOPENABLE_RECORD} effective ${image.effectiveAt}`
             : 'Issue stock effective ' + image.effectiveAt) + journalSummary(),
       columns: [
         'Item',
@@ -284,11 +334,11 @@ export class DocumentStockExecutor {
         ...(valued ? ['Coverage', 'Frozen value', 'Uncovered quantity'] : []),
       ],
       rows: image.lines.map((l) => [
-        l.itemId,
-        l.locationId,
+        items.get(l.itemId)!,
+        locations.get(l.locationId)!,
         l.quantity,
         l.unitId,
-        l.costId,
+        costs.get(l.costId)!,
         ...(binding.price ? [l.currency + ' ' + l.unitCost] : []),
         ...(valued
           ? (() => {

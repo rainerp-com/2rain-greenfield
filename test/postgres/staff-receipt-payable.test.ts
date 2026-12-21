@@ -1,5 +1,6 @@
-// postgres-suite: postgres-93 (estimate 720 s)
+// postgres-suite: postgres-88 (estimate 450 s)
 import assert from 'node:assert/strict';
+import { decodeEntities } from '../helpers/visible-text.js';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -23,7 +24,8 @@ import { field } from '../helpers/staff-preview-client.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { storePostedReceipt } from '../helpers/staff-stored-receipt.js';
 import {
-  provisionStaffBookkeeper,
+  assertSeatedBookkeeper,
+  unseatOwner,
   staffPutAccounts,
 } from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
@@ -414,6 +416,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...target,
             ...(expectedReviewDigest !== undefined && { expectedReviewDigest }),
           });
+        // OWNER-SEAT-1: the seat holds the issue from the verified design;
+        // unseat it so the review is observed before the grant below.
+        await unseatOwner(
+          pool,
+          f.realm,
+          ns + 'permission.' + name + '_action_issue',
+        );
         await assert.rejects(
           issue(),
           /RECEIPT_ISSUE_UNAVAILABLE/u,
@@ -1215,15 +1224,10 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         'a refused issue changed the ledger',
       );
       // Chart setup: only now, after the refusals above, the owner adds the
-      // company's payable account through the signed-in account put, under a
-      // temporary company-scoped bookkeeping role revoked straight after.
+      // company's payable account through the signed-in account put, under
+      // the books grant of the install seat (OWNER-SEAT-1; no fixture role).
       // Only the receipt journal exists so far, and no expense account.
-      const payableSetup = await provisionStaffBookkeeper(
-        pool,
-        f.realm,
-        actor.principalId,
-        f.company,
-      );
+      await assertSeatedBookkeeper(pool, f.realm, actor.principalId, f.company);
       const payableAccount = await staffPutAccounts(
         f,
         handle,
@@ -1231,7 +1235,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         f.company,
         [{ code: '2000', kind: 'payable', label: 'Payables' }],
         'form',
-      ).finally(() => payableSetup.revoke());
+      );
       assert.ok(payableAccount.payable);
       // The approval review: the matched split bill plans its receipt
       // clearing; the ineligible bills keep the stock expense refusal.
@@ -2151,7 +2155,8 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       assert.notEqual(replay.instance, offered.instance);
       assert.match(
         replay.html,
-        /OPERATION_CONFIRMATION_REQUIRED/u,
+        // TASKS-SURVIVE-1: another pilot answers that the review expired.
+        /data-diagnostic-code="OPERATION_REVIEW_EXPIRED"/u,
         'another pilot accepted this confirmation',
       );
       const retriedIssue = await confirmIssue(parts.bill, issueTerms);
@@ -2215,10 +2220,7 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
         const field = /name="([^"]+)"/u.exec(input[0])?.[1];
         const value = /value="([^"]*)"/u.exec(input[0])?.[1];
         if (field !== undefined && value !== undefined)
-          fields.set(
-            field,
-            value.replaceAll('&amp;', '&').replaceAll('&quot;', '"'),
-          );
+          fields.set(field, decodeEntities(value));
       }
       assert.equal(fields.get('recordId'), parts.bill);
       assert.equal(fields.get('expectedRevision'), '2');

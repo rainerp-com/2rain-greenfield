@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "INVENTORY-FOR-CUSTOM-APPS-2",
+  "entries": [
+    {
+      "name": "form-drafts-entered-price-at-18-places",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "The Builder form drafts the entered price at four places, so one case of 12 at 10.00 converts to 0.833333333333333333 each instead of refusing.",
+      "original": "                precision: 24,\n                scale: 4,\n",
+      "replacement": "                precision: 38,\n                scale: 18,\n",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "the Builder form drafts the entered price at a currency"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "the Builder form drafts the entered price at a currency's places beside an 18-place stock cost",
+          "expected": "scale: 18"
+        }
+      ]
+    },
+    {
+      "name": "line-value-compared-only-at-its-last-place",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "Stock quantity x stock cost rounds as the entered line value does at every minor unit from 0 to 4 places, the posting's own half-up rounding, not only at the last place compared.",
+      "original": "    for (let place = 0; place <= p; place++)",
+      "replacement": "    for (let place = p; place <= p; place++)",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "an ordinary case price keeps its value"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "an ordinary case price keeps its value through an 18-place cost per stock unit",
+          "expected": "3\\.383333333333333334"
+        }
+      ]
+    },
+    {
+      "name": "nearest-cost-kept-when-it-rounds-away",
+      "file": "packages/postgres-provider/src/exact-unit-quantity.ts",
+      "claim": "When the nearest cost per stock unit would round the line value away from what was entered and the other neighbour keeps it, the other neighbour is stored; a three-pack at 10.15 is not refused.",
+      "original": "    apart(nearest) === undefined || apart(other) !== undefined",
+      "replacement": "    true || apart(other) !== undefined",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "an ordinary case price keeps its value"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "an ordinary case price keeps its value through an 18-place cost per stock unit",
+          "expected": "UNIT_COST_NOT_EXACT"
+        }
+      ]
+    },
+    {
+      "name": "direct-line-price-dropped-on-clear",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "Saving a line that was already typed in the stock unit with the entered pair cleared keeps its price per stock unit and its stock cost.",
+      "original": "    const dropPrice = clear && ctx.prior?.[b.enteredCodeId] != null;",
+      "replacement": "    const dropPrice = clear;",
+      "test": {
+        "files": ["test/postgres/entered-units-posting.test.ts"],
+        "namePattern": "a form-drafted receipt of one case of 12"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entered-units-posting.test.ts",
+          "name": "a form-drafted receipt of one case of 12 at 10.00 stores 12 each and posts them valued 10.00",
+          "expected": "a direct line lost its typed price when saved again"
+        }
+      ]
+    },
+    {
+      "name": "new-item-rereads-old-price",
+      "file": "packages/postgres-provider/src/quantity-mutation.ts",
+      "claim": "A write that changes a priced line's item without a new price is refused instead of keeping the old item's price.",
+      "original": "      item !== suppliedLink(ctx, b.owner?.relationId, ctx.prior)",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/unit/entered-units.test.ts"],
+        "namePattern": "a new item without a new price"
+      },
+      "kills": [
+        {
+          "file": "test/unit/entered-units.test.ts",
+          "name": "a new item without a new price is refused before anything is read",
+          "expected": "the old item's price was reread for the new item"
+        }
+      ]
+    }
+  ]
+}

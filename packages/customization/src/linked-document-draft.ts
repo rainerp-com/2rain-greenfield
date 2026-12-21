@@ -341,6 +341,9 @@ export function draftLinkedDocument(
     readonly progressRateLabel?: string;
     readonly progressBaseUnit?: true;
     readonly stockLimitLabel?: string;
+    /** INVENTORY-FOR-CUSTOM-APPS-1: each line may be entered in any unit;
+     * the conversion writes the stock quantity in the item's own unit. */
+    readonly enteredUnits?: true;
     readonly invoice?: {
       readonly label: string;
       readonly amountLabel: string;
@@ -457,6 +460,53 @@ export function draftLinkedDocument(
     return null;
   const againstSupply = priced || document.stock === 'receiveAgainstSupply';
   const matched = againstSupply || document.stock === 'receiveAgainstLines';
+  const receiving = matched || document.stock === 'receive';
+  const entered = document.enteredUnits === true;
+  if (
+    document.enteredUnits !== undefined &&
+    (!entered ||
+      fieldType !== 'exactDecimal' ||
+      !(receiving || document.stock === true || document.stock === 'withCost'))
+  )
+    return null;
+  const lineField = (local: string) =>
+    lineTableEntityId(entity).replace(':entity.', ':field.') + '_' + local;
+  // Filled by the clerk; the stock figures beside them are the conversion's.
+  const enteredFields = !entered
+    ? []
+    : [
+        ...(receiving
+          ? []
+          : [{ label: 'Unit', type: 'text', required: false }]),
+        {
+          label: 'Entered quantity',
+          type: 'exactDecimal',
+          ...stockPrecision,
+          required: false,
+        },
+        { label: 'Entered unit', type: 'text', required: false },
+        // A price as a clerk types it, at a currency's places (four at most,
+        // ISO 4217). At 18 places the line value would be compared at 18
+        // and a price per case that does not divide evenly would refuse.
+        ...(priced
+          ? [
+              {
+                label: 'Entered unit cost',
+                type: 'exactDecimal',
+                precision: 24,
+                scale: 4,
+                required: false,
+              },
+            ]
+          : []),
+      ];
+  const enteredUnits = entered
+    ? {
+        quantity: lineField('entered_quantity'),
+        unit: lineField('entered_unit'),
+        ...(priced && { unitCost: lineField('entered_unit_cost') }),
+      }
+    : undefined;
   const change = {
     kind: 'changeSet',
     patches: [
@@ -493,14 +543,23 @@ export function draftLinkedDocument(
             ? [requiredQuantity(stockLimitLabel.trim())]
             : []),
           ...(priced
-            ? [requiredColumn({ label: 'Unit cost', format: 'exactDecimal' })]
+            ? [
+                {
+                  ...requiredColumn({
+                    label: 'Unit cost',
+                    format: 'exactDecimal',
+                  }),
+                  required: !entered,
+                },
+              ]
             : []),
-          ...(matched || document.stock === 'receive'
-            ? [{ label: 'Unit', type: 'text', required: true }]
+          ...(receiving
+            ? [{ label: 'Unit', type: 'text', required: !entered }]
             : []),
           ...(progressLabel
             ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
             : []),
+          ...enteredFields,
         ],
       },
       ...(headerReference
@@ -639,6 +698,7 @@ export function draftLinkedDocument(
               unitCost: line.replace(':entity.', ':field.') + '_unit_cost',
               currency: entity.replace(':entity.', ':field.') + '_currency',
             }),
+            ...(enteredUnits && { enteredUnits }),
           },
         },
         ...(supply ? [supply] : []),
@@ -664,14 +724,17 @@ export function draftLinkedDocument(
     true,
   );
   if (applied.status !== 'applied') return null;
-  const action = linkedDocumentStock(
+  const found = linkedDocumentStock(
     applied.authored,
     parsed.patch,
     document.stock === 'withCost' || document.stock === 'demandAndTakeWithCost'
       ? 'withCost'
       : true,
   );
-  if (!action) return null;
+  if (!found) return null;
+  const action = enteredUnits
+    ? { ...found, unit: lineField('unit'), enteredUnits }
+    : found;
   const limitPerSlip = stockLimitLabel
     ? lineTableEntityId(entity).replace(':entity.', ':field.') +
       '_' +
@@ -2011,9 +2074,26 @@ export function matchesLinkedDocument(
     next.limitPerSlip !== undefined
       ? lines.fields.at(-1)?.label
       : undefined;
+  // INVENTORY-FOR-CUSTOM-APPS-1: the entered pair (and price) follow the
+  // stock fields; a taking line also gains the stock unit they write.
+  const enteredUnits =
+    (receive &&
+      receipt?.kind === 'declareLifecycle' &&
+      receipt.receiveStock?.enteredUnits !== undefined) ||
+    (following?.kind === 'declareLifecycle' &&
+      following.receiveStock?.enteredUnits !== undefined) ||
+    (stock?.kind === 'declareLineStock' && stock.enteredUnits !== undefined);
   for (const field of lines.fields.slice(
     2,
-    priced ? -2 : progressLabel || stockLimitLabel || receive ? -1 : undefined,
+    enteredUnits
+      ? priced
+        ? -5
+        : -3
+      : priced
+        ? -2
+        : progressLabel || stockLimitLabel || receive
+          ? -1
+          : undefined,
   )) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
@@ -2060,6 +2140,7 @@ export function matchesLinkedDocument(
       ...(progressBaseUnit && { progressBaseUnit: true }),
       ...(invoice && { invoice }),
       ...(stockLimitLabel && { stockLimitLabel }),
+      ...(enteredUnits && { enteredUnits: true as const }),
       columns,
       ...(headerReference && {
         headerReference: {

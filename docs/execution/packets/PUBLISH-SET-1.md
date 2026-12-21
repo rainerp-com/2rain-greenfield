@@ -1,0 +1,49 @@
+# PUBLISH-SET-1 — One reviewed set holds the whole combined business
+
+Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
+Branch `packet/PUBLISH-SET-1` from `packet/PUBLISH-SPEED-2-DESIGN` at `96c50b349`. Design: option C1 of `docs/execution/designs/PUBLISH-SPEED-2.md`, first half. No migration. Shards 140-142 are new (provisional). Review of `eb6ee1409`: REVISE; fixed below.
+
+## Start (what existed, what was missing, the slice)
+- Existed: a `changeSet` of 2-16 members publishes as one release (`patch.ts`); one refused member refuses the draft but named only `patchIndex` (`apply.ts`); the preview was one compiled diff. The combined business (88 changes, 205 members) needed 15 releases.
+- Built: the cap (100, one constant); member index + title in refusals; a per-member preview with detected effects first; a plain refusal before the 64 KiB record limit; the combined business in 3 sets.
+- Follow-ups: approval binding to the member list, several authors (PUBLISH-SET-2); failing activation scenario named end to end (PUBLISH-SET-FAILURE-NAMES).
+
+## Claims
+1. Cap 100 in `patch.ts`; schema, parser (builder, `importTemplate`, CLI) and the AI drafter's schema and tool JSON read it. Signature consent does NOT: `CONSENT_PLAN_MAX_STEPS = 16` (16 x 1,000 per release).
+2. A set with one refused member records nothing and leaves the live release and every member as it was. Refusals name `memberIndex` and `memberTitle` from: apply, parse, kinds kept out of sets, the sandbox, the five service pre-checks (posting shape, billing / line-stock / line-fill / generation IDs), the posting conflict and the create-time link check. The header-read check judges the final candidate whole and names no member (a set-level fact, said as such). The screen, CLI, assistant and AI repair loop show the member.
+3. Preview (`change-set-preview.ts`): beside the bound whole-set diff, one section per member, in order, never cut (only the renderer's fixed 3-line release tail is dropped). Effect classes: permission, posting, stock, stage, price and customer access. Every change kind has an entry in `KIND_EFFECTS` (`[]` = none by kind); a kind without one is listed as "effects not checked" by name. Detection also walks changed property paths at any depth. With nothing detected the panel says "No … change was detected … read the whole diff below", never "no change touches".
+4. A set > 64 KiB is refused in words (`CUSTOMIZE_CHANGE_TOO_LARGE`) before compiling.
+5. Combined business: 100 + 100 + 5 members, 3 sets; same normalized definition digest and every projection byte-identical to the fifteen-step chain except the storage-transition projection (planned from a different parent).
+
+## Review items -> what changed
+- M1 section cut at a blank line -> `withoutReleaseTail` drops only the renderer's 3 closing lines; test with a two-paragraph consent; control `publish-set-section-cut-at-blank-line`.
+- M2 consent limit widened -> own `CONSENT_PLAN_MAX_STEPS = 16` (ruling 1); the test's original 16 / 16,000 pin restored byte for byte; control `publish-set-consent-limit-follows-set-cap`.
+- M3 panel overclaims -> wording "none was detected, read the whole diff" (control `publish-set-no-effect-claimed`); `price` class for rate plans, billing and generation buttons, documents, signatures, customer links (ruling 2); `KIND_EFFECTS` for every kind + a walk over `CUSTOMIZATION_PATCH_KINDS` (control `publish-set-kind-without-effect-entry`) + named unclassified kinds (control `publish-set-unclassified-kind-silent`); deep-path detection; a new permission says staff roles decide who holds it.
+- M4 refusals without a member -> `memberWhere` in the five pre-checks and the posting conflict; link check names its member; CLI, assistant, `classifyDraftOutcome` print it; CLI and assistant show a set's effects. Controls `publish-set-precheck-names-no-member`, `-link-check-names-no-member`, `-repair-loop-wrong-member`.
+- Controls called not genuine -> the two whole-class mutations replaced by single-detection mutations on members whose kind does NOT list the effect (permission: reservable record type; posting: line stock; stage: open items) plus stock seen in its own diff; the refused-member control also runs the PostgreSQL test (`-refused-member-skipped-postgres`). The original posting expectation now comes from a literal kind list, not the kind table.
+- L1 -> the next shown section says "also includes change N" (control `publish-set-carried-member-unsaid`). L2 -> `entityId` keyed last. L5 -> publish-set measured 156 s, moved to shard 119 (240 + 160 s); builtin-links measured 289 s under load. L6 -> shard titles count from 1.
+- Noise, not fixed: an added operation's `permission` property still shows as "changes operations.permission" beside the counted permissions.
+
+## Measurements (sandbox, 4 cores, Node 22.23.5)
+In-process compile, plain / with preview: 16: 0.9 / 2.9 s; 50: 0.8 / 7.8 s; 88: 1.1 / 14.8 s; 100: 1.5 / 16.3 s. PostgreSQL drafts at 100 members: 23.0 s and 36.7 s (sandbox limit 90 s, not raised; no size up to the cap nears it here; L3 follow-up below). Shards: set 1 210 s, set 2 248 s, set 3 259 s; publish-set 156 s.
+
+## Gates
+Typecheck clean (NODE_OPTIONS=--max-old-space-size=5120); eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK, 17/17 entries MUTATION_RED and restored. Unit: publish-set 8/8, publish-set-review 13/13; with customization, customize-screen, ai-draft-gates, ai-draft, signature (consent-plan, customize, form), link (later, set-later, set-dependents, builtin x2), ai-builder-parity, change-kind-descriptors: 277/277. Agent: assistant-endpoint 28/28. PostgreSQL (PG 16, fake docker): publish-set 1/1; combined-business-publish-set-1/-2/-3 1/1 each. Architecture: test-reachability pass; repository-hygiene 35/36 (the matrix-lock test fails the same way on the base commit: fake docker has no `ps`).
+
+## Test it yourself
+1. Install PostgreSQL as in the brief, then `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/publish-set.test.ts`: a refused third member is named, nothing changes; an oversized set is refused in words; a two-type set goes live as one release.
+2. `node --import tsx --test test/unit/publish-set-review.test.ts`: whole consent paragraphs, every kind has an effect entry, effects seen in the diff, member-named refusals.
+3. In the app, Customize: draft a change set; "Check these first" lists detected effects (including prices and customer access) above the diff.
+
+## Not verified / open
+- PostgreSQL comparison of the physical schema after 3 sets vs 15 steps: OPEN; the fifteen-step chain alone is about 931 s of activations, beyond any shard's 480 s.
+- Preview not stored or bound; an approver after a reload sees only the whole-set diff (PUBLISH-SET-2). L3 time budget inside the builder and L4 resume/step cache: follow-ups. Activation locks for a 100-member transition; web body limit; hosted CI timings; Node 22.22.2.
+
+## Decisions (one line each)
+- Member sections diff normalized definitions, not compiled intermediate releases.
+- The 64 KiB record limit stays; an oversized set is refused plainly.
+- A tax on a document carries both posting and price; `guardMove` and `saveWorkflow` carry stage; staff roles and permission narrowing carry permission.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"PUBLISH-SET-1","base":"96c50b3493b83c7b6659a1919f71809100673508","head":"3654b14510b863a0333698e0bfefaccded2d7062","changedPaths":[".github/workflows/ci.yml","apps/api/scripts/customize-cli.ts","apps/api/src/assistant-endpoint.ts","apps/web/src/customize-screen.ts","package.json","packages/compiler/src/diff.ts","packages/compiler/src/index.ts","packages/compiler/src/projections.ts","packages/customization/src/apply.ts","packages/customization/src/apply/link.ts","packages/customization/src/apply/shared.ts","packages/customization/src/candidate.ts","packages/customization/src/change-member.ts","packages/customization/src/change-set-preview.ts","packages/customization/src/index.ts","packages/customization/src/patch.ts","packages/customization/src/sandbox-chain.ts","packages/customization/src/sandbox.ts","packages/customization/src/signature-consent.ts","packages/postgres-provider/src/customization-service.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/evidence/PUBLISH-SET-1.expected-red.json","test/helpers/combined-business-sets.ts","test/helpers/combined-business-world.ts","test/helpers/combined-business.ts","test/helpers/reachability-producers.ts","test/postgres/combined-business-publish-set-1.test.ts","test/postgres/combined-business-publish-set-2.test.ts","test/postgres/combined-business-publish-set-3.test.ts","test/postgres/publish-set.test.ts","test/unit/customization.test.ts","test/unit/publish-set-review.test.ts","test/unit/publish-set.test.ts"],"symbols":[{"path":"packages/customization/src/patch.ts","name":"MAX_CUSTOMIZATION_CHANGE_PATCHES"},{"path":"packages/customization/src/signature-consent.ts","name":"CONSENT_PLAN_MAX_STEPS"},{"path":"packages/customization/src/change-member.ts","name":"changeMemberTitle"},{"path":"packages/customization/src/change-member.ts","name":"changeKindEffects"},{"path":"packages/customization/src/change-member.ts","name":"memberWhere"},{"path":"packages/customization/src/change-set-preview.ts","name":"changeSetPreviewBuilder"},{"path":"packages/customization/src/change-set-preview.ts","name":"NO_EFFECT_DETECTED"},{"path":"packages/customization/src/change-set-preview.ts","name":"describeScenarioFailure"},{"path":"packages/compiler/src/diff.ts","name":"diffSemanticModels"},{"path":"test/helpers/combined-business.ts","name":"publishSets"}]}
+```

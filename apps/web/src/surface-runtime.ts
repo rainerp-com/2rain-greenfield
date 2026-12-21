@@ -75,6 +75,7 @@ import {
 import {
   compositionRelationTargets,
   loadSurfaceComposition,
+  readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
   renderCompositionPrintDocument,
@@ -85,6 +86,8 @@ import {
   compositionValueResolver,
   allowedStates,
   type CompositionData,
+  type TaskInputReviewGateway,
+  type TaskJournalGateway,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -136,6 +139,7 @@ import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
+import { plainRefusalSentence } from './plain-refusals.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -265,6 +269,7 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
+import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
 export function withStaffSession(
@@ -299,6 +304,9 @@ export function withStaffSession(
 }
 
 /** Fixture-only shell furniture, never installed by the production composition. */
+/** TASKS-SURVIVE-1: Finish on a record page presents the Task cookie's token. */
+export { withTaskCookieToken } from './surface-composition.js';
+
 export function withLocalDemoIdentity(
   response: SurfaceRuntimeResponse,
   actors:
@@ -346,6 +354,12 @@ export interface SurfaceRuntimeResponse {
     readonly contentType: 'text/csv; charset=utf-8';
     readonly fileName: string;
   };
+  /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
+  readonly cookies?: readonly {
+    readonly name: string;
+    readonly value: string;
+    readonly maxAge: number;
+  }[];
 }
 
 type FieldDraftOutcome =
@@ -353,14 +367,22 @@ type FieldDraftOutcome =
   | 'reused'
   | 'stale'
   | 'refused'
-  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
-type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string }
+  // Review r2 R4: storage reviews are off for this change; say so instead.
+  | { readonly status: 'saved' | 'reused'; readonly withheld: string };
+// Review r2 R4: a refused "Send for review" shows its sentence on the page.
+type FieldReviewOutcome =
+  | 'submitted'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'notSent'; readonly message: string };
 type DocumentLabels = {
   readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
   readonly progressRateLabel?: string;
   readonly progressBaseUnit?: true;
   readonly stockLimitLabel?: string;
+  readonly enteredUnits?: true;
   readonly invoice?: StaffInvoiceChoice;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
@@ -376,6 +398,7 @@ type FieldPreviewRequest = {
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
+  role?: StaffRoleChoice;
   base: string;
   label: string;
   save?: string;
@@ -425,6 +448,14 @@ export interface SurfaceRuntimeGateways {
     line: SemanticRecordDto,
     visibleLines: readonly SemanticRecordDto[],
   ) => Promise<ChargeSourceValues | null>;
+  /**
+   * STAFF-APPROVAL-MERGE-1 (review M2): the author withdraws one of their
+   * own undecided review requests (the database decides whose it is).
+   */
+  readonly withdrawReview?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    patchId: string,
+  ) => Promise<boolean>;
   // BUILDER-REFUND-SCREEN-1: the customer credit refund draft provider.
   readonly refundDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -436,6 +467,26 @@ export interface SurfaceRuntimeGateways {
     },
     refund?: StaffRefundChoice,
   ) => Promise<StaffRefundResult | null>;
+  /** OWNER-ACTIVATION-3: the owner's go-live setting (staff hosts only). */
+  readonly activationSettings?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    change?: 'automatic' | 'hold',
+  ) => Promise<{
+    readonly upgrades: 'automatic' | 'hold';
+    readonly version: number;
+    readonly owner: boolean;
+  } | null>;
+  // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
+  readonly roleDraft?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+    },
+    role?: StaffRoleChoice,
+  ) => Promise<StaffRoleResult | null>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -463,6 +514,33 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
+        }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
       }
@@ -472,6 +550,7 @@ export interface SurfaceRuntimeGateways {
         progressAvailable?: true;
         progressRateAvailable?: true;
         progressBaseUnitAvailable?: true;
+        enteredUnitsAvailable?: true;
         stockLimitAvailable?: true;
         invoiceAvailable?: true;
         chargeAvailable?: true;
@@ -487,6 +566,32 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        activationGiveUps?: readonly {
+          readonly reason: string;
+          readonly failures: number;
+          /** HARDEN-1 (review L1): which change, and its attempt id. */
+          readonly attempt?: string;
+          readonly change?: string | null;
+          /** OWNER-ACTIVATION-3: still being retried, not given up. */
+          readonly waiting?: { readonly swapped: boolean };
+          /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
+          readonly staging?: true;
+          /**
+           * STAFF-APPROVAL-MERGE-1: one of the author's own review requests
+           * (the reason is its status sentence).
+           */
+          readonly request?: {
+            readonly label: string;
+            readonly status: string;
+            /** Review M2: an open request carries a Withdraw button. */
+            readonly patchId?: string;
+          };
+          /**
+           * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
+           * author as the sole owner (the reason says when).
+           */
+          readonly ownApproval?: { readonly label: string };
+        }[];
         fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         charge?: StaffChargeChoice;
@@ -502,6 +607,10 @@ export interface SurfaceRuntimeGateways {
       }
   >;
   readonly recordApprovals?: RecordApprovalGateway;
+  /** STOCK-ACCOUNT-SETUP-1: a Task's optional input review step. */
+  readonly taskInputReview?: TaskInputReviewGateway;
+  /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
+  readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
@@ -722,6 +831,16 @@ async function renderSurfaceRuntimeWithDataInContext(
     return render();
   };
   const selection = selectSurface(view, requestUrl);
+  // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
+  if (!('statusCode' in selection))
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   if ('statusCode' in selection) {
     if (selection.statusCode !== 404) return selection;
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -1823,7 +1942,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             recordId: record.recordId,
             companyId: company,
           };
-          const access = await gateways.documents
+          const access: ContactRecordAccess = await gateways.documents
             .contactAccess(view, target)
             .catch((error: unknown) => {
               if (
@@ -1854,6 +1973,9 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             contactCommands: actions.join(' '),
             contactEvents: access.events,
+            ...(access.notices?.length && {
+              contactNotices: access.notices,
+            }),
           };
         }
         let signaturesSection = '';
@@ -1983,9 +2105,11 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          // A refund previews no field: the field gateway checks access only.
+          // A refund or role previews no field: the field gateway checks
+          // access only.
           ...(reads.preview &&
-            !reads.preview.refund && {
+            !reads.preview.refund &&
+            !reads.preview.role && {
               label: reads.preview.label,
               ...(reads.preview.document && {
                 document: reads.preview.document,
@@ -2129,6 +2253,19 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'demandAndTake' &&
                     stock !== 'demandAndTakeWithCost'))) ||
+              // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
+              // on a receipt or on lines that take stock.
+              result.document?.enteredUnits !==
+                reads.preview?.document?.enteredUnits ||
+              (result.document?.enteredUnits !== undefined &&
+                (result.document.enteredUnits !== true ||
+                  result.enteredUnitsAvailable !== true ||
+                  fieldType !== 'exactDecimal' ||
+                  !(
+                    stock === true ||
+                    stock === 'withCost' ||
+                    isStaffStockReceipt(stock)
+                  ))) ||
               result.document?.progressBaseUnit !==
                 reads.preview?.document?.progressBaseUnit ||
               (result.document?.progressBaseUnit !== undefined &&
@@ -2188,10 +2325,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               code: 'FIELD_PREVIEW_STALE',
             });
           const draft = result.status === 'preview' ? result.draft : undefined;
-          const save = reads.preview?.refund ? undefined : reads.preview?.save;
-          const review = reads.preview?.refund
-            ? undefined
-            : reads.preview?.review;
+          const own = reads.preview?.refund || reads.preview?.role;
+          const save = own ? undefined : reads.preview?.save;
+          const review = own ? undefined : reads.preview?.review;
           if (review !== undefined) {
             const submit = draft?.submit;
             if (!submit || save !== undefined)
@@ -2251,6 +2387,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 label: reads.preview.label,
               }),
               ...(savedPayable && { savedPayable }),
+              ...(result.activationGiveUps && {
+                activationGiveUps: result.activationGiveUps,
+              }),
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),
@@ -2358,6 +2497,87 @@ async function renderSurfaceRuntimeWithDataInContext(
             };
           }
         }
+        // ROLE-PUBLISH-SIGNED-1: a role is rebuilt by its provider for this
+        // record's active Builder pair. Only its own token can save it.
+        const roleRequest = reads.preview?.role;
+        if (
+          gateways.roleDraft &&
+          data.status === 'READY' &&
+          data.fieldPreview &&
+          (!reads.preview || roleRequest)
+        ) {
+          const shown = await gateways.roleDraft(
+            view,
+            {
+              recordSurfaceId: pair.record.surfaceId,
+              builderSurfaceId: pair.builder.surfaceId,
+              queryId: binding.query.queryId,
+              entityId: record.entityId,
+            },
+            roleRequest,
+          );
+          if (roleRequest) {
+            if (
+              !shown ||
+              (shown.status === 'preview' &&
+                (shown.role.label !== roleRequest.label ||
+                  JSON.stringify(
+                    shown.role.permissions.map((p) => p.permissionId),
+                  ) !== JSON.stringify([...roleRequest.permissionIds].sort())))
+            )
+              return renderApplicationDiagnostic(409, {
+                code: 'FIELD_PREVIEW_STALE',
+              });
+            const roleSave = reads.preview?.save;
+            const roleReview = reads.preview?.review;
+            const roleDraft =
+              shown.status === 'preview' ? shown.draft : undefined;
+            const submitRole = roleDraft?.submit;
+            if (roleReview !== undefined) {
+              if (!submitRole || roleSave !== undefined)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => submitRole(roleReview);
+            } else if (roleSave !== undefined) {
+              if (!roleDraft)
+                return renderApplicationDiagnostic(403, {
+                  code: 'OPERATION_PERMISSION_DENIED',
+                });
+              writeDraft = () => roleDraft.save(roleSave);
+            }
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                invalid: shown.status === 'invalid',
+                role: {
+                  choices: shown.choices,
+                  request: roleRequest,
+                  ...(shown.status === 'preview' && { terms: shown.role }),
+                  ...(roleDraft &&
+                    roleSave === undefined &&
+                    roleReview === undefined && {
+                      offer: roleDraft.token,
+                    }),
+                },
+              },
+            };
+            statusCode = shown.status === 'invalid' ? 422 : statusCode;
+          } else if (shown?.choices.length) {
+            data = {
+              ...data,
+              fieldPreview: {
+                ...data.fieldPreview,
+                role: {
+                  choices: shown.choices,
+                  ...(shown.status === 'ready' &&
+                    shown.saved && { saved: shown.saved }),
+                },
+              },
+            };
+          }
+        }
       } else if ((await gateways.fieldPreview(view))?.status === 'eligible') {
         data = { ...data, customizeHref: link };
       }
@@ -2394,7 +2614,18 @@ async function renderSurfaceRuntimeWithDataInContext(
     const outcome = typeof result === 'string' ? result : result.status;
     if (outcome === 'stale')
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
-    if (
+    if (typeof result === 'object' && result.status === 'notSent') {
+      // Review r2 R4: nothing was sent; the author reads why on this page.
+      if (reads.preview.review === undefined)
+        return renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        });
+      data = {
+        ...data,
+        fieldPreview: { ...data.fieldPreview, reviewRefusal: result.message },
+      };
+      statusCode = 409;
+    } else if (
       (outcome !== 'saved' &&
         outcome !== 'reused' &&
         outcome !== 'submitted') ||
@@ -2403,19 +2634,23 @@ async function renderSurfaceRuntimeWithDataInContext(
       return renderApplicationDiagnostic(403, {
         code: 'OPERATION_PERMISSION_DENIED',
       });
-    data = {
-      ...data,
-      fieldPreview: {
-        ...data.fieldPreview,
-        outcome,
-        ...(typeof result === 'object' && {
-          reviewOffer: {
-            token: result.reviewToken,
-            label: reads.preview.label,
-          },
-        }),
-      },
-    };
+    else
+      data = {
+        ...data,
+        fieldPreview: {
+          ...data.fieldPreview,
+          outcome,
+          ...(typeof result === 'object' &&
+            'reviewToken' in result && {
+              reviewOffer: {
+                token: result.reviewToken,
+                label: reads.preview.label,
+              },
+            }),
+          ...(typeof result === 'object' &&
+            'withheld' in result && { reviewWithheld: result.withheld }),
+        },
+      };
   }
   return renderSelectedSurface(
     view,
@@ -2997,6 +3232,16 @@ export async function submitSurfaceRuntimeIntent(
     ),
   );
 }
+/** Task stages whose request writes (BATCH-249D). */
+const TASK_WRITING_STAGES: ReadonlySet<string> = new Set([
+  'apply',
+  'confirm',
+  'dismissConfirm',
+  'finish',
+  'requestApproval',
+  'retry',
+]);
+
 async function submitSurfaceRuntimeIntentInContext(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
@@ -3010,6 +3255,21 @@ async function submitSurfaceRuntimeIntentInContext(
   if ('statusCode' in selection) return selection;
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+  // BATCH-249D: a Task step that only reads (open, Review, Edit) reads the
+  // record's unfinished Tasks first in its snapshot. A step that writes
+  // reads them after its writes, in the page it draws then.
+  if (
+    submission.compositionAction &&
+    !TASK_WRITING_STAGES.has(submission.taskStage ?? '')
+  )
+    await readTaskJournalsFirst(
+      view,
+      selection.selected,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        'record',
+      ),
+      gateways,
+    );
   const popup = selection.selected.popupActions?.find(
     (p) => p.task && p.revision.actionId === submission.compositionAction,
   );
@@ -3332,10 +3592,13 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        fill.id,
-        preview.input,
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          fill.id,
+          preview.input,
+        ),
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -3525,6 +3788,21 @@ async function submitSurfaceRuntimeIntentInContext(
     };
     const step: { render?: () => ReturnType<typeof renderStep> } = {};
     const deferred = Object.freeze({ html: '', statusCode: 0 });
+    const effects = {
+      cookies: new Map<string, { value: string; maxAge: number }>(),
+    };
+    const withCookies = (
+      response: SurfaceRuntimeResponse,
+    ): SurfaceRuntimeResponse =>
+      effects.cookies.size
+        ? {
+            ...response,
+            cookies: [...effects.cookies].map(([name, cookie]) => ({
+              name,
+              ...cookie,
+            })),
+          }
+        : response;
     const base = selection.selected.composition;
     const taskSurface = popup?.task
       ? {
@@ -3549,10 +3827,11 @@ async function submitSurfaceRuntimeIntentInContext(
         step.render = () => renderStep(html, data, statusCode, outcome);
         return deferred;
       },
+      effects,
     );
-    if (answered !== deferred || !step.render) return answered;
+    if (answered !== deferred || !step.render) return withCookies(answered);
     await loadPostedQueueCounts(view, selection, binding, requestUrl, gateways);
-    return step.render();
+    return withCookies(await step.render());
   }
   if (selection.selected.documentEditor && submission.draftSession) {
     const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -3819,6 +4098,13 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 422,
           html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
         };
+      // UI-GAPS-1: a review the provider refused in words says those words.
+      const plainSentence = plainRefusalSentence(error);
+      if (plainSentence)
+        return {
+          statusCode: 422,
+          html: `<main role="alert" data-plain-refusal><h1>${escapeHtml(operation.label)}: not done</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+        };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
@@ -4012,13 +4298,25 @@ async function submitSurfaceRuntimeIntentInContext(
       return showMoveReview(undefined, moveArguments);
     }
     try {
+      // TASKS-SURVIVE-2: a stored (`g2.`) grant is read before its input.
+      await gateways.operationMediation.resolveConfirmationGrant(
+        view,
+        submission.confirmationGrant,
+      );
       input = gateways.operationMediation.reviewedInput(
         view,
         operation.operationId,
         submission.recordId ?? '',
         submission.confirmationGrant,
       );
-    } catch {
+    } catch (error) {
+      if (reviewExpired(error))
+        return renderReviewExpired(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+        );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
   } else {
@@ -4062,10 +4360,13 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
-      const grant = gateways.operationMediation.issueOrdinaryGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        operation.operationId,
-        input,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operation.operationId,
+          input,
+        ),
       );
       return renderConfirmationTransition(
         selection.selected,
@@ -4075,7 +4376,16 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
       );
     } catch {
-      return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
+      // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
+      // stored grant's cap, size or the database): said as such, with what
+      // was typed kept for Review again -- never "confirmation required".
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+        'unsaved',
+      );
     }
   }
 
@@ -4206,13 +4516,27 @@ async function submitSurfaceRuntimeIntentInContext(
       if (page && page.statusCode === 200) return { ...page, statusCode: 422 };
     }
     // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
-    // plain words, never by its name.
-    const ledgerSentence = ledgerRefusalSentence(error);
-    if (ledgerSentence)
+    // plain words, never by its name. UI-GAPS-1: so is every other refusal
+    // the provider already words (plain-refusals.ts), one mechanism.
+    const plainSentence = plainRefusalSentence(error);
+    if (plainSentence)
       return {
         statusCode: 422,
-        html: `<main role="alert"><h1>Not posted</h1><p>${escapeHtml(ledgerSentence)}</p></main>`,
+        html: `<main role="alert" data-plain-refusal><h1>${ledgerRefusalSentence(error) ? 'Not posted' : `${escapeHtml(operation.label)}: not done`}</h1><p>${escapeHtml(plainSentence)}</p></main>`,
       };
+    // TASKS-SURVIVE-1 S0: a review drawn by another server, or before a
+    // restart, says so and offers a fresh review with what was typed.
+    if (
+      reviewExpired(error) &&
+      typeof submission.confirmationGrant === 'string' &&
+      !boardOperation
+    )
+      return renderReviewExpired(
+        selection.selected,
+        operation,
+        submission,
+        requestUrl,
+      );
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -6538,6 +6862,7 @@ async function submitPayment(
     if (confirm) {
       // The signed line ID is also the retry key. Let the gateway recover an
       // accepted result even when that application has settled the payment.
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       gateways.operationMediation.assertConfirmationGrant(
         view,
         route.definition,
@@ -6587,11 +6912,15 @@ async function submitPayment(
       !paymentAmountFits(amount, available, selected.balance, source.scale)
     )
       return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -6727,6 +7056,7 @@ async function submitUnapply(
       'applied',
     );
     if (confirm) {
+      await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       const releaseKey = gateways.operationMediation.assertConfirmationGrant(
         view,
         unapply.definition,
@@ -6771,11 +7101,15 @@ async function submitUnapply(
     if (!rows) return denied();
     const line = rows.find((row) => row.recordId === applicationId);
     if (!line) return invalid();
-    const confirmation = gateways.operationMediation.issueOrdinaryGrant(
-      view,
-      operationId,
-      input,
-    );
+    const confirmation =
+      await gateways.operationMediation.renderConfirmationGrant(
+        view,
+        gateways.operationMediation.issueOrdinaryGrant(
+          view,
+          operationId,
+          input,
+        ),
+      );
     return renderConfirmationTransition(
       surface,
       {
@@ -7001,6 +7335,47 @@ function renderConfirmationTransition(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
+  });
+}
+
+/**
+ * TASKS-SURVIVE-1 S0: the grant on the page is not one this server can read
+ * (its envelope or signature): it was drawn by a server that has restarted
+ * since, or by another server. Nothing was written. A grant this server
+ * issued whose claims no longer match keeps the stale-confirmation answer.
+ */
+function reviewExpired(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === 'SemanticOperationConfirmationGrantError'
+  );
+}
+
+/** The expired-review answer: a Review again form carrying every typed value. */
+function renderReviewExpired(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  /** `unsaved`: the review was never kept (review 2 item 6). */
+  reason: 'expired' | 'unsaved' = 'expired',
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = `${requestLocation.pathname}${requestLocation.search}`;
+  const preserved = Object.entries(submission)
+    .filter(([key]) => key !== 'confirmationGrant' && key !== 'confirmed')
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const ref =
+    reason === 'unsaved'
+      ? ({ code: 'OPERATION_UNAVAILABLE' } as const)
+      : ({ code: 'OPERATION_REVIEW_EXPIRED' } as const);
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${reason}"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><div role="alert" ${messageAttributes(ref)}>${messageBody(ref, '', 'h1')}</div><form method="post" action="${escapeHtml(action)}">${preserved}<button class="primary-action" type="submit">Review again</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: reason === 'unsaved' ? 503 : 409,
   });
 }
 
@@ -9056,14 +9431,17 @@ async function bookingSetTask(
               groupId: s.groupId,
               members,
             });
-      const grant = gateways.operationMediation.issueConfirmationGrant(
+      const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        d.op.operationId,
-        {
-          recordId,
-          expectedRevision: owner.revision,
-          arguments: args as RuntimeViewContract.ImmutableJsonValue,
-        },
+        gateways.operationMediation.issueConfirmationGrant(
+          view,
+          d.op.operationId,
+          {
+            recordId,
+            expectedRevision: owner.revision,
+            arguments: args as RuntimeViewContract.ImmutableJsonValue,
+          },
+        ),
       );
       const agreed =
         'calendar' in args

@@ -8,7 +8,6 @@
  * start guard are pinned in test/postgres/linked-step-return.test.ts.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
@@ -50,6 +49,7 @@ import {
   returnStep,
   returnStepId,
 } from '../helpers/linked-step-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
@@ -153,8 +153,8 @@ test('S2: the approver reads the Return preview sentence and the standing line',
     chain: [...before, step, ...pickupPatches(), returnStep()],
     tip: serializeRelease(
       parseCompiledApplication(
-        JSON.parse(
-          readFileSync(resolve('apps/web/release/app.compiled.json'), 'utf8'),
+        readCompiledRelease(
+          resolve('apps/web/release/app.compiled'),
         ) as unknown,
       ).application,
     ),

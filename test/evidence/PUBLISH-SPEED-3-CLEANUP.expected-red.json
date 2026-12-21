@@ -1,0 +1,274 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-SPEED-3-CLEANUP",
+  "entries": [
+    {
+      "name": "publish-speed-3-parent-before-child",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A release is never passed with a probe parent archived before its live child: the cleanup orders children before parents along every storage relation, and a scheduler that archives a parent first is refused by the archive guard, so verification refuses the release.",
+      "original": "    edge(relation.sourceEntityId, relation.targetEntityId);",
+      "replacement": "    edge(relation.targetEntityId, relation.sourceEntityId);",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "record has active dependent records"
+        },
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "a release whose verification takes the fixture-clear path is cleaned up in the scheduled order with nothing left live",
+          "expected": "record has active dependent records"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-drop-one-record",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "No probe record is left live after a verification: every record verification created is handed to the archive exactly once, and a scheduler that drops one is refused by its own count check (review M4), so verification refuses the release.",
+      "original": "    queues[group]!.push(record);",
+      "replacement": "    if (i !== 0) queues[group]!.push(record);",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "records verification created"
+        },
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "a release whose verification takes the fixture-clear path is cleaned up in the scheduled order with nothing left live",
+          "expected": "records verification created"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-settle-before-throw",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A failing archive fails the release only after every archive already in flight has settled, so no archive is still writing when the refusal is reported and cleanup errors keep their order behind the scenario error.",
+      "original": "      if (running > 0) return;",
+      "replacement": "      if (running > 0 && !failed) return;",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "a failure stops the hand-out, settles the archives in flight, then surfaces; nothing is retried",
+          "expected": "the error surfaced before the archives in flight settled"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-evidence-after-cleanup",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "A release whose probe cleanup failed has no evidence: it is written only after the cleanup succeeded, so a second approval has none to replay (review H1). PUBLISH-RETRY-1: the kill is the evidence check, which now runs before the retry (the retry recovers).",
+      "original": "    return async () => {\n      await beforePersist?.(executed);\n      return this.#persistEvidence(\n        context,\n        command,\n        binding,\n        executed,\n        workflows,\n      );\n    };\n",
+      "replacement": "    await beforePersist?.(executed);\n    const stored = await this.#persistEvidence(\n      context,\n      command,\n      binding,\n      executed,\n      workflows,\n    );\n    return () => Promise.resolve(stored);\n",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"],
+        "namePattern": "the scheduled cleanup leaves no live probe row"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "evidence was written for a failed cleanup"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-left-live-refused",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Probe rows an earlier, failed attempt left live are dealt with before any scenario runs, never admitted by a second approval (review H1). PUBLISH-RETRY-1: they are now archived first (#recoverLeftovers) and the retry approved; without that step the retry repeats the failed attempt's probe values and is not approved.",
+      "original": "    await this.#recoverLeftovers(context, command, leftovers);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"],
+        "namePattern": "the scheduled cleanup leaves no live probe row"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "a second approval after a failed cleanup was not approved"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-serial-arm-is-serial",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "The PostgreSQL comparison's serial arm really runs the serial cleanup (one group, one worker, one archive at a time), so the comparison is never scheduled against scheduled (review M4).",
+      "original": "  if (serial) return serialOrder('serial order requested');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-cleanup-order.test.ts"],
+        "namePattern": "the scheduled cleanup leaves no live probe row"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-cleanup-order.test.ts",
+          "name": "the scheduled cleanup leaves no live probe row and archives exactly what the serial cleanup archives",
+          "expected": "the serial arm did not run the serial cleanup"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-quantity-entry-coupled",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A quantity entry's unit, conversion or owner is never archived while its subject still waits for its fixture-clear update, which reads them across no declared relation (review H2).",
+      "original": "        ...quantityEntryCouplings(facts.quantityEntries),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "H2: every quantity entry's subject, unit, conversion and owner are one group, so the unit outlives the fixture clear",
+          "expected": "a quantity entry's unit can be archived while its subject still waits for its fixture clear"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-unproven-goes-serial",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A fixture on an entity no quantity entry names (a dependency the declared facts cannot prove) makes the release use the serial order (review H2, ruling 3).",
+      "original": "  if (unproven !== undefined)\n",
+      "replacement": "  if (false)\n",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "H2: a dependency the declared facts cannot prove uses the serial order",
+          "expected": "a fixture no quantity entry names was scheduled, not serial"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-stock-hold-coupled",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A stock-hold host, its lines and the reservation entity whose rows hold for it (read by a plain column, not a relation) are never archived at once (batch 246 recheck).",
+      "original": "        ...stockHoldCouplings(facts.stockHolds),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "H2: a stock-hold host, its line and the reservation entity are one group",
+          "expected": "a hold host and its reservations can be archived at once"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-totalled-lines-coupled",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "Two line entities that lock the same totalled headers in opposite orders never archive at once (review M3).",
+      "original": "        ...totalledCouplings(facts.totalled),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "M3: line entities that lock shared headers in their own order are one group",
+          "expected": "two line entities locking the same headers can run at once"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-company-last",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A probe company is archived only after every record of it, as the serial order did (review M5).",
+      "original": "        ...companyEdges(facts.masterEntityId, facts.companyEntityIds),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "M5: every company-owned entity is archived before the probe company",
+          "expected": "the probe company was archived before a record of it"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-workers-from-pool",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "The cleanup never needs more connections than the pool has free: one is left free and one kept for the fixture clear's second connection (review M2).",
+      "original": "    Math.min(VERIFICATION_CLEANUP_WORKERS, free - 1 - (nested ? 1 : 0)),\n",
+      "replacement": "    Math.min(VERIFICATION_CLEANUP_WORKERS, free - 1),\n",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "M2: the workers are sized from the free connections, keeping one free and one for the fixture clear",
+          "expected": "the cleanup could need more connections than are free"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-connection-wait-named",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "A cleanup waiting for a connection that never comes ends with VERIFICATION_CLEANUP_CONNECTION_WAIT instead of hanging (review M2).",
+      "original": "    if (now - since < limitMs) return;\n",
+      "replacement": "    return;\n",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "M2: a connection wait ends with a named error instead of hanging",
+          "expected": "a connection wait hung instead of failing by name"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-deadlock-retry-logged",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "claim": "A deadlock retry under a cleanup archive is never silent: the cleanup is told of it, logs it and counts it (review M1).",
+      "original": "    deadlockRetryNotice.getStore()?.(error);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "M1: a deadlock retry is told to the cleanup (it logs and counts it); a second deadlock surfaces",
+          "expected": "a deadlock retry was silent"
+        }
+      ]
+    },
+    {
+      "name": "publish-speed-3-started-once",
+      "file": "packages/postgres-provider/src/verification-cleanup-order.ts",
+      "claim": "An entity type without probe records never starts a later group twice, so no parent is archived while a child is still live (batch 247: publishing a supplier bill was refused).",
+      "original": "    if (plan.predecessors[group] !== 0) return;\n",
+      "replacement": "    if (waiting[group] !== 0) return;\n",
+      "test": {
+        "files": ["test/unit/verification-cleanup-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-cleanup-order.test.ts",
+          "name": "entity types without probe records never start a later group early or twice",
+          "expected": "the supplier-bill shape: b#2 was archived twice"
+        }
+      ]
+    }
+  ]
+}

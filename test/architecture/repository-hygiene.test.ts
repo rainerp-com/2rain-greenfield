@@ -13,7 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { expandPostgresShardStep } from '../../scripts/postgres-shards.mjs';
+import { expandUnitPartStep, partProblems } from '../../scripts/unit-parts.mjs';
 import {
+  postgresGeneralShardNumbers,
   readPostgresSuiteMembers,
   postgresSuiteFiles,
 } from '../helpers/postgres-suites.js';
@@ -32,6 +35,14 @@ const suiteDefinitions = [
     excludedFiles: [
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
+      'test/unit/dist-discovery.test.ts',
+      'test/unit/handyman-discovery.test.ts',
+      'test/unit/logistics-discovery.test.ts',
+      'test/unit/combined-business-compose.test.ts',
+      'test/unit/compile-perf-combined.test.ts',
+      'test/unit/resource-allocation.test.ts',
+      'test/unit/language-coverage-recursion.test.ts',
+      'test/unit/customization-upgrade.test.ts',
     ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
@@ -40,12 +51,22 @@ const suiteDefinitions = [
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/approval-composes.test.ts',
+      'test/unit/bank-completion-review.test.ts',
+      'test/unit/bank-receipt-selection.test.ts',
+      'test/unit/bank-statement-csv.test.ts',
+      'test/unit/billable-sources-customize.test.ts',
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',
       'test/unit/booking-slot-ui.test.ts',
+      'test/unit/builtin-links-2.test.ts',
+      'test/unit/builtin-links.test.ts',
       'test/unit/calculated-display.test.ts',
+      'test/unit/calculations-joint.test.ts',
       'test/unit/calendar-recurrence.test.ts',
+      'test/unit/cancel-effects.test.ts',
+      'test/unit/canonical-model/compile-perf-equivalence.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
       'test/unit/canonical-model/field-numbering.test.ts',
@@ -59,9 +80,11 @@ const suiteDefinitions = [
       'test/unit/catalog-extras.test.ts',
       'test/unit/catalog-planning-fields.test.ts',
       'test/unit/cca-pool.test.ts',
+      'test/unit/change-kind-descriptors.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',
+      'test/unit/compile-chain-work.test.ts',
       'test/unit/connector-secrets.test.ts',
       'test/unit/connector-transport.test.ts',
       'test/unit/contract-signing-http.test.ts',
@@ -83,10 +106,10 @@ const suiteDefinitions = [
       'test/unit/customization-sandbox-step-cache.test.ts',
       'test/unit/customization-timeline-view.test.ts',
       'test/unit/customization-two-stage-draft.test.ts',
-      'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
       'test/unit/customize-forms.test.ts',
       'test/unit/customize-link-later.test.ts',
+      'test/unit/customize-posting-rule.test.ts',
       'test/unit/customize-screen.test.ts',
       'test/unit/date-maths-member.test.ts',
       'test/unit/date-maths.test.ts',
@@ -97,7 +120,6 @@ const suiteDefinitions = [
       'test/unit/dev-environment.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',
-      'test/unit/dist-discovery.test.ts',
       'test/unit/docgen-bill-customize.test.ts',
       'test/unit/docgen-customize.test.ts',
       'test/unit/document-from-source.test.ts',
@@ -105,19 +127,24 @@ const suiteDefinitions = [
       'test/unit/document-tax-customize.test.ts',
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',
+      'test/unit/entered-units.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',
       'test/unit/filtered-aggregates.test.ts',
+      'test/unit/fixed-asset-depreciation.test.ts',
+      'test/unit/fixed-asset-review.test.ts',
       'test/unit/fixture-process.test.ts',
       'test/unit/formula-validation.test.ts',
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/guard-move-customize.test.ts',
-      'test/unit/handyman-discovery.test.ts',
+      'test/unit/hold-edit.test.ts',
+      'test/unit/hold-writers.test.ts',
       'test/unit/import-profile.test.ts',
+      'test/unit/intercompany-review.test.ts',
       'test/unit/inventory-costing-property.test.ts',
       'test/unit/inventory-costing.test.ts',
       'test/unit/inventory-definition.test.ts',
@@ -137,31 +164,45 @@ const suiteDefinitions = [
       'test/unit/line-pricing.test.ts',
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
+      'test/unit/line-stock-hold.test.ts',
       'test/unit/line-totals.test.ts',
+      'test/unit/linear-text.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',
       'test/unit/linked-step-move.test.ts',
       'test/unit/linked-step-return.test.ts',
       'test/unit/linked-step.test.ts',
       'test/unit/location-definition.test.ts',
+      'test/unit/logic-block-review-fixes.test.ts',
+      'test/unit/logic-block-use.test.ts',
+      'test/unit/logic-block.test.ts',
       'test/unit/logical-field.test.ts',
-      'test/unit/logistics-discovery.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
+      'test/unit/move-kind.test.ts',
+      'test/unit/new-change-kind.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/open-item-carry-in.test.ts',
       'test/unit/open-item-customize.test.ts',
       'test/unit/open-item-detail.test.ts',
       'test/unit/open-item-issue-apply.test.ts',
+      'test/unit/open-item-line-cost-object.test.ts',
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
+      'test/unit/pack-postgres-shards.test.ts',
       'test/unit/party-definition.test.ts',
+      'test/unit/posted-freeze.test.ts',
+      'test/unit/posting-rule.test.ts',
+      'test/unit/prepared-template.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
       'test/unit/progress-chain.test.ts',
+      'test/unit/publish-set-review.test.ts',
+      'test/unit/publish-set.test.ts',
+      'test/unit/publish-speed-memos.test.ts',
       'test/unit/published-posting-requirements.test.ts',
       'test/unit/published-stock-access-read.test.ts',
       'test/unit/published-stock-access.test.ts',
@@ -169,14 +210,17 @@ const suiteDefinitions = [
       'test/unit/published-stock-books-selection.test.ts',
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
+      'test/unit/rated-sources.test.ts',
       'test/unit/reader-rung-registry.test.ts',
       'test/unit/receipt-issue-reversal.test.ts',
       'test/unit/receipt-issue-stage.test.ts',
       'test/unit/receipt-reversal-history.test.ts',
       'test/unit/receipt-reversal-stage.test.ts',
+      'test/unit/recognition.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',
       'test/unit/record-profitability-web.test.ts',
+      'test/unit/record-type-reuse.test.ts',
       'test/unit/record-writer-request-key.test.ts',
       'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',
@@ -203,18 +247,35 @@ const suiteDefinitions = [
       'test/unit/signature-slot-consent-plan.test.ts',
       'test/unit/signature-slot-customize.test.ts',
       'test/unit/signature-slot-form.test.ts',
+      'test/unit/sole-owner-sentences.test.ts',
+      'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-role-selection.test.ts',
+      'test/unit/staff-role-terms.test.ts',
+      'test/unit/staff-services.test.ts',
+      'test/unit/stock-issue-cost-object.test.ts',
       'test/unit/structure.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
+      'test/unit/task-dismiss-edit.test.ts',
+      'test/unit/task-journal-refused-missing.test.ts',
+      'test/unit/task-refusal-certainty.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
       'test/unit/time-totals.test.ts',
+      'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
+      'test/unit/unit-parts.test.ts',
+      'test/unit/universal-calculations-2.test.ts',
+      'test/unit/universal-calculations.test.ts',
+      'test/unit/upgrade-staging-retry.test.ts',
       'test/unit/ux-empty-wording.test.ts',
+      'test/unit/verification-cleanup-order.test.ts',
+      'test/unit/verification-leftovers.test.ts',
+      'test/unit/verification-sentence-ports.test.ts',
       'test/unit/viewer-filters.test.ts',
+      'test/unit/visible-text.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/work-log-customize.test.ts',
@@ -228,16 +289,31 @@ const suiteDefinitions = [
       'test/unit/x30-capability-moves.test.ts',
       'test/unit/xlsx-writer.test.ts',
     ],
+    // CI-SPEED-4: one ci.yml `unit` matrix job runs each part; every file
+    // runs in exactly one, and test:unit:core runs them all in order.
+    parts: ['test:unit:core:1', 'test:unit:core:2', 'test:unit:core:3'],
     script: 'test:unit:core',
   },
   {
     discoveryPattern:
-      'test/unit/{fab-project,rental-customize}-discovery.test.ts',
+      'test/unit/{{fab-project,rental-customize,dist,handyman,logistics}-discovery,combined-business-compose,resource-allocation,language-coverage-recursion,customization-upgrade}.test.ts',
     expectedFiles: [
+      'test/unit/combined-business-compose.test.ts',
+      'test/unit/customization-upgrade.test.ts',
+      'test/unit/dist-discovery.test.ts',
       'test/unit/fab-project-discovery.test.ts',
+      'test/unit/handyman-discovery.test.ts',
+      'test/unit/language-coverage-recursion.test.ts',
+      'test/unit/logistics-discovery.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
+      'test/unit/resource-allocation.test.ts',
     ],
     script: 'test:unit:walkthroughs',
+  },
+  {
+    discoveryPattern: 'test/unit/compile-perf-combined.test.ts',
+    expectedFiles: ['test/unit/compile-perf-combined.test.ts'],
+    script: 'test:unit:compile-perf',
   },
   {
     discoveryPattern: 'test/compiler/**/*.test.ts',
@@ -320,6 +396,7 @@ const suiteDefinitions = [
       'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/link-set-dependents.test.ts',
+      'test/architecture/logic-block-authority.test.ts',
       'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
       'test/architecture/module-press-law.test.ts',
@@ -330,6 +407,7 @@ const suiteDefinitions = [
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
+      'test/architecture/release-size.test.ts',
       'test/architecture/renumber.test.ts',
       'test/architecture/repository-hygiene.test.ts',
       'test/architecture/request-runtime-view-boundary.test.ts',
@@ -440,7 +518,18 @@ test('suite commands exactly cover all independently discovered test files', () 
   const scripts = packageJson.scripts ?? {};
 
   for (const suite of suiteDefinitions) {
-    const scriptNames: readonly string[] = [suite.script];
+    const scriptNames: readonly string[] =
+      'parts' in suite ? suite.parts : [suite.script];
+    if ('parts' in suite) {
+      // The aggregate runs each part once, in order, and nothing else.
+      assert.equal(
+        scripts[suite.script],
+        `node scripts/run-with-test-lock.mjs shared -- bash -c '${suite.parts
+          .map((part) => `corepack pnpm ${part}`)
+          .join(' && ')}'`,
+        `${suite.script} does not run exactly its parts`,
+      );
+    }
     const command = scriptNames
       .map((script) => {
         assert.ok(scripts[script], `package.json is missing ${script}`);
@@ -464,6 +553,15 @@ test('suite commands exactly cover all independently discovered test files', () 
       `${suite.discoveryPattern} diverges from its reviewed inventory`,
     );
 
+    if ('parts' in suite) {
+      // CI-SPEED-4: every discovered file runs in exactly one part.
+      const partFiles = suite.parts.map((part) =>
+        shellTokens(scripts[part]!)
+          .map((token) => token.value)
+          .filter((value) => value.endsWith('.test.ts')),
+      );
+      assert.deepEqual(partProblems(partFiles, discoveredFiles), []);
+    }
     const commandFiles = shellTokens(command)
       .filter((token) => /\.(?:spec|test)\.ts$/u.test(token.value))
       .flatMap((token) =>
@@ -518,13 +616,21 @@ test('every PostgreSQL test file runs in exactly one suite script, the one its t
       `${file} (tag ${suite}) runs in ${String(ran.get(file)?.length ?? 0)} suite script(s)`,
     );
   }
-  // The general shards and the aggregates still cover every shard script.
-  for (const shard of [
-    ...Array.from({ length: 54 }, (_, index) => index + 1),
-    56,
-    57,
-    62,
-  ]) {
+  // The general shards and the aggregates still cover every shard script
+  // (CI-SPEED-1: every shard a tag names, not a hand-kept sample).
+  const shards = postgresGeneralShardNumbers();
+  assert.ok(
+    shards.length > 100,
+    `only ${String(shards.length)} general shards`,
+  );
+  assert.deepEqual(
+    Object.keys(scripts)
+      .filter((script) => /^test:postgres:\d+$/u.test(script))
+      .map((script) => Number(script.slice('test:postgres:'.length))),
+    shards,
+    'package.json runs a different set of general shards than the tags name',
+  );
+  for (const shard of shards) {
     assert.ok(
       scripts[`test:postgres:${String(shard)}`]?.includes(
         POSTGRES_SUITE_RUNNER,
@@ -914,7 +1020,10 @@ test('lock-holder readiness has a bounded failure instead of hanging', async () 
 });
 
 test('CI runs every scaffold gate from a frozen install', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  // CI-SPEED-1: the generic shard step stands for each matrix shard.
+  const workflow = expandUnitPartStep(
+    expandPostgresShardStep(readFileSync(workflowPath, 'utf8')),
+  );
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',
@@ -922,7 +1031,10 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
-    'corepack pnpm test:unit:core',
+    'corepack pnpm test:unit:core:1',
+    'corepack pnpm test:unit:core:2',
+    'corepack pnpm test:unit:core:3',
+    'corepack pnpm test:unit:compile-perf',
     'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
     'corepack pnpm test:performance',

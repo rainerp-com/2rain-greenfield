@@ -10,6 +10,7 @@ import type {
 import type { AcknowledgementInput } from './candidate.js';
 import type { CustomizationPatch } from './patch.js';
 import type { RenderedReleaseDiff } from './render.js';
+import type { ChangeSetPreview } from './change-set-preview.js';
 import type { SerializedRelease } from './release-envelope.js';
 
 /**
@@ -44,9 +45,13 @@ export interface SandboxRequest {
   readonly upgradeBaseRoot?: string;
   readonly origins?: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[];
+  /** PUBLISH-SET-1: build the last step's change-set member sections. */
+  readonly changeSetPreview?: boolean;
 }
 
 export interface SandboxStep {
+  /** PUBLISH-SET-1: the last step's member sections, when asked for. */
+  readonly changeSet?: ChangeSetPreview;
   readonly diff: ReleaseDiffEnvelope;
   readonly release: SerializedRelease;
   readonly rendered: RenderedReleaseDiff;
@@ -65,6 +70,9 @@ export type SandboxResponse =
       readonly message: string;
       readonly missingCapability?: string;
       readonly patchIndex?: number;
+      /** PUBLISH-SET-1: the refused member of a set, and its title. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
       readonly status: 'refused' | 'rejected' | 'unsupported';
     };
 
@@ -108,6 +116,9 @@ const workers = {
   compile: 'packages/customization/src/sandbox-worker.ts',
   verifyWorkflowDraft:
     'packages/postgres-provider/src/workflow-draft-worker.ts',
+  // SANDBOXED-LOGIC-1: compile a logic block and run its examples.
+  verifyLogicBlock:
+    'packages/postgres-provider/src/logic-block-draft-worker.ts',
 } as const;
 
 export async function compileInSandbox(
@@ -125,7 +136,7 @@ export async function compileInSandbox(
 
 /** A fresh fork and the same closed environment for every protocol request. */
 export function runSandboxRequest<T>(
-  kind: 'compile' | 'verifyWorkflowDraft',
+  kind: keyof typeof workers,
   request: unknown,
   options: SandboxRunnerOptions,
   limits: {
@@ -146,7 +157,7 @@ export function runSandboxRequest<T>(
   const execArgv = [
     `--max-old-space-size=${heap}`,
     '--permission',
-    ...(kind === 'verifyWorkflowDraft' ? ['--allow-worker'] : []),
+    ...(kind === 'compile' ? [] : ['--allow-worker']),
     ...['packages', 'node_modules', 'package.json'].map(
       (name) => `--allow-fs-read=${fileURLToPath(new URL(name, root))}`,
     ),
@@ -172,7 +183,9 @@ export function runSandboxRequest<T>(
             'SANDBOX_TIMED_OUT',
             kind === 'verifyWorkflowDraft'
               ? 'The workflow draft took too long to verify.'
-              : `the isolated compile did not finish within ${String(wallClock)} ms`,
+              : kind === 'verifyLogicBlock'
+                ? 'The calculation took too long to check.'
+                : `the isolated compile did not finish within ${String(wallClock)} ms`,
           ),
         );
       });

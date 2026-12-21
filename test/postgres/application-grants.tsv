@@ -1,4 +1,9 @@
 role	schema.table	privilege	columns (* = whole table)	reason
+north_star_activation_verifier	platform.staff_activation_give_ups	INSERT	*	Record an approved staff change the activation worker stopped retrying (append-only, RLS-scoped, guard trigger), on the verifier login (OWNER-ACTIVATION-2).
+north_star_activation_verifier	platform.staff_activation_give_ups	SELECT	*	Record an approved staff change the activation worker stopped retrying (append-only, RLS-scoped, guard trigger), on the verifier login (OWNER-ACTIVATION-2).
+north_star_activation_verifier	platform.staff_activation_waits	INSERT	*	Keep a waiting notice for a staff-approved change the activation worker keeps retrying (RLS-scoped, never moved or deleted, guard trigger), on the verifier login (OWNER-ACTIVATION-3).
+north_star_activation_verifier	platform.staff_activation_waits	SELECT	*	Keep a waiting notice for a staff-approved change the activation worker keeps retrying (RLS-scoped, never moved or deleted, guard trigger), on the verifier login (OWNER-ACTIVATION-3).
+north_star_activation_verifier	platform.staff_activation_waits	UPDATE	*	Keep a waiting notice for a staff-approved change the activation worker keeps retrying (RLS-scoped, never moved or deleted, guard trigger), on the verifier login (OWNER-ACTIVATION-3).
 north_star_fulfillment_projection_writer	north_star_internal.inventory_projection_discrepancies	SELECT	*	Inherited from the module runtime for companion inventory posting.
 north_star_fulfillment_projection_writer	north_star_internal.module_storage_backfill_checkpoints	INSERT	*	Inherited from the module runtime for companion inventory posting.
 north_star_fulfillment_projection_writer	north_star_internal.module_storage_backfill_checkpoints	SELECT	*	Inherited from the module runtime for companion inventory posting.
@@ -145,6 +150,8 @@ north_star_runtime	platform.saved_master_filters	SELECT	*	Persist and retrieve t
 north_star_runtime	platform.saved_master_filters	UPDATE	*	Persist and retrieve the user’s scoped list filters.
 north_star_runtime	platform.semantic_operation_receipts	INSERT	*	Record and retrieve replay evidence for semantic operations.
 north_star_runtime	platform.semantic_operation_receipts	SELECT	*	Record and retrieve replay evidence for semantic operations.
+north_star_runtime	platform.staff_activation_give_ups	SELECT	*	Show the owner a staff change the worker gave up on (read-only, RLS-scoped) (OWNER-ACTIVATION-2).
+north_star_runtime	platform.staff_activation_waits	SELECT	*	Show the owner a staff change the worker is still retrying, with its reason (read-only, RLS-scoped) (OWNER-ACTIVATION-3).
 north_star_runtime	platform.tenant_fixture_records	INSERT	*	Store and reload records for the tenant isolation fixture.
 north_star_runtime	platform.tenant_fixture_records	SELECT	*	Store and reload records for the tenant isolation fixture.
 north_star_runtime	platform.tenant_release_admissions	INSERT	*	Install the tenant release and resolve its admitted artifacts.

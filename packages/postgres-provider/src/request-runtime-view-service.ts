@@ -14,6 +14,10 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
+import {
+  hasPostingRules,
+  POSTING_RULE_QUERY_READER,
+} from '../../canonical-model/src/posting-rule.js';
 import { declaresOrderActions } from '../../canonical-model/src/order-action.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
@@ -1429,6 +1433,7 @@ function definitionFromSnapshotRows(
     hasLedgerDimensions(declarations.definition)
       ? LEDGER_DIMENSION_QUERY_READER
       : 0,
+    hasPostingRules(declarations.definition) ? POSTING_RULE_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,

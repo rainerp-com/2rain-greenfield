@@ -1,3 +1,5 @@
+import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
+import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
@@ -25,8 +27,13 @@ import {
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import {
   documentPostingDeclarationProblem,
+  type DocumentPostingContext,
   type DocumentPostingProblem,
 } from '../../canonical-model/src/document-posting.js';
+import {
+  postingRuleCatalog,
+  postingRuleProblem,
+} from '../../canonical-model/src/posting-rule.js';
 import {
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -411,9 +418,19 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'dimensionCatalog',
     };
+  // POSTING-RULES-1: the kernel posts exactly the rules the definition
+  // declares; a catalog that differs (or carries rules the definition does
+  // not) is refused.
+  if (
+    canonicalize(postingRuleCatalog(revision) ?? null) !==
+    canonicalize((record(queries) && queries.postingRules) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'postingRuleCatalog',
+    };
   if (!progressReferencesStored(revision, storage))
     return { operationId: revision.package.packageId, reason: 'dependencies' };
-  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);
   const owned = (id: string) => {
@@ -472,8 +489,7 @@ export function documentPostingReleaseProblem(
     };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);
-  const problem = documentPostingDeclarationProblem(revision, {
-    engines: DOCUMENT_POSTING_ENGINES,
+  const context: Omit<DocumentPostingContext, 'engines'> = {
     companyOwnedEntity: owned,
     targetFamily: (id) => {
       const target = entity(id);
@@ -521,6 +537,25 @@ export function documentPostingReleaseProblem(
         fk.targetColumns.includes('legal_entity_id')
       );
     },
+  };
+  // POSTING-RULES-1: a posting rule is proved at compile (balance, roles,
+  // stored amounts, named steps, company scope); the posting kernel reads its
+  // catalog (compared above) on the named step (migration 0210).
+  const rule = postingRuleProblem(revision, {
+    ...context,
+    // Fourth review: an engine-moved machine (its own state writer, outside
+    // the posting kernel) never carries a rule.
+    kernelMovedMachine: (machineId) =>
+      machineId.includes(':machine.') &&
+      KERNEL_MOVED_MACHINES.includes(
+        machineId.slice(machineId.indexOf(':machine.') + ':machine.'.length),
+      ),
+  });
+  if (rule) return { operationId: rule.ruleId, reason: rule.reason };
+  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
+  const problem = documentPostingDeclarationProblem(revision, {
+    ...context,
+    engines: DOCUMENT_POSTING_ENGINES,
   });
   if (problem) return problem;
   const expected = documentStockDependencies(revision);
@@ -589,17 +624,22 @@ export function documentPostingReleaseProblem(
           (c) => c.canonicalFieldId === id,
         );
         const column = columns[0];
+        // INVENTORY-FOR-CUSTOM-APPS-1: only the conversion writes a measured
+        // line's cost per stock unit; the stock read refuses it while empty.
+        const converted = quantityEntries(revision).some(
+          (e) => e.entityId === owner && e.price?.fieldId === id,
+        );
         if (
           source.length !== 1 ||
           source[0]?.physicalTableName !== physicalNameFor('table', owner) ||
           columns.length !== 1 ||
           column?.physicalName !== physicalNameFor('column', field.fieldId) ||
-          column.nullable !== false ||
+          column.nullable !== converted ||
           column.postgresqlType !== postgresqlTypeFor(field.fieldType) ||
           !record(column.fieldContract) ||
           column.fieldContract.fieldId !== id ||
           column.fieldContract.fieldKind !== field.fieldType.kind ||
-          column.fieldContract.required !== true
+          column.fieldContract.required !== !converted
         )
           return { operationId: o.operationId, reason: 'dependencies' };
       }

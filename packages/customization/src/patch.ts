@@ -47,7 +47,9 @@ import {
   type CalculatedDisplayField,
   type FormulaValidationRule,
 } from '@north-star/canonical-model';
+import { postingRuleLegSchema } from '../../canonical-model/src/posting-rule-schema.js';
 import { z } from 'zod';
+import { CHANGE_KINDS, changeKindNames } from './change-kinds/index.js';
 import {
   ResourceBlockPatch,
   ResourceEligibilityPatch,
@@ -90,6 +92,12 @@ import {
   ConsentTitleSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
+import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
+import { changeMemberTitle } from './change-member.js';
+import {
+  RecordTypeReuseListSchema,
+  ReuseReportListSchema,
+} from './record-type-reuse-schema.js';
 
 /**
  * The typed semantic patch a tenant customization is made of (ADR-0013). Every
@@ -125,10 +133,26 @@ const declareLifecycle = z.strictObject({
       costObject: canonicalId,
       unitCost: canonicalId.optional(),
       currency: canonicalId.optional(),
+      /** INVENTORY-FOR-CUSTOM-APPS-1: the clerk enters quantity, unit and
+       * price per that unit here; quantity, unit and unitCost above become
+       * the stock figures only the conversion writes. */
+      enteredUnits: z
+        .strictObject({
+          quantity: canonicalId,
+          unit: canonicalId,
+          unitCost: canonicalId.optional(),
+        })
+        .optional(),
     })
     .refine(
       (roles) =>
         (roles.unitCost === undefined) === (roles.currency === undefined),
+    )
+    .refine(
+      (roles) =>
+        roles.enteredUnits === undefined ||
+        (roles.enteredUnits.unitCost === undefined) ===
+          (roles.unitCost === undefined),
     )
     .optional(),
   // One counted line table per header, selected by its required source link.
@@ -183,11 +207,17 @@ const declareLifecycle = z.strictObject({
         label,
         from: label,
         to: label,
+        // MOVE-KIND-1: the owner says the move cancels the record.
+        cancels: z.literal(true).optional(),
       }),
     )
     .min(1)
     .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
 });
+
+/** HOLD-EDIT-1: what one move does to the stock a record holds. */
+export const LINE_STOCK_MOVE_ROLES = ['holds', 'releases', 'leaves'] as const;
+export type LineStockMoveRole = (typeof LINE_STOCK_MOVE_ROLES)[number];
 
 /**
  * LINE-ROWS-1 (G6; owner ruling 2026-11-28): a declared lifecycle grows
@@ -211,12 +241,76 @@ const extendLifecycle = z
       )
       .max(MAXIMUM_LIFECYCLE_STATES - 2),
     transitions: z
-      .array(z.strictObject({ label, from: label, to: label }))
+      .array(
+        z.strictObject({
+          label,
+          from: label,
+          to: label,
+          cancels: z.literal(true).optional(),
+        }),
+      )
       .max(MAXIMUM_LIFECYCLE_TRANSITIONS),
+    /**
+     * MOVE-KIND-1: say (or take back, `cancels: false`) that an existing
+     * action, by its label, cancels the record. The only change an
+     * extension makes to an existing action.
+     */
+    meanings: z
+      .array(z.strictObject({ action: label, cancels: z.boolean() }))
+      .min(1)
+      .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+      .optional(),
+    /**
+     * HOLD-EDIT-1: change how the record's existing "Lines take stock"
+     * setting (`lines`, the lines table's parent relation) takes and holds
+     * stock, move by move: each named action (an existing one or one this
+     * change adds, by label) now holds, releases or leaves the stock as it
+     * is. `takeIn` replaces the steps where Take works (state labels);
+     * `beforeApproval` replaces the take steps and hold moves allowed before
+     * the approval (labels). Whatever is not named keeps what it does now.
+     */
+    stock: z
+      .strictObject({
+        lines: canonicalId,
+        moves: z
+          .array(
+            z.strictObject({
+              action: label,
+              does: z.enum(LINE_STOCK_MOVE_ROLES),
+            }),
+          )
+          .min(1)
+          .max(MAXIMUM_LIFECYCLE_TRANSITIONS)
+          .optional(),
+        takeIn: z.array(label).min(1).max(MAXIMUM_LIFECYCLE_STATES).optional(),
+        beforeApproval: z
+          .strictObject({
+            take: z.array(label).max(MAXIMUM_LIFECYCLE_STATES).optional(),
+            hold: z.array(label).max(MAXIMUM_LIFECYCLE_TRANSITIONS).optional(),
+          })
+          .optional(),
+      })
+      .refine(
+        (value) =>
+          value.moves !== undefined ||
+          value.takeIn !== undefined ||
+          value.beforeApproval !== undefined,
+        { message: 'a stock change names moves, take steps or both' },
+      )
+      .optional(),
   })
-  .refine((value) => value.states.length + value.transitions.length > 0, {
-    message: 'an extension adds at least one state or action',
-  });
+  .refine(
+    (value) =>
+      value.states.length +
+        value.transitions.length +
+        (value.meanings?.length ?? 0) +
+        (value.stock ? 1 : 0) >
+      0,
+    {
+      message:
+        'an extension adds at least one state or action, says what an action means, or changes how stock is held',
+    },
+  );
 
 /**
  * X30-APPROVAL-BLOCK (X11): put the approval block on, or take it off
@@ -363,6 +457,43 @@ export const AddDateTimeFieldSchema = z.strictObject({
 // block names, by IDs generated from the entity and fixed labels, and appends
 // the `documentTaxes` entry; the platform assesses tax at issue.
 export const OpenItemPostingChoiceSchema = postingChoiceSchema(canonicalId);
+// POSTING-RULES-1 (ADR-0093 §2): a declarative posting rule on an
+// owner-built record type. Legs name account ROLES, never accounts; amounts
+// are stored exact numbers of the type or its own lines, or one balance leg.
+export const AddPostingRuleSchema = z.strictObject({
+  kind: z.literal('addPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type the rule posts, by its ID.'),
+  lineRelation: canonicalId
+    .optional()
+    .describe('Its line table relation, when a leg reads lines.'),
+  postStep: canonicalId.describe(
+    'The transition ID of the named step that posts the legs.',
+  ),
+  reverseStep: canonicalId
+    .optional()
+    .describe(
+      'The transition ID of the named step that posts the exact mirror of what the rule posted.',
+    ),
+  dateField: canonicalId.describe(
+    'A required date field: the accounting date.',
+  ),
+  currencyField: canonicalId.describe('A required currency field of the type.'),
+  replace: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Replace the type's existing rule (a new version of the same rule).",
+    ),
+  legs: z.array(postingRuleLegSchema(canonicalId)).min(2).max(32),
+});
+// POSTING-RULES-1: end a type's posting rule through the same approval path.
+// Its post step stops posting; its reverse step still mirrors what it posted.
+export const EndPostingRuleSchema = z.strictObject({
+  kind: z.literal('endPostingRule'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('The record type whose posting rule ends.'),
+});
 export const DeclareDocumentTaxSchema = z.strictObject({
   kind: z.literal('declareDocumentTax'),
   schemaVersion: z.literal('v6'),
@@ -526,6 +657,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   addLinkedStep,
   DeclareDocumentTaxSchema,
   DeclareDocumentMatchSchema,
+  AddPostingRuleSchema,
+  EndPostingRuleSchema,
   OpenItemPostingChoiceSchema.extend({
     // Available to structured authoring only. The assistant's role chooser
     // has no catalogue of eligible receipt lines.
@@ -633,6 +766,12 @@ const singlePatchKinds = [
     kind: z.literal('saveWorkflow'),
     workflow: WorkflowDefinitionSchema,
   }),
+  // SANDBOXED-LOGIC-1: a pure calculation with its own examples. Saving the
+  // same ID again is its next version in this lineage.
+  z.strictObject({
+    kind: z.literal('saveLogicBlock'),
+    block: LogicBlockDefinitionSchema,
+  }),
   // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
   GuardMovePatch,
   z.strictObject({
@@ -642,6 +781,25 @@ const singlePatchKinds = [
       id: canonicalId,
     }),
     roleKey: OperationRoleKeySchema,
+  }),
+  // ROLE-PUBLISH-SIGNED-1: compose a company staff role from permissions the
+  // definition declares. A new role key adds a role; an existing selectable
+  // role key replaces its selection. Either way it is a reviewed release, and
+  // a changed selection is a new role version that no one holds until an
+  // owner assigns it again.
+  z.strictObject({
+    kind: z.literal('saveStaffRole'),
+    role: z.strictObject({
+      roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label,
+      applicationPermissions: z
+        .array(canonicalId)
+        .min(1)
+        .max(2048)
+        .refine((ids) => new Set(ids).size === ids.length, {
+          message: 'Each permission is selected once',
+        }),
+    }),
   }),
   z.strictObject({
     kind: z.literal('unNarrowPermission'),
@@ -704,14 +862,46 @@ type ParsedPatch = z.infer<typeof SinglePatchSchema>;
 export type SingleCustomizationPatch =
   ParsedPatch | (Extract<ParsedPatch, { kind: 'addField' }> & { legacy: true });
 
-export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 16;
-const changeSet = z.strictObject({
-  kind: z.literal('changeSet'),
-  patches: z
-    .array(ChangeMemberSchema)
-    .min(2)
-    .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
-});
+/**
+ * PUBLISH-SET-1 (owner ruling): one reviewed set holds at most 100 members.
+ * The one constant the schema, the visual builder, imports and the AI
+ * drafter's schema all read. A set is still recorded as one patch, so its
+ * payload stays under the 64 KiB record limit (refused plainly before it).
+ */
+export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+const changeSet = z
+  .strictObject({
+    kind: z.literal('changeSet'),
+    patches: z
+      .array(ChangeMemberSchema)
+      .min(1)
+      .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
+    // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
+    // resolved into ordinary members before drafting (record-type-reuse.ts).
+    reuse: RecordTypeReuseListSchema.optional(),
+    // SHARED-RECORD-TYPE-1: the resolution's report, recorded with the
+    // resolved change so every approver sees it; never applied.
+    reuseReport: ReuseReportListSchema.optional(),
+  })
+  .superRefine((set, context) => {
+    // Two or more members; a sharing choice (resolved before drafting) or
+    // a resolved sharing change carrying its report may have one.
+    if (set.patches.length < 2 && !set.reuseReport && !set.reuse)
+      context.addIssue({
+        code: 'too_small',
+        origin: 'array',
+        minimum: 2,
+        inclusive: true,
+        path: ['patches'],
+        message: 'Too small: expected array to have >=2 items',
+      });
+    if (set.reuse && set.reuseReport)
+      context.addIssue({
+        code: 'custom',
+        path: ['reuseReport'],
+        message: 'a sharing choice and its report never travel together',
+      });
+  });
 export const CustomizationPatchSchema: z.ZodDiscriminatedUnion<
   [typeof SinglePatchSchema, typeof changeSet],
   'kind'
@@ -753,16 +943,15 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareDocumentMatch',
   'declareJournalCostObject',
   'declareOpenItemPosting',
+  'addPostingRule',
+  'endPostingRule',
   'arrangeLayout',
   'addLayoutRevision',
   'addMapViewRevision',
   'addPopupActionRevision',
   'addPresentationRevision',
-  'addBoardViewRevision',
-  'addCalendarViewRevision',
-  'addCalendarResourceRowsRevision',
-  'addTimelineViewRevision',
-  'declareBookingSet',
+  // CHANGE-KIND-SCAFFOLD-1: every kind declared by a descriptor.
+  ...changeKindNames(CHANGE_KINDS),
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
@@ -784,7 +973,9 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'retireDocumentTemplate',
   'narrowPermission',
   'unNarrowPermission',
+  'saveStaffRole',
   'saveWorkflow',
+  'saveLogicBlock',
   'changeSet',
 ] as const satisfies readonly CustomizationPatchKind[]);
 
@@ -793,12 +984,21 @@ export interface UnsupportedCustomization {
   /** The capability the request needs and v1 does not have. */
   readonly missingCapability: string;
   readonly message: string;
+  /** PUBLISH-SET-1: inside a change set, the member refused and its title. */
+  readonly memberIndex?: number;
+  readonly memberTitle?: string;
 }
 
 export type ParsedCustomizationPatch =
   | { readonly patch: CustomizationPatch; readonly status: 'parsed' }
   | UnsupportedCustomization
-  | { readonly issues: readonly string[]; readonly status: 'invalid' };
+  | {
+      readonly issues: readonly string[];
+      /** PUBLISH-SET-1: the first member of a change set an issue names. */
+      readonly memberIndex?: number;
+      readonly memberTitle?: string;
+      readonly status: 'invalid';
+    };
 
 /**
  * Reads one patch. A `kind` this version does not know is `unsupported` with
@@ -821,42 +1021,41 @@ export function parseCustomizationPatch(
       Array.isArray(patches) &&
       patches.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
     ) {
-      for (const patch of patches) {
-        const memberKind = patchKind(patch);
-        if (memberKind === 'addCalculatedDisplayField')
-          return unsupported(
-            'calculated displays in a grouped draft',
-            'A calculated display needs its own draft.',
-          );
-        if (memberKind === 'addValidation')
-          return unsupported(
-            'validation in a grouped draft',
-            'Validation needs its own draft.',
-          );
-        if (memberKind === 'guardMove')
-          return unsupported(
-            'move rules in a grouped draft',
-            'A rule on an action needs its own draft.',
-          );
-        if (
-          memberKind === 'narrowPermission' ||
-          memberKind === 'unNarrowPermission'
-        )
-          return unsupported(
-            'action permission changes in a grouped draft',
-            'Action permission changes need their own draft.',
-          );
-        if (
-          typeof memberKind === 'string' &&
-          !(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(memberKind)
-        )
-          return unsupportedKind(memberKind);
+      for (const [memberIndex, patch] of patches.entries()) {
+        const refused = unsupportedMember(patchKind(patch));
+        if (refused)
+          return Object.freeze({
+            ...refused,
+            memberIndex,
+            memberTitle: changeMemberTitle(patch as { kind: string }),
+          });
       }
     }
   }
   const parsed = CustomizationPatchSchema.safeParse(input);
   if (!parsed.success) {
+    const member = parsed.error.issues
+      .map((issue) =>
+        kind === 'changeSet' &&
+        issue.path[0] === 'patches' &&
+        typeof issue.path[1] === 'number'
+          ? issue.path[1]
+          : undefined,
+      )
+      .find((index) => index !== undefined);
+    const memberInput =
+      member === undefined
+        ? undefined
+        : (input as { patches: unknown[] }).patches[member];
     return Object.freeze({
+      ...(member !== undefined && {
+        memberIndex: member,
+        memberTitle: changeMemberTitle(
+          typeof memberInput === 'object' && memberInput !== null
+            ? (memberInput as { kind: string })
+            : { kind: String(memberInput) },
+        ),
+      }),
       issues: Object.freeze(
         parsed.error.issues.map(
           (issue) =>
@@ -867,6 +1066,38 @@ export function parseCustomizationPatch(
     });
   }
   return Object.freeze({ patch: parsed.data, status: 'parsed' as const });
+}
+
+/** The kinds a change set cannot hold in this version, and unknown kinds. */
+function unsupportedMember(
+  memberKind: unknown,
+): UnsupportedCustomization | null {
+  if (memberKind === 'addCalculatedDisplayField')
+    return unsupported(
+      'calculated displays in a grouped draft',
+      'A calculated display needs its own draft.',
+    );
+  if (memberKind === 'addValidation')
+    return unsupported(
+      'validation in a grouped draft',
+      'Validation needs its own draft.',
+    );
+  if (memberKind === 'guardMove')
+    return unsupported(
+      'move rules in a grouped draft',
+      'A rule on an action needs its own draft.',
+    );
+  if (memberKind === 'narrowPermission' || memberKind === 'unNarrowPermission')
+    return unsupported(
+      'action permission changes in a grouped draft',
+      'Action permission changes need their own draft.',
+    );
+  if (
+    typeof memberKind === 'string' &&
+    !(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(memberKind)
+  )
+    return unsupportedKind(memberKind);
+  return null;
 }
 
 function patchKind(input: unknown): unknown {

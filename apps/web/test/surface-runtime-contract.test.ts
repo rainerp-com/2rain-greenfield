@@ -1,4 +1,5 @@
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
+import { scriptElements } from '../../../test/helpers/visible-text.js';
 import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
 import { BusinessWriteFenceError } from '../../../packages/postgres-provider/src/write-fence.js';
 import assert from 'node:assert/strict';
@@ -120,6 +121,7 @@ import {
 import { entryCompanyChoice } from '../src/workspace-entry.js';
 import { createValuesFor } from '../src/document-editor.js';
 import { compiledFixturePath, demoEntry, webRoot } from './helpers.js';
+import { readCompiledRelease } from '../scripts/compiled-release-files.js';
 
 const APP_SERVER_RUNTIME_VIEW_REFUSAL_IMPORT =
   "import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';\n";
@@ -130,13 +132,11 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
   try {
     const response = await fetch(baseUrl);
     const html = await response.text();
-    assert.doesNotMatch(html, /<script\b/u);
+    assert.doesNotMatch(html, /<script\b/iu);
     const assertPinned = (document: string, csp: string) => {
-      const scripts = [
-        ...document.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
-      ];
+      const scripts = scriptElements(document);
       assert.equal(scripts.length, 1);
-      const hash = `sha256-${createHash('sha256').update(scripts[0]![1]!).digest('base64')}`;
+      const hash = `sha256-${createHash('sha256').update(scripts[0]!.body).digest('base64')}`;
       assert.equal(csp.match(/script-src ([^;]+)/)?.[1], `'${hash}'`);
       assert.equal(hash, SURFACE_CLIENT_CSP_HASH);
     };
@@ -163,6 +163,13 @@ test('script-free pages retain a CSP that exactly pins the owned Task enhancemen
     );
     assert.throws(() =>
       assertPinned(enhanced.replace('<script>', '<script>void 0;'), csp),
+    );
+    // A second script in another case, closed with a space, still counts.
+    assert.throws(() =>
+      assertPinned(
+        enhanced.replace('</body>', '<SCRIPT>void 0</script >\n</body>'),
+        csp,
+      ),
     );
     assert.throws(() =>
       assertPinned(
@@ -2931,7 +2938,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
   // Staff draft saving distinguishes the first save from reuse.
   // Sending a saved field to a separate reviewer has its own receipt.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 67);
+  // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 68);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -4120,9 +4128,7 @@ test('STOCK-COUNTS: a document editor writes its declared line create values on 
 });
 
 function compiledPreviewSurfaces() {
-  const release = JSON.parse(
-    readFileSync(webRoot + '/release/app.compiled.json', 'utf8'),
-  ) as {
+  const release = readCompiledRelease(webRoot + '/release/app.compiled') as {
     applications: {
       artifacts: {
         artifactKind: string;
@@ -4328,6 +4334,109 @@ test('a saved or reused field offers a separate review form only when a token is
     const banner = render('draftBanner', 'submitted');
     assert.match(banner, /Sent for review/u);
     assert.ok(banner.includes('Nothing has been published.'));
+  });
+});
+
+// STAFF-APPROVAL-MERGE-1 (review r2 R4): a refused "Send for review" and a
+// change storage reviews leave out are both said on the normal page, escaped.
+test('the drafting banner says why a change was not sent and why it is not offered for review', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const shared = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      label: 'Dock note',
+      invalid: false,
+    };
+    const refused = component('draftBanner', {
+      ...shared,
+      reviewRefusal: 'This change adds storage <and> is not sent.',
+    });
+    assert.match(
+      refused,
+      /<section class="panel" role="alert" data-review-not-sent><h2>Not sent for review<\/h2><p>This change adds storage &lt;and&gt; is not sent\.<\/p>/u,
+    );
+    assert.match(refused, /Nothing was sent; the saved draft is kept\./u);
+    assert.doesNotMatch(refused, /Sent for review|Draft saved/u);
+    const withheld = {
+      ...shared,
+      reviewWithheld: 'Storage <reviews> are off.',
+    };
+    for (const outcome of ['saved', 'reused'] as const) {
+      const banner = component('draftBanner', { ...withheld, outcome });
+      assert.match(
+        banner,
+        /<p class="panel" role="note" data-review-withheld>Storage &lt;reviews&gt; are off\.<\/p>/u,
+      );
+      assert.doesNotMatch(
+        component('properties', { ...withheld, outcome }),
+        /previewReview|Send for review/u,
+      );
+    }
+  });
+});
+
+// STAFF-APPROVAL-MERGE-1 (STAFF-DRAFTS-1 review N1, N7): every drafting
+// screen's banner tells the author where each of their review requests
+// stands, escaped, apart from the owner's activation notices.
+test('the drafting banner shows the author each review request with its status sentence', async () => {
+  await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
+    const html = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Sent. The staff worker prepares the review in a moment.',
+          failures: 0,
+          request: {
+            label: 'New field Dock <note>',
+            status: 'REQUESTED',
+            patchId: '0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f',
+          },
+        },
+        {
+          reason:
+            'Refused: you no longer hold Customize author permission. Open the change again and choose Send for review to send it again on the same base, without redrafting it.',
+          failures: 0,
+          request: {
+            label: 'Staff role Picker',
+            status: 'REFUSED',
+            patchId: '1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a',
+          },
+        },
+        {
+          reason: 'Lapsed: nobody prepared or decided it in time.',
+          failures: 0,
+          request: { label: 'Staff role Counter', status: 'EXPIRED' },
+        },
+      ],
+    });
+    assert.match(html, /<h2>Your review requests<\/h2>/u);
+    assert.match(
+      html,
+      /<li data-review-request="REQUESTED"><strong>New field Dock &lt;note&gt;<\/strong>: Sent\. /u,
+    );
+    assert.match(
+      html,
+      /data-review-request="REFUSED"><strong>Staff role Picker<\/strong>: Refused: you no longer hold Customize author permission\. Open the change again/u,
+    );
+    assert.match(html, /data-review-request="EXPIRED"/u);
+    // STAFF-APPROVAL-MERGE-1 review M2: an undecided request has a Withdraw
+    // button (the "Withdraw one" sentence points at it); a refused one not.
+    assert.match(
+      html,
+      /<form method="post" action="\/\?customize=withdraw-review"><input type="hidden" name="withdrawReview" value="0b7f3a52-6a8e-4c1e-9d2f-5a6b7c8d9e0f"><button type="submit" class="secondary-action">Withdraw<\/button><\/form><\/li>/u,
+    );
+    assert.doesNotMatch(html, /1c8e4b63-7b9f-4d2f-8e3a-6b7c8d9e0f1a/u);
+    assert.doesNotMatch(
+      html,
+      /did not go live/u,
+      'a review request was shown as an activation that was given up',
+    );
   });
 });
 
@@ -5687,6 +5796,75 @@ test('the Builder carries the optional base unit check through both signed decis
   });
 });
 
+test('the Builder offers entered units on receipts and taking lines and carries them through both signed decisions', async () => {
+  // INVENTORY-FOR-CUSTOM-APPS-1
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Shipment',
+      fieldType: 'exactDecimal' as const,
+      stockAvailable: true as const,
+      stockCostAvailable: true as const,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Shipped',
+      reference: { target, label: 'Material' },
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    const check = 'type="checkbox" name="previewEnteredUnits" value="yes"';
+    const hidden = 'type="hidden" name="previewEnteredUnits" value="yes"';
+    const terms = 'On save a Unit conversion';
+    for (const stock of ['demandAndTake', 'supply', 'demand'] as const)
+      assert.doesNotMatch(
+        render('properties', {
+          ...base,
+          plans: [stock],
+          document: { ...document, stock },
+        }),
+        /previewEnteredUnits/u,
+        'entered units offered on a plan',
+      );
+    assert.doesNotMatch(
+      render('properties', {
+        ...base,
+        fieldType: 'number',
+        document: { ...document, stock: true },
+      }),
+      /previewEnteredUnits/u,
+      'entered units offered on a whole number',
+    );
+    for (const stock of [true, 'withCost'] as const) {
+      const plain = { ...base, document: { ...document, stock } };
+      const legacy = render('properties', { ...plain, offer });
+      assert.ok(legacy.includes(check + '>'), 'no entered-units choice');
+      assert.ok(!legacy.includes(hidden) && !legacy.includes(terms));
+      const choice = {
+        ...plain,
+        document: { ...plain.document, enteredUnits: true as const },
+      };
+      for (const decision of [
+        { offer },
+        { reviewOffer: offer, outcome: 'saved' as const },
+      ]) {
+        const [edit, submit] = render('properties', {
+          ...choice,
+          ...decision,
+        }).match(/<form method="post">.*?<\/form>/gu)!;
+        assert.ok(edit!.includes(check + ' checked>'));
+        assert.ok(submit!.includes(hidden), 'the decision lost entered units');
+        assert.ok(submit!.includes(terms));
+      }
+    }
+  });
+});
+
 test('the Builder carries a separate progress rate through both signed decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -6127,6 +6305,15 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       { ...progress, previewProgressBaseUnit: 'no', ...save },
       { ...progress, previewProgressBaseUnit: 'yes', previewStock: 'take' },
       { ...progress, previewProgressBaseUnit: 'yes', previewType: 'number' },
+      { previewEnteredUnits: 'yes' },
+      { previewStock: 'supply', previewEnteredUnits: 'yes' },
+      { previewStock: 'take', previewEnteredUnits: 'no' },
+      { previewStock: 'take', previewEnteredUnits: '' },
+      {
+        previewStock: 'take',
+        previewEnteredUnits: 'yes',
+        previewType: 'number',
+      },
       { ...progress, previewProgress: '' },
       { ...progress, previewProgress: '  ' },
       { ...progress, previewProgressRate: 'A'.repeat(81) },
@@ -6163,6 +6350,13 @@ test('signed-in Builder rejects incompatible invoice and progress rate choices b
       { previewStock: 'receiveAgainstSupply', ...save },
       { previewStock: 'receiveAgainstSupplyWithCost' },
       { previewStock: 'receiveAgainstSupplyWithCost', ...save },
+      { previewStock: 'take', previewEnteredUnits: 'yes' },
+      { previewStock: 'valued', previewEnteredUnits: 'yes', ...save },
+      {
+        previewStock: 'receiveAgainstSupplyWithCost',
+        previewEnteredUnits: 'yes',
+        ...save,
+      },
       { ...invoice, ...save },
       progress,
       { ...progress, previewProgressBaseUnit: 'yes' },

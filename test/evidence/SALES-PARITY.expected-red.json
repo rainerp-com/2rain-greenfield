@@ -62,10 +62,10 @@
     },
     {
       "name": "verification-reads-records-through-a-plain-get",
-      "claim": "Release verification reads its probe records through the entity's plain query of each type, never a read-model query of the same type, whose executor its gateway does not register; an order read with its totals therefore cannot stop a release from activating.",
+      "claim": "Release verification reads its probe records through the entity's plain query of each type, never a read-model query of the same type (whose executor its gateway does not register, or whose company scope a probe record cannot supply); a read model of the same type therefore cannot stop a release from activating.",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "original": "        candidate.queryType === queryType &&\n        candidate.readModel === undefined,\n",
-      "replacement": "        candidate.queryType === queryType,\n",
+      "original": "      if (query.readModel !== undefined) continue;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/commercial-totals.test.ts"],
         "namePattern": "ruling B: line amounts and order totals"
@@ -74,7 +74,7 @@
         {
           "file": "test/postgres/commercial-totals.test.ts",
           "name": "ruling B: line amounts and order totals are read exactly, half up per line, from each line and charge own frozen figures",
-          "expected": "is not registered in pinned release"
+          "expected": "verification query requires an arranged legal entity"
         }
       ]
     },
@@ -298,7 +298,7 @@
       "name": "verification-refuses-unreadable-probe-records",
       "claim": "Release verification's cleanup archives every probe record it can read and refuses by name (VERIFICATION_PROBE_RECORD_UNREADABLE) each one it cannot, instead of skipping it as already archived and leaving it live.",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "original": "    if (unreadable.length > 0) {\n      throw failure(\n        'VERIFICATION_PROBE_RECORD_UNREADABLE',\n        `verification could not read its probe records to archive them: ${unreadable.join('; ')}`,\n      );\n    }\n",
+      "original": "    if (unreadable.length > 0) {\n      // Newest first, as the serial cleanup named them.\n      unreadable.sort((a, b) => b.at - a.at);\n      throw failure(\n        'VERIFICATION_PROBE_RECORD_UNREADABLE',\n        `verification could not read its probe records to archive them: ${unreadable.map((entry) => entry.reason).join('; ')}`,\n      );\n    }\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/document-numbering.test.ts"],
@@ -308,7 +308,7 @@
         {
           "file": "test/postgres/document-numbering.test.ts",
           "name": "release verification reads numbers and archives records only through gets the gateway executes, and refuses a probe record it cannot read",
-          "expected": "Missing expected rejection"
+          "expected": "the refusal names every record it leaves live"
         }
       ]
     },

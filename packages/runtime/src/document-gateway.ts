@@ -146,6 +146,11 @@ export interface ContactRecordEvent {
 }
 export interface ContactRecordAccess {
   readonly events: readonly ContactRecordEvent[];
+  /**
+   * HOLD-EDIT-1: plain reasons a customer's decision on a link of this
+   * record is refused now (a parts slip waits), for staff.
+   */
+  readonly notices?: readonly string[];
   readonly commands: readonly {
     definitionId: string;
     /** The link's purpose kind: a sign link's new invitation is a Request signature. */

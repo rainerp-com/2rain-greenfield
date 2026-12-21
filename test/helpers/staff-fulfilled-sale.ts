@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { visibleText } from './visible-text.js';
 import type { TestContext } from 'node:test';
 import { documentGenerationsOf } from '../../packages/canonical-model/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -15,6 +16,7 @@ import {
   checkStockChoices,
   prepareStockAccounts,
 } from './staff-stock-choices.js';
+import { staffStockSetup } from './staff-stock-setup.js';
 import {
   staffStockCommands,
   staffPricedReceipt,
@@ -54,7 +56,7 @@ export function stockList(
         ...row[2]!.matchAll(
           /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
         ),
-      ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+      ].map((m) => [m[1]!, visibleText(m[2]!).trim()]),
     );
     for (const [column, value] of Object.entries({
       'On order': onOrder,
@@ -386,15 +388,21 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       clearing: accounts.accrued_liability,
       expense: accounts.cost_of_sales,
     },
+    // The owner's own receipt is a released document action: the owner
+    // chooses the accounts and enables it, and each sale action, on the
+    // company task. The installed receipt keeps the operator fixture.
+    incoming ? await staffStockSetup(f, handle, actor.principalId) : undefined,
   );
-  await checkStockChoices(
-    pool,
-    f.realm,
-    f.company,
-    saleStock,
-    accounts,
-    'assigned',
-  );
+  const assigned = () =>
+    checkStockChoices(
+      pool,
+      f.realm,
+      f.company,
+      saleStock,
+      accounts,
+      'assigned',
+    );
+  if (!incoming) await assigned();
   const item = await createMaterial(f, handle);
   const check = stockList(f, visit, item);
   const movement = incoming
@@ -430,6 +438,9 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   };
   const complete = await open('Order 1', '8');
   await staffBookedIssue(f, handle, item, complete.recordId, stock, books);
+  // The owner named cost of sales when enabling the first sale action; every
+  // sale slot is now fixed.
+  if (incoming) await assigned();
   await check(0, 6, 10);
   await invoke(local + '_action_close', {
     recordId: complete.recordId,
@@ -446,29 +457,42 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
   );
   assert.equal(links.length, 1);
   let correctSale: (() => Promise<void>) | undefined;
-  await staffBookedIssue(f, handle, item, split.recordId, stock, books, {
-    lineId: split.lineId,
-    // Billing uses the full line charge while two units are still due.
-    afterFirst: async () => {
-      const invoice = await staffIssuedInvoice(
-        f,
-        handle,
-        split.recordId,
-        customer,
-      );
-      correctSale = await staffAppliedReceipt(
-        f,
-        session,
-        invoice,
-        customer,
-        accounts,
-        opening === 'installed' ? 'service' : 'form',
-        returnRefund && ((released) => returnRefund(f, session, released)),
-      );
+  await staffBookedIssue(
+    f,
+    handle,
+    item,
+    split.recordId,
+    stock,
+    books,
+    {
+      lineId: split.lineId,
+      // Billing uses the full line charge while two units are still due.
+      afterFirst: async () => {
+        const invoice = await staffIssuedInvoice(
+          f,
+          handle,
+          split.recordId,
+          customer,
+        );
+        correctSale = await staffAppliedReceipt(
+          f,
+          session,
+          invoice,
+          customer,
+          accounts,
+          opening === 'installed' ? 'service' : 'form',
+          returnRefund && ((released) => returnRefund(f, session, released)),
+        );
+      },
+      sourceLink: links[0]!.relationId,
+      check,
     },
-    sourceLink: links[0]!.relationId,
-    check,
-  });
+    {
+      item: 'Seal kit (PART-AX19)',
+      location: 'North depot (NORTH)',
+      record: 'Order 2',
+    },
+  );
   await invoke(local + '_action_close', {
     recordId: split.recordId,
     expectedRevision: 2,

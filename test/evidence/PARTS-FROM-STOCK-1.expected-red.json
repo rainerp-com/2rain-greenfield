@@ -232,8 +232,8 @@
       "name": "lsk-c6-reopen-unguarded",
       "claim": "C6 (A4): a record cannot be moved back to its initial state while its slip waits.",
       "file": "packages/postgres-provider/src/line-stock-guard.ts",
-      "original": "    const reopen =\n      write.effectKind === 'transitionStateEffect' &&",
-      "replacement": "    const reopen =\n      false &&",
+      "original": "    const reopen =\n      leave ||\n      (write.effectKind === 'transitionStateEffect' &&",
+      "replacement": "    const reopen =\n      leave ||\n      (false &&",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
         "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"

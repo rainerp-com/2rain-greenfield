@@ -117,12 +117,12 @@
       "original": "    if (held.rowCount) throw new StoredComputationOnRowsRefusal(entityId);",
       "replacement": "    if (held.rowCount && false) throw new StoredComputationOnRowsRefusal(entityId);",
       "test": {
-        "files": ["test/postgres/derived-chains.test.ts"],
+        "files": ["test/postgres/derived-chains-customize.test.ts"],
         "namePattern": "^X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not$"
       },
       "kills": [
         {
-          "file": "test/postgres/derived-chains.test.ts",
+          "file": "test/postgres/derived-chains-customize.test.ts",
           "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
           "expected": "a stored computation was admitted over existing records"
         }
@@ -135,17 +135,17 @@
       "original": "        locked.release_id !== null &&",
       "replacement": "        false &&",
       "test": {
-        "files": ["test/postgres/derived-chains.test.ts"],
+        "files": ["test/postgres/derived-chains-customize.test.ts"],
         "namePattern": "^(X12 member: .*|X12 fix round 2: the kernel swap .*)$"
       },
       "kills": [
         {
-          "file": "test/postgres/derived-chains.test.ts",
+          "file": "test/postgres/derived-chains-customize.test.ts",
           "name": "X12 member: a tenant drafts and approves the chain through Customize on empty tables; once records exist a stored computation is refused by name at approval, at activation and at rollback, and a derived total is not",
           "expected": "a stored computation approved on empty tables went live over records saved after its approval"
         },
         {
-          "file": "test/postgres/derived-chains.test.ts",
+          "file": "test/postgres/derived-chains-customize.test.ts",
           "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
           "expected": "a kernel activation with no caller check went live over committed records"
         }
@@ -194,12 +194,12 @@
       "original": "    if (held.rows[0]?.held === true)",
       "replacement": "    if (held.rows[0]?.held === true && false)",
       "test": {
-        "files": ["test/postgres/derived-chains.test.ts"],
+        "files": ["test/postgres/derived-chains-customize.test.ts"],
         "namePattern": "^X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked$"
       },
       "kills": [
         {
-          "file": "test/postgres/derived-chains.test.ts",
+          "file": "test/postgres/derived-chains-customize.test.ts",
           "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
           "expected": "the swap probe did not see the committed line"
         }
@@ -212,12 +212,12 @@
       "original": "  const named = [physicalTables(view(live)), physicalTables(view(next))];",
       "replacement": "  const named = [physicalTables(view(live))];",
       "test": {
-        "files": ["test/postgres/derived-chains.test.ts"],
+        "files": ["test/postgres/derived-chains-customize.test.ts"],
         "namePattern": "^X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked$"
       },
       "kills": [
         {
-          "file": "test/postgres/derived-chains.test.ts",
+          "file": "test/postgres/derived-chains-customize.test.ts",
           "name": "X12 fix round 2: the kernel swap checks committed rows for a caller that supplies no check, under either swap role, and a table a rolled-back release left behind is checked",
           "expected": "a stored computation was admitted over rows a rolled-back release left behind"
         }

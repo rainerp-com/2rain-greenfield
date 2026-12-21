@@ -15,6 +15,13 @@
  * - a capability move on an edge its operation did not declare, when the
  *   operation declares any move or the record type carries an approval.
  *
+ * - RESOURCE-ALLOCATION-1 and CANCEL-EFFECTS-1 (one rule): a move out of
+ *   the states a released booking role may be held in while that role still
+ *   holds a live booking, and a move marked as cancelling the record while
+ *   the record or one of its lines has an open booking (any writer kind).
+ *   Archive is refused for every live booking already
+ *   (`require_record_archivable`, migration 0088).
+ *
  * `assertGatedWrite` is the same rule for a field a change approval gates
  * (X18): while the header is in one of the approval's states, a capability
  * writes the field only as it declared, within its bound.
@@ -25,6 +32,13 @@ import {
   CAPABILITY_WRITE_UNBOUND,
 } from '../../canonical-model/src/capability-moves.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import {
+  CANCEL_EFFECT_SENTENCES,
+  MOVE_BOOKINGS_OPEN,
+  bookingSeePermissions,
+  type OpenBooking,
+} from '../../canonical-model/src/cancel-effects.js';
+import { bookingReleaseGuards } from '../../canonical-model/src/booking.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -143,6 +157,133 @@ export async function assertRecordStateMove(
         writer.operationId,
       );
   }
+  // RESOURCE-ALLOCATION-1 and CANCEL-EFFECTS-1, one rule: whoever writes the
+  // move (a person's move, stock, posting, settlement, fulfilment,
+  // purchasing, a linked move, a workflow), the record does not move while a
+  // booking it must give back is open. After the approval check, so a person
+  // with no approval learns of that first.
+  await requireBookingsReleased(client, view, writer, move);
+}
+
+/**
+ * CANCEL-EFFECTS-1 (effect 1): the generic move the owner marked as
+ * cancelling the record (`cancels` on its compiled effect) whose edge this
+ * write makes: the writer's own move, or for a capability the marked generic
+ * move on the same edge. Null for every unmarked move.
+ */
+function cancellingMove(
+  catalog: Catalog,
+  writer: RegisteredOperationDefinition,
+  move: RecordStateMove,
+) {
+  const sameEdge = (operation: RegisteredOperationDefinition) =>
+    operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.cancels === true &&
+    operation.effect.entity.targetId === move.entityId &&
+    operation.effect.stateFieldId === move.stateFieldId &&
+    operation.effect.fromStateId === move.fromStateId &&
+    operation.effect.toStateId === move.toStateId;
+  if (writer.effect.kind === 'transitionStateEffect')
+    return sameEdge(writer) ? writer : null;
+  return (
+    catalog.find(
+      (operation) => operation.lifecycle !== 'retired' && sameEdge(operation),
+    ) ?? null
+  );
+}
+
+/** A booking role's name: its Hold's label without the verb, else its slot. */
+function roleName(catalog: Catalog, entityId: string, slotId: string) {
+  const hold = catalog.find(
+    (operation) =>
+      'booking' in operation &&
+      operation.booking?.ownerEntity === entityId &&
+      operation.booking.slotId === slotId &&
+      operation.booking.operation === 'hold',
+  );
+  const label = hold?.label?.replace(/^Hold /u, '') ?? '';
+  return label || (slotId.split('.').at(-1) ?? slotId).replace(/_/gu, ' ');
+}
+
+/** The move's label for the sentence, from its operation. */
+function moveLabel(operation: RegisteredOperationDefinition | null) {
+  return operation?.label || 'This move';
+}
+
+/**
+ * RESOURCE-ALLOCATION-1 and CANCEL-EFFECTS-1 (orchestrator ruling 3: one
+ * rule, one read, one refusal code, one sentence). Two triggers:
+ * - a move the owner marked as cancelling the record: every open booking of
+ *   the record and of its lines blocks it;
+ * - a move out of the states a released booking role may be held in
+ *   (migration 0196): that role's live booking blocks it.
+ * One read (`north_star_internal.booking_move_open`, migration 0205), asked
+ * only when a trigger applies, in the writer's transaction under the owner
+ * row lock (booking_apply takes the same lock, and a line's header's, before
+ * it writes), READ COMMITTED only (0196's guard, run on every read). The
+ * refusal names each role and its state to a person who may see the
+ * record's bookings, and says only that an open booking blocks the move to
+ * anyone else (ruling 7). Its details keep the reason
+ * `bookingReleaseRequired` and every blocking role's slot.
+ */
+async function requireBookingsReleased(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  writer: RegisteredOperationDefinition,
+  move: RecordStateMove,
+): Promise<void> {
+  const catalog = catalogOf(view);
+  const cancelling = cancellingMove(catalog, writer, move);
+  const guards = bookingReleaseGuards(
+    view.projections.operation.payload,
+    move.entityId,
+  ).filter(
+    (guard) =>
+      guard.stateFieldId === move.stateFieldId &&
+      !guard.states.includes(move.toStateId),
+  );
+  if (!guards.length && !cancelling) return;
+  const read = await client.query<{
+    blocked: {
+      open: { slotId: string; entityId: string; state: OpenBooking['state'] }[];
+      named: boolean;
+    };
+  }>(
+    'SELECT north_star_internal.booking_move_open($1,$2,$3,$4,$5,$6,$7,$8,$9) AS blocked',
+    [
+      view.release.releaseId,
+      move.entityId,
+      move.recordId,
+      move.stateFieldId,
+      move.toStateId,
+      cancelling !== null,
+      view.principalId,
+      move.legalEntityId,
+      JSON.stringify(bookingSeePermissions(view.projections.query.payload)),
+    ],
+  );
+  const roles = read.rows[0]?.blocked.open ?? [];
+  if (roles.length)
+    throw new ModuleRuntimeInterpreterError(
+      MOVE_BOOKINGS_OPEN,
+      CANCEL_EFFECT_SENTENCES.bookingsOpen(
+        moveLabel(
+          cancelling ??
+            (writer.effect.kind === 'transitionStateEffect' ? writer : null),
+        ),
+        roles.map((b) => ({
+          role: roleName(catalog, b.entityId, b.slotId),
+          state: b.state,
+        })),
+        read.rows[0]!.blocked.named === true,
+      ),
+      writer.operationId,
+      Object.freeze({
+        reason: 'bookingReleaseRequired',
+        slotId: roles[0]!.slotId,
+        slotIds: [...new Set(roles.map((role) => role.slotId))].join(','),
+      }),
+    );
 }
 
 /** One gated field a capability is about to write, under the row's lock. */

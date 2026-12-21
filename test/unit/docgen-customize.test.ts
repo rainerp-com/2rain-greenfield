@@ -158,14 +158,22 @@ test('D11: each refusal in its plain sentence', () => {
   const code = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
   const cases: [string, Json, string][] = [
     [
+      // Re-recorded (BUILTIN-LINKS-2): the sales order is now a built-in
+      // source by shape; a first-party type Customize does not extend (the
+      // payment) is still refused with the same sentence.
       'a first-party source',
-      raiseRepairOrder({ source: 'northstar.app:entity.sales_order' }),
+      raiseRepairOrder({ source: 'northstar.app:entity.customer_payment' }),
       `${code}: Choose a company-owned record type you built as the record to raise from.`,
+    ],
+    [
+      'a built-in sales order source raising an owner record with no link back to it',
+      raiseRepairOrder({ source: 'northstar.app:entity.sales_order' }),
+      `${code}: Choose a link on Repair order to Sales order, so the new record points back.`,
     ],
     [
       'a source that raises itself',
       raise({ entity: DOCGEN.inspection }),
-      `${code}: Choose another record type to create; Inspection cannot raise itself.`,
+      `${code}: Raise repair order makes another Inspection from this one; limit the button to states a new Inspection does not start in, so a record just raised cannot raise again by itself.`,
     ],
     [
       'a back link that is not a link to the source',

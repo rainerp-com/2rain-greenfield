@@ -1,4 +1,5 @@
 import type { StagedDocumentScanner } from '../../../packages/postgres-provider/src/document-content.js';
+import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { draftRecordTemplateContent } from '../../../packages/customization/src/record-template-content-draft.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from './erp-capabilities.js';
 import { localDemoActor } from '../../../packages/runtime/src/local-demo-actor.js';
@@ -64,6 +65,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
   /**
@@ -72,6 +74,8 @@ export interface ComposedApplicationServerOptions {
    */
   readonly compiledApplication?: unknown;
   readonly databaseUrl: string;
+  /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
+  readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
@@ -280,6 +284,7 @@ export async function startComposedApplication(
           registerBookingDueWork,
           registerDiscussionInboxWork,
           registerScheduledReversalWork,
+          registerConfirmationGrantSweep,
         ],
         INVENTORY_WRITE_INVARIANTS,
       );
@@ -333,6 +338,8 @@ export async function startComposedApplication(
         operationMediation: runtime.operationMediation,
         queryGateway: runtime.queryGateway,
         recordApprovals: runtime.recordApprovals,
+        taskInputReview: runtime.taskInputReview,
+        taskJournal: runtime.taskJournal,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
       },
@@ -442,11 +449,8 @@ function keyFileAssistantModel() {
 
 /** The release this checkout compiled, as `pnpm dev` would install it. */
 export async function readCompiledApplication(): Promise<unknown> {
-  return JSON.parse(
-    await readFile(
-      new URL('../../web/release/app.compiled.json', import.meta.url),
-      'utf8',
-    ),
+  return readCompiledRelease(
+    new URL('../../web/release/app.compiled', import.meta.url).pathname,
   ) as unknown;
 }
 
@@ -461,6 +465,7 @@ export async function openComposedApplicationRuntime(
     ComposedApplicationServerOptions,
     | 'compiledApplication'
     | 'databaseUrl'
+    | 'confirmationGrantRows'
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
@@ -471,6 +476,9 @@ export async function openComposedApplicationRuntime(
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+    ...(options.confirmationGrantRows
+      ? { confirmationGrantRows: options.confirmationGrantRows }
+      : {}),
     async loadCompiledApplication() {
       compiledApplication =
         options.compiledApplication ?? (await readCompiledApplication());
@@ -564,6 +572,10 @@ export async function openCustomizeService(
      * keeps the sandbox default.
      */
     readonly sandboxWallClockMilliseconds?: number;
+    /** Test seam: replaces the isolated child's launch (SANDBOXED-LOGIC-1). */
+    readonly sandboxLaunch?: NonNullable<
+      Parameters<typeof openCustomizationService>[0]['sandbox']
+    >['launch'];
     /**
      * The release-activation kernel Customize swaps through; tests inject one
      * on a pool of their choosing (WRITE-FENCE-1: a REPEATABLE READ default).
@@ -594,10 +606,13 @@ export async function openCustomizeService(
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),
       firstPartyAuthored,
     ),
-    ...(options.sandboxWallClockMilliseconds
+    ...(options.sandboxWallClockMilliseconds || options.sandboxLaunch
       ? {
           sandbox: {
-            wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            ...(options.sandboxWallClockMilliseconds && {
+              wallClockLimitMilliseconds: options.sandboxWallClockMilliseconds,
+            }),
+            ...(options.sandboxLaunch && { launch: options.sandboxLaunch }),
           },
         }
       : {}),
@@ -607,11 +622,8 @@ export async function openCustomizeService(
     capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
     compiledApplication:
       options.compiledApplication ??
-      (JSON.parse(
-        await readFile(
-          new URL('../../web/release/app.compiled.json', import.meta.url),
-          'utf8',
-        ),
+      (readCompiledRelease(
+        new URL('../../web/release/app.compiled', import.meta.url).pathname,
       ) as unknown),
     databaseUrl: options.databaseUrl,
     draftingModel: () => configuredDraftingModel(options.draftingProvider),

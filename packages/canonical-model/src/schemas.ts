@@ -45,6 +45,7 @@ import {
   ContactTaskSchema,
 } from './document-template-schema.js';
 import { WORKFLOW_PAYLOAD_VERSION } from './workflows.js';
+import { LogicBlocksSchema } from './logic-block.js';
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
@@ -72,6 +73,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
+import { postingRuleSchemas } from './posting-rule-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
@@ -748,6 +750,9 @@ const stateDefinition = z.strictObject({
 const authoredStateDefinition = stateDefinition.extend({
   terminal: z.boolean().optional(),
 });
+/** MOVE-KIND-1: the declared meanings a lifecycle move can carry. */
+export const TRANSITION_MEANINGS = ['cancels'] as const;
+export type TransitionMeaning = (typeof TRANSITION_MEANINGS)[number];
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -770,6 +775,11 @@ const transitionDefinition = z.strictObject({
     .min(1)
     .max(1)
     .optional(),
+  // MOVE-KIND-1: what the move means, declared by the owner, never read from
+  // its label. `cancels`: the record's work will not go ahead. Absent stays
+  // absent, so every existing transition keeps its bytes; more kinds join
+  // the enum later.
+  meaning: z.enum(TRANSITION_MEANINGS).optional(),
   orderKey: boundedOrderKey,
   permission: CanonicalReferenceSchema,
   schemaVersion: nodeVersion,
@@ -3217,15 +3227,37 @@ const changeApprovalDefinition = z.strictObject({
 // by declaring, on that create, the header and line fields a button may fill
 // (an allow-list) and the fields the server stamps with the press instant.
 // Read by the document-generation binder only; never projected.
+// BUILTIN-LINKS-2 (review S1): a line table's quantity, the item it counts
+// and the unit it is counted in: a stored unit field of the line, or the
+// item's own (base) unit read from the item. A button never copies the
+// number without its unit (document-generation.ts `lineQuantityProblem`).
+const lineQuantity = z.strictObject({
+  fieldId: CanonicalIdSchema,
+  itemFieldId: CanonicalIdSchema,
+  unit: z.union([
+    z.strictObject({ fieldId: CanonicalIdSchema }),
+    z.strictObject({ itemBaseUnitFieldId: CanonicalIdSchema }),
+  ]),
+});
 const generationTarget = z.strictObject({
   fields: z.array(CanonicalIdSchema).min(1).max(32),
   lines: z
     .strictObject({
       relation: CanonicalIdSchema,
       fields: z.array(CanonicalIdSchema).min(1).max(32),
+      quantity: lineQuantity.optional(),
     })
     .optional(),
   stamp: z.array(CanonicalIdSchema).min(1).max(4).optional(),
+});
+// BUILTIN-LINKS-2 (review S1): a first-party module admits its record type
+// as the SOURCE of a Raise by declaring, on its own get, what a button must
+// know to read its lines: the line table and its quantity. Read by the
+// document-generation binder only; never projected.
+const generationSource = z.strictObject({
+  lines: z
+    .strictObject({ relation: CanonicalIdSchema, quantity: lineQuantity })
+    .optional(),
 });
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
@@ -3365,6 +3397,7 @@ const normalizedV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   normalizedV4AggregateQueryDefinition,
 ]);
@@ -3374,6 +3407,7 @@ const authoredV6QueryDefinition = z.union([
     readModel: QueryReadModelSchema.optional(),
     exportMaximumResultCount,
     listSumFields,
+    generationSource: generationSource.optional(),
   }),
   authoredV4AggregateQueryDefinition,
 ]);
@@ -3471,6 +3505,8 @@ const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
 const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
+// POSTING-RULES-1: universal posting rules for owner-built documents.
+const postingRules = postingRuleSchemas(CanonicalIdSchema);
 
 const formulaRules = z
   .array(FormulaValidationRuleDefinitionSchema)
@@ -3915,6 +3951,8 @@ const v6NormalizedShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -3935,6 +3973,7 @@ const v6NormalizedShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(normalizedV6QueryDefinition),
@@ -3981,10 +4020,13 @@ function collectMixedNodeVersions(
   ) {
     found.push({ path: [...path, 'schemaVersion'] });
   }
-  for (const [key, entry] of Object.entries(record)) {
+  // Own keys in the order `Object.entries` gives them, without a pair each.
+  const keys = Object.keys(record);
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
     if (key === 'schemaVersion') continue;
     path.push(key);
-    collectMixedNodeVersions(entry, languageVersion, path, found);
+    collectMixedNodeVersions(record[key], languageVersion, path, found);
     path.pop();
   }
 }
@@ -4097,6 +4139,8 @@ const v6AuthoredShape = {
   documentTemplatePointers,
   customerLinks,
   workflows,
+  // SANDBOXED-LOGIC-1: owner-authored pure calculations (logic-block.ts).
+  logicBlocks: LogicBlocksSchema,
   formulaRules,
   calculatedDisplayFields,
   lineFills: z
@@ -4117,6 +4161,7 @@ const v6AuthoredShape = {
   ...documentTaxes,
   ...documentMatches,
   ...documentGenerations,
+  ...postingRules,
   operationRoleNarrowings,
   staffRoles,
   queries: z.array(authoredV6QueryDefinition),

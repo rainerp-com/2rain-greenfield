@@ -1,3 +1,7 @@
+import {
+  BOOKING_OWNER_CANCELLED,
+  CANCEL_EFFECT_SENTENCES,
+} from '../../canonical-model/src/cancel-effects.js';
 /**
  * Person-facing sentences for capability refusal codes (BOOKING-START-GUARD-1
  * fix round 1). A capability executor refuses with an Error whose message is a
@@ -101,6 +105,28 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) => `${w.unit} is not allowed for this ${w.owner}.`,
       returnsToEntry: true,
     },
+    // RESOURCE-ALLOCATION-1: a named resource's plan (working hours, days
+    // off, capacity) refuses the hours; the last two are an owner's fix.
+    'booking.outsideWorkingCalendar': {
+      sentence: (w) =>
+        `${w.unit} can be booked only inside its working hours, within one day; these hours run outside them. Choose other hours.`,
+      returnsToEntry: true,
+    },
+    'booking.resourceTimeOff': {
+      sentence: (w) =>
+        `${w.unit} has a day off during these hours. Choose another unit or other days.`,
+      returnsToEntry: true,
+    },
+    'booking.invalidResourcePlan': {
+      sentence: (w) =>
+        `The working hours, days off or capacity set for ${w.unit} no longer match its fields, so it cannot be booked. Ask whoever customizes this to correct them.`,
+      returnsToEntry: false,
+    },
+    'booking.invalidResourceTimeOff': {
+      sentence: () =>
+        'A day off of this resource ends before it starts; correct its dates.',
+      returnsToEntry: false,
+    },
     'booking.calendarChanged': {
       sentence: () =>
         'Those times do not fit the business calendar. Check Start and End.',
@@ -145,6 +171,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.possessionAlreadyRecorded': {
       sentence: (w) =>
         `This ${w.owner} already had its ${w.role} out and returned. Start a new ${w.owner} for the next rental.`,
+      returnsToEntry: false,
+    },
+    // CANCEL-EFFECTS-1 (ruling 6): no booking on a record only a cancelling
+    // move reaches, whether or not its role has a state limit.
+    [BOOKING_OWNER_CANCELLED]: {
+      sentence: (w) => CANCEL_EFFECT_SENTENCES.ownerCancelled(w.owner),
       returnsToEntry: false,
     },
     'booking.approvalRequired': {

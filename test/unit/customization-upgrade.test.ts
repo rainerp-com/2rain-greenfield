@@ -33,6 +33,7 @@ import {
 } from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
 import * as matchFixture from '../fixtures/document-match.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
@@ -71,12 +72,13 @@ import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
 const base: Base = JSON.parse(readFileSync(file, 'utf8'));
 const tip = parseCompiledApplication(
-  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+  readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 const acknowledgement = readUnboundPermissionAcknowledgementFor(
   file,
@@ -255,6 +257,20 @@ function collision(
   return { conflict, change, subject, code };
 }
 const changeSet = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
+const logicBlock = {
+  kind: 'saveLogicBlock',
+  block: {
+    logicBlockId: 'weekend-rate',
+    label: 'Weekend rate',
+    description: 'Doubles the day rate on a weekend.',
+    inputs: [{ key: 'rate', label: 'Day rate', type: 'integer' }],
+    outputs: [{ key: 'charge', label: 'Charge', type: 'integer' }],
+    body: 'return { charge: input.rate * 2 };',
+    examples: [
+      { label: 'Saturday', input: { rate: 100 }, output: { charge: 200 } },
+    ],
+  },
+} as const;
 const item = id('entity.item');
 const itemList = id('surface.item_list');
 const itemSku = id('field.item_sku');
@@ -495,6 +511,19 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
+// POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
+const deposits = postingRuleFixture.postingRuleCustomized().authored as Base;
+// A destination whose deposits already carry the forfeiture rule.
+const postedDeposits = postingRuleFixture.postingRuleCustomized([
+  postingRuleFixture.forfeitMember,
+]).authored as Base;
+const retiredDeposits = structuredClone(deposits);
+declaration(
+  retiredDeposits,
+  'entities',
+  'entityId',
+  postingRuleFixture.DEPOSIT,
+).lifecycle = 'retired';
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
@@ -1124,6 +1153,23 @@ const cases = {
     ...retiredAction({ ...limit, kind: 'unNarrowPermission' }),
     prefix: [limit],
   },
+  // ROLE-PUBLISH-SIGNED-1: a destination that retired a selected permission.
+  saveStaffRole: retirement(
+    'permissions',
+    'permissionId',
+    id('permission.inventory_transaction_read'),
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: 'count-desk',
+        label: 'Count desk',
+        applicationPermissions: [
+          id('permission.inventory_transaction_create'),
+          id('permission.inventory_transaction_read'),
+        ],
+      },
+    },
+  ),
   saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
     kind: 'saveWorkflow',
     workflow: {
@@ -1134,6 +1180,14 @@ const cases = {
       grants: { queries: [id('query.item_list')], operations: [] },
     },
   }),
+  // SANDBOXED-LOGIC-1: a destination that already holds a block of that ID.
+  saveLogicBlock: collision(
+    logicBlock,
+    logicBlock.block.logicBlockId,
+    (target) => {
+      target.logicBlocks = [{ ...logicBlock.block, label: 'Another rate' }];
+    },
+  ),
   // OPEN-ITEM-1 s3: a destination that already declares the role of the
   // type collides; the compatible replay compiles the tenant-declared role
   // in the sandbox (the in-app path).
@@ -1297,6 +1351,28 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // POSTING-RULES-1: the rule replays verbatim; a destination that retired
+  // the record type identifies it.
+  addPostingRule: {
+    source: deposits,
+    conflict: retiredDeposits,
+    change: postingRuleFixture.forfeitMember,
+    code: 'RETIRED_TARGET',
+    subject: postingRuleFixture.DEPOSIT,
+  },
+  // POSTING-RULES-1: ending a rule replays onto a destination with the rule;
+  // one without a rule in force names the type.
+  endPostingRule: {
+    source: postedDeposits,
+    conflict: deposits,
+    change: {
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity: postingRuleFixture.DEPOSIT,
+    },
+    code: 'INCOMPATIBLE_TYPE',
+    subject: postingRuleFixture.DEPOSIT,
   },
   // OO-2a: the carry-in replays onto posted fee notes; a destination that
   // already declares one collides on its action.
@@ -1547,7 +1623,7 @@ test('booking rules replay active and retired over label edits, a new field and 
     );
     const missing = retiredRuleField(
       declaration,
-      declaration.choices!.predicate.fieldId,
+      declaration.choices!.predicate!.fieldId,
     ).conflict;
     assert.equal(
       replayCustomizationPatches(missing, [declaration, retirement]).status,

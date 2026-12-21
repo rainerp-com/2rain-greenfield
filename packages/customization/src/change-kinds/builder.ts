@@ -1,0 +1,76 @@
+import type { CustomizationTargets } from '../targets.js';
+import type { AnyChangeKindDescriptor } from './descriptor.js';
+
+/**
+ * CHANGE-KIND-SCAFFOLD-1: what the visual builder and the AI drafter share.
+ * Both hand a kind the same drafter input; `changeKindMembers` validates it
+ * with the kind's drafter schema and converts it with the kind's own
+ * `toMembers`, exactly as the drafter's convertMember does, so the builder
+ * can only propose what the AI could and the reverse.
+ *
+ * The declarative Customize form (`customize-screen.ts`) passes no
+ * `definitionAfter`, so a kind whose `toMembers` drafts against the catalog
+ * after earlier members (as the calendar, resource-row and board kinds do)
+ * cannot use the declarative form; it keeps a bespoke form.
+ */
+export function changeKindMembers(
+  descriptor: AnyChangeKindDescriptor,
+  input: unknown,
+  base: CustomizationTargets,
+  definitionAfter?: (
+    prior: readonly unknown[],
+  ) => Readonly<Record<string, unknown>> | null,
+): unknown[] {
+  const parsed = descriptor.drafter.input.parse(input);
+  const toMembers = descriptor.drafter.toMembers;
+  return toMembers
+    ? toMembers({
+        input: parsed,
+        req: (parsed ?? {}) as Record<string, unknown>,
+        base,
+        local: () => base,
+        definitionAfter,
+        prior: [],
+      })
+    : [parsed];
+}
+
+/** The listed offers a descriptor's builder form can be opened on. */
+export function changeKindOffers(
+  descriptor: AnyChangeKindDescriptor,
+  targets: CustomizationTargets,
+): readonly unknown[] {
+  const key = descriptor.targets?.key;
+  const offers = key ? targets[key] : undefined;
+  return Array.isArray(offers) ? offers : [];
+}
+
+/**
+ * The drafter input a declarative builder form submits: the kind, the
+ * offer's identifying input, then each declared field (checkboxes as the
+ * list of checked values, an empty optional text left out).
+ */
+export function changeKindFormInput(
+  descriptor: AnyChangeKindDescriptor,
+  offer: unknown,
+  form: Readonly<Record<string, string>>,
+): Record<string, unknown> {
+  const fields = descriptor.builder.fields ?? [];
+  const values: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (field.control === 'checkboxes') {
+      values[field.name] = (field.options?.(offer) ?? [])
+        .filter((o) => form[`${field.name}:${o.value}`] === 'yes')
+        .map((o) => o.value);
+      continue;
+    }
+    const value = form[field.name];
+    if (value !== undefined && (value !== '' || field.required))
+      values[field.name] = value;
+  }
+  return {
+    kind: descriptor.kind,
+    ...(descriptor.builder.offerInput?.(offer) ?? {}),
+    ...values,
+  };
+}

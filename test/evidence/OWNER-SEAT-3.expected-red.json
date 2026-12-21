@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "packet": "OWNER-SEAT-3",
+  "entries": [
+    {
+      "name": "approver-raise-takes-effect",
+      "claim": "Raising a design reviewer to full approver takes effect as its own eligibility event; without the trigger's one admitted unchanged event the raise does nothing (release approved by nobody the owner can name).",
+      "file": "db/migrations/0208_staff_approver_raise.sql",
+      "original": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible\n     AND NOT (NEW.eligible AND north_star_internal.staff_approver_raise(\n       NEW.tenant_id, NEW.principal_id, NEW.authority_event_id)) THEN",
+      "replacement": "  IF FOUND AND prior_eligibility IS NOT DISTINCT FROM NEW.eligible THEN",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "the verifier did not record the raise"
+        }
+      ]
+    },
+    {
+      "name": "refused-decision-shown-not-applied",
+      "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting processing (missing audit row).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "  IF not_applied IS NOT NULL THEN\n    not_applied := left(not_applied,200);",
+      "replacement": "  IF not_applied IS NOT NULL AND false THEN\n    not_applied := left(not_applied,200);",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a refused decision is not shown as not applied"
+        }
+      ]
+    },
+    {
+      "name": "owner-seat-changed-terms-not-applied",
+      "claim": "An owner-seat decision whose reviewed terms changed before the verifier ran is never applied (wider grant: a person raised on terms the owner did not review).",
+      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "original": "    not_applied := 'reviewed decision changed'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a decision whose reviewed terms changed was applied"
+        }
+      ]
+    },
+    {
+      "name": "upgrade-staged-once",
+      "claim": "Staging a drafted upgrade twice at the same live pointer and fence returns the one existing preparation, never a second decision (repeated release decision). Observed on the no-storage branch; on the storage branch a second storage preparation is already refused downstream.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        if (existing.rows[0])\n          return {",
+      "replacement": "        if (existing.rows[0] && false)\n          return {",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "the second pass did not find the one staged decision of this upgrade"
+        }
+      ]
+    },
+    {
+      "name": "removed-approver-stored-approval",
+      "claim": "Removing an approver takes effect before the worker's next activation: their approval stored but not yet live never goes live (release activated that should be refused).",
+      "file": "db/migrations/0200_staff_second_approver.sql",
+      "original": "  PERFORM platform.set_release_approver_eligibility(proof.tenant_id,subject,proof.outcome='appoint',",
+      "replacement": "  PERFORM platform.set_release_approver_eligibility(proof.tenant_id,subject,true,",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a removed approver stored approval went live"
+        }
+      ]
+    },
+    {
+      "name": "one-company-terms-exact",
+      "claim": "The approver terms state exactly what a staff role for one company still allows (workflow retry or cancel and approval steps of that company), never that such a person cannot decide (wider grant the owner did not read).",
+      "file": "db/migrations/0208_staff_approver_raise.sql",
+      "original": " With a staff role for one company only, they can still retry or cancel that company''s workflows and decide its workflow approval steps (when they also hold that step''s permission).",
+      "replacement": " Roles for one company are not enough.",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "the terms omit: With a staff role for one company only"
+        }
+      ]
+    },
+    {
+      "name": "removal-terms-exact",
+      "claim": "The removal terms say it takes effect when the staff worker applies it, never at once (the owner relies on a removal that has not happened yet).",
+      "file": "db/migrations/0208_staff_approver_raise.sql",
+      "original": "  SELECT 'Removal takes effect when the staff worker next applies decisions",
+      "replacement": "  SELECT 'Removal takes effect at once, not when the staff worker next applies decisions",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "the removal terms are not the exact truth"
+        }
+      ]
+    },
+    {
+      "name": "staging-refusal-remembered",
+      "claim": "An upgrade the worker could not stage after preparing its storage is not staged again at the same live pointer until its wait has passed (30 minutes since STAFF-APPROVAL-MERGE-1): no second storage generation every pass (repeated storage preparation).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        held?.at === at &&\n        (held.retryAt === undefined || now() < held.retryAt) &&\n",
+      "replacement": "        held?.at === at &&\n        false &&\n",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a refused upgrade prepared storage again on a later pass"
+        }
+      ]
+    },
+    {
+      "name": "staging-refusal-shown",
+      "claim": "An upgrade the worker could not stage is shown to the owner on the Customize page in a plain sentence, not only in the worker log (missing notice).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (result.status === 'prepared') return;",
+      "replacement": "    return;",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a staging refused for its storage login is not shown on Customize"
+        }
+      ]
+    },
+    {
+      "name": "people-list-says-more",
+      "claim": "More than 50 appointable people: the list says so and pages on, instead of silently cutting names (a person the owner cannot pick).",
+      "file": "apps/api/src/staff-identity.ts",
+      "original": "    if (people.length <= PEOPLE_PAGE) return rows;",
+      "replacement": "    return rows;",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "more than 50 people match, and the list does not say so"
+        }
+      ]
+    },
+    {
+      "name": "people-list-staff-id",
+      "claim": "Each appointable person is shown with the Staff ID the owner saw when inviting them, so two people with the same name are told apart (authority given to the wrong person).",
+      "file": "db/migrations/0208_staff_approver_raise.sql",
+      "original": "      'label',left(staff_name,80)||' · Staff ID '||target||' · now '||standing,",
+      "replacement": "      'label',left(staff_name,80)||' · now '||standing,",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "the appointable people are not listed by name and standing"
+        }
+      ]
+    },
+    {
+      "name": "older-worker-no-downgrade",
+      "claim": "A staff worker whose release was recorded before the live base never stages the drafted downgrade for a decision (release activated that should be refused).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (older) {",
+      "replacement": "      if (older && false) {",
+      "test": {
+        "files": ["test/postgres/staff-second-approver.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-second-approver.test.ts",
+          "name": "the owner names a second approver, who approves a platform upgrade the owner and the design reviewer may not; removal and other companies give nothing",
+          "expected": "an older release worker staged a downgrade"
+        }
+      ]
+    },
+    {
+      "name": "staging-checks-storage-login",
+      "claim": "Staging checks the storage login fully (exactly the materializer, no CREATEDB, no other staff role) before preparing storage (wider grant used).",
+      "file": "apps/api/src/staff-publisher.ts",
+      "original": "            checkStorageLogin: checkMaterializer,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-approver-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-approver-raise.test.ts",
+          "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
+          "expected": "a storage login that fails its check prepared storage"
+        }
+      ]
+    }
+  ]
+}

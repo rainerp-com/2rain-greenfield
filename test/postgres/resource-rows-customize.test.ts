@@ -1,4 +1,4 @@
-// postgres-suite: postgres-72 (estimate 60 s)
+// postgres-suite: postgres-122 (estimate 106 s)
 /**
  * X17-S4a (docs/design-notes/X17-S4.md §1.6, §6): a resource-row calendar
  * built only by Customize members serves D-31 on its truck and technician

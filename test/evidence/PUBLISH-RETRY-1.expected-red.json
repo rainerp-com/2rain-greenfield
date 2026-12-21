@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "PUBLISH-RETRY-1",
+  "entries": [
+    {
+      "name": "publish-retry-1-leftovers-archived-first",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "A retry never admits a release while an earlier, unfinished attempt's probe records are live: they are archived before the scenarios start (a salted retry would otherwise pass its scenarios with them live).",
+      "original": "    if (!findings.leftovers.length) return;\n",
+      "replacement": "    return;\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-2.test.ts"],
+        "namePattern": "a first-party release whose verification was killed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-2.test.ts",
+          "name": "a first-party release whose verification was killed at start-up starts on the next start, its leftovers (an entered quantity among them) archived first",
+          "expected": "the restart did not archive the leftovers before its scenarios"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-later-change-touched",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "A record verification created that anyone else changed afterwards is never taken for a leftover (never archived); it is refused by name.",
+      "original": "        if (!byVerifier(doc, binding.principalId)) {\n",
+      "replacement": "        if (false) {\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a record verification created that a person changed afterwards is touched, not a leftover",
+          "expected": "a record a person changed after verification created it was taken for a leftover"
+        },
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a later change by the same principal acting for someone else (subject, approver or delegation) is someone else",
+          "expected": "a change made for someone else was not taken as touched"
+        },
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "an archive by someone else does not make a record clean",
+          "expected": "an archive by someone else was taken for a verification archive"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-person-record-never-leftover",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "A record a person created (its first change document not by the verification identity) is never a leftover, whatever release it was written under.",
+      "original": "        byVerifier(doc, binding.principalId) &&\n        binding.candidateReleaseIds.has(doc.releaseId),\n",
+      "replacement": "        binding.candidateReleaseIds.has(doc.releaseId),\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "a record a person created is never a leftover, whatever release it was written under",
+          "expected": "a record a person created was taken for a leftover"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-two-starts-wait",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "claim": "Two processes starting on one database at once never verify one release twice at the same time: the release-scope lock makes one wait, and it then finds the release admitted. Re-pointed at the merge with batch 248B: the lock taken without a lock timeout (start-up takes it so), the other branch being the staff worker's and the ERP drafting lock's.",
+      "original": "    } else\n      await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [\n",
+      "replacement": "    } else\n      await client.query('SELECT hashtextextended($1, 0)', [\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-2.test.ts"],
+        "namePattern": "two processes starting on one database"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-2.test.ts",
+          "name": "two processes starting on one database at once verify each release once, one waiting for the other, with no probe record left live",
+          "expected": "a process starting at the same time failed|a release was verified by both processes|two verifications overlapped"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-unreadable-at-cleanup-refuses",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "A probe record readable during the scenarios but unreadable only at cleanup refuses the release (review M2: SALES-PARITY's control is now killed by batch 246's revision read first).",
+      "original": "    if (unreadable.length > 0) {\n      // Newest first, as the serial cleanup named them.\n      unreadable.sort((a, b) => b.at - a.at);\n      throw failure(\n        'VERIFICATION_PROBE_RECORD_UNREADABLE',\n        `verification could not read its probe records to archive them: ${unreadable.map((entry) => entry.reason).join('; ')}`,\n      );\n    }\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-numbering.test.ts"],
+        "namePattern": "unreadable only at cleanup"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-numbering.test.ts",
+          "name": "a probe record readable during the scenarios but unreadable only at cleanup refuses the release by name",
+          "expected": "a record unreadable only at cleanup did not refuse the release"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h1-salt-after-any-leftover",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H1: a recovery of another draft's leftovers that was killed part way is completed on the next try: the retry's probe tokens are salted whenever a leftover is found, so it never replays the cut recovery's idempotency keys with other records (unsalted, every replayed archive conflicts: on a3db42d13 the retry was refused; with H2's second pass the conflict is logged and the abandoned draft's records stay live).",
+      "original": "    if (findings.attempted || findings.leftovers.length)\n      hooks.beginRetryAttempt();\n",
+      "replacement": "    if (own(findings.proven).length) hooks.beginRetryAttempt();\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "probe records were left live after the retry|a change whose recovery of another draft's leftovers was killed is not approved on the next try"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h1-attempted",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review H1: a release whose earlier attempt archived another draft's leftovers (and left none) is still known to have had an earlier attempt, so its retry is salted.",
+      "original": "  const attempted =\n    binding.releaseId !== undefined &&\n",
+      "replacement": "  const attempted =\n    false &&\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "review H1: a release had an earlier attempt when any change document of a candidate record was written under it, its own or another draft's leftovers it archived",
+          "expected": "its own earlier records were not taken for an earlier attempt"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h2-other-drafts-refuse-nothing",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H2: only this release's own leftovers can refuse it; another draft's leftover that cannot be archived is logged by name and the change is approved.",
+      "original": "      } catch (error) {\n        failed.push({\n",
+      "replacement": "      } catch (error) {\n        throw error;\n        failed.push({\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "another draft's leftover that cannot be archived refused this change"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m1-proven-revision",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review M1, re-pointed by review round 2 (H3): just before a leftover's archive its change documents are read again; one written since its proof (a person's edit: a change document by someone else and the revision one higher) refuses it as touched, by name, and it is never archived over.",
+      "original": "      if (changeDocumentsProof(documents) !== proof)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "recovery killed while clearing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "a recovery killed while clearing another draft's leftovers is approved on the next try; another draft's leftover that cannot be archived refuses nothing; a leftover changed after its proof is refused as touched",
+          "expected": "a leftover changed after its proof was archived over and the change approved"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m2-intermediates-never-candidates",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review M2: a fresh install's intermediate release (once the live pointer, admitted in its own table only) is never a leftover candidate, so nothing written under it can be taken for a probe record.",
+      "original": "        AND NOT EXISTS (\n          SELECT 1 FROM platform.fresh_tenant_intermediate_release_admissions f\n           WHERE f.tenant_id = r.tenant_id AND f.environment_id = r.environment_id\n             AND f.release_id = r.release_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-retry-3.test.ts"],
+        "namePattern": "combined business leaves no record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-3.test.ts",
+          "name": "verification of the combined business leaves no record it first wrote unarchived",
+          "expected": "is a leftover candidate"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-m3-release-clause",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review M3: only releases that were never live (neither admission nor evidence) are leftover candidates, so a record the same local person wrote under the live release (the seeded business: the check runs as that person) is never archived as a leftover.",
+      "original": "        AND NOT EXISTS (\n          SELECT 1 FROM platform.tenant_release_admissions a\n           WHERE a.tenant_id = r.tenant_id AND a.environment_id = r.environment_id\n             AND a.release_id = r.release_id)\n        AND NOT EXISTS (\n          SELECT 1 FROM platform.release_verification_evidence e\n           WHERE e.tenant_id = r.tenant_id AND e.environment_id = r.environment_id\n             AND e.verification_evidence_id = r.verification_evidence_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/verification-retry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry.test.ts",
+          "name": "a verification killed during its scenarios, before its cleanup or during its cleanup is approved on the next try, with its leftovers archived first",
+          "expected": "the retry archived a record that existed before the killed attempt"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h3-header-total-refreshed",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "claim": "Review H3: a leftover header whose row revision its own probe line moved (a stored-total refresh, filed in the line's change document) is recovered, not refused as touched: the row revision is never required to equal its last change document's.",
+      "original": "      if (changeDocumentsProof(documents) !== proof)\n",
+      "replacement": "      if (\n        changeDocumentsProof(documents) !== proof ||\n        revision !== (documents.at(-1)?.revision ?? 0)\n      )\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-5.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-5.test.ts",
+          "name": "a killed check on the combined business, whose probe header carries a total over its lines, is approved on the retry",
+          "expected": "a killed check whose probe header carries a total over its lines is not approved on the retry"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-h3-proof-covers-every-document",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review H3: a leftover's proof changes when any change document is written to the record after it, so the re-read before its archive sees a person's edit.",
+      "original": "    .sort()\n    .join(';');\n",
+      "replacement": "    .sort()\n    .slice(0, 2)\n    .join(';');\n",
+      "test": {
+        "files": ["test/unit/verification-leftovers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-leftovers.test.ts",
+          "name": "review H3: the proof a leftover carries changes when any change document is written to it later, and not otherwise",
+          "expected": "a change document written after the proof left the proof unchanged"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-stored-computation-leftovers-left-out",
+      "file": "packages/postgres-provider/src/verification-leftovers.ts",
+      "claim": "Review round 2 (found by the H3 test): the approval-time stored-computation row check leaves out this release's own proven probe leftovers, so a killed check of a change that adds a stored computation is approved on the retry instead of being refused for good.",
+      "original": "  return byEntity;\n",
+      "replacement": "  return new Map<string, string[]>();\n",
+      "test": {
+        "files": ["test/postgres/verification-retry-6.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/verification-retry-6.test.ts",
+          "name": "a killed check of a change that adds a stored computation is approved and activated on the retry",
+          "expected": "a killed check of a change adding a stored computation is not approved on the retry"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-staff-codes-from-sentences",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 1): the staff worker never reports a leftover or cleanup refusal of this family as \"not reproducible\"; its set is built from the sentence map, so the four codes this packet added keep their code and sentence.",
+      "original": "  Object.keys(VERIFICATION_REFUSAL_SENTENCES),\n",
+      "replacement": "  ['VERIFICATION_PROBE_RECORDS_LEFT_LIVE', 'VERIFICATION_PROBE_RECORD_UNREADABLE'],\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every leftover and cleanup refusal keeps its own code at the staff worker, never \"not reproducible\"",
+          "expected": "the staff worker's leftover codes leave out VERIFICATION_PROBE_RECORDS_TOUCHED"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-upgrade-staging-sentence",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 2): the upgrade staging's admitReleaseVerifiedHere call leads a refusal of this family with its sentence.",
+      "original": "            // PUBLISH-RETRY-1: as at every other admission call.\n            throw leadWithVerificationSentence(error);\n",
+      "replacement": "            throw error;\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every admission call in the Customize service leads a refusal of this family with its sentence",
+          "expected": "rethrows a refusal without its sentence"
+        }
+      ]
+    },
+    {
+      "name": "publish-retry-1-staff-worker-sentence",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "claim": "Review round 2 port (silent miss 2): the staff worker's admission (admitReleaseVerifiedHere or ensureReleaseAdmitted) leads a refusal of this family with its sentence, inside 248B's catch.",
+      "original": "        // PUBLISH-RETRY-1: a leftover or cleanup refusal leads with the\n        // sentence that says what to do, its code kept.\n        throw leadWithVerificationSentence(error);\n",
+      "replacement": "        throw error;\n",
+      "test": {
+        "files": ["test/unit/verification-sentence-ports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/verification-sentence-ports.test.ts",
+          "name": "every admission call in the Customize service leads a refusal of this family with its sentence",
+          "expected": "rethrows a refusal without its sentence"
+        }
+      ]
+    }
+  ]
+}

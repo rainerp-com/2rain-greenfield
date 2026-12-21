@@ -1,4 +1,4 @@
-// postgres-suite: postgres-30 (estimate 400 s)
+// postgres-suite: postgres-96 (estimate 419 s)
 /**
  * WRITE-FENCE-1 on PostgreSQL (docs/design-notes/WRITE-FENCE-1.md). Every
  * business write holds the pointer generation that admitted it FOR SHARE to

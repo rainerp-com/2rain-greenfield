@@ -5,9 +5,9 @@
     {
       "name": "builder-review-author",
       "claim": "A second authorized staff member cannot submit the original author's saved field.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
-      "replacement": "AND $4::uuid IS NOT NULL AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "  IF k.authored_by IS DISTINCT FROM s.principal_id THEN RAISE EXCEPTION 'STAFF_REVIEW_UNAVAILABLE'; END IF;\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
@@ -16,16 +16,16 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "staff save records exactly the reviewed field once across hosts without publishing",
-          "expected": "Missing expected rejection: another author submitted the field"
+          "expected": "another author submitted the field"
         }
       ]
     },
     {
       "name": "builder-review-generation",
       "claim": "Submission checks the full reviewed release generation under the workspace lock.",
-      "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "if (!matchesStaffPreview(active, base)) throw stale();",
-      "replacement": "if (false) throw stale();",
+      "file": "db/migrations/0207_staff_review_requests.sql",
+      "original": "  IF NOT FOUND OR live.pointer_id IS DISTINCT FROM pointer OR live.release_id IS DISTINCT FROM release\n    OR live.fence IS DISTINCT FROM fence OR k.resulting_release_id=live.release_id\n",
+      "replacement": "  IF NOT FOUND OR k.resulting_release_id=live.release_id\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
@@ -59,7 +59,7 @@
     {
       "name": "builder-review-direct-alias",
       "claim": "An alias written directly through the staff proposal function makes the submitted decision unavailable.",
-      "file": "db/migrations/0163_staff_review_patch_scope.sql",
+      "file": "db/migrations/0207_staff_review_requests.sql",
       "original": "jsonb_array_length(x.terms)=1\n      AND x.terms->0->>'patch'=p.staff_review_patch_id::text",
       "replacement": "true",
       "test": {
@@ -76,10 +76,10 @@
     },
     {
       "name": "builder-review-interruption",
-      "claim": "A failed submission cannot stage a second generation on retry.",
+      "claim": "A failed submission cannot leave two live generations on retry: since STAFF-DRAFTS-1 the retry stages again only after the interrupted generation is expired.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "if (interrupted.rowCount)",
-      "replacement": "if (false)",
+      "original": "      `UPDATE north_star_internal.module_storage_generations SET state='EXPIRED'\n",
+      "replacement": "      `UPDATE north_star_internal.module_storage_generations SET state=state\n",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
@@ -88,14 +88,14 @@
         {
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
-          "expected": "interrupted staging was repeated"
+          "expected": "an interrupted generation was kept or staging was repeated over it"
         }
       ]
     },
     {
       "name": "builder-review-upgrade",
       "claim": "An upgrade cannot take over an already submitted field decision.",
-      "file": "db/migrations/0163_staff_review_patch_scope.sql",
+      "file": "db/migrations/0207_staff_review_requests.sql",
       "original": "u.upgrade_id IS NULL\n      AND jsonb_array_length(x.terms)=1",
       "replacement": "jsonb_array_length(x.terms)=1",
       "test": {

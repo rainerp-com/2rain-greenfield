@@ -8,6 +8,7 @@ import { calculatedDisplayDraft } from '../../packages/customization/src/calcula
 import { platformModuleDefinition } from '../../packages/domain/src/platform/definition.js';
 import { rentalContractAuthored } from './line-totals-fixture.js';
 import { chainAuthored } from './derived-chains-fixture.js';
+import { calculationsAuthored } from './universal-calculations-fixture.js';
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
@@ -179,5 +180,9 @@ export function languageCoverageApplicationPackages() {
     rentalContractAuthored(),
     // X12: chained derived values and a derived total.
     chainAuthored(),
+    // COVERAGE-RECURSION-1: the UNIVERSAL-CALCULATIONS-1 fixture its unit and
+    // PostgreSQL tests bind and store, so a calculation term is observed at a
+    // position exactly when a test in the tree runs it there.
+    calculationsAuthored(),
   ];
 }
