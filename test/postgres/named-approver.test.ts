@@ -320,13 +320,25 @@ test(
                 'quote-desk',
                 'the request records the approver named when it was asked',
               );
-              // The buyer holds the decider permission (the demo roles get
-              // every new permission) but is not in the named role.
+              // A holder of the Approve right outside the named role (a
+              // fixture policy role) is refused by the engine, and the buyer's
+              // press on the decision form changes nothing.
+              const outsider = await fixturePerson([approvePermission]);
+              assert.equal(
+                await decideAs(
+                  outsider.principalId,
+                  recordId,
+                  approvalId,
+                  'APPROVED',
+                ),
+                'notDecidable',
+                'OWNER-APPROVER-1 not-named: a holder of the decider permission who is not the named approver decided',
+              );
               await press('buyer', approvalId, 'APPROVED');
               assert.equal(
                 (await row(approvalId)).status,
                 'PENDING',
-                'OWNER-APPROVER-1 not-named: a holder of the decider permission who is not the named approver decided',
+                'a press by a person who is not named decided',
               );
               assert.equal(
                 formOf(await page('buyer', recordId), approvalId),
