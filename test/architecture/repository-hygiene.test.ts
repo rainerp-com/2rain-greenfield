@@ -116,6 +116,7 @@ const suiteDefinitions = [
       'test/unit/date-maths.test.ts',
       'test/unit/date-time-field.test.ts',
       'test/unit/dated-factor-oracle.test.ts',
+      'test/unit/declare-labour-cost-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
