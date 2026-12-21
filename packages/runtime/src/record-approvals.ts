@@ -3,6 +3,16 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 
+/** OWNER-APPROVER-1 (R3): one person who lost the Approve right, from the audit row. */
+export interface ApprovalDeparture {
+  readonly person: string;
+  readonly name: string;
+  readonly how: string;
+  readonly by: string | null;
+  readonly byName: string | null;
+  readonly at: string;
+}
+
 export interface RecordApprovalRequest {
   readonly approvalId: string;
   readonly kind: 'move' | 'change';
@@ -39,6 +49,67 @@ export interface RecordApprovalRequest {
    * failure to read it, said apart and never as "may not read".
    */
   readonly readRefused?: 'policy' | 'unavailable';
+  /** OWNER-APPROVER-1: the database would take a decision from this viewer now. */
+  readonly viewerMayDecide?: true;
+  /**
+   * OWNER-APPROVER-1 (R2, R3): decided by the owner because nobody else held
+   * the Approve right, with who lost it in the 30 days before.
+   */
+  readonly soleOwnerDecision?: {
+    readonly departures: readonly ApprovalDeparture[];
+  };
+  /**
+   * OWNER-APPROVER-1 (D5): on a record's own history, for a waiting request
+   * whose approver the owner named: the role, the staff who can decide it now
+   * and whether nobody at all can.
+   */
+  readonly approver?: {
+    readonly label: string | null;
+    readonly deciders: readonly string[];
+    readonly nobody: boolean;
+  };
+}
+
+/**
+ * OWNER-APPROVER-1 (D5, D6): what a request's place in the record's history
+ * says about who decides or decided it, or null when there is nothing to add.
+ */
+export function approvalDeciderSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    | 'approver'
+    | 'companyName'
+    | 'decidedBy'
+    | 'requestedBy'
+    | 'soleOwnerDecision'
+    | 'status'
+    | 'viewerMayDecide'
+  >,
+): string | null {
+  if (request.soleOwnerDecision) {
+    const gone = request.soleOwnerDecision.departures;
+    const left = gone.length
+      ? ` Lost the right to approve in the last 30 days: ${gone
+          .map(
+            (one) =>
+              `${one.name} (${one.how}${one.byName ? ` by ${one.byName}` : ''}, ${one.at.slice(0, 10)})`,
+          )
+          .join('; ')}.`
+      : '';
+    const verb = request.status === 'DECLINED' ? 'Declined' : 'Approved';
+    return `${
+      request.decidedBy === request.requestedBy
+        ? `${verb} by the person who asked; nobody else checked it.`
+        : `${verb} by the owner; nobody else could decide it.`
+    }${left}`;
+  }
+  if (request.status !== 'PENDING' || !request.approver) return null;
+  const { label, deciders, nobody } = request.approver;
+  const role = label ? `“${label}”` : 'the named role';
+  if (nobody)
+    return `Nobody can approve this now: no one in ${request.companyName ?? 'this company'} holds ${role}.`;
+  if (request.viewerMayDecide || deciders.length === 0) return null;
+  return `Waiting for ${deciders.join(' or ')} to decide.`;
 }
 
 /** What a list shown to a person carries for a record they may not read. */

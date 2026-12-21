@@ -18,15 +18,22 @@
 --     named now (approving it is stale anyway: the release moved; the new
 --     approver may decline it). The approver named at request time is kept on
 --     the row as a record only.
---  2. The asker never decides their own request (0119 X8), except under the
---     sole-owner rule (SOLE-OWNER-APPROVAL-1, owner decision 2026-12-20): the
---     asker holds this tenant's owner seat, is a person (not an AI employee),
---     passes the narrowed authority themself, and NO other principal passes
---     it for this record's company. Counted conservatively: any live grant
---     counts, staff account status aside. Recorded as decided_as 'sole-owner'.
+--  2. The asker never decides their own request (0119 X8). Only where an
+--     approver is NAMED is there an exception (ADR-0006, amended 2026-12-21):
+--     a person who holds this tenant's owner seat and the Approve right in the
+--     record's company, in the named role or not, may decide while NO other
+--     person holds that Approve right by any route. People are counted as
+--     0209 counts them: staff accounts that are active or re-enrolling a lost
+--     passkey, never an AI employee or an automation principal. Recorded as
+--     decided_as 'sole-owner'. With no approver named there is no
+--     exception: 0119's rule exactly.
 --  3. Every decision (approve, decline, a replacement approval, an applied
 --     change) writes one append-only audit row, by trigger, in the deciding
---     transaction: who, how they qualified, under which approver, why.
+--     transaction: who, how they qualified, under which approver, why, and for
+--     a sole-owner decision who lost the Approve right in the last 30 days.
+--  4. A decision counts only while its decider would still qualify: a
+--     sole-owner approval not yet used stops counting once another person can
+--     approve, who may then replace it (0209 rule 2's second half).
 
 ALTER TABLE platform.record_move_approvals
   ADD COLUMN approver_role_key text CHECK (approver_role_key ~ '^[a-z][a-z0-9-]{0,63}$'),
@@ -37,14 +44,18 @@ ALTER TABLE platform.record_move_approvals
     CHECK (decided_as IS NULL OR decided_by IS NOT NULL);
 
 -- The storage self-approval check (0119 X8) admits the recorded sole-owner
--- decision and nothing else.
+-- decision and nothing else: IS NOT DISTINCT FROM, because a CHECK accepts
+-- NULL, so a self-decision with no basis would pass a plain equality.
+-- decided_as is not itself required: a decision made before this migration has
+-- none, and its row must still be consumable.
 DO $$ DECLARE c text; BEGIN
   SELECT conname INTO STRICT c FROM pg_constraint
    WHERE conrelid = 'platform.record_move_approvals'::regclass AND contype = 'c'
      AND pg_get_constraintdef(oid) LIKE '%requester_may_decide OR (decided_by IS DISTINCT FROM requested_by)%';
   EXECUTE format('ALTER TABLE platform.record_move_approvals DROP CONSTRAINT %I', c); END $$;
 ALTER TABLE platform.record_move_approvals ADD CONSTRAINT record_move_approvals_not_own
-  CHECK (requester_may_decide OR decided_by IS DISTINCT FROM requested_by OR decided_as = 'sole-owner');
+  CHECK (requester_may_decide OR decided_by IS DISTINCT FROM requested_by
+         OR decided_as IS NOT DISTINCT FROM 'sole-owner');
 
 -- X6, as 0119, with the approver named at request time immutable too.
 CREATE OR REPLACE FUNCTION north_star_internal.record_move_approvals_immutable()
@@ -84,8 +95,11 @@ CREATE TABLE platform.record_move_approval_decisions (
   requested_by uuid NOT NULL,
   approver_role_key text,
   decision_reason text,
+  -- Sole-owner decisions only: who lost the Approve right in the last 30 days.
+  departures jsonb CHECK (jsonb_typeof(departures) = 'array'),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, decision_id),
+  CHECK ((decided_as IS NOT DISTINCT FROM 'sole-owner') = (departures IS NOT NULL)),
   FOREIGN KEY (tenant_id, environment_id, approval_id)
     REFERENCES platform.record_move_approvals (tenant_id, environment_id, approval_id)
 );
@@ -97,26 +111,9 @@ CREATE FUNCTION north_star_internal.record_move_approval_decisions_append_only()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'an approval decision record is never changed' USING ERRCODE = '55000'; END $$;
 CREATE TRIGGER record_move_approval_decisions_append_only
-  BEFORE UPDATE OR DELETE ON platform.record_move_approval_decisions
-  FOR EACH ROW EXECUTE FUNCTION north_star_internal.record_move_approval_decisions_append_only();
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.record_move_approval_decisions
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.record_move_approval_decisions_append_only();
 REVOKE ALL ON FUNCTION north_star_internal.record_move_approval_decisions_append_only() FROM PUBLIC;
-
--- A decision is a change of decided_at (approve, decline, replacement, apply);
--- consuming an approved move is not a decision and writes none. Being a
--- trigger, no path can decide unrecorded.
-CREATE FUNCTION north_star_internal.record_move_approval_audit()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF NEW.decided_at IS NOT DISTINCT FROM OLD.decided_at THEN RETURN NEW; END IF;
-  INSERT INTO platform.record_move_approval_decisions
-    (tenant_id, environment_id, approval_id, decision, decided_by, decided_as, requested_by,
-     approver_role_key, decision_reason)
-  VALUES (NEW.tenant_id, NEW.environment_id, NEW.approval_id, NEW.status, NEW.decided_by,
-          NEW.decided_as, NEW.requested_by, NEW.decided_under_role_key, NEW.decision_reason);
-  RETURN NEW; END $$;
-CREATE TRIGGER record_move_approval_audit
-  AFTER UPDATE ON platform.record_move_approvals
-  FOR EACH ROW EXECUTE FUNCTION north_star_internal.record_move_approval_audit();
-REVOKE ALL ON FUNCTION north_star_internal.record_move_approval_audit() FROM PUBLIC;
 
 -- The narrowed authority: 0119's effective rule AND the named approver. With
 -- no approver named it is exactly move_approval_holds. Not granted.
@@ -141,32 +138,159 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_named(uuid, text, text, uuid, text[], text) FROM PUBLIC;
 
--- How the caller qualifies to decide this request, or NULL when they may not
+-- A person: never an AI employee or a workflow's automation principal.
+CREATE FUNCTION north_star_internal.move_approval_is_person(p_principal uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT p_principal IS NOT NULL
+     AND NOT platform.is_ai_employee(north_star_internal.trusted_tenant_id(),
+       north_star_internal.trusted_environment_id(), p_principal)
+     AND NOT EXISTS (SELECT FROM platform.workflow_definitions w
+       WHERE w.tenant_id = north_star_internal.trusted_tenant_id()
+         AND w.automation_principal_id = p_principal)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_is_person(uuid) FROM PUBLIC;
+
+-- Rule 2's count: the people other than p_principal who hold this Approve
+-- right in this company by any route. Accounts as 0209
+-- staff_design_approver_rows: active, or re-enrolling a lost passkey.
+CREATE FUNCTION north_star_internal.move_approval_other_people(
+  p_principal uuid, p_permission text, p_resource text, p_company uuid, p_excluded text[]
+) RETURNS TABLE (principal_id uuid, display_name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT s.principal_id, s.display_name FROM platform.staff_accounts s
+   WHERE (s.tenant_id, s.environment_id) = (
+           north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+     AND s.principal_id IS DISTINCT FROM p_principal
+     AND (s.status = 'active' OR (s.status = 'pending' AND (
+       EXISTS (SELECT FROM platform.staff_invitations i
+         WHERE (i.tenant_id, i.environment_id, i.principal_id) = (s.tenant_id, s.environment_id, s.principal_id)
+           AND i.kind = 'recover' AND i.retired_at IS NULL)
+       OR EXISTS (SELECT FROM platform.staff_credentials c
+         WHERE (c.tenant_id, c.environment_id, c.principal_id) = (s.tenant_id, s.environment_id, s.principal_id)))))
+     AND north_star_internal.move_approval_is_person(s.principal_id)
+     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_other_people(uuid, text, text, uuid, text[]) FROM PUBLIC;
+
+-- Hold every other account of the environment for share before counting them,
+-- so an enrolment, removal or recovery in flight is waited for and then read
+-- as committed (0209). The caller already holds the policy epoch.
+CREATE FUNCTION north_star_internal.move_approval_hold_people(p_role text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF p_role IS NULL THEN RETURN; END IF;
+  PERFORM 1 FROM platform.staff_accounts s
+    WHERE (s.tenant_id, s.environment_id) = (
+      north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+    ORDER BY s.principal_id FOR SHARE; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_hold_people(text) FROM PUBLIC;
+
+-- Rule 3: who could give this approval and lost the right in the last 30 days
+-- (0209's window), with how, when and by whom. Every loss ends a membership:
+-- an owner's removal or change of role (0118), a role published without the
+-- right (0195) and a deactivation (0047).
+CREATE FUNCTION north_star_internal.move_approval_departures(
+  p_principal uuid, p_permission text, p_resource text, p_company uuid
+) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH scope AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
+  gone AS (
+    SELECT DISTINCT ON (m.principal_id) m.principal_id AS person, s.display_name AS name, m.revoked_at AS at, r.role_key
+      FROM scope
+      JOIN platform.current_policy_memberships m ON (m.tenant_id, m.environment_id) = (scope.t, scope.e)
+      JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+      JOIN platform.staff_accounts s USING (tenant_id, environment_id, principal_id)
+     WHERE m.revoked_at >= clock_timestamp() - north_star_internal.staff_departure_window()
+       AND m.principal_id IS DISTINCT FROM p_principal
+       AND g.permission_id = p_permission AND g.resource_id = p_resource
+       AND (m.legal_entity_id IS NULL OR m.legal_entity_id = p_company)
+       AND north_star_internal.move_approval_is_person(m.principal_id)
+       AND NOT north_star_internal.move_approval_holds(m.principal_id, p_permission, p_resource, p_company, NULL)
+     ORDER BY m.principal_id, m.revoked_at DESC)
+  SELECT coalesce(jsonb_agg(jsonb_build_object('person', gone.person, 'name', gone.name,
+      'how', CASE WHEN audit.actor_id IS NOT NULL THEN 'deactivated'
+        WHEN narrowed.found THEN 'the role was changed to no longer allow it'
+        WHEN proof.decision_kind = 'grant' THEN 'given another role'
+        ELSE 'removed from the role' END,
+      'by', coalesce(audit.actor_id, proof.principal_id),
+      'byName', (SELECT b.display_name FROM platform.staff_accounts b, scope
+        WHERE (b.tenant_id, b.environment_id, b.principal_id) = (scope.t, scope.e, coalesce(audit.actor_id, proof.principal_id))),
+      'at', to_char(gone.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) ORDER BY gone.at DESC, gone.person), '[]'::jsonb)
+    FROM gone CROSS JOIN scope
+    LEFT JOIN LATERAL (SELECT p.decision_kind, p.principal_id FROM platform.staff_decision_receipts d
+        JOIN platform.staff_decision_proofs p USING (tenant_id, environment_id, proof_id)
+       WHERE (d.tenant_id, d.environment_id, d.decided_at) = (scope.t, scope.e, gone.at) AND d.refusal IS NULL
+         AND p.decision_kind IN ('grant', 'revoke') AND p.target_ids[1] = gone.person LIMIT 1) proof ON true
+    LEFT JOIN LATERAL (SELECT true AS found FROM north_star_internal.staff_role_narrowings n
+       WHERE (n.tenant_id, n.environment_id, n.principal_id, n.narrowed_at) = (scope.t, scope.e, gone.person, gone.at) LIMIT 1) narrowed ON true
+    LEFT JOIN LATERAL (SELECT au.actor_id FROM platform.staff_authentication_audit au
+       WHERE (au.tenant_id, au.environment_id, au.subject_id) = (scope.t, scope.e, gone.person)
+         AND au.event_type = 'deactivate' AND proof.decision_kind IS NULL AND narrowed.found IS NULL
+         AND au.occurred_at BETWEEN gone.at - interval '1 minute' AND gone.at + interval '1 minute'
+       ORDER BY au.occurred_at DESC LIMIT 1) audit ON true
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_departures(uuid, text, text, uuid) FROM PUBLIC;
+
+-- A decision is a change of decided_at (approve, decline, replacement, apply)
+-- or a row stored already decided; consuming an approved move is not a
+-- decision and writes none.
+CREATE FUNCTION north_star_internal.record_move_approval_audit()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NEW.decided_at IS NULL THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.decided_at IS NOT DISTINCT FROM OLD.decided_at THEN RETURN NEW; END IF; END IF;
+  INSERT INTO platform.record_move_approval_decisions
+    (tenant_id, environment_id, approval_id, decision, decided_by, decided_as, requested_by,
+     approver_role_key, decision_reason, departures)
+  VALUES (NEW.tenant_id, NEW.environment_id, NEW.approval_id, NEW.status, NEW.decided_by,
+          NEW.decided_as, NEW.requested_by, NEW.decided_under_role_key, NEW.decision_reason,
+          CASE WHEN NEW.decided_as = 'sole-owner' THEN north_star_internal.move_approval_departures(
+            NEW.decided_by, NEW.decider_permission_id, NEW.decider_resource_id, NEW.legal_entity_id) END);
+  RETURN NEW; END $$;
+CREATE TRIGGER record_move_approval_audit
+  AFTER INSERT OR UPDATE ON platform.record_move_approvals
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.record_move_approval_audit();
+REVOKE ALL ON FUNCTION north_star_internal.record_move_approval_audit() FROM PUBLIC;
+
+-- How a principal qualifies to decide this request, or NULL when they may not
 -- (rule 2). 'selfRefused' is the asker deciding their own outside the rule.
 CREATE FUNCTION north_star_internal.move_approval_qualifies(
   p_principal uuid, p_target platform.record_move_approvals, p_excluded text[],
   p_role text
 ) RETURNS text
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF NOT north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,
-       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  own boolean := p_target.requested_by IS NOT DISTINCT FROM p_principal AND NOT p_target.requester_may_decide; BEGIN
+  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,
+       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN
     RETURN NULL; END IF;
-  IF p_target.requested_by IS DISTINCT FROM p_principal OR p_target.requester_may_decide THEN
-    RETURN CASE WHEN p_role IS NULL THEN 'holder' ELSE 'named-approver' END; END IF;
+  -- No approver named: 0119's rule and nothing else (no sole-owner exception).
+  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;
+  IF NOT north_star_internal.move_approval_is_person(p_principal) THEN RETURN NULL; END IF;
+  IF NOT own AND north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,
+       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN
+    RETURN 'named-approver'; END IF;
   IF platform.staff_has_role(north_star_internal.trusted_tenant_id(),
        north_star_internal.trusted_environment_id(), p_principal, 'staff-owner')
-     AND NOT platform.is_ai_employee(north_star_internal.trusted_tenant_id(),
-       north_star_internal.trusted_environment_id(), p_principal)
-     AND NOT EXISTS (
-       SELECT FROM platform.current_policy_memberships m
-        WHERE (m.tenant_id, m.environment_id) = (
-                north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
-          AND m.revoked_at IS NULL AND m.principal_id IS DISTINCT FROM p_principal
-          AND north_star_internal.move_approval_named(m.principal_id, p_target.decider_permission_id,
-                p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role)) THEN
+     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,
+       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded)) THEN
     RETURN 'sole-owner'; END IF;
-  RETURN 'selfRefused'; END $$;
+  RETURN CASE WHEN own THEN 'selfRefused' END; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_qualifies(uuid, platform.record_move_approvals, text[], text) FROM PUBLIC;
+
+-- Rule 4: whether a stored decision still counts: its decider would qualify
+-- now. With no approver named this is 0119's "still holds the grant".
+CREATE FUNCTION north_star_internal.move_approval_stands(
+  p_target platform.record_move_approvals, p_excluded text[], p_role text
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN p_role IS NULL THEN north_star_internal.move_approval_holds(
+      p_target.decided_by, p_target.decider_permission_id, p_target.decider_resource_id,
+      p_target.legal_entity_id, p_excluded)
+    ELSE coalesce(north_star_internal.move_approval_qualifies(
+      p_target.decided_by, p_target, p_excluded, p_role), 'selfRefused') <> 'selfRefused' END
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_stands(platform.record_move_approvals, text[], text) FROM PUBLIC;
 
 DROP FUNCTION north_star_internal.move_approval_request(text, text, uuid, uuid, text, text, text, uuid, text, jsonb, text, uuid, bigint, text, text, boolean, text, text, text, text[]);
 CREATE FUNCTION north_star_internal.move_approval_request(
@@ -219,6 +343,7 @@ DECLARE
   IF p_decision IS NULL OR p_decision NOT IN ('APPROVED', 'DECLINED') THEN
     RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;
   PERFORM north_star_internal.move_approval_hold_policy();
+  PERFORM north_star_internal.move_approval_hold_people(p_approver_role);
   SELECT * INTO target FROM platform.record_move_approvals AS a
    WHERE (a.tenant_id, a.environment_id, a.approval_id) =
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
@@ -230,9 +355,8 @@ DECLARE
   basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);
   IF basis IS NULL THEN RETURN 'notDecidable'; END IF;
   IF basis = 'selfRefused' THEN RETURN 'selfRefused'; END IF;
-  IF target.status = 'APPROVED' AND (p_decision = 'DECLINED' OR north_star_internal.move_approval_named(
-       target.decided_by, target.decider_permission_id, target.decider_resource_id,
-       target.legal_entity_id, p_decider_excluded, p_approver_role)) THEN
+  IF target.status = 'APPROVED' AND (p_decision = 'DECLINED' OR north_star_internal.move_approval_stands(
+       target, p_decider_excluded, p_approver_role)) THEN
     RETURN 'alreadyDecided'; END IF;
   IF target.status NOT IN ('PENDING', 'APPROVED') THEN RETURN 'alreadyDecided'; END IF;
   IF p_decision = 'APPROVED' AND target.approval_kind = 'change' THEN
@@ -267,6 +391,7 @@ DECLARE
   target platform.record_move_approvals%ROWTYPE;
   basis text; BEGIN
   PERFORM north_star_internal.move_approval_hold_policy();
+  PERFORM north_star_internal.move_approval_hold_people(p_approver_role);
   SELECT * INTO target FROM platform.record_move_approvals AS a
    WHERE (a.tenant_id, a.environment_id, a.approval_id) =
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
@@ -314,16 +439,15 @@ DECLARE
          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
      AND a.record_type = p_record_type AND a.record_id = p_record
      AND a.legal_entity_id IS NOT DISTINCT FROM p_legal_entity;
-  IF NOT FOUND OR NOT north_star_internal.move_approval_named(
-       principal, target.decider_permission_id, target.decider_resource_id,
-       target.legal_entity_id, p_decider_excluded, p_approver_role) THEN
+  IF NOT FOUND OR north_star_internal.move_approval_qualifies(
+       principal, target, p_decider_excluded, p_approver_role) IS NULL THEN
     RETURN NULL; END IF;
   RETURN jsonb_build_object('kind', target.approval_kind, 'operationId', target.operation_id, 'targetType', target.target_type,
     'targetId', target.target_id, 'company', target.legal_entity_id, 'input', target.staged_input, 'status', target.status); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_review(uuid, text, uuid, uuid, text[], text) FROM PUBLIC;
 
--- The move consumes a decision whose decider is STILL the named approver
--- holding the grant (rule 1, at the moment the move runs).
+-- The move consumes a decision whose decider would STILL qualify (rules 1 and
+-- 4, at the moment the move runs).
 DROP FUNCTION north_star_internal.move_approval_consume(text, uuid, uuid, text, text, text, uuid, bigint, text, text[]);
 CREATE FUNCTION north_star_internal.move_approval_consume(
   p_record_type text, p_record uuid, p_legal_entity uuid, p_operation text,
@@ -334,6 +458,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   chosen uuid; BEGIN
   PERFORM north_star_internal.move_approval_hold_policy();
+  PERFORM north_star_internal.move_approval_hold_people(p_approver_role);
   UPDATE platform.record_move_approvals AS a
      SET status = 'CONSUMED', consumed_at = clock_timestamp(),
          consumed_xact = pg_current_xact_id()
@@ -359,9 +484,7 @@ DECLARE
      AND a.arguments_digest = p_arguments_digest
      AND (a.release_id, a.pointer_fence) = (p_release, p_fence)
      AND north_star_internal.move_approval_release_is_active(p_release, p_fence)
-     AND north_star_internal.move_approval_named(
-           a.decided_by, a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,
-           p_decider_excluded, p_approver_role)
+     AND north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role)
   RETURNING a.approval_id INTO chosen;
   RETURN chosen IS NOT NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_consume(text, uuid, uuid, text, text, text, uuid, bigint, text, text[], text) FROM PUBLIC;
@@ -374,19 +497,31 @@ GRANT EXECUTE ON FUNCTION
   north_star_internal.move_approval_consume(text, uuid, uuid, text, text, text, uuid, bigint, text, text[], text)
   TO north_star_runtime, north_star_module_runtime;
 
--- 0120's worklist, same signature and grant: each binding also carries the
--- approver its pinned operation names, and the viewer must pass the narrowed
--- authority (or be the requester on their own record's history).
-CREATE OR REPLACE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid, p_company uuid, p_release uuid, p_fence bigint)
+-- 0120's worklist with more to say: each binding also carries the approver its
+-- pinned operation names; the viewer must qualify (or be the requester on
+-- their own record's history). viewer_basis is how the viewer would decide the
+-- row now; deciders names the people who can (their staff names) and
+-- nobody_can is true when no one at all can, both for a waiting request under
+-- a named approver, on a record's own history and for its asker.
+-- Same grant as 0120.
+DROP FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint);
+CREATE FUNCTION north_star_internal.move_approval_worklist(p_bindings jsonb, p_record uuid, p_company uuid, p_release uuid, p_fence bigint)
 RETURNS TABLE (
   approval_id uuid, approval_kind text, record_id uuid, record_type text, company_id uuid,
   operation_id text, staged_input jsonb, requested_by uuid,
-  approval_status text, decided_by uuid, decision_reason text, target_id uuid
+  approval_status text, decided_by uuid, decision_reason text, target_id uuid,
+  viewer_basis text, decided_as text, departures jsonb, approver_label text, deciders jsonb, nobody_can boolean
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.approval_id, a.approval_kind, a.record_id, a.record_type, a.legal_entity_id,
          a.operation_id, a.staged_input, a.requested_by,
-         a.status, a.decided_by, a.decision_reason, a.target_id
+         a.status, a.decided_by, a.decision_reason, a.target_id,
+         viewer.basis, a.decided_as,
+         (SELECT d.departures FROM platform.record_move_approval_decisions d
+           WHERE (d.tenant_id, d.environment_id, d.approval_id) = (a.tenant_id, a.environment_id, a.approval_id)
+             AND a.decided_as = 'sole-owner'
+           ORDER BY d.recorded_at DESC, d.decision_id LIMIT 1),
+         named.label, CASE WHEN w.wanted THEN can.names END, CASE WHEN w.wanted THEN can.nobody END
     FROM platform.record_move_approvals AS a
     JOIN jsonb_to_recordset(p_bindings) AS binding(
       operation text, record_type text, permission text, resource text, excluded text[],
@@ -394,6 +529,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       approver_role text
     ) ON (a.operation_id, a.record_type, a.decider_permission_id, a.decider_resource_id)
        = (binding.operation, binding.record_type, binding.permission, binding.resource)
+    CROSS JOIN LATERAL (SELECT north_star_internal.move_approval_qualifies(
+      nullif(current_setting('north_star.principal_id', true), '')::uuid, a, binding.excluded,
+      binding.approver_role) AS basis) AS viewer
+    CROSS JOIN LATERAL (SELECT a.status = 'PENDING' AND binding.approver_role IS NOT NULL
+      AND (p_record IS NOT NULL OR viewer.basis = 'selfRefused') AS wanted) AS w
+    LEFT JOIN LATERAL (SELECT c.label
+        FROM north_star_internal.staff_role_catalog(a.tenant_id, a.environment_id) c
+       WHERE w.wanted AND c.role_key = binding.approver_role LIMIT 1) AS named ON true
+    CROSS JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(s.display_name ORDER BY s.display_name, s.principal_id)
+               FILTER (WHERE s.principal_id IS NOT NULL), '[]'::jsonb) AS names,
+             count(*) = 0 AS nobody
+        FROM (SELECT DISTINCT m.principal_id FROM platform.current_policy_memberships m
+               WHERE (m.tenant_id, m.environment_id) = (a.tenant_id, a.environment_id) AND m.revoked_at IS NULL) AS p
+        LEFT JOIN platform.staff_accounts s
+          ON (s.tenant_id, s.environment_id, s.principal_id) = (a.tenant_id, a.environment_id, p.principal_id)
+       WHERE w.wanted AND coalesce(north_star_internal.move_approval_qualifies(p.principal_id, a, binding.excluded,
+               binding.approver_role), 'selfRefused') <> 'selfRefused') AS can
    WHERE (a.tenant_id, a.environment_id) = (
            north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
      AND (CASE WHEN p_record IS NULL THEN
@@ -402,16 +555,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
              AND (a.release_id, a.pointer_fence) = (p_release, p_fence)
              AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM
                    nullif(current_setting('north_star.principal_id', true), '')::uuid)
-             AND NOT north_star_internal.move_approval_named(
-               a.decided_by, a.decider_permission_id, a.decider_resource_id,
-               a.legal_entity_id, binding.excluded, binding.approver_role)
+             AND NOT north_star_internal.move_approval_stands(a, binding.excluded, binding.approver_role)
            ))
          ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END)
-     AND (north_star_internal.move_approval_named(
-           nullif(current_setting('north_star.principal_id', true), '')::uuid,
-           a.decider_permission_id, a.decider_resource_id, a.legal_entity_id,
-           binding.excluded, binding.approver_role
-         ) OR (
+     AND (viewer.basis IS NOT NULL OR (
            p_record IS NOT NULL AND a.requested_by = nullif(current_setting('north_star.principal_id', true), '')::uuid
            AND north_star_internal.move_approval_holds(
              a.requested_by, binding.requester_permission, binding.requester_resource,
@@ -420,3 +567,5 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
          ))
    ORDER BY a.requested_at, a.approval_id
 $$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.move_approval_worklist(jsonb, uuid, uuid, uuid, bigint) TO north_star_module_runtime;

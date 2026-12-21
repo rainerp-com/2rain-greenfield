@@ -1854,6 +1854,7 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
   lines.push(...moveMeaningSentences(from, to));
   // HOLD-EDIT-1: a changed stock setting, move by move.
@@ -2643,6 +2644,113 @@ function moveMeaningSentences(
         `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move, and a record already in the step ${added.length === 1 ? 'this move leads' : 'these moves lead'} to keeps what it holds until it moves again (nothing is released when this change is published); declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
       );
   }
+  return lines;
+}
+
+/**
+ * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
+ * put on, taken off, or given another approver, decider right, set of states
+ * or requester rule is a sentence the design's reviewer reads.
+ */
+function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+  interface Found {
+    readonly name: string;
+    readonly approval: Json;
+    readonly states: string;
+  }
+  const found = (definition: DiffDefinition) => {
+    const label = (entityId: unknown) =>
+      String(
+        definition.entities.find((entity) => entity.entityId === entityId)
+          ?.label ?? entityId,
+      );
+    const all = new Map<string, Found>();
+    const stateLabels = new Map<unknown, string>();
+    for (const machine of definition.stateMachines ?? []) {
+      if (machine.lifecycle === 'retired') continue;
+      for (const state of machine.states as Json[])
+        stateLabels.set(state.stateId, String(state.label));
+      for (const transition of machine.transitions as Json[])
+        if (transition.approval)
+          all.set(String(transition.transitionId), {
+            name: `${label((machine.entity as Json).targetId)} "${String(transition.label)}"`,
+            approval: transition.approval as Json,
+            states: '',
+          });
+    }
+    for (const operation of definition.operations ?? [])
+      if (operation.changeApproval && operation.lifecycle !== 'retired') {
+        const approval = operation.changeApproval as Json;
+        all.set(String(operation.operationId), {
+          name: `${label(((operation.effect as Json).entity as Json).targetId)} edits`,
+          approval,
+          states: ((approval.whileIn ?? []) as Json[])
+            .map(
+              (state) =>
+                `"${stateLabels.get(state.targetId) ?? String(state.targetId)}"`,
+            )
+            .join(', '),
+        });
+      }
+    return all;
+  };
+  const role = (definition: DiffDefinition, approval: Json) => {
+    const key = (approval.approver as Json | undefined)?.roleKey;
+    return key === undefined
+      ? undefined
+      : `the staff role "${
+          definition.staffRoles?.find((one) => one.roleKey === key)?.label ??
+          String(key)
+        }"`;
+  };
+  const right = (definition: DiffDefinition, approval: Json) => {
+    const id = (approval.decider as Json).targetId;
+    return `anyone who may "${String(
+      definition.permissions?.find((one) => one.permissionId === id)?.label ??
+        id,
+    )}"`;
+  };
+  const who = (definition: DiffDefinition, approval: Json) =>
+    role(definition, approval) ?? right(definition, approval);
+  const waits = (approval: Json) =>
+    approval.approver
+      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve."
+      : '';
+  const before = found(from);
+  const after = found(to);
+  const lines: string[] = [];
+  for (const [id, { name, approval, states }] of after) {
+    const was = before.get(id);
+    const may = approval.requesterMayDecide === true;
+    const place = states ? ` while in ${states}` : '';
+    if (!was) {
+      lines.push(
+        `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ' The person who asked may also decide it.' : ''}${waits(approval)}`,
+      );
+      continue;
+    }
+    if (who(from, was.approval) !== who(to, approval))
+      lines.push(
+        approval.approver || !was.approval.approver
+          ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
+          : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
+      );
+    if (was.states !== states)
+      lines.push(
+        `${name}: need an approval${place} (was while in ${was.states}).`,
+      );
+    if ((was.approval.requesterMayDecide === true) !== may)
+      lines.push(
+        may
+          ? `${name}: the person who asked may now decide their own request.`
+          : `${name}: the person who asked may no longer decide their own request.`,
+      );
+  }
+  for (const [id, { name, approval }] of before)
+    if (!after.has(id))
+      lines.push(
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).`,
+      );
   return lines;
 }
 

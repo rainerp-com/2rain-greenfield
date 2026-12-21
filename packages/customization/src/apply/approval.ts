@@ -98,6 +98,13 @@ function renameApprover(
   if (!patch.approver || !same) return undefined;
   const approver = namedApprover(authored, patch.approver);
   if (isOutcome(approver)) return approver;
+  if (
+    (approval.approver as Json | undefined)?.roleKey === patch.approver.roleKey
+  )
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `The staff role ${patch.approver.roleKey} is already the approver.`,
+    );
   approval.approver = approver;
   return null;
 }

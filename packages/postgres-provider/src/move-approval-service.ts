@@ -25,7 +25,10 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import type { RecordApprovalRequest } from '../../runtime/src/record-approvals.js';
+import type {
+  ApprovalDeparture,
+  RecordApprovalRequest,
+} from '../../runtime/src/record-approvals.js';
 import { recordReadState } from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
@@ -357,6 +360,12 @@ export class PostgresMoveApprovalService {
           approval_status: RecordApprovalRequest['status'];
           decided_by: string | null;
           decision_reason: string | null;
+          viewer_basis: string | null;
+          decided_as: string | null;
+          departures: readonly ApprovalDeparture[] | null;
+          approver_label: string | null;
+          deciders: readonly string[] | null;
+          nobody_can: boolean | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -409,6 +418,22 @@ export class PostgresMoveApprovalService {
             status: row.approval_status,
             decidedBy: row.decided_by,
             decisionReason: row.decision_reason,
+            // OWNER-APPROVER-1: what the lists say about who decides.
+            ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
+              ? { viewerMayDecide: true as const }
+              : {}),
+            ...(row.decided_as === 'sole-owner'
+              ? { soleOwnerDecision: { departures: row.departures ?? [] } }
+              : {}),
+            ...(row.deciders
+              ? {
+                  approver: {
+                    label: row.approver_label,
+                    deciders: row.deciders,
+                    nobody: row.nobody_can === true,
+                  },
+                }
+              : {}),
           };
         });
       },

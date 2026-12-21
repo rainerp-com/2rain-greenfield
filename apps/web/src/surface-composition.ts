@@ -49,6 +49,13 @@ import {
 } from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
+import {
+  recordApprovalDecider,
+  recordApprovalFacts,
+  recordApprovalForm,
+  recordApprovalLabel,
+  recordApprovalTarget,
+} from './record-approval-card.js';
 import { moneyText } from './list-declaration.js';
 import {
   DECIMAL_KINDS,
@@ -221,8 +228,6 @@ export interface CompositionData {
    */
   bookings?: LiveBookings;
   approvals?: readonly RecordApprovalRequest[] | 'failed';
-  /** OWNER-APPROVER-1: the waiting requests on this record the viewer may decide. */
-  decidableApprovals?: ReadonlySet<string>;
   /**
    * TIME-CLOCK T7: the viewer's own open clocks, read once per render when a
    * Task of the page reads a time-clock value. 'failed' makes every such
@@ -1007,24 +1012,6 @@ export async function loadSurfaceComposition(
     ?.history(view, { ...record, companyId: scope })
     .catch(() => 'failed' as const);
   if (approvals !== undefined) data.approvals = approvals;
-  // OWNER-APPROVER-1: the named approver decides on the record page. The
-  // worklist is the viewer's own narrowed authority (named approver, decider
-  // permission, record company), so the form is offered to no one else; the
-  // decision itself is checked again in the database.
-  if (
-    Array.isArray(approvals) &&
-    approvals.some((request) => request.status === 'PENDING')
-  )
-    data.decidableApprovals = new Set(
-      (await gateways.recordApprovals!.worklist(view).catch(() => []))
-        .filter(
-          (request) =>
-            request.recordId === record.recordId &&
-            request.status === 'PENDING' &&
-            request.requestedBy !== view.principalId,
-        )
-        .map((request) => request.approvalId),
-    );
   if (gateways.taskJournal && journalsCanExist(surface)) {
     const actions = new Set([
       ...composition.actions.map((action) => action.actionId),
@@ -2343,6 +2330,9 @@ export function renderCompositionChildren(
       ),
     );
   if (region !== 'body' && data.approvals?.length) {
+    const operations = view
+      ? parsePinnedOperationCatalog(view.projections.operation.payload)
+      : [];
     const status = {
       PENDING: { label: 'Pending', role: 'attention' },
       APPROVED: { label: 'Approved', role: 'success' },
@@ -2355,10 +2345,18 @@ export function renderCompositionChildren(
         : `<section class="composition-rail__group"><h3>Approval requests</h3><ul>${data.approvals
             .map((request) => {
               const decision = status[request.status];
-              const decide = data.decidableApprovals?.has(request.approvalId)
-                ? `<form method="post" action="/?recordApprovals" data-record-approval-decide><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label><button name="decision" value="APPROVED">Approve</button><button name="decision" value="DECLINED">Decline</button></form>`
-                : '';
-              return `<li><strong>${request.kind === 'move' ? 'Action' : 'Change'}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${decide}</li>`;
+              // OWNER-APPROVER-1: whoever the database would let decide (the
+              // named approver, a sole owner, an asker who may decide) is
+              // offered the form here, never without what is being approved.
+              const decide =
+                request.status === 'PENDING' && request.viewerMayDecide
+                  ? recordApprovalForm(
+                      operations,
+                      request,
+                      ' data-record-approval-decide',
+                    )
+                  : '';
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request)}</dl>${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
