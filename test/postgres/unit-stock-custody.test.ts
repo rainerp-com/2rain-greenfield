@@ -26,6 +26,7 @@ import {
   MOVE_PERMISSION,
   RETURN,
   START,
+  UNIT_LINKS,
   unitStockRelease,
 } from '../helpers/unit-stock-fixture.js';
 
@@ -209,6 +210,103 @@ const sides = async (s: { from: string; out: string }) => [
   await onHand(s.out),
 ];
 
+/**
+ * What a linked step, an import or a direct call does: the booking engine
+ * alone, with a genuine approval.
+ */
+const alone = async (
+  v: Pick<Awaited<ReturnType<typeof confirmedVisit>>, 'visit' | 'bookingId'>,
+  operationId: string,
+  revision: number,
+) => {
+  const scope = (
+    await admin.query<{ t: string; e: string; r: string; f: string }>(
+      'SELECT tenant_id AS t,environment_id AS e,release_id AS r,fence::text AS f FROM platform.active_release_pointers LIMIT 1',
+    )
+  ).rows[0]!;
+  const principal = (
+    await admin.query<{ p: string }>(
+      'SELECT principal_id AS p FROM platform.booking_approval_grants LIMIT 1',
+    )
+  ).rows[0]!.p;
+  const epoch = (
+    await admin.query<{ v: string }>(
+      'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
+      [scope.t, scope.e],
+    )
+  ).rows[0]!.v;
+  const [grant, key, request] = [randomUUID(), randomUUID(), randomUUID()];
+  const visit = await world.read('custom_visit', v.visit);
+  const input = {
+    recordId: v.visit,
+    expectedOwnerRevision: visit.revision,
+    bookingId: v.bookingId,
+    bookingRevision: revision,
+    expectedRevision: revision,
+    reason: null,
+  };
+  const client = await admin.connect();
+  try {
+    await client.query('BEGIN');
+    for (const [name, value] of [
+      ['tenant_id', scope.t],
+      ['environment_id', scope.e],
+      ['principal_id', principal],
+      ['request_id', request],
+    ])
+      await client.query('SELECT set_config($1,$2,true)', [
+        `north_star.${name}`,
+        value,
+      ]);
+    await client.query(
+      'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [
+        grant,
+        scope.t,
+        scope.e,
+        principal,
+        principal,
+        scope.r,
+        scope.f,
+        operationId,
+        key,
+        input,
+        'UI',
+      ],
+    );
+    const { rows } = await client.query<{ a: { state?: string } }>(
+      'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
+      [
+        scope.r,
+        scope.f,
+        operationId,
+        key,
+        input,
+        {
+          executionPrincipal: { kind: 'HUMAN', principalId: principal },
+          initiatingHumanId: principal,
+          approvingHumanId: principal,
+          approvalGrantId: grant,
+          requestId: request,
+          channel: 'UI',
+          policyVersion: 'northstar.current-policy/' + epoch,
+        },
+      ],
+    );
+    assert.equal(
+      rows[0]!.a.state,
+      operationId === START ? 'inUse' : 'returned',
+      JSON.stringify(rows[0]),
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 test('a hand-over moves the unit to its out location; the return brings it back to where it left, whatever its fields say now', async () => {
   const s = await stockedUnit();
   const v = await confirmedVisit(s.unit);
@@ -222,12 +320,14 @@ test('a hand-over moves the unit to its out location; the return brings it back 
   ]);
   // The unit's own locations are edited while it is out.
   const elsewhere = await location('Another yard');
-  await world.invoke('custom_equipment_update', {
-    recordId: s.unit,
-    expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
-    patch: {},
-    relations: { [`${NS}:relation.custom_equipment_available_at`]: elsewhere },
-  });
+  const named = storage.relations.find(
+    (r) => r.relationId === UNIT_LINKS.location,
+  )!.relationColumn.physicalName;
+  const moved = await admin.query(
+    `UPDATE ${table('custom_equipment')} SET ${pg.escapeIdentifier(named)}=$1,revision=revision+1 WHERE record_id=$2`,
+    [elsewhere, s.unit],
+  );
+  assert.equal(moved.rowCount, 1);
   const back = await v.giveBack(out.revision);
   assert.equal(back.state, 'returned');
   assert.equal(
@@ -246,7 +346,7 @@ test('the same request twice, at once and after the unit was edited, is one pair
   const answers = settled.flatMap((r) =>
     r.status === 'fulfilled' ? [r.value] : [],
   );
-  assert.equal(answers.length, 2, JSON.stringify(settled));
+  for (const r of settled) if (r.status === 'rejected') throw r.reason;
   await world.invoke('custom_equipment_update', {
     recordId: s.unit,
     expectedRevision: (await world.read('custom_equipment', s.unit)).revision,
@@ -309,108 +409,85 @@ test('a unit that is not in stock where it should be stays booked and unspent; n
   assert.equal(await onHand(out), 1);
 });
 
+test("a stated hand-over time is the stock movement's own time", async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  const effectiveAt = new Date().toISOString();
+  await v.press('start', {
+    bookingId: v.bookingId,
+    bookingRevision: v.revision,
+    effectiveAt,
+    reason: 'Written down a moment later',
+  });
+  const { rows } = await admin.query<{ at: Date; booking: Date }>(
+    `SELECT DISTINCT m.effective_at AS at, h.effective_at AS booking FROM platform.inventory_document_grants g
+       JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+       JOIN platform.booking_history h ON h.booking_id=$1::text::uuid AND h.after_fact->>'state'='inUse'
+      WHERE g.reviewed#>>'{custody,bookingId}'=$1::text`,
+    [v.bookingId],
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.at.toISOString(), r.booking.toISOString()]),
+    [[effectiveAt, effectiveAt]],
+  );
+});
+
+test('a unit that went out before its role was linked to stock can still be returned, and moves none', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  const pairing = (state: 'DISABLE' | 'ENABLE') =>
+    admin.query(
+      `ALTER TABLE platform.booking_history ${state} TRIGGER booking_stock_paired`,
+    );
+  await pairing('DISABLE');
+  try {
+    await alone(v, START, v.revision);
+  } finally {
+    await pairing('ENABLE');
+  }
+  const out = await booked(v.bookingId);
+  assert.equal(out.state, 'inUse');
+  assert.equal((await v.giveBack(out.revision)).state, 'returned');
+  assert.deepEqual(await sides(s), [1, 0]);
+  assert.deepEqual(await transfers(v.bookingId), []);
+});
+
+test("a transfer in another company, of another unit or for another booking is not this booking's", async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  await v.handOver();
+  const matches = async (forged: Record<string, string>) =>
+    (
+      await admin.query<{ ok: boolean }>(
+        `SELECT north_star_internal.booking_stock_matches(
+           jsonb_populate_record(g,$2::jsonb),h,'out') AS ok
+           FROM platform.inventory_document_grants g JOIN platform.booking_history h
+             ON h.booking_id::text=g.reviewed#>>'{custody,bookingId}' AND h.after_fact->>'state'='inUse'
+          WHERE g.consumed_at IS NOT NULL AND h.booking_id=$1`,
+        [v.bookingId, forged],
+      )
+    ).rows[0]!.ok;
+  assert.equal(await matches({}), true);
+  for (const column of ['company_id', 'source_record_id', 'principal_id'])
+    assert.equal(
+      await matches({ [column]: randomUUID() }),
+      false,
+      `a transfer with another ${column} was taken for this booking's`,
+    );
+});
+
 test('no other door commits half of it: a booking event without its transfer, or a transfer without its booking event', async () => {
   const s = await stockedUnit();
   const v = await confirmedVisit(s.unit);
-  // What a linked step, an import or a direct call does: the booking engine
-  // alone, with a genuine approval.
-  const alone = async (operationId: string, revision: number) => {
-    const scope = (
-      await admin.query<{ t: string; e: string; r: string; f: string }>(
-        'SELECT tenant_id AS t,environment_id AS e,release_id AS r,fence::text AS f FROM platform.active_release_pointers LIMIT 1',
-      )
-    ).rows[0]!;
-    const principal = (
-      await admin.query<{ p: string }>(
-        'SELECT principal_id AS p FROM platform.booking_approval_grants LIMIT 1',
-      )
-    ).rows[0]!.p;
-    const epoch = (
-      await admin.query<{ v: string }>(
-        'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
-        [scope.t, scope.e],
-      )
-    ).rows[0]!.v;
-    const [grant, key, request] = [randomUUID(), randomUUID(), randomUUID()];
-    const visit = await world.read('custom_visit', v.visit);
-    const input = {
-      recordId: v.visit,
-      expectedOwnerRevision: visit.revision,
-      bookingId: v.bookingId,
-      bookingRevision: revision,
-      expectedRevision: revision,
-      reason: null,
-    };
-    const client = await admin.connect();
-    try {
-      await client.query('BEGIN');
-      for (const [name, value] of [
-        ['tenant_id', scope.t],
-        ['environment_id', scope.e],
-        ['principal_id', principal],
-        ['request_id', request],
-      ])
-        await client.query('SELECT set_config($1,$2,true)', [
-          `north_star.${name}`,
-          value,
-        ]);
-      await client.query(
-        'SELECT platform.attest_booking_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-        [
-          grant,
-          scope.t,
-          scope.e,
-          principal,
-          principal,
-          scope.r,
-          scope.f,
-          operationId,
-          key,
-          input,
-          'UI',
-        ],
-      );
-      const { rows } = await client.query<{ a: { state?: string } }>(
-        'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS a',
-        [
-          scope.r,
-          scope.f,
-          operationId,
-          key,
-          input,
-          {
-            executionPrincipal: { kind: 'HUMAN', principalId: principal },
-            initiatingHumanId: principal,
-            approvingHumanId: principal,
-            approvalGrantId: grant,
-            requestId: request,
-            channel: 'UI',
-            policyVersion: 'northstar.current-policy/' + epoch,
-          },
-        ],
-      );
-      assert.equal(
-        rows[0]!.a.state,
-        operationId === START ? 'inUse' : 'returned',
-        JSON.stringify(rows[0]),
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
-  };
   await assert.rejects(
-    alone(START, v.revision),
+    alone(v, START, v.revision),
     { message: 'booking.stockTransferRequired' },
     'a hand-over that moved no stock was committed',
   );
   assert.equal((await booked(v.bookingId)).state, 'confirmed');
   const out = await v.handOver();
   await assert.rejects(
-    alone(RETURN, out.revision),
+    alone(v, RETURN, out.revision),
     { message: 'booking.stockTransferRequired' },
     'a return that moved no stock was committed',
   );

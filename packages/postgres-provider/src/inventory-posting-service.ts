@@ -11267,7 +11267,9 @@ function requiredRecordedPostingRole(
     version === 7 &&
     (postingRole === 'issue' ||
       postingRole === 'return' ||
-      postingRole === 'receive')
+      postingRole === 'receive' ||
+      // UNIT-STOCK-1: a booked unit's transfer.
+      postingRole === 'transfer')
   )
     return postingRole;
   if (version === 5 && postingRole === 'receipt') return postingRole;
