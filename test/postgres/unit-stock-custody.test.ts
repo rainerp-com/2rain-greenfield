@@ -6,8 +6,10 @@
  * booking. Fixture release: test/helpers/unit-stock-fixture.ts.
  */
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { promisify } from 'node:util';
 import pg from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
@@ -549,6 +551,61 @@ test('handing over needs the stock permission as well as the hand-over permissio
   assert.deepEqual(await sides(s), [0, 1]);
 });
 
+test('a booking lock that never frees is "try again" with nothing changed', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  const holder = await admin.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query(
+      'SELECT 1 FROM platform.booking_resources WHERE record_id=$1 FOR UPDATE',
+      [s.unit],
+    );
+    await assert.rejects(v.handOver(), { message: 'booking.tryAgain' });
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  assert.deepEqual(await sides(s), [1, 0]);
+  assert.deepEqual(await booked(v.bookingId), {
+    state: 'confirmed',
+    revision: v.revision,
+  });
+  assert.equal((await v.handOver()).state, 'inUse');
+});
+
+test('a company whose stock is in its books refuses the hand-over whole, until slice 2 gives it a neutral transfer', async () => {
+  const s = await stockedUnit();
+  const v = await confirmedVisit(s.unit);
+  // Only the enrolment row is under test, so no ledger is set up behind it.
+  const enrolment = async (sql: string) => {
+    const client = await admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(sql, [COMPANY]);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
+  await enrolment(
+    `INSERT INTO platform.stock_accounting_companies(tenant_id,environment_id,company_id,asset_account,clearing_account,release_id)
+     SELECT tenant_id,environment_id,$1,gen_random_uuid(),gen_random_uuid(),release_id FROM platform.active_release_pointers`,
+  );
+  try {
+    await assert.rejects(v.handOver(), {
+      code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+    });
+  } finally {
+    await enrolment(
+      'DELETE FROM platform.stock_accounting_companies WHERE company_id=$1',
+    );
+  }
+  assert.deepEqual(await sides(s), [1, 0]);
+  assert.equal((await booked(v.bookingId)).state, 'confirmed');
+});
+
 const deadlocks = async () =>
   Number(
     (
@@ -653,4 +710,51 @@ test(`hand-over against a stock count of the same item and location, ${String(RO
   }
   assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
   t.diagnostic(`${String(counted)} of ${String(ROUNDS)} counts posted first`);
+});
+
+test('the operator reconciliation finds nothing wrong with units that went out and came back', async () => {
+  const { rows } = await admin.query<{ t: string; e: string; p: string }>(
+    'SELECT tenant_id AS t,environment_id AS e,principal_id AS p FROM platform.inventory_document_grants WHERE consumed_at IS NOT NULL LIMIT 1',
+  );
+  const { t, e, p } = rows[0]!;
+  const url = new URL(world.databaseUrl);
+  url.username = 'north_star_runtime';
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/reconcile-inventory.ts', t, e, p, COMPANY],
+    {
+      env: { ...process.env, DATABASE_URL: url.href },
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  ).catch((error: { stdout?: string; stderr?: string }) => {
+    if (!error.stdout) throw error;
+    return { stdout: error.stdout };
+  });
+  const report = JSON.parse(stdout.trim().split('\n').at(-1)!) as {
+    arms: {
+      armId: string;
+      outcome: string;
+      consistentSubjectIds: string[];
+      findings: { code: string; severity: string }[];
+    }[];
+  };
+  const wrong = report.arms.flatMap((arm) =>
+    arm.findings.filter((finding) => finding.severity === 'discrepant'),
+  );
+  assert.deepEqual(wrong, [], JSON.stringify(wrong).slice(0, 2_000));
+  // The reconciler's subject is the stock transaction's line.
+  const parent = storage.relations.find(
+    (r) =>
+      r.relationId === `${NS}:relation.inventory_transaction_line_transaction`,
+  )!.relationColumn.physicalName;
+  const posted = await admin.query<{ id: string }>(
+    `SELECT l.record_id::text AS id FROM ${table('inventory_transaction_line')} l
+       JOIN platform.inventory_document_grants g ON g.transaction_id=l.${pg.escapeIdentifier(parent)}
+      WHERE g.consumed_at IS NOT NULL AND g.reviewed ? 'custody'`,
+  );
+  const documents = report.arms.find((arm) => arm.armId === 'sourceDocuments');
+  assert.equal(documents?.outcome, 'consistent');
+  assert.ok(posted.rows.length > 0);
+  for (const { id } of posted.rows)
+    assert.ok(documents.consistentSubjectIds.includes(id), id);
 });
