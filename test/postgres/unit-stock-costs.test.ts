@@ -1,4 +1,4 @@
-// postgres-suite: postgres-180 (estimate 190 s)
+// postgres-suite: postgres-181 (estimate 190 s)
 /**
  * UNIT-STOCK-1 fix round 1: a unit handed over in a company that is NOT in
  * stock accounting leaves every costed stock document of that company as it
@@ -236,6 +236,7 @@ test('costed takes and put-backs cost the same with a unit out, and after it cam
 });
 
 test('a transfer with neither a legacy grant nor a custody grant still withholds the company cost history', async () => {
+  await (await u.confirmedVisit((await u.stockedUnit()).unit)).handOver();
   const client = await admin.connect();
   const history = async (releaseId: string) =>
     (
