@@ -20,9 +20,10 @@ YOUR ID: BATCH-250C, fix round 2. Critical: storage materializer and migrations.
 6. Section 3, each line: fix it or answer it in the record in one line. A test must read the words the owner sees, not only the query result.
 7. RECORD: bring it up to date (controls count, snapshot locale, the longer "Ready to switch on by default: no, because ..." list including failed upgrade go-lives left at ANOTHER_REVIEW_PENDING). Do NOT change that default. Add a short "Fix round 2" section; stay within 80 lines.
 Never drop a column or table that ever held a record. No new or wider grant: if one is needed, STOP and say why. After the join, run what the last paragraph of section 5 lists.
-EXTRA (two older controls whose declared kill lists are incomplete, found on GitHub run 50902587559; confirm that each extra kill comes from the mutation itself, for the reason the test names, then declare it with its real failure text; never weaken the test or the mutation):
+EXTRA (three older controls whose declared kill lists are incomplete, found on GitHub run 50902587559; confirm that each extra kill comes from the mutation itself, for the reason the test names, then declare it with its real failure text; never weaken the test or the mutation):
 - g12-s4-single-plan also stops "UI-GAPS-1: an issued note offers Void and no longer offers Issue" in test/postgres/open-item-issue-confirmation.test.ts.
 - posting-rule-ended-rule-releases-posted-record also stops "a ticket posted under its rule keeps its stored Total against a line move, also after the rule ended, until its reverse step (review R2)" in test/postgres/posting-rule-customize-form.test.ts.
+- tasks-survive-finish-keeps-request-keys also stops the test whose name starts "m. BATCH-249G (F4): the statement that finishes a Task fails after every step committed" in test/postgres/tasks-survive-today.test.ts.
 
 ===== REVIEW BATCH-250C, ROUND 2 =====
 VERDICT: REVISE a1466dbedad791693f2fce3847b0f7e501d19d49
