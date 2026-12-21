@@ -1,4 +1,4 @@
-// postgres-suite: postgres-60 (estimate 60 s)
+// postgres-suite: postgres-60 (estimate 290 s)
 /**
  * UNIT-STOCK-1 slice 1 (ruling K1): the confirmed Hand over of a bookable unit
  * that is also stock moves it from its location to its "out" location, and the
@@ -31,7 +31,6 @@ import {
 } from '../helpers/unit-stock-fixture.js';
 
 const item = seededId(NAMES.notebook);
-const shelf = seededId(NAMES.calgary);
 const ROUNDS = 20;
 type Booking = { bookingId: string; revision: number; state: string };
 
@@ -592,7 +591,7 @@ test(`hand-over against a Hold on the same unit, ${String(ROUNDS)} rounds: both 
   assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
 });
 
-test(`hand-over against a stock count of the same item and location, ${String(ROUNDS)} rounds: stock stays whole, no deadlock`, async () => {
+test(`hand-over against a stock count of the same item and location, ${String(ROUNDS)} rounds: stock stays whole, no deadlock`, async (t) => {
   const start = await deadlocks();
   let counted = 0;
   for (let round = 0; round < ROUNDS; round += 1) {
@@ -653,5 +652,5 @@ test(`hand-over against a stock count of the same item and location, ${String(RO
     ]);
   }
   assert.equal(await deadlocks(), start, 'a 40P01 was hidden by a retry');
-  assert.ok(counted >= 0);
+  t.diagnostic(`${String(counted)} of ${String(ROUNDS)} counts posted first`);
 });

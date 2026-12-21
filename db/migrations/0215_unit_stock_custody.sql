@@ -94,7 +94,7 @@ DECLARE movement jsonb; cols jsonb; line jsonb:=a.reviewed#>'{lines,0}'; q numer
     OR (a.reviewed#>>'{custody,phase}') IS NULL OR a.reviewed#>>'{custody,phase}' NOT IN ('out','back')
     OR (a.reviewed#>>'{custody,bookingId}') IS NULL OR line->>'fromLocationId' IS NULL OR line->>'toLocationId' IS NULL
     OR line->>'fromLocationId'=line->>'toLocationId'
-    OR EXISTS (SELECT FROM jsonb_array_elements(facts) x WHERE x->>'cost_plan' IS NOT NULL OR x->>'basis_digest' IS NOT NULL
+    OR EXISTS (SELECT FROM jsonb_array_elements(facts) x WHERE coalesce(x->>'cost_plan',x->>'basis_digest') IS NOT NULL
       OR x->>'reversal_of_movement_id' IS NOT NULL OR x->>'cost_object_record_id' IS NOT NULL)
     THEN RETURN false; END IF;
   IF a.reviewed#>>'{custody,phase}'='back' AND (SELECT count(*) FROM platform.inventory_document_grants sent

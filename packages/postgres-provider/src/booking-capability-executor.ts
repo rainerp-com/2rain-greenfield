@@ -876,7 +876,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       if (
         error instanceof CustodyImageChanged ||
         (error instanceof InventoryPostingError &&
-          error.code === 'INVENTORY_POSTING_LOCK_TIMEOUT')
+          (error.code === 'INVENTORY_POSTING_LOCK_TIMEOUT' ||
+            error.details.sqlstate === '40P01'))
       )
         return refused('booking.tryAgain');
       throw error;
