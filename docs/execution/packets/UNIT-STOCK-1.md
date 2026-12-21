@@ -19,17 +19,20 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, under ru
 6. Hand over against a Hold on the same unit, and against a stock count of the same item and location: 20 rounds each, no deadlock (PostgreSQL's own counter, so a hidden retry would show).
 7. The compiler refuses, in words: a pool, a kit, set or class member, a second Hand over or Return, an unlinked role that can hand the same unit over, exchange, quantity change, use correction, import, and a linked step onto such a role. The booking engine refuses the four commands again.
 
+8. A company enrolled in stock accounting is refused the hand-over whole, in words (tested), until slice 2 gives it a neutral transfer. The operator reconciliation reads the unit's transfers as consistent (tested).
+
 ## Ruling items checked (Reasoning 9)
-`#post` runs READ COMMITTED (`booking_apply` raises otherwise, and it ran). The kernel sets `north_star.request_id`, and the call is outside the module role. A lock timeout becomes "try again" in code; no test forces one. The booking takes the policy epoch after its rows, and the kernel takes it (a share lock) after the booking.
+`#post` runs READ COMMITTED (`booking_apply` raises otherwise, and it ran). The kernel sets `north_star.request_id`, and the call is outside the module role. A lock timeout is "try again" with both halves rolled back (tested by holding the unit's diary for 15 s). The booking takes the policy epoch after its rows, and the kernel takes it (a share lock) after the booking.
 
 ## Controls (`test/evidence/UNIT-STOCK-1.expected-red.json`)
-CONTROLS_PENDING
+`unit-stock-pairing`, `-refused-booking`, `-return-destination`, `-replay`, `-company`, `-permission`, `-one-connection` (ruling items a to g): 7/7 red, each restored green. Read them with one caution: the database's own checks stand behind the kernel's, so for (b), (c) and (g) the mutant does not commit the harm; it is refused later, with a message that does not help the person. (a), (e) and (f) show the harm itself, and (d) shows the retry losing its answer. Older controls re-pointed with the same mutation and all run red: 12 to 0215 (`booking-*`, `steward`, `swap-target-company`, `allocation-other-company-resource`, `document-receive-*`, `x9-terminal-source`) and `document-post-posted-unreachable` to its helper.
 
 ## Gates (lane, Node 22.22.2)
-GATES_PENDING
+GATES_UNITS
+PostgreSQL (sandbox, fake docker), 12 files, 169/169: `unit-stock-custody` 14/14 (285 to 447 s), `document-stock-issue` 13, `document-stock-return` 10, `document-stock-valued` 2, `booking-commitments` 41, `booking-class-reservation` 35, `booking-slot-tracked` 2, `booking-start-guard` 4, `linked-step` 14, `linked-step-return` 7, `inventory-stock-count` 15, `inventory-stock-counts` 12.
 
 ## Not verified
-Full CI. A company enrolled in stock accounting: its hand-over should be refused by the unchanged `stock_check_document` ("Valued stock posting is unavailable"); no test here enrols one. Reconciliation over a unit's transfer (it is written in the shape the reconciler reads for a transfer; not run). Any screen.
+Full CI. Any screen: nothing in this slice is reachable by clicking. A lineage upgrade of a live release that adds or removes the link (only a fresh install of the linked release was run). The unit rule for an owner whose negative-stock setting allows negatives: the hand-over then follows that setting.
 
 ## Test it yourself
 ```
@@ -45,7 +48,7 @@ In plain terms: the first test puts one unit in stock in a yard, books it, hands
 4. A hand-over with no stated time moves stock at the instant it is recorded, sampled under the locks; a stated time is used exactly.
 5. A return carries the revision the unit had when it left, so it depends only on the stored hand-over; it works when the item or location was archived since.
 6. A unit that went out before its role was linked returns normally and moves no stock.
-7. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; 12 older controls were re-pointed to the live copies of functions 0215 replaces, plus one to the helper.
+7. `documentPostingDeclarationProblem` had its state checks lifted into a helper, unchanged, because a transfer has no state; older controls follow the code they mutate.
 8. `booking.tryAgain` had no sentence for people; it has one now, with four new ones for stock.
 
 ## Follow-ups
