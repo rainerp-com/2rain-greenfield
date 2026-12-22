@@ -614,6 +614,31 @@ export async function expire(
   );
 }
 
+/** The go-live's outcome is recorded: it failed, nothing was swapped (the
+ *  preparation is then no root, 0218), and the worker expires it. */
+export async function failedForGood(
+  harness: Harness,
+  generationId: string,
+): Promise<void> {
+  await harness.admin.query(
+    `INSERT INTO platform.release_activation_attempt_outcomes (
+       tenant_id, environment_id, activation_attempt_id, outcome_id,
+       outcome_version, outcome_code, pointer_outcome, verification_outcome,
+       workflow_disposition, workflow_status, terminal, outcome_digest)
+     SELECT approval.tenant_id, approval.environment_id,
+            approval.activation_attempt_id, gen_random_uuid(),
+            'northstar.release-activation-outcome/v1',
+            'DEFINITIVE_BLOCKING_FAILURE', 'NOT_SWAPPED', 'NOT_RUN',
+            'CONSUMED', 'FAILED', true, sha256('failed before its swap')
+       FROM platform.release_approvals AS approval
+       JOIN north_star_internal.module_storage_generations AS generation
+         ON generation.preparation_id = approval.preparation_id
+      WHERE generation.generation_id = $1`,
+    [generationId],
+  );
+  await expire(harness, generationId);
+}
+
 export async function refusal(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
