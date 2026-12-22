@@ -13,7 +13,7 @@
  * Whatever is not shown is a note, in words, and a note means "Check this".
  */
 import { clip, textOf, valued, type CellPlace } from './file-cell.js';
-import type { FileReadInput, FillField } from './file-read.js';
+import type { DrawnField, FileReadInput, FillField } from './file-read.js';
 import type { FileTable, FileTableRow } from './file-table.mjs';
 
 /** A heading longer than this is a sentence: no field is called that. */
@@ -41,7 +41,7 @@ interface Reading {
   readonly whole: boolean;
 }
 
-function readFor(field: FillField, words: readonly string[]): Reading {
+function readFor(field: DrawnField, words: readonly string[]): Reading {
   const label = new Set(low(wordsOf(field.label)));
   const unit = wordsOf(field.unit ?? '');
   const met = new Set<string>();
@@ -67,20 +67,29 @@ interface Layout {
   readonly rows: readonly FileTableRow[];
   /** The row of headings: the first with more than one value. */
   readonly top: number;
-  /** Names on the left, values beside them: the whole sheet is one record. */
-  readonly list: boolean;
+  /**
+   * The column of names, where the other of two columns has no heading this
+   * form knows: values beside a name are read by it. A value IN this column is
+   * a cell of a table like any other.
+   */
+  readonly names: number | null;
+  /** A row that is no field's name: the sheet may be a table of records. */
+  readonly stray: string | null;
 }
 
-/** One form's own words, asked of many headings; each is judged once. */
+/**
+ * One form's own words, asked of many headings; each is judged once. They are
+ * the words of every field it DRAWS, also of those no file fills.
+ */
 interface Form {
-  readonly read: (text: string) => ReadonlyMap<FillField, Reading>;
+  readonly read: (text: string) => ReadonlyMap<DrawnField, Reading>;
   /** The fields this heading can be the name of. */
-  readonly fitting: (text: string) => readonly FillField[];
+  readonly fitting: (text: string) => readonly DrawnField[];
   readonly layout: (table: FileTable) => Layout;
 }
 
-const forms = new WeakMap<readonly FillField[], Form>();
-function formOf(fields: readonly FillField[]): Form {
+const forms = new WeakMap<readonly DrawnField[], Form>();
+function formOf(fields: readonly DrawnField[]): Form {
   const known = forms.get(fields);
   if (known) return known;
   const read = memo((text: string) => {
@@ -106,14 +115,24 @@ function formOf(fields: readonly FillField[]): Form {
       ),
     );
     const [left = 0, right = 0] = [...columns].sort((a, b) => a - b);
-    return {
-      rows,
-      top,
-      list:
-        columns.size === 2 &&
-        rows.slice(top).every((row) => textOf(row.cells[left]).trim()) &&
-        fitting(textOf(rows[top]!.cells[right])).length === 0,
-    };
+    const names =
+      columns.size === 2 &&
+      rows.slice(top).every((row) => textOf(row.cells[left]).trim()) &&
+      fitting(textOf(rows[top]!.cells[right])).length === 0
+        ? left
+        : null;
+    // Proven from all rows below the first, which may be a row of headings.
+    const isName = (text: string) =>
+      /:\s*$/u.test(text) || [...read(text).values()].some((one) => one.named);
+    const stray =
+      names === null
+        ? undefined
+        : rows
+            .slice(top + 1)
+            .filter((row) => valued(row).length > 1)
+            .map((row) => textOf(row.cells[left]))
+            .find((text) => !isName(text));
+    return { rows, top, names, stray: stray ?? null };
   });
   const form = { read, fitting, layout };
   forms.set(fields, form);
@@ -133,7 +152,7 @@ function memo<K, V>(answer: (key: K) => V): (key: K) => V {
 
 /** (a): why this heading does not prove that the value is this field's. */
 export function headingNotes(
-  fields: readonly FillField[],
+  fields: readonly DrawnField[],
   field: FillField,
   heading: string,
 ): string[] {
@@ -186,13 +205,13 @@ const UNIT_HEADING =
 
 /** (a), (c) and (d) of one spreadsheet cell, whatever the field's kind. */
 export function cellNotes(
-  fields: readonly FillField[],
+  fields: readonly DrawnField[],
   field: FillField,
   place: CellPlace,
   counts: boolean,
 ): string[] {
   const form = formOf(fields);
-  const { rows, top, list } = form.layout(place.table);
+  const { rows, top, names, stray } = form.layout(place.table);
   const at = place.column - 1;
   const index = rows.findIndex((row) => row.row === place.row);
   const row = rows[index]!;
@@ -208,28 +227,14 @@ export function cellNotes(
     .filter((text) => text.trim() && strange(text))
     .slice(0, 2)
     .map((text) => `the file also says “${clip(text)}”`);
-  if (list) {
-    const name = textOf(row.cells.find((cell, i) => i < at && textOf(cell)));
+  if (names !== null && at !== names) {
+    const name = textOf(row.cells[names]);
     if (!fits(name))
       return [...headingNotes(fields, field, over || name), ...said];
-    const named = rows.filter((one) =>
-      fits(textOf(one.cells.find((cell, i) => i < at && textOf(cell)))),
-    ).length;
-    // A text above is another field's value, or the column's own heading.
-    const heading = rows.slice(top, index).find((one) => {
-      const text = textOf(one.cells[at]).trim();
-      const left = textOf(one.cells.find((cell) => textOf(cell)));
-      return (
-        text !== '' &&
-        text.toLowerCase() !== 'value' &&
-        form.fitting(left).length === 0
-      );
-    });
+    const named = rows.filter((one) => fits(textOf(one.cells[names]))).length;
     return [
       ...headingNotes(fields, field, name),
-      ...(heading
-        ? [`“${clip(textOf(heading.cells[at]))}” stands above it`]
-        : []),
+      ...(stray === null ? [] : [`the file also has a row “${clip(stray)}”`]),
       ...(named > 1 ? [`${String(named)} rows could be it`] : []),
       ...said,
     ];
@@ -279,6 +284,47 @@ export function cellNotes(
     ...beside.slice(0, 2),
     ...said,
   ];
+}
+
+/**
+ * (a), once every value of the form is known: a text above a value of a list
+ * is that column's heading ("Weekly", "Grams") unless the form really took it
+ * as the value of the field named beside it.
+ */
+export function aboveNotes(
+  fields: readonly DrawnField[],
+  field: FillField,
+  place: CellPlace,
+  filled: readonly (readonly [FillField, CellPlace])[],
+): string[] {
+  const form = formOf(fields);
+  const { rows, top, names } = form.layout(place.table);
+  const at = place.column - 1;
+  const index = rows.findIndex((row) => row.row === place.row);
+  // Without a fitting name beside it, cellNotes has judged the heading already.
+  if (
+    names === null ||
+    at === names ||
+    !form.fitting(textOf(rows[index]!.cells[names])).includes(field)
+  )
+    return [];
+  const heading = rows.slice(top, index).find((row) => {
+    const text = textOf(row.cells[at]).trim().toLowerCase();
+    return (
+      text !== '' &&
+      text !== 'value' &&
+      !filled.some(
+        ([other, from]) =>
+          from.table === place.table &&
+          from.row === row.row &&
+          from.column === place.column &&
+          form.fitting(textOf(row.cells[names])).includes(other),
+      )
+    );
+  });
+  return heading
+    ? [`“${clip(textOf(heading.cells[at]))}” stands above it`]
+    : [];
 }
 
 const valueOf = (cell: { readonly text?: string; readonly value?: boolean }) =>

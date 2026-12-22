@@ -277,6 +277,56 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
       );
 
       await t.test(
+        'headings are judged by every field the form draws, not only the fillable ones',
+        async () => {
+          reply = (request) => [
+            value(request, 'Name', 'Roof', { cell: '1!A2' }),
+            value(request, 'Deposit', '100.00', { cell: '1!B2' }),
+          ];
+          const sheet = (third: string) =>
+            post({}, [
+              {
+                name: 'visit.csv',
+                type: 'text/csv',
+                bytes: Buffer.from(
+                  `Name,Deposit (CAD),${third}\nRoof,100.00,Main one\n`,
+                ),
+              },
+            ]);
+          const notes = ({ answer }: Awaited<ReturnType<typeof sheet>>) =>
+            answer.fields.map((entry) => entry.notes ?? null);
+          assert.deepEqual(
+            notes(await sheet('Bank account')),
+            [null, null],
+            'a field the form draws was not known to the fill',
+          );
+          assert.ok(!asked.at(-1)!.system.includes('Bank'));
+          assert.deepEqual(notes(await sheet('Basis')), [
+            null,
+            ['“Basis” beside it says Main one'],
+          ]);
+          // The item form picks its preferred location from a list of records.
+          const ITEM = NS + 'surface.item_form';
+          const { answer, status } = await post(
+            {
+              surface: ITEM,
+              operation: NS + 'operation.item_create',
+              page: '?' + new URLSearchParams({ surface: ITEM }),
+            },
+            [
+              {
+                name: 'item.csv',
+                type: 'text/csv',
+                bytes: Buffer.from('@@\n'),
+              },
+            ],
+          );
+          assert.equal(status, 200, answer.message);
+          console.error(asked.at(-1)!.system, answer);
+        },
+      );
+
+      await t.test(
         'a file that gives orders changes only the fields of this form',
         async () => {
           const orders =

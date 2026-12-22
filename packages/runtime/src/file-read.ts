@@ -21,7 +21,12 @@ import {
   writtenAs,
   type CellPlace,
 } from './file-cell.js';
-import { cellNotes, headingNotes, placeNotes } from './file-proof.js';
+import {
+  aboveNotes,
+  cellNotes,
+  headingNotes,
+  placeNotes,
+} from './file-proof.js';
 import { isCalendarDate, plainNumber, quoteProof } from './file-quote.js';
 import { numberReadings } from '@north-star/runtime/file-words';
 import type { FileTable, FileTableCell, FileTables } from './file-table.mjs';
@@ -128,6 +133,14 @@ export interface FillField {
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly allowedTexts: readonly string[] | null;
 }
+
+/**
+ * A field the form draws, whether or not a file may fill it (one that picks a
+ * record, a calculated one, a bank field): a heading may be ITS name.
+ */
+export type DrawnField = Pick<FillField, 'label' | 'currency' | 'unit'> & {
+  readonly kind?: FillableFieldKind;
+};
 
 /** The short key the model sees for the field at `index`. */
 export const fillKey = (index: number) => `f${String(index + 1)}`;
@@ -371,6 +384,7 @@ export function admitProposal(
     'fileName' | 'contentType' | 'tables' | 'pages'
   >[],
   object: unknown,
+  drawn: readonly DrawnField[] = fields,
 ): ProposalOutcome {
   if (typeof object !== 'object' || object === null) return { kind: 'dropped' };
   const o = object as Record<string, unknown>;
@@ -385,7 +399,7 @@ export function admitProposal(
       ? files[o.file - 1]
       : undefined;
   if (!file) return { kind: 'dropped' };
-  if (file.tables) return admitCell(fields, field, files, file, o);
+  if (file.tables) return admitCell(drawn, field, files, file, o);
   if (typeof o.value !== 'string' || !o.value.trim())
     return { kind: 'dropped' };
   const unsure = (reason: UnsureReason): ProposalOutcome => ({
@@ -416,7 +430,7 @@ export function admitProposal(
   const notes = [
     ...(isNumberKind(field) ? quoteNotes(field, snippet) : []),
     ...(proof.kind === 'proven'
-      ? headingNotes(fields, field, proof.heading)
+      ? headingNotes(drawn, field, proof.heading)
       : []),
     ...placeNotes(files, file, { page }),
   ];
@@ -585,7 +599,7 @@ function answerNotes(
 
 /** A spreadsheet value is the named cell's own, never the model's text. */
 function admitCell(
-  fields: readonly FillField[],
+  drawn: readonly DrawnField[],
   field: FillField,
   files: readonly Pick<FileReadInput, 'tables' | 'pages'>[],
   file: Pick<FileReadInput, 'fileName' | 'tables' | 'pages'>,
@@ -628,7 +642,7 @@ function admitCell(
     ...(counts
       ? numberNotes(field, file.fileName, located)
       : totalNotes(located)),
-    ...cellNotes(fields, field, located, counts),
+    ...cellNotes(drawn, field, located, counts),
     ...placeNotes(files, file, { table }),
   ];
   const percent = cell.kind === 'number' && cell.percent === true;
@@ -754,12 +768,16 @@ export interface FormFillAnswer {
 /**
  * The model's whole reply, admitted field by field. A field with two
  * different values, or one value nobody is sure of, is unsure: it stays empty.
+ * `others` are the fields the form draws and no file fills: the reader never
+ * hears of them, but a heading that names one is not proof for its neighbour.
  */
 export function admitReply(
   fields: readonly FillField[],
   files: readonly FileReadInput[],
   reply: string,
+  others: readonly DrawnField[] = [],
 ): FormFillAnswer {
+  const drawn = [...fields, ...others];
   let objects: unknown;
   try {
     objects = (JSON.parse(reply) as { fields?: unknown } | null)?.fields;
@@ -772,7 +790,7 @@ export function admitReply(
   const places = new Map<string, CellPlace>();
   const unsure = new Map<string, UnsureReason>();
   for (const object of objects as unknown[]) {
-    const outcome = admitProposal(fields, files, object);
+    const outcome = admitProposal(fields, files, object, drawn);
     if (outcome.kind === 'dropped') continue;
     if (outcome.kind === 'unsure') {
       unsure.set(outcome.fieldId, outcome.reason);
@@ -791,10 +809,16 @@ export function admitReply(
     filled.delete(fieldId);
     places.delete(fieldId);
   }
-  // Seen together: a value from another row than the rest of the form.
-  const from = [...places];
-  otherRowNotes(from.map(([, place]) => place)).forEach((notes, index) => {
-    const proposal = filled.get(from[index]![0])!;
+  // Seen together: a value from another row than the rest of the form, or under
+  // a text that is no other field's value.
+  const from = fields.flatMap((field) => {
+    const place = places.get(field.fieldId);
+    return place ? [[field, place] as const] : [];
+  });
+  otherRowNotes(from.map(([, place]) => place)).forEach((other, index) => {
+    const [field, place] = from[index]!;
+    const proposal = filled.get(field.fieldId)!;
+    const notes = [...other, ...aboveNotes(drawn, field, place, from)];
     if (notes.length > 0)
       filled.set(proposal.fieldId, {
         ...proposal,

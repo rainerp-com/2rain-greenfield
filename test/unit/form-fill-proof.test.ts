@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import {
   admitReply,
+  type DrawnField,
   type FileReadInput,
   type FillField,
 } from '../../packages/runtime/src/file-read.js';
@@ -49,6 +50,14 @@ const page = (
   form: Form,
   files: readonly FileReadInput[],
   ...said: readonly Said[]
+): string[] => pageBeside([], form, files, ...said);
+
+/** The same on a form that also draws fields no file may fill. */
+const pageBeside = (
+  drawn: readonly DrawnField[],
+  form: Form,
+  files: readonly FileReadInput[],
+  ...said: readonly Said[]
 ): string[] => {
   const labels = Object.keys(form);
   const fields = labels.map((label, index): FillField => ({
@@ -79,6 +88,7 @@ const page = (
         page: 1,
       })),
     }),
+    drawn,
   );
   return said.map(([label]) => {
     const filled = got.fields.find((one) => one.label === label);
@@ -446,6 +456,214 @@ test('a heading that could name two fields, or two columns one field, is a guess
     )[0]!,
     /“Monthly fee” could also be it/u,
     twins,
+  );
+});
+
+// Review round 4: the three holes left in the simplest sheets there are.
+
+/** The same rows as a CSV and as an Excel sheet of texts and numbers. */
+const bothWays = (rows: readonly (readonly string[])[]) => [
+  csv(rows.map((row) => row.join(',')).join('\n') + '\n'),
+  upload(
+    xlsx({
+      sheets: [
+        {
+          name: 'Visit',
+          xml: sheetData(
+            rows.map((row, index) => ({
+              r: index + 1,
+              cells: row.map((value, column) => {
+                const at = `${'ABC'[column]!}${String(index + 1)}`;
+                return /^[\d.]+$/u.test(value)
+                  ? `<c r="${at}"><v>${value}</v></c>`
+                  : `<c r="${at}" t="inlineStr"><is><t>${value}</t></is></c>`;
+              }),
+            })),
+          ),
+        },
+      ],
+    }),
+    'xlsx',
+  ),
+];
+
+test('a sheet of two columns with several rows is a table: no row of it is certain', () => {
+  const guess = 'one of several records of a two-column sheet was certain';
+  const form = { 'Customer name': TEXT, Kind: CHOICE, 'Visit date': DATE };
+  for (const [rows, label, value] of [
+    [
+      [
+        ['Customer name', 'Phone'],
+        ['Acme Ltd', '555 0101'],
+        ['Beta Ltd', '555 0102'],
+      ],
+      'Customer name',
+      'Beta Ltd',
+    ],
+    [
+      [
+        ['Kind', 'Crew'],
+        ['Survey', 'Ann'],
+        ['Repair', 'Bob'],
+      ],
+      'Kind',
+      'Repair',
+    ],
+    [
+      [
+        ['Visit date', 'Crew'],
+        ['2026-04-03', 'Ann'],
+        ['2026-05-01', 'Bob'],
+      ],
+      'Visit date',
+      '2026-05-01',
+    ],
+  ] as const)
+    for (const source of bothWays(rows))
+      assert.match(
+        page(form, [source], [label, '1!A3', value])[0]!,
+        /^Check this: .*row 3 .*one of 2 rows with values/u,
+        `${guess} (${label})`,
+      );
+  // One record under its headings is still proof.
+  for (const source of bothWays([
+    ['Customer name', 'Phone'],
+    ['Acme Ltd', '555 0101'],
+  ]))
+    assert.equal(
+      page(form, [source], ['Customer name', '1!A2', 'Acme Ltd'])[0],
+      CERTAIN,
+    );
+});
+
+test('names and values need every name to be one: a row of something else is named', () => {
+  const guess = 'a table was read as a list of names and values';
+  const form = { Name: TEXT, Fee: CAD };
+  for (const source of bothWays([
+    ['Name', 'Acme'],
+    ['Beta Ltd', '20'],
+    ['Fee', '100'],
+  ]))
+    for (const shown of page(
+      form,
+      [source],
+      ['Name', '1!B1', 'Acme'],
+      ['Fee', '1!B3', '100'],
+    ))
+      assert.match(shown, /the file also has a row “Beta Ltd”/u, guess);
+  for (const source of bothWays([
+    ['Name', 'Acme'],
+    ['Fee', '100'],
+    ['Phone:', '555 0101'],
+  ]))
+    assert.deepEqual(
+      page(form, [source], ['Name', '1!B1', 'Acme'], ['Fee', '1!B2', '100']),
+      [CERTAIN, CERTAIN],
+    );
+});
+
+test('the heading above a list’s values is judged, also beside a field’s name', () => {
+  const dropped = 'a heading above the values was not named';
+  for (const [form, heading, name, label] of [
+    [
+      { Description: TEXT, 'Monthly rental fee': CAD },
+      ['Description', 'Weekly'],
+      'Rental fee',
+      'Monthly rental fee',
+    ],
+    [{ Item: TEXT, Weight: KG }, ['Item', 'Grams'], 'Weight', 'Weight'],
+    [{ Item: TEXT, Weight: KG }, ['Item', 'Imperial'], 'Weight', 'Weight'],
+    [{ Item: TEXT, Fee: CAD }, ['Item', 'Cents'], 'Fee', 'Fee'],
+    [{ Measure: TEXT, Kind: CHOICE }, ['Measure', 'Refused'], 'Kind', 'Kind'],
+  ] as const)
+    for (const source of bothWays([
+      heading,
+      [name, label === 'Kind' ? 'Survey' : '100'],
+    ]))
+      assert.match(
+        page(
+          form,
+          [source],
+          [label, '1!B2', label === 'Kind' ? 'Survey' : '100'],
+        )[0]!,
+        new RegExp(`^Check this: .*“${heading[1]}” stands above it`, 'u'),
+        `${dropped} (${heading[1]})`,
+      );
+  // The same text is a value where the form really took it as that field's.
+  for (const source of bothWays([
+    ['Item', 'Steel'],
+    ['Weight (kg)', '100'],
+  ]))
+    assert.deepEqual(
+      page(
+        { Item: TEXT, Weight: KG },
+        [source],
+        ['Item', '1!B1', 'Steel'],
+        ['Weight', '1!B2', '100'],
+      ),
+      [CERTAIN, CERTAIN],
+    );
+});
+
+test('a heading is judged by every field the form draws, also those no file fills', () => {
+  const guess = 'the name of another field of the form proved this one';
+  const drawn = (label: string, over: Partial<DrawnField> = {}) => ({
+    label,
+    currency: null,
+    unit: null,
+    ...over,
+  });
+  // Customer picks a record, Amount is calculated: neither is ever filled.
+  const visit = { 'Customer reference': TEXT, 'Visit date': DATE };
+  const customer = csv('Customer,Visit date\nAcme Ltd,2026-04-03\n');
+  const asked = [
+    ['Customer reference', '1!A2', 'Acme Ltd'],
+    ['Visit date', '1!B2', '2026-04-03'],
+  ] as const;
+  assert.deepEqual(
+    pageBeside([drawn('Customer')], visit, [customer], ...asked),
+    ['Check this: “Customer” could also be Customer', CERTAIN],
+    guess,
+  );
+  assert.deepEqual(page(visit, [customer], ...asked), [CERTAIN, CERTAIN]);
+  for (const heading of ['Amount', 'Amount (CAD)'])
+    assert.equal(
+      pageBeside(
+        [drawn('Amount', { currency: 'CAD' })],
+        { Item: TEXT, 'Discount amount': CAD },
+        [csv(`Item,${heading}\nBolt,100\n`)],
+        ['Discount amount', '1!B2', '100'],
+      )[0],
+      `Check this: “${heading}” could also be Amount`,
+      guess,
+    );
+  assert.match(
+    pageBeside(
+      [drawn('Customer')],
+      visit,
+      [pdf()],
+      ['Customer reference', 'Customer: Acme Ltd', 'Acme Ltd'],
+    )[0]!,
+    /could also be Customer/u,
+    guess,
+  );
+});
+
+test('a column that is a field of the form says nothing about the figure beside it', () => {
+  const source = csv('Customer,Fee\nAcme,100\n');
+  assert.equal(
+    pageBeside(
+      [{ label: 'Customer', currency: null, unit: null }],
+      { Fee: CAD },
+      [source],
+      ['Fee', '1!B2', '100'],
+    )[0],
+    CERTAIN,
+    'a known field of the form marked the figure beside it',
+  );
+  assert.match(
+    page({ Fee: CAD }, [source], ['Fee', '1!B2', '100'])[0]!,
+    /“Customer” beside it says Acme/u,
   );
 });
 

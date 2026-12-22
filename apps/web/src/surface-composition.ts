@@ -6901,6 +6901,45 @@ function fillInputContract(
     : null;
 }
 
+/** What the form draws beside a field's box: its one currency, its unit. */
+function countedIn(view: RequestRuntimeView, fieldId: string) {
+  const logical = presentedField(view, fieldId)?.logical;
+  return {
+    // A currency each record names for itself is not known before the save.
+    currency:
+      logical?.logicalType === 'money' && logical.currency?.kind === 'fixed'
+        ? logical.currency.currencyCode
+        : null,
+    unit:
+      logical?.logicalType === 'quantity'
+        ? (logical.unit?.label ?? null)
+        : null,
+  };
+}
+
+/**
+ * Every field and record picker the form draws, fillable or not: a file's
+ * headings are judged by these names. Filling is by `fillableFieldIds` alone.
+ */
+function drawnFormFieldIds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  mode: FillMode,
+): string[] {
+  const { relationInputs } = readCompiledSurfaceDataBinding(view, surface);
+  const placed = surface.layouts
+    ?.find((l) => l.body.mode === mode)
+    ?.body.sections.flatMap((s) => s.fields.map((f) => f.id));
+  return (
+    placed ?? [
+      ...formFieldIds(surface),
+      ...(relationInputs.status === 'known'
+        ? relationInputs.relationInputs.map((one) => one.relationId)
+        : []),
+    ]
+  );
+}
+
 /** The fields as the reader is told about them: labels, types, options. */
 function describeFillFields(
   view: RequestRuntimeView,
@@ -6922,7 +6961,6 @@ function describeFillFields(
     if (!field || !isFillableKind(field.fieldKind)) return [];
     const help = (declared.get(fieldId) as { help?: unknown } | undefined)
       ?.help;
-    const logical = presentedField(view, fieldId)?.logical;
     return [
       {
         fieldId,
@@ -6932,16 +6970,7 @@ function describeFillFields(
         maximumLength: field.bounds.maximumLength,
         precision: field.bounds.precision,
         scale: field.bounds.scale,
-        // What the form draws beside the box; a currency each record names
-        // for itself is not known before the save.
-        currency:
-          logical?.logicalType === 'money' && logical.currency?.kind === 'fixed'
-            ? logical.currency.currencyCode
-            : null,
-        unit:
-          logical?.logicalType === 'quantity'
-            ? (logical.unit?.label ?? null)
-            : null,
+        ...countedIn(view, fieldId),
         // The words the form offers; its reader maps them back to the option.
         options: field.enumOptionIds.map((id) => ({
           id,
@@ -7169,16 +7198,27 @@ export const resolveFormFillTarget = async (
   const labelOf = popup
     ? popupLabel(popup)
     : labelsOf(surface, surfaces, formMode);
+  const fields = describeFillFields(
+    view,
+    surface,
+    operationId,
+    labelOf,
+    popup
+      ? popupFillableFieldIds(view, popup)
+      : fillableFieldIds(view, surface, operation!, formMode, labelOf),
+  );
+  const filled = new Set(fields.map((field) => field.fieldId));
+  const drawn = popup
+    ? (popup.task?.inputs ?? []).map((input) => input.inputId)
+    : drawnFormFieldIds(view, surface, formMode);
   return {
     formName: popup?.revision.label.text ?? surface.label,
-    fields: describeFillFields(
-      view,
-      surface,
-      operationId,
-      labelOf,
-      popup
-        ? popupFillableFieldIds(view, popup)
-        : fillableFieldIds(view, surface, operation!, formMode, labelOf),
-    ),
+    fields,
+    others: drawn
+      .filter((fieldId) => !filled.has(fieldId))
+      .map((fieldId) => ({
+        label: labelOf(fieldId),
+        ...countedIn(view, fieldId),
+      })),
   };
 };

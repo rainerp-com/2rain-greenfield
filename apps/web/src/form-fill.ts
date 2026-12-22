@@ -22,6 +22,7 @@ import {
   fillSystemPrompt,
   FileReadRefusal,
   FORM_FILL_LIMITS,
+  type DrawnField,
   type FileIntake,
   type FileReaderModel,
   type FileReadInput,
@@ -64,6 +65,8 @@ export interface FormFillEndpointOptions {
 /** What the browser's claim resolved to, as this person, in the page's company. */
 export interface FormFillTarget {
   readonly fields: readonly FillField[];
+  /** What else the form draws: names to judge a heading by, never filled. */
+  readonly others: readonly DrawnField[];
   readonly formName: string;
 }
 
@@ -187,7 +190,7 @@ export function createFormFillRoute(
           ? 'The assistant declined to read this file.'
           : 'The assistant could not finish reading. Try fewer files.',
       );
-    return admitReply(target.fields, files, turn.text);
+    return admitReply(target.fields, files, turn.text, target.others);
   }
 }
 
