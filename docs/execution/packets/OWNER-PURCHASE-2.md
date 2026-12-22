@@ -1,8 +1,8 @@
 # OWNER-PURCHASE-2 — An owner buys an order that arrives in parts, checks and pays the bills and uses a supplier's credit by clicking
 
-Status: STOP (gates still running in the lane; see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`. No migration, no permission or grant, no Critical-list file, no workflow dispatched. Shard 181 is provisional.
+Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`; its review round `c12649b26` (which brings migration 0219) merged once before the final gates. This packet adds no migration, no permission or grant, no Critical-list file, no workflow dispatched. Shard 181 is provisional.
 
 **Exists (each step tried on the signed-in staff pages first).** An order with a supply plan, received in parts, each arrival at its own cost; "On order" on Stock by item is what is still to come (BUILDER-SUPPLY-REMAINDER-1). A bill against one arrival clears exactly its receipt (`bill_issue_exact_review`, 0181: supplier, order line, item, unit, whole unbilled quantity, price); the draft's page compares it with the receipt (`saved-charge-differences.ts`). A payment applied in parts. An open-item engine that can already post a lined supplier or customer credit (`open-item-posting.ts` role table).
 **Missing.** No way in Customize to design a credit note; nothing on the page about an arrival already billed, nor about goods received at another price than ordered; two refusals without a reason; goods back to a supplier (gap 1).
@@ -33,11 +33,17 @@ Base `packet/OWNER-DISTRIBUTION-1` `6eb7d0592`. No migration, no permission or g
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
 
-PENDING
+- PostgreSQL: `owner-clicks-part-purchase` 1/1 on the merged head (788 s with other runs beside it), and green twice more as its controls' restored runs before the merge. One earlier run failed because the test tried to change a saved line's link (gap 7), one because the sandbox ran out of memory. `staff-receipt-payable` 1/1, `staff-fresh-inflow`, `staff-supplier-settlement`, `bank-receipt-ai-provider` and `staff-stored-charge` green, all before the merge; the merge touches none of their product code but the value page's read.
+- All five controls red and restored in the lane (before the merge); `expected-red validate` OK on the merged head.
+- Integration `surface-data-binding` 169/169 and contract `surface-runtime-contract` 86/86 on the merged head.
+- Unit, whole suite once before the merge: 3269 of 3272. Two causes: `learn-tour` counts page buttons (18 to 19, corrected, 8/8 since) and `logistics-discovery` hit its 90 s compile limit on the loaded machine (its step and its parent; 89/89 alone on the merged head).
+- Architecture on the merged head: 387 of 393. The six reds (real docker, or a lease unwritable for root) are the same six on `c12649b26`. The tests that kill a real container were skipped: they hang here.
+- `tsc --noEmit` (5120 MB) 0 errors on the merge; eslint and prettier clean on touched files; `regen-shared --check` current.
+- **Not verified:** full CI and hosted runners; the other clicked journeys (purchase, sale, distribution) after this change; a customer credit clicked end to end (its design is unit-tested only); the refusal of an arrival past its order (unit test, and seen by hand in the live session, not in the journey); a real model drafting a credit note; the database volume peak in CI (the fixture uses `LINEAGE_INSTALL_VOLUME`; not measured).
 
 ## Test it yourself
 
-1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-part-purchase.test.ts` (about 10 minutes): `ok 1` and the two hosting debts.
+1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-part-purchase.test.ts` (about 13 minutes): `ok 1` and the two hosting debts.
 2. By hand: open a record, More, Customize, "New credit note"; choose a bill type and Expense; the preview says "Issuing a credit debits payables and credits Expense". Publish it, issue a credit, press Show open balances and use it on a bill.
 3. Draft a second bill for an arrival that is already billed: its page says "Already billed on SB-000001: 4 EA of this receipt line. 0 EA left to bill."
 
@@ -46,5 +52,9 @@ PENDING
 - The credit note widens the settlement change (an account in place of cash, lines in place of one amount) instead of adding a change kind; the form is its own section so payments are unchanged.
 - Two accounts per direction are offered, and none is preselected.
 - Tax: a credit calculates none, as the bills it lowers; the form says so. No tax ruling is made.
-- Existing tests edited because a form or choice was added beside the ones they count: `surface-runtime-contract` (3 to 4 and 4 to 5 forms, with new checks on the added one), `bank-receipt-selection` (finds the receipt choice among several). `staff-receipt-payable` gained three checks.
+- Existing tests edited because a form or choice was added beside the ones they count: `surface-runtime-contract` (3 to 4 and 4 to 5 forms, with new checks on the added one), `learn-tour` (one more submit button), `bank-receipt-selection` (finds the receipt choice among several). `staff-receipt-payable` gained three checks.
 - Edits outside the topic: settlement drafting and its form (payments), `plain-refusals.ts` (one database refusal gets a sentence), the assistant's choice list. OWNER-DEPOSIT-1, AI-NEW-RECORD-1 and PRICE-FORMS-2 edit the same large files elsewhere.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "OWNER-PURCHASE-2", "base": "c12649b26bd76caa963f00e351e92be5220d24a7", "head": "796ae4868f7d6874cc20755b85727cd264456dd1", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/plain-refusals.ts", "apps/web/src/saved-charge-differences.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/surface-runtime-contract.test.ts", "package.json", "packages/canonical-model/src/record-members.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/ai-draft.ts", "packages/customization/src/linked-document-draft.ts", "packages/customization/src/targets.ts", "packages/postgres-provider/src/staff-charge-sources.ts", "packages/postgres-provider/src/staff-field-preview.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/OWNER-PURCHASE-2.expected-red.json", "test/helpers/owner-clicks-part-purchase.ts", "test/helpers/reachability-producers.ts", "test/postgres/owner-clicks-part-purchase.test.ts", "test/postgres/staff-receipt-payable.test.ts", "test/unit/bank-receipt-selection.test.ts", "test/unit/bill-differences.test.ts", "test/unit/credit-note-draft.test.ts", "test/unit/learn-tour.test.ts"], "symbols": [{"path": "packages/canonical-model/src/record-members.ts", "name": "STAFF_CREDIT_ROLES"}, {"path": "packages/customization/src/linked-document-draft.ts", "name": "draftSettlement"}, {"path": "apps/web/src/saved-charge-differences.ts", "name": "savedChargeDifferences"}]}
+```
