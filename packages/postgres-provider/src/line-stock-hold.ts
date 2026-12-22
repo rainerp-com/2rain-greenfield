@@ -329,7 +329,6 @@ async function slipLinesOf(
     throw new Error(`line-stock hold catalog is malformed for ${take}`);
   const slip = storage.entity(machines.slip.entityId);
   const slipLine = storage.entity(slipLineEntityId);
-  const back = storage.entity(machines.back.entityId);
   const result = await client.query<{
     slip: string;
     name: string;

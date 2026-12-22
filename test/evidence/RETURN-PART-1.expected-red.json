@@ -108,6 +108,11 @@
           "file": "test/postgres/document-stock-part-return.test.ts",
           "name": "the cost is the one it went out at, whatever the average is now",
           "expected": "the stock books disagree"
+        },
+        {
+          "file": "test/postgres/document-stock-part-return.test.ts",
+          "name": "case 8: 4 out, 1 back is 0 cents",
+          "expected": "the stock books disagree"
         }
       ]
     },
