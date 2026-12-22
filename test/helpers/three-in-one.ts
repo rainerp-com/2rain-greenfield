@@ -64,7 +64,11 @@ export interface Shop {
 export async function withThreeInOne(
   t: TestContext,
   run: (shop: Shop) => Promise<void>,
-  options: { readonly worker?: true } = {},
+  options: {
+    readonly worker?: true;
+    /** Another company of the same kind; the configured one unless given. */
+    readonly initial?: () => ReturnType<typeof threeInOneInitial>;
+  } = {},
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
@@ -72,7 +76,7 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial();
+  const initial = (options.initial ?? threeInOneInitial)();
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.
