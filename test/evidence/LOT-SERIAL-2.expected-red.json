@@ -135,7 +135,7 @@
     },
     {
       "name": "another-number-comes-back",
-      "claim": "A customer return, a supplier return and a correction take back only the number that left or came in. Without the check a serial that never left would be put on hand and the one that did would stay out for good.",
+      "claim": "A return takes back only the number the original movement carried. Without the check, goods received as one serial could be sent back to the supplier as another, so the wrong one leaves the books for good. (A shipment's correction is held by a second check too, the number its hold names, so this mutation alone does not reach it.)",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
       "original": "  const back = trackingNumberOf(line);\n  if (went === back) return;",
       "replacement": "  const back = trackingNumberOf(line);\n  if (went === back || back !== null) return;",
@@ -147,11 +147,6 @@
         {
           "file": "test/postgres/stock-tracking-trade.test.ts",
           "name": "LOT-SERIAL-2 supplier return: another number never goes back in its place",
-          "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/stock-tracking-trade.test.ts",
-          "name": "LOT-SERIAL-2 shipment correction: a number that never left never comes back",
           "expected": "Missing expected rejection"
         }
       ]
