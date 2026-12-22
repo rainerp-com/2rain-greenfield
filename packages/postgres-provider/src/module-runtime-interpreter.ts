@@ -2039,9 +2039,15 @@ export class PostgresModuleRuntimeInterpreter
             (await withModuleRuntimeRole(client, () =>
               readMoveTarget(client, storage, target, linked.target!, false),
             ));
-          if (now && now.state === target.definition.effect.fromStateId)
+          // BOOKING-EDGES-1: or by its own move from where it stands.
+          const moved =
+            now &&
+            [target, ...(target.elsewhere ?? [])].find(
+              ({ definition }) => definition.effect.fromStateId === now.state,
+            );
+          if (moved)
             looked.push({
-              definition: target.definition,
+              definition: moved.definition,
               recordId: linked.target!,
             });
         }
@@ -8051,7 +8057,7 @@ async function requireFormulaValidation(
       ).rows[0]?.business_date ??
       null)
     : null;
-  // X3 A9: governed file evidence, read for the stored (locked) record in
+  // X3 A9, SIGNED-MOVE-1: governed file or signature evidence, read for the stored (locked) record in
   // its own company scope; a staged upload or another record's file never
   // counts. Only a guard on a stored row reads it.
   const evidence: Record<string, boolean> = {};
@@ -8064,16 +8070,22 @@ async function requireFormulaValidation(
       : 'shared';
     for (const item of evidenceFields) {
       if (Object.hasOwn(evidence, item.fieldId)) continue;
-      const present = await client.query<{ present: boolean }>(
-        'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
-        [
-          entity.entityId,
-          scope,
-          prior.recordId,
-          item.fieldId,
-          JSON.stringify(item.definition),
-        ],
-      );
+      const present =
+        'kind' in item
+          ? await client.query<{ present: boolean }>(
+              'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS present',
+              [entity.entityId, scope, prior.recordId, item.fieldId],
+            )
+          : await client.query<{ present: boolean }>(
+              'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
+              [
+                entity.entityId,
+                scope,
+                prior.recordId,
+                item.fieldId,
+                JSON.stringify(item.definition),
+              ],
+            );
       evidence[item.fieldId] = present.rows[0]?.present === true;
     }
   }
@@ -13279,6 +13291,13 @@ type FigureStockPlan = {
       readonly backSlip: string;
       readonly backState: string;
       readonly returned: string;
+      /** RETURN-PART-1: the return's own lines, when it can be a part. */
+      readonly backLine?: {
+        readonly entity: StorageEntity;
+        readonly parent: string;
+        readonly original: string;
+        readonly quantity: string;
+      };
     }
 );
 
@@ -13638,6 +13657,35 @@ function figurePartsPlanner(
     };
     if (read.direction === 'supply')
       return Object.freeze({ ...movement, direction: read.direction });
+    // RETURN-PART-1: the return's own lines, each a line of the slip.
+    const backLinePlan = (
+      own: NonNullable<typeof read.returnLine>,
+      parent: StorageEntity,
+      original: StorageEntity,
+    ) => {
+      const entity = entityOf(own.queryId);
+      if (
+        entity.entityId !== own.entityId ||
+        !legalEntityReadScopeRequirement(entity)
+      )
+        return invalid(read.operationId);
+      return Object.freeze({
+        entity,
+        parent: link(
+          own.parentRelationId,
+          entity,
+          parent.entityId,
+          'parentScopedChild',
+        ),
+        original: link(own.originalLineRelationId, entity, original.entityId),
+        quantity: column(
+          entity,
+          own.quantityFieldId,
+          ['exactDecimalFieldType'],
+          'a returned quantity requires a compiled exact decimal',
+        ).physicalName,
+      });
+    };
     const back = entityOf(read.returnQueryId);
     if (
       back.entityId !== read.returnEntityId ||
@@ -13652,6 +13700,9 @@ function figurePartsPlanner(
       backSlip: link(read.returnSlipRelationId, back, slip.entityId),
       backState: state(back, read.returnStateFieldId, read.returnedState),
       returned: read.returnedState,
+      ...(read.returnLine
+        ? { backLine: backLinePlan(read.returnLine, back, line) }
+        : {}),
     });
   };
   const sumPlan = (
@@ -13962,7 +14013,8 @@ function figureRelatedTotalSql(
 
 /**
  * A posted receipt or issue counts against its own source line and item.
- * A full return cancels that issue. A hold has no effect on either total.
+ * A full return cancels that issue; a return with its own lines counts the
+ * quantities they state. A hold has no effect on either total.
  */
 function figureStockTotalSql(
   stock: FigureStockPlan,
@@ -13982,25 +14034,46 @@ function figureStockTotalSql(
        AND ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, entity, rowsAlias, rows.entity)}${legalEntityReadScopeJoinConjunction(entity, readScope, values, alias)}`;
   const host = qualified(parentAlias, within.parent.recordIdentity.column);
   const issue = qualified(slip, stock.slip.recordIdentity.column);
-  const total = `(SELECT coalesce(sum(${qualified(line, stock.quantity)}),0)
-      FROM north_star_module.${quoted(stock.line.physicalTableName)} AS ${quoted(line)}
-      JOIN north_star_module.${quoted(stock.slip.physicalTableName)} AS ${quoted(slip)}
-        ON ${issue} = ${qualified(line, stock.parent)}
-     WHERE ${scoped(line, stock.line)}
+  const taken = () => `${scoped(line, stock.line)}
        AND ${scoped(slip, stock.slip)}
        AND ${qualified(line, stock.origin)} = ${qualified(rowsAlias, rows.entity.recordIdentity.column)}
        AND ${qualified(line, stock.item)} = ${qualified(rowsAlias, rows.matchColumn)}
        AND ${qualified(slip, stock.slipHost)} = ${host}
        AND ${qualified(slip, stock.slipState)} = ${parameter(values, stock.taken)}::text`;
-  if (stock.direction === 'supply') return total + ')';
-  return `${total}
-       AND NOT EXISTS (
-         SELECT 1 FROM north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
+  const from = `FROM north_star_module.${quoted(stock.line.physicalTableName)} AS ${quoted(line)}
+      JOIN north_star_module.${quoted(stock.slip.physicalTableName)} AS ${quoted(slip)}
+        ON ${issue} = ${qualified(line, stock.parent)}`;
+  const quantity = qualified(line, stock.quantity);
+  const total = `(SELECT coalesce(sum(${quantity}),0)
+      ${from}
+     WHERE `;
+  if (stock.direction === 'supply') return total + taken() + ')';
+  const returns =
+    () => `north_star_module.${quoted(stock.back.physicalTableName)} AS ${quoted(back)}
           WHERE ${scoped(back, stock.back)}
             AND ${qualified(back, stock.backSlip)} = ${issue}
             AND ${qualified(back, stock.backHost)} = ${host}
-            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text
+            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text`;
+  if (!stock.backLine)
+    return `${total}${taken()}
+       AND NOT EXISTS (
+         SELECT 1 FROM ${returns()}
        ))`;
+  // RETURN-PART-1: what is back of this slip line. A return without lines took
+  // everything still out, so with it the whole line is back.
+  const own = stock.backLine,
+    part = 'figure_stock_back_line';
+  const lines =
+    () => `FROM north_star_module.${quoted(own.entity.physicalTableName)} AS ${quoted(part)}
+            WHERE ${scoped(part, own.entity)}
+              AND ${qualified(part, own.parent)} = ${qualified(back, stock.back.recordIdentity.column)}`;
+  return `(SELECT coalesce(sum(${quantity} - (
+         SELECT CASE WHEN bool_or(NOT EXISTS (SELECT 1 ${lines()})) THEN ${quantity}
+             ELSE least(coalesce(sum((SELECT coalesce(sum(${qualified(part, own.quantity)}),0) ${lines()}
+              AND ${qualified(part, own.original)} = ${qualified(line, stock.line.recordIdentity.column)})),0), ${quantity}) END
+           FROM ${returns()})),0)
+      ${from}
+     WHERE ${taken()})`;
 }
 
 /**

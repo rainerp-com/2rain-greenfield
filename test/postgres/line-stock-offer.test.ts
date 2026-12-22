@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
-import { prepareLineStockWorld } from '../helpers/line-stock-world.js';
+import { prepareLineStockWorld, TAKE } from '../helpers/line-stock-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -72,6 +72,33 @@ test(
             assert.equal(response.status, 200, html);
             return html;
           };
+          /** A press from a page opened earlier, as plain words. */
+          const press = async (
+            surface: string,
+            record: string,
+            action: string,
+          ) => {
+            const scope = surface
+              .replace(':surface.', ':parameter.')
+              .replace(/_detail$/u, '_get_legal_entity_scope');
+            const response = await fetch(
+              `${w.app.baseUrl}/?surface=${encodeURIComponent(surface)}&record=${record}&${encodeURIComponent(scope)}=${COMPANY}`,
+              {
+                method: 'POST',
+                headers: {
+                  cookie: 'northstar-demo-actor=manager',
+                  origin: w.app.baseUrl,
+                  'content-type': 'application/x-www-form-urlencoded',
+                },
+                body: new URLSearchParams({
+                  compositionAction: `${NS}:action.${action}`,
+                }),
+              },
+            );
+            return (await response.text())
+              .replace(/<[^>]+>/gu, ' ')
+              .replace(/\s+/gu, ' ');
+          };
           const move = async (
             recordId: string,
             local: string,
@@ -107,6 +134,11 @@ test(
                 'Parts can be taken only while the Repair order is Parts used.',
                 'a direct Take at another step was not refused',
               );
+              assert.match(
+                await press(DETAIL, draft.recordId, TAKE),
+                /Parts can be taken only while the Repair order is Parts used\. Nothing was changed\./u,
+                'an old page’s Take does not say which step it needs',
+              );
               assert.deepEqual(await w.slips(draft.recordId), []);
             },
           );
@@ -122,10 +154,17 @@ test(
             const [slip] = await w.slips(job.recordId);
             slipId = slip!.id;
             w.succeeded(await w.post(await w.review(slipId)));
+            const slipPage = await page(SLIP_DETAIL, slipId);
             assert.match(
-              await page(SLIP_DETAIL, slipId),
+              slipPage,
               PUT_BACK_CONTROL,
               'Put back is not offered at a take step',
+            );
+            // REPAIR-EDGES-1: Take acts on the order, not on its own slip.
+            assert.doesNotMatch(
+              slipPage,
+              new RegExp(`data-operation-id="${NS}:operation.${TAKE}"`, 'u'),
+              'the slip’s own page offers a Take that can only be refused',
             );
           });
 
@@ -149,6 +188,11 @@ test(
                 ),
                 'Parts can be put back only while the Repair order is Parts used.',
                 'a direct Put back at another step was not refused',
+              );
+              assert.match(
+                await press(SLIP_DETAIL, slipId, PUT_BACK),
+                /Parts can be put back only while the Repair order is Parts used\. Nothing was changed\./u,
+                'an old page’s Put back does not say which step it needs',
               );
               assert.equal(await w.onHand(), 8);
             },

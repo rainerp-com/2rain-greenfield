@@ -1,12 +1,12 @@
 -- GREEN-TAG-1 (docs/execution/packets/GREEN-TAG-1.md): the state writer's read of what a record still
--- has open (north_star_internal.booking_move_open, 0205 and 0231) also answers `clocks`: how many
+-- has open (north_star_internal.booking_move_open, 0205 and 0237) also answers `clocks`: how many
 -- people are clocked in on the record now. A move the owner told to wait for the clocks asks it.
 --
 -- A number only: no person, time or note. The caller is server code; the refusal it writes says that
 -- somebody is clocked in, to a person who is making a move of that very record.
 --
--- Same name, arguments and callers as 0231: no function, table, permission or grant is added, and
--- `open`, `named` and `booked` are 0231's, unchanged.
+-- Same name, arguments and callers as 0237: no function, table, permission or grant is added, and
+-- `open`, `named` and `booked` are 0237's, unchanged.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_move_open(r uuid, owner_entity text, owner_id uuid,
   state_field text, to_state text, cancelling boolean, actor uuid, company uuid, see jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$

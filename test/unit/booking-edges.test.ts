@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  bookingNotices,
   periodCompared,
   recordPeriod,
 } from '../../apps/web/src/booking-task.js';
@@ -23,6 +24,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
 import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  holdStates,
+  mutualWaitProblem,
+} from '../../packages/canonical-model/src/record-hold.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
@@ -109,6 +114,104 @@ test('the hours a record says are its own two dates, never a guess', () => {
   );
 });
 
+test('dates that became empty, half empty, turned round or unreadable are said, on the page and in the review', () => {
+  const zone = 'America/Edmonton';
+  const [start, end] = ['2026-06-10T15:00:00.000Z', '2026-06-15T15:00:00.000Z'];
+  const slotId = 'n.a:slot.x';
+  const notices = (s: unknown, e: unknown, state = 'confirmed') =>
+    bookingNotices(
+      {
+        projections: {
+          operation: {
+            payload: {
+              kind: 'operationCatalogPayload',
+              operations: [],
+              schemaVersion:
+                'northstar.operation-catalog-payload/v0-provisional',
+            },
+          },
+        },
+      } as never,
+      {
+        actions: [
+          {
+            steps: [],
+            inputs: [{ periodFrom: { start: 's', end: 'e' } }],
+            conditions: [
+              { value: { source: 'booking', slotId, field: 'state' } },
+            ],
+          },
+        ],
+        children: [],
+      } as never,
+      {
+        status: 'ready',
+        zone,
+        slots: new Map([[slotId, { slotId, state, agreed: { start, end } }]]),
+      } as never,
+      'order',
+      (id) => {
+        const stored = id === 's' ? s : e;
+        if (stored instanceof Error) throw stored;
+        return stored;
+      },
+    ).map((notice) => notice.sentence);
+  const chosen = JSON.stringify({
+    kind: 'time',
+    start: '2026-06-10T09:00',
+    end: '2026-06-15T09:00',
+  });
+  const cases: [name: string, s: unknown, e: unknown, said: string][] = [
+    ['no end', start, null, 'has no end (its start is 2026-06-10 09:00)'],
+    ['no start', '', end, 'has no start (its end is 2026-06-15 09:00)'],
+    ['no dates', null, undefined, 'has no start and no end'],
+    [
+      'an end before the start',
+      '2026-06-20T15:00:00Z',
+      end,
+      'ends before it starts: 2026-06-20 09:00 to 2026-06-15 09:00',
+    ],
+    [
+      'an end at the start',
+      start,
+      start,
+      'starts and ends at the same time: 2026-06-10 09:00 to 2026-06-10 09:00',
+    ],
+    [
+      'dates that are not shown',
+      new Error('withheld'),
+      end,
+      'has dates that cannot be read here',
+    ],
+  ];
+  assert.deepEqual(notices(start, end), []);
+  for (const [name, s, e, said] of cases) {
+    assert.deepEqual(
+      notices(s, e),
+      [
+        `This role is booked for 2026-06-10 09:00 to 2026-06-15 09:00, but this order ${said}. The booking was not moved. To book other hours, correct the dates of this order, cancel the booking and hold again.`,
+      ],
+      `the page is silent about ${name}`,
+    );
+    assert.equal(
+      periodCompared(
+        { start: 's', end: 'e' },
+        (id) => {
+          const stored = id === 's' ? s : e;
+          if (stored instanceof Error) throw stored;
+          return stored;
+        },
+        chosen,
+        zone,
+        'order',
+      ),
+      `This order ${said}. You chose 2026-06-10 09:00 to 2026-06-15 09:00. The order's own dates are not changed.`,
+      `the review is silent about ${name}`,
+    );
+  }
+  assert.match(notices(start, null, 'inUse')[0]!, /handed over already/u);
+});
+
 test('who still holds, or booked, is named only as far as it may be seen', () => {
   assert.equal(stillHeldBy(['Job B']), 'Job B still holds it');
   assert.equal(
@@ -172,6 +275,21 @@ test('the dates a role books for are set, replaced and taken off through Customi
   assert.equal(again.status, 'refused');
 });
 
+test('a warning that waits for a signature is refused: it lets the move go ahead', () => {
+  const outcome = apply({
+    kind: 'guardMove',
+    entity: `${NS}:entity.${TYPES.job}`,
+    action: 'Close',
+    requires: { kind: 'signed', field: `${NS}:document_field.any` },
+    otherwise: 'warn',
+  });
+  assert.equal(outcome.status, 'refused');
+  assert.match(
+    (outcome as { message: string }).message,
+    /^A warning cannot wait for a signature\./u,
+  );
+});
+
 test('a rule on an action warns or refuses, and is not put on the move that does what it asks', () => {
   const machine = (of: Row, type: string) =>
     (of.stateMachines as Row[]).find(
@@ -190,7 +308,9 @@ test('a rule on an action warns or refuses, and is not put on the move that does
   });
   const jobs = conditions(composed.authored, TYPES.job);
   assert.deepEqual(jobs.Close, [['linkedIn', 'refuse']]);
-  assert.equal(jobs['Return unit to service'], undefined);
+  // It is written on every move into Closed; the one that does it itself
+  // does not wait (`booking-edges-order` reads what is compiled).
+  assert.deepEqual(jobs['Return unit to service'], jobs.Close);
   const refused = (patch: Row) => {
     const outcome = apply(patch);
     assert.equal(outcome.status, 'refused', JSON.stringify(outcome));
@@ -210,6 +330,147 @@ test('a rule on an action warns or refuses, and is not put on the move that does
     }),
     /already looks at this/u,
   );
+});
+
+test('a cancelled record lets go; one that waits before it gives back still holds', () => {
+  const move = (from: string, to: string, cancels = false) => ({
+    from,
+    to,
+    cancels,
+  });
+  const [take, give] = [move('open', 'in'), move('ready', 'closed')];
+  const moves = [
+    take,
+    move('in', 'ready'),
+    give,
+    move('in', 'cancelled', true),
+    move('cancelled', 'in'),
+  ];
+  assert.deepEqual([...holdStates([take], [give], moves)].sort(), [
+    'in',
+    'ready',
+  ]);
+  assert.deepEqual(holdStates([take], [], moves), []);
+});
+
+// A holder "Case" and the bookable "Thing" it takes in and gives back.
+type Edge = readonly [label: string, from: string, to: string, extra?: Row];
+const design = (cases: readonly Edge[], things: readonly Edge[]) => {
+  const machine = (of: string, initial: string, edges: readonly Edge[]) => ({
+    machineId: `t.x:machine.${of}`,
+    entity: { targetId: of },
+    initialState: { targetId: initial },
+    states: [...new Set(edges.flatMap(([, from, to]) => [from, to]))].map(
+      (stateId) => ({ stateId, label: stateId }),
+    ),
+    transitions: edges.map(([name, from, to, extra]) => ({
+      transitionId: `${of}.${name}`,
+      label: name,
+      fromState: { targetId: from },
+      toState: { targetId: to },
+      ...extra,
+    })),
+  });
+  const owned = { companyOwnership: 'entityOwned' };
+  const get = (of: string) => ({
+    queryId: `get.${of}`,
+    queryType: 'get',
+    tier: 'q0',
+    sourceEntity: { targetId: of },
+  });
+  const link = (relationId: string, from: string, to: string) => ({
+    relationId,
+    cardinality: 'manyToOne',
+    sourceEntity: { targetId: from },
+    targetEntity: { targetId: to },
+  });
+  const press = (of: string) => (edge: Edge) => ({
+    operationId: `${of}.${edge[0]}`,
+    effect: { transition: { targetId: `${of}.${edge[0]}` } },
+  });
+  return {
+    entities: [
+      { entityId: 'Case', label: 'Case', ...owned },
+      { entityId: 'Thing', label: 'Thing', ...owned },
+    ],
+    queries: [get('Case'), get('Thing')],
+    relations: [link('uses', 'Case', 'Thing'), link('for', 'Thing', 'Case')],
+    stateMachines: [
+      machine('Case', cases[0]![1], cases),
+      machine('Thing', things[0]![1], things),
+    ],
+    operations: [
+      ...cases.map(press('Case')),
+      ...things.map(press('Thing')),
+      {
+        operationId: 'book',
+        booking: {
+          resourceEntity: 'Thing',
+          resourceBlocks: {
+            fieldId: 't.x:derived_state_field.machine.Thing',
+            values: ['In', 'Checked', 'Scrapped'],
+          },
+        },
+      },
+    ],
+  };
+};
+const wait = (relationId: string, ...stateIds: string[]) => ({
+  conditions: [{ kind: 'linkedIn', relationId, stateIds, otherwise: 'refuse' }],
+});
+const does = (operationId: string) => ({
+  linkedSteps: [{ operationKind: 'move', relationId: 'uses', operationId }],
+});
+const takes: Edge = ['Take', 'Open', 'Working', does('Thing.Send')];
+const gives: Edge = ['Give', 'Ready', 'Closed', does('Thing.Back')];
+const things: readonly Edge[] = [
+  ['Send', 'Free', 'In'],
+  ['Check', 'In', 'Checked'],
+  ['Back', 'In', 'Free'],
+  ['Scrap', 'In', 'Scrapped'],
+];
+
+test('records that would wait for each other for good are refused; a wait that can end is not', () => {
+  const ready = (extra: Row = {}): Edge => ['Ready', 'Working', 'Ready', extra];
+  const problem = (cases: readonly Edge[], other = things) =>
+    mutualWaitProblem(design(cases, other))?.rule ?? null;
+  assert.equal(problem([takes, ready(), gives]), null);
+  // An earlier move of the holder waits for what only its last one does.
+  assert.match(
+    problem([takes, ready(wait('uses', 'Free')), gives]) ?? 'accepted',
+    /^“Ready” on Case waits until the linked Thing is Free, but the linked step of “Give” on Case is what lets the Thing go from In\. Neither could ever be done\./u,
+  );
+  // A stage the thing reaches while it is held; a scrapped thing is a dead
+  // end of its own, not two records waiting for each other.
+  assert.equal(problem([takes, ready(wait('uses', 'Checked')), gives]), null);
+  // The thing's own move waits for a stage the holder is not in by then, and
+  // the thing has no other way on.
+  const backWaits = (...stages: string[]): Edge[] => [
+    ['Send', 'Free', 'In'],
+    ['Back', 'In', 'Free', wait('for', ...stages)],
+  ];
+  assert.match(
+    problem(
+      [takes, ready(), gives, ['File', 'Closed', 'Filed']],
+      [...backWaits('Filed')],
+    ) ?? 'accepted',
+    /^“Back” on Thing waits until the linked Case is Filed, but the linked step of “Give” on Case does it while the Case goes to Closed\./u,
+  );
+  assert.equal(problem([takes, ready(), gives], backWaits('Closed')), null);
+  // Two plain rules, no step at all.
+  const plain = (stage: string) =>
+    problem(
+      [['Close', 'Open', 'Closed', wait('uses', 'Paid')]],
+      [
+        ['Send', 'Free', 'Sent'],
+        ['Pay', 'Sent', 'Paid', wait('for', stage)],
+      ],
+    );
+  assert.equal(
+    plain('Closed'),
+    '“Close” on Case waits until the linked Thing is Paid, and “Pay” on Thing waits until the linked Case is Closed. Neither could ever be done. Change one of the two rules.',
+  );
+  assert.equal(plain('Open'), null);
 });
 
 test('the assistant and the form draft the same two changes from the listed choices', async () => {

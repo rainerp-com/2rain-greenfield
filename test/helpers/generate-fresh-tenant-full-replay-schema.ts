@@ -8,7 +8,10 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
 import { FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
-import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import {
+  RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+  SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
+} from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receivables-capability-executor.js';
 import { PAYABLES_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/payables-capability-executor.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
@@ -48,6 +51,7 @@ async function main(): Promise<void> {
           capabilityOperationExecutorFactories: [
             INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
             RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+            SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
             FULFILLMENT_CAPABILITY_EXECUTOR_FACTORY,
             RECEIVABLES_CAPABILITY_EXECUTOR_FACTORY,
             PAYABLES_CAPABILITY_EXECUTOR_FACTORY,

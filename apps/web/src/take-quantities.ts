@@ -72,7 +72,7 @@ export async function offerTakeQuantities(
     return {
       action: {
         ...action,
-        description: `${action.description} The quantities are not shown to you, so this prepares everything still to take.`,
+        description: `${action.description} The quantities are not shown to you, so this prepares everything still to take, up to any limit per slip on a line.`,
       },
       inputs: {},
     };
@@ -83,7 +83,7 @@ export async function offerTakeQuantities(
       ...action,
       inputs: owed.map((line, index) => ({
         inputId: `${BOX}${line.lineId}` as Action['inputs'][number]['inputId'],
-        label: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''} · ${line.owed} left to take${line.limit === null ? '' : `, at most ${line.limit} per slip`}`,
+        label: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''} · ${line.owed}${line.unit === null ? '' : ` ${line.unit}`} left to take${line.limit === null ? '' : `, at most ${line.limit} per slip`}`,
         type: 'quantity' as const,
         required: false,
         orderKey: (index + 1) * 10,

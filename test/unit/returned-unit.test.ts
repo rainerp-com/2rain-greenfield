@@ -199,11 +199,11 @@ test('an opened record takes only listed fields, and every required one', () => 
 
 test('every step that opens a record passes the compiler’s rule; a broken one is named', () => {
   const definition = normalized(full.authored) as unknown as Row;
-  assert.equal(openedRecordsProblem(definition), null);
+  assert.equal(openedRecordsProblem(definition as never), null);
   const broken = structuredClone(definition);
   const step = (broken.operations as Row[]).find((o) => o.opens)!;
   (step.opens as { links: Row[] }).links[0]!.relationId = relation('gone');
-  assert.ok(openedRecordsProblem(broken));
+  assert.ok(openedRecordsProblem(broken as never));
 });
 
 test('the approver reads what a step opens, and that taking it off leaves records alone', () => {

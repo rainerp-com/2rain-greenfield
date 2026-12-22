@@ -11,6 +11,7 @@ import {
   type StateWriter,
 } from './record-state-move.js';
 import { recordTransitions } from './record-creation-occurrences.js';
+import { chooseReturnLines } from './document-stock-part-return.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Relation = StorageTargetPayloadV1['relations'][number];
@@ -112,6 +113,15 @@ export function documentStockBinding(
             state: column(entity(issue.header.entity), issue.state.field),
           }
         : undefined,
+    ...(block.effect === 'return' &&
+      'lines' in block && {
+        part: {
+          line: entity(block.lines.entity),
+          parent: relation(block.lines.relation),
+          originalLine: relation(block.lines.originalLine),
+          quantity: column(entity(block.lines.entity), block.lines.quantity),
+        },
+      }),
     dependencies,
     header,
     line,
@@ -144,6 +154,13 @@ export interface DocumentStockBinding {
     { effect: 'issue' | 'return' | 'receive' }
   >;
   original?: { link: BoundLink; state: string; posted: string } | undefined;
+  /** RETURN-PART-1: the return's own lines, each a line of the original. */
+  part?: {
+    line: Entity;
+    parent: Relation;
+    originalLine: Relation;
+    quantity: string;
+  };
   header: Entity;
   line: Entity;
   parent: Relation;
@@ -177,6 +194,13 @@ export interface DocumentStockImage {
   digest: string;
   prior: string;
   original?: { record: string; transaction: string; revision: number };
+  /** RETURN-PART-1: what each original line took, and the stored lines that
+   * name a quantity. Shown and compared, never part of the digest: a retry
+   * after a later return reads the same image. */
+  part?: {
+    taken: Readonly<Record<string, string>>;
+    lines: readonly { id: string; revision: string }[];
+  };
   references: string;
 }
 function targetJoin(
@@ -268,14 +292,18 @@ export async function readDocumentStock(
           witnesses: string;
           transaction: string;
           originalRevision: string;
+          returned: string | null;
+          own: string | null;
         }
       >(
         `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
       movement_id uuid, transaction_id uuid, source_line_id uuid, source_line_entity_id text, source_revision bigint, cost_object_entity_id text,
-      cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric))
+      cost_object_record_id uuid,item_id uuid,location_id uuid,base_unit_id text,quantity_delta numeric,
+      returned_quantity numeric,own_quantity numeric))
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
+      trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
       (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=($1,$2,$3,$4)
@@ -309,7 +337,27 @@ export async function readDocumentStock(
           revision: Number(basis.originalRevision),
         }
       : undefined;
-  const rows = result?.rows ?? (await issueLines()).rows;
+  const chosen =
+    b.part && result
+      ? chooseReturnLines(
+          result.rows,
+          (
+            await client.query<{
+              id: string;
+              revision: string;
+              line: string | null;
+              quantity: string | null;
+            }>(
+              `SELECT r.record_id AS id,r.revision::text AS revision,r.${q(b.part.originalLine.relationColumn.physicalName)} AS line,
+                 trim_scale(r.${q(b.part.quantity)})::text AS quantity
+               FROM ${table(b.part.line)} r WHERE (r.tenant_id,r.environment_id,r.legal_entity_id,r.${q(b.part.parent.relationColumn.physicalName)})=($1,$2,$3,$4)
+                 AND r.archived_at IS NULL ORDER BY r.record_id`,
+              scope,
+            )
+          ).rows,
+        )
+      : undefined;
+  const rows = chosen?.rows ?? result?.rows ?? (await issueLines()).rows;
   if (
     rows.some(
       (r) =>
@@ -364,6 +412,7 @@ export async function readDocumentStock(
               originalTransaction: source.transaction,
             }
           : {}),
+        ...(b.part ? { partReturn: true } : {}),
         lines,
         headerEntity: b.header.entityId,
         lineEntity: b.line.entityId,
@@ -377,6 +426,7 @@ export async function readDocumentStock(
     effectiveAt,
     prior: h.prior,
     ...(source ? { original: source } : {}),
+    ...(chosen ? { part: chosen.part } : {}),
     lines,
     digest,
     references: JSON.stringify(rows.map((r) => r.witnesses)),

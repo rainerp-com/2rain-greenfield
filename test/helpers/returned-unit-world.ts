@@ -8,7 +8,7 @@ import pg from 'pg';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { NS } from '../agent/agent-world.js';
-import { edgesWorld } from './booking-edges-world.js';
+import { edgesRelease, edgesWorld } from './booking-edges-world.js';
 import { CHECK_TYPES, composeUnstocked } from './returned-unit-setup.js';
 
 export const LINES = {
@@ -25,7 +25,10 @@ const wall = (minutes: number) =>
     .replace(' ', 'T');
 
 export async function returnedUnitWorld(name: string) {
-  const w = await edgesWorld(name, composeUnstocked());
+  const w = await edgesWorld(
+    name,
+    edgesRelease([], undefined, composeUnstocked()),
+  );
   const { world, TYPES } = w;
   const admin = async <T>(run: (pool: pg.Pool) => Promise<T>) => {
     const pool = new pg.Pool({ connectionString: world.databaseUrl, max: 2 });

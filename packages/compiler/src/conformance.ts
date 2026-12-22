@@ -595,6 +595,10 @@ const INVENTORY_MOVEMENT_MODULE_FIELD_RULES = Object.freeze([
           label: 'reBaseline',
           optionLocalId: 'inventory_posting_role_re_baseline',
         },
+        {
+          label: 'supplierReturn',
+          optionLocalId: 'inventory_posting_role_supplier_return',
+        },
       ],
     },
     storage: inventoryMovementStorageRule(),
@@ -1249,19 +1253,33 @@ function inventoryMovementFieldShapeMatches(
         fieldType.scale === rule.shape.scale &&
         fieldType.representation === 'canonicalString'
       );
-    case 'enum':
-      return (
-        fieldType.kind === 'enumFieldType' &&
+    case 'enum': {
+      if (fieldType.kind !== 'enumFieldType') return false;
+      const observed = fieldType.options.map(
+        (option) => `${option.label}|${option.optionId}`,
+      );
+      const matches = (options: typeof rule.shape.options) =>
         sameStringArray(
-          fieldType.options.map(
-            (option) => `${option.label}|${option.optionId}`,
-          ),
-          rule.shape.options.map(
+          observed,
+          options.map(
             (option) =>
               `${option.label}|${namespace}:option.${option.optionLocalId}`,
           ),
-        )
+        );
+      // SUPPLIER-RETURN-1: a release from before returns keeps the exact list
+      // it was written with. It has no such role, and the kernel refuses one.
+      return (
+        matches(rule.shape.options) ||
+        (rule.fieldLocalId === 'inventory_movement_posting_role' &&
+          matches(
+            rule.shape.options.filter(
+              (option) =>
+                option.optionLocalId !==
+                'inventory_posting_role_supplier_return',
+            ),
+          ))
       );
+    }
     case 'integer':
       return (
         fieldType.kind === 'integerFieldType' &&

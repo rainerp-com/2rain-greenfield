@@ -17,7 +17,7 @@ import { stockIssueApplication } from './document-stock-fixture.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
 export async function withStockDocuments(
-  withReturn: boolean,
+  withReturn: boolean | 'part',
   run: (
     world: Awaited<ReturnType<typeof prepareStockDocuments>>,
   ) => Promise<void>,
@@ -157,6 +157,8 @@ async function prepareStockDocuments(
   const createReturn = async (
     original: string,
     instant = new Date().toISOString(),
+    /** RETURN-PART-1: the original line and quantity of each return line. */
+    lines: readonly { line: string; quantity: string }[] = [],
   ) => {
     const returned = f.fullReturn!;
     const recordId = randomUUID();
@@ -173,6 +175,28 @@ async function prepareStockDocuments(
       },
     });
     assert.equal(created.outcome, 'succeeded');
+    for (const [index, { line, quantity }] of lines.entries())
+      assert.equal(
+        (
+          await world.invoke(returned.name + '_line_create', {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [field(returned.name + '_line_number')]: String(index + 1),
+              [field(returned.name + '_line_side')]:
+                ns + 'option.' + returned.name + '_line_side_debit',
+              // Required by the cloned line type; the return reads no unit.
+              [f.block.roles.unit.replaceAll(f.name, returned.name)]: 'EA',
+              [returned.block.lines.quantity]: quantity,
+            },
+            relations: {
+              [returned.block.lines.relation]: recordId,
+              [returned.block.lines.originalLine]: line,
+            },
+          })
+        ).outcome,
+        'succeeded',
+      );
     assert.equal(
       (
         await world.invoke(returned.name + '_ready', {
@@ -189,11 +213,13 @@ async function prepareStockDocuments(
     qty: string,
     second?: { quantity: string; cost: string },
     selfCost = false,
+    itemId = item,
+    costRecord = cost,
   ) => {
     const id = await createHeader(),
       line = randomUUID();
     const rows = [
-      { id: line, quantity: qty, cost: selfCost ? id : cost },
+      { id: line, quantity: qty, cost: selfCost ? id : costRecord },
       ...(second ? [{ id: randomUUID(), ...second }] : []),
     ];
     for (const [index, row] of rows.entries()) {
@@ -209,7 +235,7 @@ async function prepareStockDocuments(
         },
         relations: {
           [f.block.lines.relation]: id,
-          [f.block.roles.item]: item,
+          [f.block.roles.item]: itemId,
           [f.block.roles.location]: location,
           [f.block.roles.costObject]: row.cost,
         },

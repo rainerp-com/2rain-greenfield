@@ -5,7 +5,10 @@
  * move into the action's target state (X3 A3), TRUE-only, whose predicate is
  * "the record this one links to through `link` is in one of `states`" (a
  * one-hop lifecycle-state path operand, X3 A8). Only `linkedIn` is in S1;
- * `everyIn`, `noneIn` and `ownIn` are S2.
+ * `everyIn`, `noneIn` and `ownIn` are S2. SIGNED-MOVE-1 adds `signed`: the
+ * move waits until the record's own signature slot is signed on a document
+ * printed from the record as it is now. The guard reads the signature; it
+ * never moves a record.
  *
  * The rule ID is derived once from the authored state at apply
  * (`<ns>:rule.custom_guard_<type>_<action>_<n>`), so a replay of the same chain
@@ -13,9 +16,11 @@
  * prefix and only then names the blocking record (note §2.5, A8).
  */
 import {
+  doneByOwnStep,
   isBookedType,
   isClockedType,
   lineAnswersOf,
+  linkedStatesOf,
   MAX_MOVE_CONDITIONS,
   takeOperationOf,
   type LineAnswers,
@@ -24,7 +29,10 @@ import {
 import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
+import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
+import { settleSignedTerms } from './apply/document.js';
+import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
 import {
   type Json,
   type Outcome,
@@ -37,7 +45,13 @@ import {
 const canonicalId = z.string().min(1).max(180);
 const label = z.string().trim().min(1).max(80);
 
-export const GUARD_MOVE_REQUIREMENT_KINDS = ['linkedIn'] as const;
+export const GUARD_MOVE_REQUIREMENT_KINDS = ['linkedIn', 'signed'] as const;
+
+const signedRequirement = z.strictObject({
+  kind: z.literal('signed'),
+  /** An active signature slot (field ID) of the type itself. */
+  field: canonicalId,
+});
 
 export const GuardMovePatch = z.strictObject({
   kind: z.literal('guardMove'),
@@ -74,6 +88,7 @@ export const GuardMovePatch = z.strictObject({
     z.strictObject({ kind: z.literal('partsTaken') }),
     /** GREEN-TAG-1: nobody is clocked in on the record. */
     z.strictObject({ kind: z.literal('clocksStopped') }),
+    signedRequirement,
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
   otherwise: z.enum(['refuse', 'warn']).optional(),
@@ -81,6 +96,15 @@ export const GuardMovePatch = z.strictObject({
   message: z.string().trim().min(1).max(240).optional(),
 });
 export type GuardMovePatch = z.infer<typeof GuardMovePatch>;
+
+/**
+ * SIGNED-MOVE-1: the guard a change set may hold, so a design never goes live
+ * with its signature slot and without the rule that waits for it. A move that
+ * waits for a linked record keeps its own draft.
+ */
+export const SignedMoveMember = GuardMovePatch.extend({
+  requires: signedRequirement,
+});
 
 /** The prefix of every rule ID this member derives (runtime marker). */
 export const GUARD_MOVE_RULE_LOCAL_PREFIX = 'rule.custom_guard_';
@@ -94,6 +118,7 @@ interface Source {
   readonly stateMachines?: readonly Row[] | undefined;
   readonly formulaRules?: readonly Row[] | undefined;
   readonly customerLinks?: readonly Row[] | undefined;
+  readonly documentFields?: readonly Row[] | undefined;
   readonly package?: unknown;
 }
 
@@ -164,10 +189,50 @@ export function guardMoveEmptyLinkSentence(
   return `If no ${targetLabel} is linked, ${actionInWords(action)} is refused.`;
 }
 
+/** SIGNED-MOVE-1: the way out when an earlier version was signed. */
+export const SIGNED_MOVE_WAY_OUT =
+  'If it was signed before the last change or move, void that signature, make a new PDF and ask again.';
+
+/**
+ * SIGNED-MOVE-1: the refusal, naming the action, who has to sign, and the way
+ * out. Two very long names leave no room for the way out (240 characters).
+ */
+export function signedMoveDefaultMessage(
+  action: string,
+  signerLabel: string,
+): string {
+  const waits = `${action.trim()} waits for the ${signerLabel.trim().toLowerCase()}'s signature on this version.`;
+  const whole = `${waits} ${SIGNED_MOVE_WAY_OUT}`;
+  return whole.length > 240 ? waits : whole;
+}
+
+/** SIGNED-MOVE-1: the preview and the reviewer's sentence. */
+export function signedMovePreview(
+  typeLabel: string,
+  actions: readonly string[],
+  slotLabel: string,
+  signerLabel: string,
+): string {
+  const named = [...new Set(actions)];
+  const moves =
+    named.length <= 1
+      ? (named[0] ?? '')
+      : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`;
+  return `${moves} on ${typeLabel} will be refused until “${slotLabel}” is signed by the ${signerLabel.trim().toLowerCase()} on a document made from the record as it is then. A voided signature does not count. After a change to the record itself or to lines the document prints, or after another action on it, it must be signed again.`;
+}
+
+export interface GuardMoveSignature {
+  /** The signature slot's field ID. */
+  readonly field: string;
+  readonly label: string;
+  readonly signerLabel: string;
+}
 export interface GuardMoveMove {
   readonly operationId: string;
   readonly label: string;
   readonly to: string;
+  /** SIGNED-MOVE-1: what waiting for a signature here does to edits. */
+  readonly signedTerms?: string;
 }
 export interface GuardMoveLink {
   readonly link: string;
@@ -189,6 +254,8 @@ export interface GuardMoveTarget {
   readonly parts?: true;
   readonly clocks?: true;
   readonly linkedLifecycles: readonly GuardMoveLink[];
+  /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
+  readonly signatures?: readonly GuardMoveSignature[];
 }
 
 function guardable(source: Source): ReadonlySet<string> {
@@ -250,6 +317,34 @@ function linkedLifecycles(source: Source, entityId: string): GuardMoveLink[] {
   });
 }
 
+/** The active signature slots of a type, as a guard or a form names them. */
+function signaturesOf(source: Source, entityId: string): GuardMoveSignature[] {
+  return (source.documentFields ?? []).flatMap((field) =>
+    field.type === 'signature' &&
+    field.lifecycle !== 'retired' &&
+    field.entityId === entityId
+      ? [
+          {
+            field: String(field.fieldId),
+            label: String(field.label),
+            signerLabel: String(
+              (field.signers as Row[] | undefined)?.[0]?.label ?? 'customer',
+            ),
+          },
+        ]
+      : [],
+  );
+}
+
+function firstStateLabel(source: Source, entityId: string): string {
+  const machine = activeMachine(source, entityId);
+  return String(
+    ((machine?.states ?? []) as Row[]).find(
+      (state) => state.stateId === ref(machine?.initialState),
+    )?.label ?? '',
+  );
+}
+
 function movesOf(source: Source, entityId: string): GuardMoveMove[] {
   const machine = activeMachine(source, entityId);
   if (!machine || !guardable(source).has(String(machine.machineId))) return [];
@@ -289,18 +384,32 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const lineAnswers = moves.length ? lineAnswersOf(source, entityId) : [];
     const parts = takeOperationOf(source, entityId) !== null;
     const clocks = isClockedType(source, entityId);
+    const signatures = moves.length ? signaturesOf(source, entityId) : [];
     return moves.length &&
-      (links.length || booked || lineAnswers.length || parts || clocks)
+      (links.length ||
+        booked ||
+        lineAnswers.length ||
+        parts ||
+        clocks ||
+        signatures.length)
       ? [
           {
             entityId,
             label: String(entity.label),
-            moves,
+            moves: signatures.length
+              ? moves.map((move) => ({
+                  ...move,
+                  signedTerms: signedTermsWords(source, entityId, [
+                    move.operationId,
+                  ]),
+                }))
+              : moves,
             ...(booked ? { booked: true as const } : {}),
             ...(lineAnswers.length ? { lineAnswers } : {}),
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
             linkedLifecycles: links,
+            ...(signatures.length ? { signatures } : {}),
           },
         ]
       : [];
@@ -373,6 +482,19 @@ export function applyGuardMove(
       `"${String(transition.label)}" on ${typeLabel} is moved by the system, so it cannot wait for other records.`,
     );
   const requires = patch.requires;
+  if (requires.kind === 'signed') {
+    // A warning lets the move go ahead, so it could never wait.
+    if (patch.otherwise === 'warn')
+      return invalid(
+        `A warning cannot wait for a signature. Let "${String(transition.label)}" on ${typeLabel} be refused until it is signed.`,
+      );
+    return applySignedMove(authored, patch, requires.field, {
+      typeLabel,
+      action: String(transition.label),
+      target,
+      boundIds,
+    });
+  }
   const otherwise = patch.otherwise ?? 'refuse';
   if (requires.kind !== 'linkedIn') {
     const condition = ownCondition(source, patch.entity, requires, otherwise);
@@ -439,11 +561,6 @@ export function applyGuardMove(
     );
   if (message.length > 240)
     return invalid('Choose fewer stages: the sentence would be too long.');
-  const namespace = namespaceOf(authored);
-  const rules = (authored.formulaRules ?? []) as Row[];
-  const prefix = `${namespace}:${GUARD_MOVE_RULE_LOCAL_PREFIX}${localOf(patch.entity).replace(/^custom_/u, '')}_${slug(String(transition.label))}_`;
-  let n = 1;
-  while (rules.some((rule) => rule.ruleId === `${prefix}${String(n)}`)) n += 1;
   const operand = {
     schemaVersion: VALIDATION_NODE_VERSION,
     kind: 'path',
@@ -463,6 +580,40 @@ export function applyGuardMove(
       scalar: { kind: 'text', value: stateId },
     },
   }));
+  addGuardRule(authored, patch, String(transition.label), {
+    boundOperationIds: boundIds,
+    message,
+    // X3 A8: a path-only guard anchors on the link it reads through.
+    fieldAnchors: [link.link],
+    predicate:
+      comparisons.length === 1
+        ? comparisons[0]
+        : {
+            schemaVersion: VALIDATION_NODE_VERSION,
+            kind: 'any',
+            terms: comparisons,
+          },
+  });
+  return null;
+}
+
+/** Adds one TRUE-only guard under the next free derived rule ID. */
+function addGuardRule(
+  authored: Json,
+  patch: GuardMovePatch,
+  action: string,
+  rule: {
+    readonly boundOperationIds: readonly string[];
+    readonly message: string;
+    readonly fieldAnchors: readonly string[];
+    readonly predicate: unknown;
+  },
+): void {
+  const namespace = namespaceOf(authored);
+  const rules = (authored.formulaRules ?? []) as Row[];
+  const prefix = `${namespace}:${GUARD_MOVE_RULE_LOCAL_PREFIX}${localOf(patch.entity).replace(/^custom_/u, '')}_${slug(action)}_`;
+  let n = 1;
+  while (rules.some((rule) => rule.ruleId === `${prefix}${String(n)}`)) n += 1;
   authored.formulaRules = [
     ...rules,
     {
@@ -470,7 +621,7 @@ export function applyGuardMove(
       schemaVersion: VALIDATION_NODE_VERSION,
       ruleId: `${prefix}${String(n)}`,
       targetId: patch.entity,
-      boundOperationIds: boundIds,
+      boundOperationIds: rule.boundOperationIds,
       trigger: {
         kind: 'afterDefaultsOrChangedFields',
         schemaVersion: VALIDATION_NODE_VERSION,
@@ -481,19 +632,74 @@ export function applyGuardMove(
       },
       effect: 'refuse',
       existingRecords: 'grandfather',
-      message,
-      // X3 A8: a path-only guard anchors on the link it reads through.
-      fieldAnchors: [link.link],
-      predicate:
-        comparisons.length === 1
-          ? comparisons[0]
-          : {
-              schemaVersion: VALIDATION_NODE_VERSION,
-              kind: 'any',
-              terms: comparisons,
-            },
+      message: rule.message,
+      fieldAnchors: rule.fieldAnchors,
+      predicate: rule.predicate,
     },
-  ];
+  ] as unknown as Json['formulaRules'];
+}
+
+/**
+ * SIGNED-MOVE-1: the guard whose whole predicate is "this slot is signed".
+ * The record's edits stop with it in the state the move reaches and after it
+ * (signed-terms.ts); the compiler checks that the move lands where the record
+ * cannot be edited.
+ */
+function applySignedMove(
+  authored: Json,
+  patch: GuardMovePatch,
+  field: string,
+  move: {
+    readonly typeLabel: string;
+    readonly action: string;
+    readonly target: string;
+    readonly boundIds: readonly string[];
+  },
+): Outcome | null {
+  const source = authored as unknown as Source;
+  const { typeLabel, action } = move;
+  const signatures = signaturesOf(source, patch.entity);
+  const signature = signatures.find((slot) => slot.field === field);
+  if (!signature)
+    return invalid(
+      signatures.length
+        ? `${typeLabel} has no signature slot "${field}". Its signature slots are: ${signatures.map((slot) => slot.label).join(', ')}.`
+        : `${typeLabel} has no signature slot, so a move cannot wait for a signature. Add one first.`,
+    );
+  if (
+    (source.formulaRules ?? []).some(
+      (rule) =>
+        signedGuardField(rule as never) === field &&
+        (rule.boundOperationIds as string[]).some((id) =>
+          move.boundIds.includes(id),
+        ),
+    )
+  )
+    return invalid(
+      `"${action}" on ${typeLabel} already waits for “${signature.label}”.`,
+    );
+  if (move.target === ref(activeMachine(source, patch.entity)?.initialState))
+    return invalid(
+      `"${action}" returns ${typeLabel} to “${firstStateLabel(source, patch.entity)}”, where it can still be edited, so it cannot wait for a signature.`,
+    );
+  const message =
+    patch.message ?? signedMoveDefaultMessage(action, signature.signerLabel);
+  addGuardRule(authored, patch, action, {
+    boundOperationIds: move.boundIds,
+    message,
+    fieldAnchors: [field],
+    predicate: {
+      schemaVersion: VALIDATION_NODE_VERSION,
+      kind: 'required',
+      operand: {
+        schemaVersion: VALIDATION_NODE_VERSION,
+        kind: 'field',
+        fieldId: field,
+        select: 'value',
+      },
+    },
+  });
+  settleSignedTerms(authored, patch.entity);
   return null;
 }
 
@@ -501,7 +707,10 @@ export function applyGuardMove(
 function ownCondition(
   source: Source,
   entityId: string,
-  requires: Exclude<GuardMovePatch['requires'], { kind: 'linkedIn' }>,
+  requires: Exclude<
+    GuardMovePatch['requires'],
+    { kind: 'linkedIn' | 'signed' }
+  >,
   otherwise: 'refuse' | 'warn',
 ): MoveConditionDefinition | string {
   const type = entityLabel(source, entityId);
@@ -550,10 +759,21 @@ function ownCondition(
   }
 }
 
+/** The slot a guard this member wrote waits for, or null for any other rule. */
+export function signedGuardField(rule: {
+  readonly ruleId: string;
+  readonly predicate: unknown;
+}): string | null {
+  return String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`)
+    ? requiredFieldOfRule(rule)
+    : null;
+}
+
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
- * the guard rule does, except a move whose own linked step brings the linked
- * record into a wanted stage: it does what the condition asks for.
+ * the guard rule does. A move whose own linked step brings the linked record
+ * into a wanted stage does not wait: the compiler decides that from the design
+ * as it stands (`doneByOwnStep`), so the order of two changes never matters.
  */
 function addMoveCondition(
   source: Source,
@@ -564,16 +784,13 @@ function addMoveCondition(
 ): Outcome | null {
   const entityId = ref(machine.entity);
   const typeLabel = entityLabel(source, entityId);
-  const action = String(transition.label);
   if (message !== undefined)
     return invalid(
       'This rule says what it found by itself; leave your own sentence empty.',
     );
-  const moves = conditionMoves(source, machine, transition, condition);
-  if (!moves.length)
-    return invalid(
-      `"${action}" on ${typeLabel} already brings the linked record there by its own linked step.`,
-    );
+  const moves = ((machine.transitions ?? []) as Row[]).filter(
+    (move) => ref(move.toState) === ref(transition.toState),
+  );
   for (const move of moves) {
     const had = (move.conditions ?? []) as MoveConditionDefinition[];
     if (
@@ -596,50 +813,21 @@ function addMoveCondition(
   return null;
 }
 
-/** The moves a condition is written on. */
-function conditionMoves(
-  source: Source,
-  machine: Row,
-  transition: Row,
-  condition: Pick<MoveConditionDefinition, 'kind'> & {
-    readonly relationId?: string;
-    readonly stateIds?: readonly string[];
-  },
-): Row[] {
-  const reaches = (move: Row) =>
-    ((move.linkedSteps ?? []) as Row[]).some((step) => {
-      if (step.relationId !== condition.relationId) return false;
-      const operation = (source.operations ?? []).find(
-        (o) => o.operationId === step.operationId,
-      );
-      const target = (source.stateMachines ?? [])
-        .flatMap((m) => (m.transitions ?? []) as Row[])
-        .find(
-          (t) =>
-            t.transitionId ===
-            ref((operation?.effect as Row | undefined)?.transition),
-        );
-      return condition.stateIds?.includes(ref(target?.toState)) === true;
-    });
-  return ((machine.transitions ?? []) as Row[]).filter(
-    (move) =>
-      ref(move.toState) === ref(transition.toState) &&
-      (condition.kind !== 'linkedIn' || !reaches(move)),
-  );
-}
-
 /** The sentence the form, the assistant and the approver read. */
 export function moveConditionSentence(
   source: Source,
   entityId: string,
   actions: readonly string[],
   condition: MoveConditionDefinition,
+  /** Actions that bring the linked record there with their own step. */
+  itself: readonly string[] = [],
 ): string {
   const type = entityLabel(source, entityId);
-  const moves =
-    actions.length <= 1
-      ? (actions[0] ?? '')
-      : `${actions.slice(0, -1).join(', ')} and ${actions.at(-1)!}`;
+  const both = (labels: readonly string[]) =>
+    labels.length <= 1
+      ? (labels[0] ?? '')
+      : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)!}`;
+  const moves = both(actions);
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
@@ -666,11 +854,24 @@ export function moveConditionSentence(
   );
   const targetId = ref(relation?.targetEntity);
   const states = (activeMachine(source, targetId)?.states ?? []) as Row[];
-  return `${moves} on ${type} ${ends} while the linked ${entityLabel(source, targetId)} is not ${stagesInWords(
+  const linked = entityLabel(source, targetId);
+  const wanted = stagesInWords(
     condition.stateIds.map((id) =>
       String(states.find((s) => s.stateId === id)?.label ?? id),
     ),
-  )}. A ${type} that links to none is not affected.`;
+  );
+  return [
+    ...(actions.length
+      ? [
+          `${moves} on ${type} ${ends} while the linked ${linked} is not ${wanted}. A ${type} that links to none is not affected.`,
+        ]
+      : []),
+    ...(itself.length
+      ? [
+          `${both(itself)} on ${type} does not wait: its own linked step makes the ${linked} ${wanted}. If that step is taken off, it waits too.`,
+        ]
+      : []),
+  ].join(' ');
 }
 
 /** The conditions a change adds or takes off, in words (render.ts). */
@@ -681,6 +882,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
       {
         entityId: string;
         actions: string[];
+        itself: string[];
         condition: MoveConditionDefinition;
       }
     >();
@@ -695,17 +897,35 @@ export function moveConditionLines(from: Source, to: Source): string[] {
               ref(move.toState),
               condition,
             ]);
-            const one = found.get(key) ?? { entityId, actions: [], condition };
-            one.actions.push(String(move.label));
+            const one = found.get(key) ?? {
+              entityId,
+              actions: [],
+              itself: [],
+              condition,
+            };
+            (doneByOwnStep(source, move, condition)
+              ? one.itself
+              : one.actions
+            ).push(String(move.label));
             found.set(key, one);
           }
     return found;
   };
   const before = listed(from);
+  const said = (one: { actions: string[]; itself: string[] } | undefined) =>
+    JSON.stringify([one?.actions, one?.itself]);
   return [...listed(to)].flatMap(([key, one]) =>
-    JSON.stringify(before.get(key)?.actions) === JSON.stringify(one.actions)
+    said(before.get(key)) === said(one)
       ? []
-      : [moveConditionSentence(to, one.entityId, one.actions, one.condition)],
+      : [
+          moveConditionSentence(
+            to,
+            one.entityId,
+            one.actions,
+            one.condition,
+            one.itself,
+          ),
+        ],
   );
 }
 
@@ -720,61 +940,14 @@ export function linkedInGuardShape(rule: {
 }): { relationId: string; fieldId: string; stateIds: string[] } | null {
   if (!String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`))
     return null;
-  const predicate = rule.predicate as Row;
-  const terms =
-    predicate.kind === 'any' ? (predicate.terms as Row[]) : [predicate];
-  let path: { relationId: string; fieldId: string } | null = null;
-  const stateIds: string[] = [];
-  for (const term of terms) {
-    const left = term.left as Row | undefined;
-    const right = term.right as Row | undefined;
-    const relationIds = left?.relationIds as unknown[] | undefined;
-    if (
-      term.kind !== 'comparison' ||
-      term.operator !== 'equal' ||
-      left?.kind !== 'path' ||
-      relationIds?.length !== 1 ||
-      !String(left.fieldId).includes(':derived_state_field.') ||
-      right?.kind !== 'literal' ||
-      (right.scalar as Row | undefined)?.kind !== 'text'
-    )
-      return null;
-    const here = {
-      relationId: String(relationIds[0]),
-      fieldId: String(left.fieldId),
-    };
-    if (
-      path &&
-      (path.relationId !== here.relationId || path.fieldId !== here.fieldId)
-    )
-      return null;
-    path = here;
-    stateIds.push(String((right.scalar as Row).value));
-  }
-  return path && stateIds.length ? { ...path, stateIds } : null;
+  return linkedStatesOf(rule.predicate);
 }
 
-/** The preview of a compiled guard this member wrote (render.ts). */
-export function guardMoveRuleSentence(
+/** The labels of the moves a rule holds, in the order of the lifecycle. */
+function guardedActions(
   definition: Source,
-  rule: {
-    ruleId: string;
-    targetId: string;
-    boundOperationIds: readonly string[];
-    predicate: unknown;
-  },
-): string | null {
-  const shape = linkedInGuardShape(rule);
-  if (!shape) return null;
-  const relation = (definition.relations ?? []).find(
-    (r) => r.relationId === shape.relationId,
-  );
-  if (!relation) return null;
-  const targetId = ref(relation.targetEntity);
-  const machine = activeMachine(definition, targetId);
-  const states = (machine?.states ?? []) as Row[];
-  const labelOfState = (id: string) =>
-    String(states.find((s) => s.stateId === id)?.label ?? id);
+  rule: { targetId: string; boundOperationIds: readonly string[] },
+): string[] {
   const own = activeMachine(definition, rule.targetId);
   const order = ((own?.transitions ?? []) as Row[]).map((t) =>
     String(t.transitionId),
@@ -786,7 +959,7 @@ export function guardMoveRuleSentence(
           ?.effect as Row | undefined
       )?.transition,
     );
-  const actions = [...rule.boundOperationIds]
+  return [...rule.boundOperationIds]
     .sort(
       (a, b) => order.indexOf(transitionOf(a)) - order.indexOf(transitionOf(b)),
     )
@@ -801,6 +974,57 @@ export function guardMoveRuleSentence(
       );
       return String(transition?.label ?? operation?.label ?? operationId);
     });
+}
+
+/** A compiled signature guard that is taken off, in words (render.ts). */
+export function signedGuardRemovedSentence(
+  definition: Source,
+  rule: Parameters<typeof guardMoveRuleSentence>[1],
+): string | null {
+  const signed = signedGuardField(rule);
+  const slot = signaturesOf(definition, rule.targetId).find(
+    ({ field }) => field === signed,
+  );
+  return slot
+    ? noLongerWaitsWords(
+        entityLabel(definition, rule.targetId),
+        guardedActions(definition, rule),
+        slot.label,
+      )
+    : null;
+}
+
+/** The preview of a compiled guard this member wrote (render.ts). */
+export function guardMoveRuleSentence(
+  definition: Source,
+  rule: {
+    ruleId: string;
+    targetId: string;
+    boundOperationIds: readonly string[];
+    predicate: unknown;
+  },
+): string | null {
+  const shape = linkedInGuardShape(rule);
+  const signed = signedGuardField(rule);
+  if (!shape && !signed) return null;
+  const actions = guardedActions(definition, rule);
+  if (!shape) {
+    const slot = signaturesOf(definition, rule.targetId).find(
+      ({ field }) => field === signed,
+    );
+    if (!slot) return null;
+    const typeLabel = entityLabel(definition, rule.targetId);
+    return signedMovePreview(typeLabel, actions, slot.label, slot.signerLabel);
+  }
+  const relation = (definition.relations ?? []).find(
+    (r) => r.relationId === shape.relationId,
+  );
+  if (!relation) return null;
+  const targetId = ref(relation.targetEntity);
+  const machine = activeMachine(definition, targetId);
+  const states = (machine?.states ?? []) as Row[];
+  const labelOfState = (id: string) =>
+    String(states.find((s) => s.stateId === id)?.label ?? id);
   return `${guardMovePreview(
     entityLabel(definition, rule.targetId),
     actions,

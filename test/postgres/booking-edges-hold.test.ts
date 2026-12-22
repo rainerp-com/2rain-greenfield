@@ -1,4 +1,4 @@
-// postgres-suite: postgres-210 (estimate 170 s)
+// postgres-suite: postgres-228 (estimate 200 s)
 /**
  * BOOKING-EDGES-1 (N3, N7) on the record page's own Hold: the hours start from
  * the order's dates and are compared when they differ, before and after the
@@ -70,6 +70,17 @@ test('Hold starts from the order’s dates; other hours are compared; a later ch
       `Fleet unit is booked for ${shown(starts)} to ${shown(ends)}, but this Rental orders says ${shown(starts)} to ${shown(later)}. The booking was not moved.`,
     ),
     `the page did not say the dates differ: ${said}`,
+  );
+  // Postponed by moving the start first: the order ends before it starts.
+  await w.setDate(rental, 'ends_at', ends);
+  assert.doesNotMatch(await page.actions(), /data-booking-notice="period"/u);
+  await w.setDate(rental, 'starts_at', later);
+  const turned = await page.actions();
+  assert.ok(
+    turned.includes(
+      `Fleet unit is booked for ${shown(starts)} to ${shown(ends)}, but this Rental orders ends before it starts: ${shown(later)} to ${shown(ends)}. The booking was not moved.`,
+    ),
+    `the page is silent about dates turned round: ${turned}`,
   );
   const [booked] = await bookings(w, rental);
   assert.deepEqual(

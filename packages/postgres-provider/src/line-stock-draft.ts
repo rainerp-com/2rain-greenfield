@@ -58,6 +58,7 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
   type LineStockMachines,
@@ -72,7 +73,7 @@ import {
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
-import { lineStockStepRefusal } from './line-stock-step-words.js';
+import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -232,8 +233,8 @@ export async function readTakePosition(
 ) {
   const { storage, binding, machines, company, hostId } = input;
   const names = namesOf(binding);
+  const line = storage.entity(binding.host.lineEntity);
   const slip = storage.entity(machines.slip.entityId);
-  const back = storage.entity(machines.back.entityId);
   const issue = (
     (
       input.view.projections.operation.payload as {
@@ -310,6 +311,7 @@ export async function readTakePosition(
     name: string;
     state: string;
     returned: boolean;
+    returned_quantity: string | null;
     host_line: string;
     item: string;
     quantity: string;
@@ -317,12 +319,7 @@ export async function readTakePosition(
     `SELECT s.${storage.id(slip)}::text AS slip,
             s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
             s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
-            EXISTS (
-              SELECT 1 FROM ${storage.table(back)} r
-               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
-                 AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
-            ) AS returned,
+            ${slipLineBackSql(storage, machines, slip, slipLine, '$2')},
             sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
             sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
             trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
@@ -347,6 +344,9 @@ export async function readTakePosition(
     slipName: row.name,
     slipState: 'taken',
     returned: row.returned,
+    ...(row.returned_quantity !== null && {
+      returnedQuantity: row.returned_quantity,
+    }),
     hostLineId: row.host_line,
     itemId: row.item,
     quantity: row.quantity,

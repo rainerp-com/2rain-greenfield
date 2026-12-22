@@ -19,7 +19,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
 import { readTakePosition } from './line-stock-draft.js';
 
-/** One live booking of a record as the thing booked (migration 0231). */
+/** One live booking of a record as the thing booked (migration 0237). */
 export interface BookedBy {
   readonly entityId: string;
   readonly recordId: string;
@@ -38,7 +38,7 @@ export async function bookingsOfRecord(
   recordId: string,
   principalId: string,
   company: string | null,
-  /** A page's own snapshot (0231); a writer or a review reads what is
+  /** A page's own snapshot (0237); a writer or a review reads what is
    * committed now. */
   page = false,
 ): Promise<readonly BookedBy[]> {
@@ -55,7 +55,7 @@ export async function bookingsOfRecord(
   ).booked;
 }
 
-/** What a record still has open: its bookings and (0232) the clocks on it. */
+/** What a record still has open: its bookings and (0238) the clocks on it. */
 async function openOnRecord(
   client: PoolClient,
   releaseId: string,

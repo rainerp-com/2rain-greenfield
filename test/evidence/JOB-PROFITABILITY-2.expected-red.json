@@ -5,7 +5,7 @@
     {
       "name": "jp2-record-complete",
       "claim": "Every posted line that names the record counts in its figures; a line naming it on an account outside income and expense withholds the breakdown instead of being left out.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "  IF NOT complete THEN RETURN jsonb_build_object('status','withheld'); END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "jp2-record-ties",
       "claim": "The record's figures are shown only when every account and currency it touches ties month by month to ledger_balances; the record read no longer leans on the company report for that.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "  IF NOT tied THEN RETURN jsonb_build_object('status','withheld'); END IF;\n",
       "replacement": "",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "jp2-own-record",
       "claim": "An archived or unreadable other record never blanks this record's figures: the record read does not depend on the company-wide report.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "  IF NOT complete THEN",
       "replacement": "  IF NOT complete OR platform.ledger_read_cost_object_pl(company,'0001-01-01','9999-12-01')->>'status' <> 'available' THEN",
       "test": {

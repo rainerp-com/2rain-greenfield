@@ -2,6 +2,8 @@
  * Customize patch application, lifecycle (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
+import { rulesWaitingFor } from '../signed-terms.js';
+import { settleSignedTerms } from './document.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { receiveLifecycleStock } from './lifecycle-receive.js';
@@ -380,6 +382,10 @@ function extendLifecycleShape(
     state.terminal = !transitions.some(
       (transition) => (transition.fromState as Json).targetId === state.stateId,
     );
+  // SIGNED-MOVE-1: a new state after a move that waits for a signature is one
+  // where the record stays as signed; any other new state can be edited.
+  if (rulesWaitingFor(authored as never, patch.entity).length)
+    settleSignedTerms(authored, patch.entity);
   // BOM-5: a new state records can leave joins the record's item flows.
   const joined = joinItemFlowStates(
     authored,

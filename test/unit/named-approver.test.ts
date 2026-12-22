@@ -369,9 +369,34 @@ test('a request’s history says who decides and who did', () => {
   );
   assert.equal(
     stuck('earlier', ['Ana', 'Bo']),
-    'Nobody can approve this now: Ana and Bo hold “Job desk” from before it could approve this. Give it to them again.',
+    'Nobody can approve this now: Ana and Bo hold “Job desk” from before it could approve this. Give it to them again. Or name another role as the approver in Customize.',
   );
-  assert.equal(stuck('other'), 'Nobody can approve this now.');
+  // BATCH-254: "someone else is in the role" is said only of a role somebody
+  // is in; an empty role says that someone else holds the right.
+  const lapsed = (because: 'earlier' | 'empty', names?: readonly string[]) =>
+    approvalDeciderSentence({
+      ...asked,
+      status: 'APPROVED',
+      lapsed: 'another',
+      approver: {
+        label: 'Job desk',
+        deciders: [],
+        nobody: { because, ...(names && { names }) },
+      },
+    });
+  assert.equal(
+    lapsed('empty'),
+    'This approval no longer counts: someone else holds the right to approve now, so the owner alone is not enough. Nobody can approve this now: no one in North holds “Job desk”. Give it to someone other than the person who asked.',
+    'the page says somebody is in an empty role',
+  );
+  assert.match(
+    lapsed('earlier', ['Ana'])!,
+    /someone else is in the role that approves now, .*Ana holds “Job desk” from before/u,
+  );
+  assert.equal(
+    stuck('other'),
+    'Nobody can approve this now. Name another role as the approver in Customize.',
+  );
   assert.equal(
     approvalDeciderSentence({
       ...asked,

@@ -509,7 +509,18 @@ function moveScene(
   const request = {
     input: { recordId: 'a1', expectedRevision: 1 },
     idempotencyKey: 'k1',
-    view: { release: { releaseId: 'r1' } },
+    view: {
+      release: { releaseId: 'r1' },
+      projections: {
+        operation: {
+          payload: {
+            kind: 'operationCatalogPayload',
+            operations: [],
+            schemaVersion: 'northstar.operation-catalog-payload/v0-provisional',
+          },
+        },
+      },
+    },
     linkedMoveTargets: [target],
     authorizeLinkedMove: async () => {
       calls.push(onWriteClient ? 'decide:writeClient' : 'decide:elsewhere');

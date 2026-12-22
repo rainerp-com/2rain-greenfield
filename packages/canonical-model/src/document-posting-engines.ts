@@ -11,6 +11,10 @@ import {
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
 import {
+  SIGNED_MOVE_OPERATION_READER,
+  declaresSignedMove,
+} from './formula-validation-bindings.js';
+import {
   hasStockAccounting,
   STOCK_ACCOUNTING_OPERATION_READER,
 } from './stock-accounting.js';
@@ -23,6 +27,7 @@ import {
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
   STOCK_TRANSFER_BINDING_VERSION,
+  STOCK_PART_RETURN_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -132,6 +137,7 @@ import {
   INVENTORY_DOCUMENT_V2_ENGINE,
   INVENTORY_STOCK_TRANSFER_ENGINE,
   STOCK_TRANSFER_OPERATION_READER,
+  STOCK_PART_RETURN_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -192,6 +198,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       },
     },
     INVENTORY_STOCK_TRANSFER_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_V2_ENGINE,
+      bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
+    },
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -206,19 +216,21 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
-            ? [STOCK_TRANSFER_OPERATION_READER]
-            : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-              ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-              : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-                ? [STOCK_RECEIVE_OPERATION_READER]
-                : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                  ? [STOCK_VALUED_OPERATION_READER]
-                  : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                    ? [STOCK_RETURN_OPERATION_READER]
-                    : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                      ? [STOCK_ISSUE_OPERATION_READER]
-                      : []
+          : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
+            ? [STOCK_PART_RETURN_OPERATION_READER]
+            : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+              ? [STOCK_TRANSFER_OPERATION_READER]
+              : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+                ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+                : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                  ? [STOCK_RECEIVE_OPERATION_READER]
+                  : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                    ? [STOCK_VALUED_OPERATION_READER]
+                    : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                      ? [STOCK_RETURN_OPERATION_READER]
+                      : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                        ? [STOCK_ISSUE_OPERATION_READER]
+                        : []
       : [],
   );
   if (hasStockAccounting(revision))
@@ -235,8 +247,6 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_OPERATION_READER);
   if (hasLineStockTakeIn(revision))
     declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
-  // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
-  // leave the record's bookings open.
   // BOOKING-EDGES-1: a lower runtime would let a refused move through.
   if (declaresMoveConditions(revision))
     declared.push(MOVE_CONDITION_OPERATION_READER);
@@ -246,6 +256,8 @@ export function postingOperationReaderFloors(
     declared.push(OWN_WORK_CONDITION_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
+  // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
+  // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
     declared.push(CANCELLING_MOVE_OPERATION_READER);
   // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
@@ -329,6 +341,9 @@ export function postingOperationReaderFloors(
   // permission declared given by name only.
   if (declaresPermissionByName(revision))
     declared.push(PERMISSION_BY_NAME_OPERATION_READER);
+  // SIGNED-MOVE-1: a runtime below this rung cannot read a signature as a
+  // move's evidence.
+  if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

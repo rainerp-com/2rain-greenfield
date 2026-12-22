@@ -3,6 +3,7 @@ import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
 import { z } from 'zod';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
+import { STAFF_CREDIT_ROLES } from '../../canonical-model/src/record-members.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
   STAFF_LINE_FORMATS,
@@ -273,6 +274,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** Or: nobody is clocked in on it. */
     clocksStopped: z.literal(true).optional(),
     otherwise: z.enum(['refuse', 'warn']).optional(),
+    /** Instead of link and states: a listed signature slot of that type. */
+    signature: id.optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -451,7 +454,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped or warn there is no own message. One condition per draft. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -1249,6 +1252,41 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
   },
+  /** OWNER-PURCHASE-2: the credit note the Customize form builds. */
+  creditNote: {
+    choices: (targets: { creditNotes?: readonly { target: string }[] }) =>
+      (targets.creditNotes ?? []).map((choice) => choice.target),
+    input: (documents: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('creditNote'),
+        target: z
+          .enum(documents)
+          .meta({ description: 'A listed bill or invoice record type ID' }),
+        label: settlementName.meta({
+          description: 'The new credit note record type',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Credit number prefix in capitals, such as SC',
+          }),
+        applicationLabel: settlementName.meta({
+          description: 'The new record type applying a credit to the document',
+        }),
+        creditRole: z
+          .enum([
+            ...STAFF_CREDIT_ROLES.payable.map((choice) => choice.role),
+            ...STAFF_CREDIT_ROLES.receivable.map((choice) => choice.role),
+          ])
+          .meta({
+            description:
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one',
+          }),
+      }),
+    guidance:
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+  },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
    * (draftRecordAdditions). The reader checks the boxes against the type's
@@ -1334,6 +1372,7 @@ export function offeredChangeSetSelections(targets: {
   heldMoneyTargets?: readonly { target: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
+  creditNotes?: readonly { target: string }[];
   recordAdditions?: readonly { entityId: string }[];
   linkedDocuments?: {
     readonly parent: { readonly target: string };

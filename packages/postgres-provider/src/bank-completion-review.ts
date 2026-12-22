@@ -8,7 +8,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-import type { TaskInputReview } from './stock-setup-review.js';
+import type {
+  TaskInputReview,
+  TaskReviewContext,
+} from './stock-setup-review.js';
 
 /**
  * ACCOUNTING-WIRING-1 (review finding F2 on BANK-RECONCILIATION-1): the review
@@ -537,7 +540,14 @@ export function composedTaskInputReview(
       action: BoundAction,
       company: string,
       inputs: Readonly<Record<string, string>>,
+      context?: TaskReviewContext,
     ): Promise<TaskInputReview | null>;
+    operationNotice?(
+      view: RequestRuntimeView,
+      operationId: string,
+      recordId: string,
+      company: string,
+    ): Promise<string | undefined>;
   }[]
 ) {
   return {
@@ -557,12 +567,37 @@ export function composedTaskInputReview(
       action: BoundAction,
       company: string,
       inputs: Readonly<Record<string, string>>,
+      context?: TaskReviewContext,
     ) {
       for (const gateway of gateways) {
-        const found = await gateway.review(view, action, company, inputs);
+        const found = await gateway.review(
+          view,
+          action,
+          company,
+          inputs,
+          context,
+        );
         if (found) return found;
       }
       return null;
+    },
+    /** What a person is told before confirming one operation on a record. */
+    async operationNotice(
+      view: RequestRuntimeView,
+      operationId: string,
+      recordId: string,
+      company: string,
+    ) {
+      for (const gateway of gateways) {
+        const said = await gateway.operationNotice?.(
+          view,
+          operationId,
+          recordId,
+          company,
+        );
+        if (said) return said;
+      }
+      return undefined;
     },
   };
 }
