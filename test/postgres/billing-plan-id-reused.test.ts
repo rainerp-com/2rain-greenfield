@@ -86,14 +86,13 @@ test(
       await w.rollback();
       await w.ship([
         addTime(PLAIN, weekly),
-        bind(PLAIN),
-        addFee(FEE),
+        bind(PLAIN, { drafts: false }),
+        addFee(FEE, 'cleaning', weekly),
         bind(FEE, { name: 'cleaning' }),
       ]);
-      await w.publish(PLAIN, { daily: '30' });
       await w.publish(FEE, { fee: '25' }, 'cleaning');
-      // Started three days ago: no week is over, so only the fee is due.
-      const young = await w.order('Quay Clinic', { starts: -3, ends: null });
+      // The time plan only quotes, so the fee alone is billed.
+      const young = await w.order('Quay Clinic', { ends: null });
       assert.equal(await w.generate(young.recordId), 'succeeded');
       assert.deepEqual(await young.amounts(), ['25.00']);
       const paid = (await w.linesOf(young.client))[0]!.invoice;
@@ -104,12 +103,12 @@ test(
         .components;
       await w.ship([
         addTime(FEE, {
-          ...weekly,
+          schedule: { kind: 'anniversary', months: 1 },
           version: '2',
           components: [{ ...time, id: 'cleaning' }],
         }),
         bind(FEE, { version: '2' }),
-        addFee(NEXT_FEE),
+        addFee(NEXT_FEE, 'cleaning', weekly),
         bind(NEXT_FEE, { name: 'cleaning' }),
       ]);
       await w.publish(FEE, { daily: '30' });

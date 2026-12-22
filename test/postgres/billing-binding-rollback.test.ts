@@ -639,7 +639,7 @@ test(
           await ship(changeSet(flat));
           const withFlat = [...example.patches.slice(0, -1), ...flat];
           await publish(withFlat, FLAT_WEEK, '', { flat: '180' });
-          await publish(withFlat, WEEK, '_cleaning', { cleaning: '25' });
+          // The fee's own price was published above, for these same terms.
 
           await t.test(
             'the same plan ID beside a flat weekly price: the days its earlier version billed are never drafted again at that price',
