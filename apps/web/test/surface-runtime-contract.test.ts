@@ -6310,6 +6310,104 @@ test('the Builder offers full line billing for combined demand with a header lin
   });
 });
 
+test('the assistant is offered only where a model is set up, says what went wrong, and escapes the words', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const plain = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+    };
+    assert.doesNotMatch(render('properties', plain), /previewAsk/u);
+    const offered = render('properties', { ...plain, assistant: {} });
+    assert.match(offered, /<textarea name="previewAsk" maxlength="2000"/u);
+    assert.match(offered, /It saves nothing\./u);
+    for (const [refusal, words] of [
+      ['unsupported', /cannot fill in this form for that request/u],
+      ['invalid', /did not find choices this form accepts/u],
+      ['unavailable', /not available right now/u],
+    ] as const) {
+      const html = render('properties', {
+        ...plain,
+        assistant: { request: '</textarea><b>', refusal },
+      });
+      assert.match(html, words);
+      assert.match(html, /&lt;\/textarea&gt;&lt;b&gt;<\/textarea>/u);
+    }
+    const document = { linesLabel: 'Lines', valueLabel: 'Quantity' };
+    const proposal = {
+      ...plain,
+      label: 'Jobs',
+      document,
+      assistant: { request: 'Jobs', proposed: true as const },
+    };
+    assert.match(
+      render('draftBanner', proposal),
+      /You can save only what you have previewed yourself/u,
+    );
+    assert.doesNotMatch(render('properties', proposal), /previewSave/u);
+  });
+});
+
+test('a request to the assistant is bounded, stands alone and is refused before any read otherwise', async () => {
+  let reads = 0;
+  const server = createSurfaceRuntimeServer(
+    demoEntry(),
+    { fieldPreview: async () => null } as unknown as Parameters<
+      typeof createSurfaceRuntimeServer
+    >[1],
+    null,
+    undefined,
+    {
+      staffTransport: async () => ({
+        csrf: 'staff-test',
+        identityOrigin: 'https://staff.invalid',
+      }),
+      readSnapshot: async () => {
+        reads++;
+        throw new Error('Stop at the proposal read boundary.');
+      },
+    },
+  );
+  const origin = await listen(server);
+  try {
+    const send = async (fields: Record<string, string>, from = origin) =>
+      (
+        await fetch(origin + '/?surface=builder', {
+          method: 'POST',
+          headers: { origin: from },
+          body: new URLSearchParams({
+            _csrf: 'staff-test',
+            previewBase: 'a'.repeat(64),
+            previewAsk: 'Jobs with lines',
+            ...fields,
+          }),
+        })
+      ).status;
+    for (const fields of [
+      { previewAsk: '  ' },
+      { previewAsk: 'x'.repeat(2001) },
+      { previewBase: 'no' },
+      { previewSave: 'b'.repeat(64) },
+      { previewReview: 'b'.repeat(64) },
+      { previewLabel: 'Jobs' },
+    ])
+      assert.equal(
+        await send(fields),
+        400,
+        JSON.stringify(fields).slice(0, 60),
+      );
+    assert.equal(await send({}, 'https://elsewhere.invalid'), 400);
+    assert.equal(reads, 0);
+    // Alone and well formed it reaches the page's reads (stopped here), once.
+    assert.equal(await send({}), 403);
+    assert.equal(reads, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('signed-in Builder rejects incompatible invoice and progress rate choices before reading the proposal', async () => {
   let reads = 0;
   const server = createSurfaceRuntimeServer(

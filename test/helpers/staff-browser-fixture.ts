@@ -282,6 +282,10 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /** AI-NEW-RECORD-1: a scripted model for the Builder's assistant. */
+    assistantModel?: Parameters<
+      typeof createPilotApplication
+    >[0]['assistantModel'];
     /**
      * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
      * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
@@ -992,6 +996,9 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(drafting && { drafting }),
+            ...(options.assistantModel && {
+              assistantModel: options.assistantModel,
+            }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

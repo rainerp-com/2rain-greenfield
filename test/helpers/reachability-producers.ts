@@ -297,6 +297,7 @@ export const reachabilityProducers = [
     'test/unit/decisions-title-reads.test.ts',
     'test/unit/label-key.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/new-record-proposal.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

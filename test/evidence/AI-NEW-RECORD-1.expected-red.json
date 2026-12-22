@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "AI-NEW-RECORD-1",
+  "entries": [
+    {
+      "name": "assistant-proposal-unreadable-link",
+      "file": "packages/customization/src/ai-draft.ts",
+      "claim": "The assistant neither learns of nor proposes a link to a record type the signed-in author may not read: offered every link target of the release instead of the author's own list, it fills the form in with an unreadable customer link and the boundary test fails.",
+      "original": "    links: supplierSettlementChoices(options.definition, options.readable),\n",
+      "replacement": "    links: supplierSettlementChoices(\n      options.definition,\n      staffLineReferenceTargets(\n        canonicalAuthoredProjection(catalogDefinition(options.definition)),\n      ),\n    ),\n",
+      "test": {
+        "files": ["test/unit/new-record-proposal.test.ts"],
+        "namePattern": "a link the author may not read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/new-record-proposal.test.ts",
+          "name": "a link the author may not read is neither shown to the model nor accepted from it",
+          "expected": "a link the author may not read was proposed"
+        }
+      ]
+    },
+    {
+      "name": "assistant-proposal-saved-without-preview",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "Nothing the assistant proposes can be saved before the person previews it: were the provider's save token passed through to the page that shows the proposal, a Save draft button would stand there, and the signed-in journey fails on it.",
+      "original": "            result.status === 'preview' && !proposed ? result.draft : undefined;\n",
+      "replacement": "            result.status === 'preview' ? result.draft : undefined;\n",
+      "test": {
+        "files": ["test/postgres/staff-assistant-record.test.ts"],
+        "namePattern": "the assistant fills in the new record form"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-record.test.ts",
+          "name": "the assistant fills in the new record form; only the person previews and saves it, with the bytes of the same choices typed by hand",
+          "expected": "a proposal nobody previewed can be saved"
+        }
+      ]
+    },
+    {
+      "name": "assistant-proposal-bytes-differ",
+      "file": "packages/customization/src/ai-draft-kinds.ts",
+      "claim": "A proposal is the same change as the same choices typed in the form: were one ticked box (the approval to open a record) lost on the way into the form, the page would preview another change than the typed form does, and the signed-in journey fails on the token that covers the exact change.",
+      "original": "      ...(openApproval && { openApproval: true as const }),\n",
+      "replacement": "      ...(openApproval && false && { openApproval: true as const }),\n",
+      "test": {
+        "files": ["test/postgres/staff-assistant-record.test.ts"],
+        "namePattern": "the assistant fills in the new record form"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-record.test.ts",
+          "name": "the assistant fills in the new record form; only the person previews and saves it, with the bytes of the same choices typed by hand",
+          "expected": "the assistant and the typed form preview different changes"
+        }
+      ]
+    }
+  ]
+}
