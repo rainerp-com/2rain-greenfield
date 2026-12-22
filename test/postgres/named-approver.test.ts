@@ -42,7 +42,10 @@ import {
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import { withStaffOwner } from '../helpers/staff-role-assignment.js';
 
 const quote = `${NS}:entity.custom_quote`;
@@ -699,6 +702,7 @@ test(
           await app.close();
         }
       },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
