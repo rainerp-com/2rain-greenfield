@@ -12379,9 +12379,13 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
           [id('field', 'sales_order_line_ordered_quantity')]: ordered,
           [id('field', 'sales_order_line_unit_id')]: 'EA',
           ...Object.fromEntries(
-            ['unit_price', 'list_price', 'discount_percent', 'tax_code_id'].map(
-              (name) => [id('field', `sales_order_line_${name}`), null],
-            ),
+            [
+              'unit_price',
+              'list_price',
+              'price_list_id',
+              'discount_percent',
+              'tax_code_id',
+            ].map((name) => [id('field', `sales_order_line_${name}`), null]),
           ),
           [id('relation', 'sales_order_line_order')]: order,
         },
