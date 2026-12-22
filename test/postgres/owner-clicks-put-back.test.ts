@@ -84,11 +84,12 @@ test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the b
     mark('two came back, one set aside');
 
     await o.visit(slip);
-    assert.deepEqual((await o.table('Taken with this slip')).rows, [
-      [`Line 1 · ${ITEM}`, 'EA', '7', '3', '2', '4'],
-    ]);
+    assert.deepEqual(
+      (await o.table('Taken with this slip and still out')).rows,
+      [[`Line 1 · ${ITEM}`, 'EA', '7', '3', '2', '4']],
+    );
     await o.visit(order);
-    assert.deepEqual((await o.table('Order lines taken')).rows, [
+    assert.deepEqual((await o.table('Order lines taken and still owed')).rows, [
       [`Line 1 · ${ITEM}`, 'EA', '7', '7', '3', '2', '1'],
     ]);
     assert.match(
@@ -99,7 +100,7 @@ test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the b
     const before = await stockOf(o, ITEM);
     assert.deepEqual(
       [before.onHand, before.owed, before.available],
-      ['5', '1', '3'],
+      ['5', '1', '4'],
       'damaged goods are offered for sale, or the order owes too much',
     );
 
@@ -107,22 +108,44 @@ test('ship 7: 2 come back to the shelf, 1 is set aside and sent again, and the b
     assert.equal(again.rows.length, 1);
     assert.equal(again.rows[0]?.[2], '1', 'not exactly the one sent again');
     await o.visit(order);
-    assert.deepEqual((await o.table('Order lines taken')).rows, [
+    assert.deepEqual((await o.table('Order lines taken and still owed')).rows, [
       [`Line 1 · ${ITEM}`, 'EA', '7', '8', '3', '2', '0'],
     ]);
     mark('one sent again');
 
-    // 9 in, 7 out, 3 back, 1 out: 4 on hand, a third of 30.00 each.
-    const after = await stockOf(o, ITEM);
-    t.diagnostic(JSON.stringify(after));
-    const books = await trialBalance(o);
-    t.diagnostic(JSON.stringify(books));
-    const movements = (await stockMovements(f)).map((m) => [
-      m.quantity,
-      m.value,
+    // 9 in for 30.00, 7 out at 23.33, 2 and 1 back at 6.67 and 3.33, 1 out.
+    assert.deepEqual(await stockOf(o, ITEM), {
+      onHand: '4',
+      owed: '0',
+      available: '3',
+      value: 'CAD 13.34',
+    });
+    assert.deepEqual(await trialBalance(o), [
+      ['1100', 'Accounts receivable', '35.00', '0.00'],
+      ['1200', 'Inventory', '13.34', '0.00'],
+      ['2400', 'Accrued liabilities', '0.00', '30.00'],
+      ['4000', 'Revenue', '0.00', '35.00'],
+      ['5000', 'Cost of sales', '16.66', '0.00'],
     ]);
-    t.diagnostic(JSON.stringify(movements));
-    t.diagnostic(JSON.stringify(await netByRole(f)));
-    assert.deepEqual([after.onHand, after.owed], ['4', '0']);
+    assert.deepEqual(
+      (await stockMovements(f)).map((m) => [m.quantity, m.value]),
+      [
+        ['9', '30'],
+        ['-7', '-23.33'],
+        ['2', '6.67'],
+        ['1', '3.33'],
+        ['-1', '-3.33'],
+      ],
+    );
+    assert.deepEqual(await netByRole(f), {
+      accrued_liability: '-3000',
+      cost_of_sales: '1666',
+      inventory_asset: '1334',
+      receivable: '3500',
+      revenue: '-3500',
+    });
+    // JOIN (CREDIT-PART-1): the order page offers its credit note here, filled
+    // with the invoice, its line and the 2 that came back for good.
+    mark('books and stock agree');
   });
 });

@@ -211,13 +211,14 @@ export async function setUpCompany(o: OwnerClicks) {
 export async function newHeldBackPlace(o: OwnerClicks, name: string) {
   await o.sidebar('Locations');
   await o.press('New');
-  await o.fill('Code', name.toUpperCase().replaceAll(' ', '-'));
+  const code = name.toUpperCase().replaceAll(' ', '-');
+  await o.fill('Code', code);
   await o.fill('Name', name);
   await o.fill('Type', 'Warehouse');
   await o.press('Save');
   await o.sidebar('Locations');
-  await o.open(name);
-  await task(o, 'Change status', {
+  await o.open(code);
+  await o.taskWindow('Change status', {
     'Inventory status': 'Damaged',
     Reason: 'Goods that came back in bad condition',
   });
@@ -358,7 +359,7 @@ export async function putBack(
 ) {
   await o.visit(slip);
   const asked = await task(o, 'Put back', fields);
-  await o.openRow('', 'Ready');
+  await o.openRow(' return ', 'Ready');
   await o.press('Put back in stock');
   const said = await o.text();
   const { rows } = await o.preview();

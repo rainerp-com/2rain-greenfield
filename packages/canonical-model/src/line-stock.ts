@@ -1697,13 +1697,9 @@ export function lineStockPosition(
 ): LineStockPosition {
   const out = new Map<string, bigint>();
   const strays: LineStockSlipLine[] = [];
+  /** Of a taken line that is not back whole: both uses ask that first. */
   const stillOut = (s: LineStockSlipLine) =>
-    s.slipState !== 'taken' || s.returned
-      ? 0n
-      : decimalUnits(s.quantity) -
-        (s.returnedQuantity === undefined
-          ? 0n
-          : decimalUnits(s.returnedQuantity));
+    decimalUnits(s.quantity) - decimalUnits(s.returnedQuantity ?? '0');
   const current = new Map(lines.map((line) => [line.lineId, line]));
   const waitingSlips = new Map<string, string>();
   // RETURN-PART-2: per line, what came back and is not sent again.

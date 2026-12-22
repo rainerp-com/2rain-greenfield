@@ -881,6 +881,19 @@ async function draftPutBack(
   ];
   const slipId = randomUUID();
   const slipName = source.rows[0]!.name;
+  // RETURN-PART-2: a slip may have several returns; each says which it is.
+  const returnName = own
+    ? `${slipName} return ${
+        (
+          await client.query<{ n: string }>(
+            `SELECT (count(*) + 1)::text AS n FROM ${storage.table(back)}
+              WHERE ${storage.relation(back, machines.back.slipRelationId)}=$1
+                AND ${storage.company(back)}=$2::uuid`,
+            [original, company],
+          )
+        ).rows[0]!.n
+      }`
+    : slipName;
   const prefix = back.entityId.replace(':entity.', ':field.');
   await client.query(
     `INSERT INTO ${storage.table(back)}
@@ -895,7 +908,7 @@ async function draftPutBack(
       input.environmentId,
       company,
       slipId,
-      slipName,
+      returnName,
       input.now,
       hostId,
       original,
@@ -972,7 +985,7 @@ async function draftPutBack(
       : undefined;
   return {
     slipId,
-    slipName,
+    slipName: returnName,
     discarded: [],
     ...(holdNotice !== undefined && { holdNotice }),
   };
