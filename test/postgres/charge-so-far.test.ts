@@ -70,24 +70,28 @@ test(
           assert.equal(changed.rowCount, 1, permission);
         };
         try {
-          const aspen = await w.service('Aspen');
+          const aspen = await w.service('Aspen', undefined, {
+            starts: -10,
+            ends: null,
+          });
           await t.test(
             'before and after Generate: the unbilled part is the draft, and nothing is counted twice',
             async () => {
               const id = aspen.hire.recordId;
+              // Two weeks opened: 14 days at 30 in advance, and the 25 fee.
               const before = await written();
               const first = await charge(id);
               assert.deepEqual(
                 [first.billed, first.unbilled, first.total, first.currency],
-                ['0.00', '235.00', '235.00', 'CAD'],
+                ['0.00', '445.00', '445.00', 'CAD'],
               );
               assert.ok(Math.abs(Date.parse(first.asOf) - Date.now()) < 60_000);
               const record = await pages.record(id);
               assert.match(record, /aria-label="Charge so far"/u);
-              assert.match(record, /Not yet billed<\/th><td>CAD 235\.00/u);
+              assert.match(record, /Not yet billed<\/th><td>CAD 445\.00/u);
               assert.match(
                 await pages.list(),
-                /0\.00 billed, 235\.00 not yet/u,
+                /0\.00 billed, 445\.00 not yet/u,
               );
               assert.deepEqual(await written(), before, 'looking wrote a row');
 
@@ -100,21 +104,21 @@ test(
               const after = await charge(id);
               assert.deepEqual(
                 [after.billed, after.unbilled, after.total],
-                ['235.00', '0.00', '235.00'],
+                ['445.00', '0.00', '445.00'],
                 'a billed period must not be counted again',
               );
               const [line] = await aspen.lines();
-              assert.equal(await w.issue(line!.note, '235'), 'succeeded');
+              assert.equal(await w.issue(line!.note, '445'), 'succeeded');
               const issued = await charge(id);
               assert.deepEqual(
                 [issued.billed, issued.unbilled],
-                ['235.00', '0.00'],
+                ['445.00', '0.00'],
               );
               assert.equal(await w.voidNote(line!.note), 'succeeded');
               const voided = await charge(id);
               assert.deepEqual(
                 [voided.billed, voided.unbilled],
-                ['0.00', '235.00'],
+                ['0.00', '445.00'],
                 'a voided invoice is owed again',
               );
             },
@@ -329,7 +333,7 @@ test(
                 assert.equal(Object.keys(cells).length, 50);
                 for (const cell of Object.values(cells))
                   assert.ok(
-                    cell.status === 'charge' && cell.total === '235.00',
+                    cell.status === 'charge' && cell.total === '210.00',
                     JSON.stringify(cell),
                   );
               }

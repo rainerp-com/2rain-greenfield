@@ -2068,7 +2068,7 @@ export function renderReleaseDiff(input: {
           if (!quoteId || !layout.columns.includes(String(column.columnId)))
             continue;
           lines.push(
-            `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would draft now. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+            `  ${String(column.label)} is what each row shown has been charged so far: what is on an invoice already, drafts included, plus what Generate charges would still draft. The billing engine works it out for each person's own access. It is shown only, never posted; people who cannot see the prices and the invoices do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
           );
         }
         for (const { field, value } of view.filters as {

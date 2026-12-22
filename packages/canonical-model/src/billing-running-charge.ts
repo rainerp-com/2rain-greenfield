@@ -4,8 +4,9 @@ import type { BillingCoverageLine } from './billing-charge-set.js';
  * RUNNING-CHARGE-2: what one billed record has been charged so far, before
  * tax, as of a stated moment. It is split the way Generate charges splits it:
  * `billed` is what already stands on an invoice (a draft included), and
- * `unbilled` is exactly what Generate would draft now. No amount is worked
- * out here: both parts are sums of cents the billing engine returned.
+ * `unbilled` is exactly what Generate would draft now, pressed until nothing
+ * more is due (each press drafts one closed period). No amount is worked out
+ * here: both parts are sums of cents the billing engine returned.
  */
 export type ChargeSoFar =
   | {
@@ -42,7 +43,7 @@ export function centsAmount(cents: bigint): string {
 export interface ReviewedCharge {
   /** The lines that still stand on an invoice (`liveCoverage`). */
   readonly live: readonly Pick<BillingCoverageLine, 'cents'>[];
-  /** The lines Generate would draft now (`chargeSetOf`). */
+  /** The lines Generate would draft until nothing is due (`chargeSetOf`). */
   readonly drafting: readonly {
     readonly cents: string;
     readonly currency: string;

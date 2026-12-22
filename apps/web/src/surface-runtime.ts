@@ -3301,7 +3301,7 @@ async function chargeSoFarPanel(
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
       : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
-        `<p class="muted">As of ${escapeHtml(charge.asOf.slice(0, 16).replace('T', ' '))} UTC. Before tax. Generate charges would draft the part not yet billed.${charge.nothingDueYet ? ' No billing period is due yet.' : ''}</p>`;
+        `<p class="muted">As of ${escapeHtml(charge.asOf.slice(0, 16).replace('T', ' '))} UTC. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${charge.nothingDueYet ? ' No billing period is due yet.' : ''}</p>`;
   return `<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2>${body}</section>`;
 }
 

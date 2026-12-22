@@ -23,6 +23,7 @@ import {
 import {
   bindingRefusal,
   chargeGroup,
+  coverageAfter,
   quoteBindings,
   receivableIssue,
   reviewChargeBinding,
@@ -51,6 +52,9 @@ import {
  * its charges are drafted onto, with its lines. Anyone else gets `withheld`.
  */
 const CONCURRENCY = 4;
+/** The most unbilled periods one row is followed through, so one record left
+ * unbilled for years cannot hold up the page; past it the row says so. */
+const PERIODS = 60;
 
 interface CatalogQuery {
   readonly queryId: string;
@@ -121,11 +125,39 @@ function reasonOf(error: unknown, rule: string | null): string {
     error.sentence
   )
     return error.sentence.replace(/^Nothing was drafted\. /u, '');
+  if (error instanceof TooManyPeriodsError)
+    return `More than ${String(PERIODS)} billing periods are not billed yet. Generate charges first.`;
   const why = bindingRefusal(error);
   if (why === null) return 'The charge could not be worked out.';
   const sentence = `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
   return rule === null ? sentence : `Price rule “${rule}”: ${sentence}`;
 }
+
+/**
+ * One Generate drafts one closed period, so a record two periods behind takes
+ * two. This follows them all: each next review runs against the coverage the
+ * one before would leave, until one would write nothing. A plan billed from
+ * one period's meter readings stops at that period: the next one's readings
+ * do not exist yet.
+ */
+async function untilNothingIsDue(
+  review: Awaited<ReturnType<typeof reviewChargeBinding>>,
+) {
+  const drafting = [];
+  let next: Omit<typeof review, 'against'> = review;
+  for (let period = 0; ; period += 1) {
+    const coverage = coverageAfter(next);
+    if (next.set.status === 'draft') drafting.push(...next.set.lines);
+    if (
+      !coverage ||
+      review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
+    )
+      return drafting;
+    if (period === PERIODS) throw new TooManyPeriodsError();
+    next = await review.against(coverage);
+  }
+}
+class TooManyPeriodsError extends Error {}
 
 export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
   /** Every read the figure rests on must be the viewer's own to make. */
@@ -247,30 +279,32 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           rule = group.length > 1 ? binding.plan.id : null;
           const held = coverageOf.get(`${recordId} ${binding.plan.id}`);
           if (!held) throw new Error('A record has no coverage read');
-          reviews.push(
-            await reviewChargeBinding(
-              {
-                pool,
-                queryGateway,
-                view,
-                storage,
-                issued,
-                entity,
-                company,
-                recordId,
-                expectedRevision: revisions.get(recordId)!,
-                tenantScope: {
-                  tenantId: view.tenantId,
-                  environmentId: view.environmentId,
-                },
-                draftedPlans,
-                onClient: (run) => withTrustedRequestRead(pool, context, run),
+          const review = await reviewChargeBinding(
+            {
+              pool,
+              queryGateway,
+              view,
+              storage,
+              issued,
+              entity,
+              company,
+              recordId,
+              expectedRevision: revisions.get(recordId)!,
+              tenantScope: {
+                tenantId: view.tenantId,
+                environmentId: view.environmentId,
               },
-              binding,
-              held,
-              held.state,
-            ),
+              draftedPlans,
+              onClient: (run) => withTrustedRequestRead(pool, context, run),
+            },
+            binding,
+            held,
+            held.state,
           );
+          reviews.push({
+            ...review,
+            drafting: await untilNothingIsDue(review),
+          });
         }
         const first = reviews[0]!;
         if (
@@ -284,7 +318,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         return chargeSoFarOf(
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,
-            drafting: r.set.status === 'draft' ? r.set.lines : [],
+            drafting: r.drafting,
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,

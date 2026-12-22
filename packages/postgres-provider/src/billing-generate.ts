@@ -573,44 +573,112 @@ export async function reviewChargeBinding(
     }),
   };
   const customerId = first.evidence.customerId;
-  const prior = coverageEvidence(
-    coverage,
-    current,
-    first.evidence.anchor,
-    customerId,
+  /** The charge set of the next Generate, against the coverage it finds. */
+  const against = async (coverage: BillingCoverage) => {
+    const prior = coverageEvidence(
+      coverage,
+      current,
+      first.evidence.anchor,
+      customerId,
+    );
+    const reviewed = await billingServiceReview(
+      o.pool,
+      reviewRequest,
+      prior,
+      issuedFrom,
+    );
+    if (
+      reviewed.kind !== 'review' ||
+      !sameFence(fenceOf(reviewed), current) ||
+      reviewed.evidence.customerId !== customerId
+    )
+      refused('billing.sourceChanged');
+    const outcome = reviewed.review;
+    if (outcome.status === 'pendingReadings')
+      refused('billing.pendingReadings');
+    const due = outcome.status === 'due' ? outcome : undefined;
+    // A re-reviewed cycle is already checkpointed (fix 1).
+    const closed =
+      !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
+    const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current);
+    if (set.status === 'refused') refused('billing.negativeDifference');
+    return {
+      plan,
+      coverage,
+      states,
+      current,
+      classify,
+      customerId,
+      reviewed,
+      due,
+      closed,
+      set,
+      reviewStatus: outcome.status,
+    };
+  };
+  return { ...(await against(coverage)), against };
+}
+type ReviewedBinding = Omit<
+  Awaited<ReturnType<typeof reviewChargeBinding>>,
+  'against'
+>;
+
+/** Every pin a review used, beside those kept for the same customer. */
+function mergedPins({
+  coverage,
+  customerId,
+  due,
+}: Pick<ReviewedBinding, 'coverage' | 'customerId' | 'due'>): Pins {
+  const sameCustomer =
+    coverage.pinsCustomerId === null || coverage.pinsCustomerId === customerId;
+  const pins = new Map<string, Pins[number]>();
+  for (const pin of [
+    ...(sameCustomer ? coverage.termPins : []),
+    ...(due?.quote.terms ?? []),
+  ])
+    if (!pins.has(pin.opening)) pins.set(pin.opening, pin);
+  return [...pins.values()].sort((a, c) =>
+    a.opening < c.opening ? -1 : a.opening > c.opening ? 1 : 0,
   );
-  const reviewed = await billingServiceReview(
-    o.pool,
-    reviewRequest,
-    prior,
-    issuedFrom,
-  );
-  if (
-    reviewed.kind !== 'review' ||
-    !sameFence(fenceOf(reviewed), current) ||
-    reviewed.evidence.customerId !== customerId
-  )
-    refused('billing.sourceChanged');
-  const outcome = reviewed.review;
-  if (outcome.status === 'pendingReadings') refused('billing.pendingReadings');
-  const due = outcome.status === 'due' ? outcome : undefined;
-  // A re-reviewed cycle is already checkpointed (fix 1).
-  const closed =
-    !!due?.cycle && Date.parse(due.cycle.end) > Date.parse(prior.periodStart);
-  const set = chargeSetOf(due?.quote.lines ?? [], closed, coverage, current);
-  if (set.status === 'refused') refused('billing.negativeDifference');
+}
+
+/**
+ * RUNNING-CHARGE-2: the coverage a Generate that drafted `review` would leave
+ * behind, as the next one would find it: its lines live, its stale lines
+ * released, its closed cycle checkpointed and its pins kept. Null when that
+ * Generate would write nothing, so nothing more is due. Never stored.
+ */
+export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
+  const { coverage, set, closed, due, current, customerId } = review;
+  if (set.status !== 'draft') return null;
+  const chargeSetId = `next:${String(coverage.chargeSets.length)}`;
+  const withdrawn = new Set(set.withdraw);
   return {
-    plan,
-    coverage,
-    states,
-    current,
-    classify,
-    customerId,
-    reviewed,
-    due,
-    closed,
-    set,
-    reviewStatus: outcome.status,
+    revision: coverage.revision + 1,
+    termPins: mergedPins(review),
+    pinsCustomerId: customerId,
+    chargeSets: [
+      ...coverage.chargeSets,
+      { chargeSetId, cycleEnd: closed ? due!.cycle!.end : null },
+    ],
+    lines: [
+      ...coverage.lines.map((line) =>
+        withdrawn.has(line.lineId) ? { ...line, released: true } : line,
+      ),
+      ...set.lines.map((line, k) => ({
+        lineId: `${chargeSetId}:${String(k)}`,
+        documentId: chargeSetId,
+        chargeSetId,
+        componentId: line.componentId,
+        occurrence: line.occurrence,
+        periodStart: line.periodStart,
+        periodEnd: line.periodEnd,
+        cents: line.cents,
+        issued: false,
+        released: false,
+        fence: current,
+      })),
+    ],
   };
 }
 
@@ -1034,15 +1102,6 @@ function generateExecutor(
                 lines,
                 reviewStatus,
               }) => {
-                const sameCustomer =
-                  coverage.pinsCustomerId === null ||
-                  coverage.pinsCustomerId === customerId;
-                const pins = new Map<string, Pins[number]>();
-                for (const pin of [
-                  ...(sameCustomer ? coverage.termPins : []),
-                  ...(due?.quote.terms ?? []),
-                ])
-                  if (!pins.has(pin.opening)) pins.set(pin.opening, pin);
                 return {
                   chargeSetId: randomUUID(),
                   legalEntityId: company,
@@ -1060,9 +1119,7 @@ function generateExecutor(
                   supplements: set.supplements,
                   expectedRevision: coverage.revision,
                   pinsCustomer: customerId,
-                  termPins: [...pins.values()].sort((a, c) =>
-                    a.opening < c.opening ? -1 : a.opening > c.opening ? 1 : 0,
-                  ),
+                  termPins: mergedPins({ coverage, customerId, due }),
                   lines: lines.map((line) => ({
                     lineId: line.lineId,
                     componentId: line.componentId,
