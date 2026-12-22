@@ -142,8 +142,8 @@
       "name": "cost-many-booking-not-counted",
       "claim": "A booking of the record by a record that does not link to it is counted in words. The mutant finds none.",
       "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
-      "original": "            known: said.filter((id) => id === record.recordId).length,\n",
-      "replacement": "            known: 0,\n",
+      "original": "          const known = said.filter((id) => id === record.recordId).length;\n",
+      "replacement": "          const known = 0;\n",
       "test": {
         "files": ["test/postgres/cost-many-left-out.test.ts"]
       },
