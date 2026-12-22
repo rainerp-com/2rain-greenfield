@@ -4519,6 +4519,13 @@ async function verifyCatalogOnClient(
  *   another shape), the accounted root wins; the plan explains only names no
  *   accounted root claims, and a collision is reported as its own drift.
  *
+ * STORAGE-ON-1: a plan that did enter an attempt and never switched (failed, or
+ * still able to try again) explains, the same way, the plain and generated
+ * columns it added and those of its rules that stand only on columns no live
+ * design names (`rulesOnUnnamedColumns`). Its rules on live columns and the
+ * columns its backfill wrote stay unaccounted and refuse, by name. It is never
+ * acted on.
+ *
  * Nothing that no stored plan explains is accepted; the surplus check is not
  * turned off, and nothing is matched by name pattern.
  */
@@ -4552,7 +4559,8 @@ interface RetiredStorage {
    * never went live (and is no root) applied inside an attempt other than a
    * generated column, and of every column its backfill wrote. No retired plan
    * explains one of these, whichever release names it: a plan that never
-   * entered go-live cannot have added it, so its leftover stays unaccounted.
+   * entered go-live cannot have added it. STORAGE-ON-1: the failed release's
+   * own plan does, for a rule on columns no live design names.
    */
   readonly failedAttemptObjects?: ReadonlySet<string>;
   /** Fix round 2 (review D5): this company's columns among them that hold
