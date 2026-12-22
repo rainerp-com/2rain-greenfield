@@ -441,7 +441,11 @@ test(
                   );
                   const asker = await page('buyer', recordId);
                   assert.equal(formOf(asker, approvalId), false);
-                  assert.match(asker, /Waiting for Mo Manager to decide\./u);
+                  assert.match(
+                    asker,
+                    /Waiting for Mo Manager to decide\./u,
+                    'OWNER-APPROVER-1 names: the page does not name who can decide',
+                  );
                   const html = await page('manager', recordId);
                   assert.ok(
                     formOf(html, approvalId),

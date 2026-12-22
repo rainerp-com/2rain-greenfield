@@ -129,6 +129,11 @@
           "file": "test/postgres/x30-approval-block.test.ts",
           "name": "allowed with a decision, once; the requester cannot decide",
           "expected": "X30 self-approval"
+        },
+        {
+          "file": "test/postgres/x30-approval-block.test.ts",
+          "name": "a staged line change is applied only by its decision, once, on one transaction (X6)",
+          "expected": "X30 self-approval: the proposer applied their own change"
         }
       ]
     },
