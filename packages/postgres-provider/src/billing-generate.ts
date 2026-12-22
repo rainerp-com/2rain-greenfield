@@ -66,6 +66,11 @@ import {
   withinHeldStaffSession,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
+import {
+  timeChargeWords,
+  type RatedTime,
+} from '../../customization/src/rate-price-words.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -643,11 +648,53 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
+      reasons: due ? chargeReasons(plan, due.quote) : new Map<string, string>(),
       reviewStatus: outcome.status,
     };
   };
   return { ...(await against(coverage)), against };
 }
+/**
+ * RATE-CARD-1: which rates each time charge used and why, by component and
+ * occurrence, from the reviewed quote itself; empty for a rule of one price.
+ */
+function chargeReasons(
+  plan: ChargePlan,
+  quote: {
+    readonly lines: readonly {
+      readonly componentId: string;
+      readonly occurrence: string;
+      readonly allocatedCents: string;
+      readonly differenceCents: string;
+    }[];
+    readonly timeWindows?: readonly (RatedTime & {
+      readonly componentId: string;
+      readonly occurrence: string;
+    })[];
+  },
+): ReadonlyMap<string, string> {
+  const reasons = new Map<string, string>();
+  if ((planPriceUnits(plan)?.length ?? 0) < 2) return reasons;
+  const windows = quote.timeWindows ?? [];
+  for (const line of quote.lines) {
+    const words = timeChargeWords(
+      plan,
+      windows.filter(
+        (w) =>
+          w.componentId === line.componentId &&
+          w.occurrence === line.occurrence,
+      ),
+      { before: line.allocatedCents, now: line.differenceCents },
+    );
+    if (words) reasons.set(reasonKey(line), words);
+  }
+  return reasons;
+}
+const reasonKey = (line: {
+  readonly componentId: string;
+  readonly occurrence: string;
+}) => JSON.stringify([line.componentId, line.occurrence]);
+
 type ReviewedBinding = Omit<
   Awaited<ReturnType<typeof reviewChargeBinding>>,
   'against'
@@ -1078,19 +1125,38 @@ function generateExecutor(
                   : []),
               ],
             }));
-            const supplied = supplies.flatMap(({ plan, classify, lines }) =>
-              lines.map((line) => {
-                const { roleId, taxCode } = classify(line.componentId);
-                // A blank stored code is refused by name, nothing drafted.
-                if (taxCode === null)
-                  throw named(refusal('billing.lineTaxCodeMissing'), plan.id);
-                return {
-                  lineId: line.lineId,
-                  cents: line.cents,
-                  ...(roleId !== undefined && { roleId }),
-                  ...(taxCode !== undefined && { taxCode }),
-                };
-              }),
+            // One supply writes the same fields on every line; a charge whose
+            // rule names none leaves them blank.
+            const wordsFields = [
+              ...new Set(
+                drafting.flatMap(
+                  ({ plan }) => plan.bindings?.drafts?.wordsFieldId ?? [],
+                ),
+              ),
+            ];
+            const supplied = supplies.flatMap(
+              ({ plan, classify, lines, reasons }) =>
+                lines.map((line) => {
+                  const { roleId, taxCode } = classify(line.componentId);
+                  // A blank stored code is refused by name, nothing drafted.
+                  if (taxCode === null)
+                    throw named(refusal('billing.lineTaxCodeMissing'), plan.id);
+                  return {
+                    lineId: line.lineId,
+                    cents: line.cents,
+                    ...(roleId !== undefined && { roleId }),
+                    ...(taxCode !== undefined && { taxCode }),
+                    ...(wordsFields.length && {
+                      cells: wordsFields.map((fieldId) => ({
+                        fieldId,
+                        value:
+                          plan.bindings?.drafts?.wordsFieldId === fieldId
+                            ? (reasons.get(reasonKey(line)) ?? null)
+                            : null,
+                      })),
+                    }),
+                  };
+                }),
             );
             const withdraw = supplies.flatMap(({ set }) => set.withdraw);
             const written = await writeSuppliedDraft(client, {
@@ -1342,6 +1408,8 @@ class ChargesPreviewed extends Error {
         | {
             readonly status: 'draft';
             readonly lines: readonly {
+              readonly componentId: string;
+              readonly occurrence: string;
               readonly periodStart: string;
               readonly periodEnd: string;
               readonly cents: string;
@@ -1349,6 +1417,7 @@ class ChargesPreviewed extends Error {
             }[];
             readonly withdraw: readonly string[];
           };
+      readonly reasons: ReadonlyMap<string, string>;
       readonly storedLines: StoredCoverage['lines'];
       readonly states: Awaited<ReturnType<typeof suppliedLineStates>>;
     }[],
@@ -1357,6 +1426,7 @@ class ChargesPreviewed extends Error {
     let total = 0n;
     let taken = 0n;
     let byHand = false;
+    const explained = charges.some((c) => c.reasons.size > 0);
     // The draft lines confirming takes off: those it withdraws that are still
     // on a live draft (a line archived by hand is off it already).
     const withdrawn = charges.flatMap(({ plan, set, storedLines, states }) =>
@@ -1380,12 +1450,13 @@ class ChargesPreviewed extends Error {
                 wallTime(line.periodEnd, zone),
                 `${plan.currency} ${centsText(BigInt(line.cents))}`,
                 'Taken off',
+                ...(explained ? [''] : []),
               ],
             ];
           })
         : [],
     );
-    const rows = charges.flatMap(({ plan, set }) =>
+    const rows = charges.flatMap(({ plan, set, reasons }) =>
       set.status === 'draft'
         ? set.lines.map((line) => {
             total += BigInt(line.cents);
@@ -1396,6 +1467,7 @@ class ChargesPreviewed extends Error {
               wallTime(line.periodEnd, zone),
               `${line.currency} ${centsText(BigInt(line.cents))}`,
               ...(withdrawn.length ? ['Added'] : []),
+              ...(explained ? [reasons.get(reasonKey(line)) ?? ''] : []),
             ];
           })
         : [],
@@ -1420,6 +1492,7 @@ class ChargesPreviewed extends Error {
               'To',
               'Amount',
               ...(withdrawn.length ? ['On the draft'] : []),
+              ...(explained ? ['Rates used and why'] : []),
             ]
           : [],
       rows: [...rows, ...withdrawn],

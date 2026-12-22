@@ -32,7 +32,7 @@ import { catalogDefinition } from './document-generation-draft.js';
  *   agreed start and end, that books one named record of another type
  *   (existing or new) with Hand over and Return.
  * - `draftPriceRule`: one rate plan with one price (for a unit of time, or
- *   once) and its named binding on a record type the owner built, drafting
+ *   once), or with several time prices (RATE-CARD-1), and its named binding on a record type the owner built, drafting
  *   onto an invoice type (existing or new). Several rules may bill one record
  *   type; the refusals are the binding's own.
  *
@@ -62,6 +62,16 @@ export const PRICE_UNITS = [
 export type PriceUnit = (typeof PRICE_UNITS)[number];
 export const isPriceUnit = (value: unknown): value is PriceUnit =>
   PRICE_UNITS.some((unit) => unit === value);
+
+/** RATE-CARD-1: the time prices one rule can hold together, shortest first. */
+export const TIME_PRICE_UNITS = [
+  'hour',
+  'day',
+  'week',
+  'fourWeek',
+  'month',
+] as const;
+export type TimePriceUnit = (typeof TIME_PRICE_UNITS)[number];
 
 /** What one price buys, in the words every screen shows beside an amount. */
 export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
@@ -111,6 +121,9 @@ export interface PriceRuleChoice {
   /** The rule's name: its rate plan, its binding and its price action. */
   readonly name: string;
   readonly unit: PriceUnit;
+  /** RATE-CARD-1: more time prices beside `unit`, itself a time price. The
+   * billing engine charges the cheapest combination of all of them. */
+  readonly also?: readonly TimePriceUnit[];
   readonly schedule: PriceSchedule;
   readonly currency: PriceCurrency;
   readonly customer: string;
@@ -354,11 +367,34 @@ export function priceRuleTargets(
     .filter((t) => t.customers.length);
 }
 
-/** The rate plan of one price: one component, one money slot. */
+/** Every price of a rule, shortest time first; the order of the choice and a
+ * unit named twice make no other rule. */
+export function priceRuleUnits(
+  choice: Pick<PriceRuleChoice, 'unit' | 'also'>,
+): readonly PriceUnit[] {
+  const { unit, also = [] } = choice;
+  if (!also.length) return [unit];
+  const units = TIME_PRICE_UNITS.filter((u) => u === unit || also.includes(u));
+  if (!units.some((u) => u === unit))
+    return sentence(
+      'A price charged once is a rule of its own: choose no further time prices with it.',
+    );
+  return units;
+}
+
+/** The rate plan of a rule: one component, one money slot for each price.
+ * Several time prices state no way to combine them, which is the engine's
+ * cheapest combination. */
 export function pricePlan(
-  choice: Pick<PriceRuleChoice, 'name' | 'unit' | 'schedule' | 'currency'>,
+  choice: Pick<
+    PriceRuleChoice,
+    'name' | 'unit' | 'also' | 'schedule' | 'currency'
+  >,
 ) {
   const name = choice.name.trim();
+  const units = priceRuleUnits(choice);
+  // One price keeps the slot name, and so the bytes, it always had.
+  const slotOf = (unit: PriceUnit) => (units.length === 1 ? 'price' : unit);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
   return {
     schemaVersion: 'v6',
@@ -368,9 +404,12 @@ export function pricePlan(
     // The unit a booking of a named record counts.
     serviceUnit: 'each',
     schedule: SCHEDULES[choice.schedule],
-    slots: [
-      { kind: 'money', id: 'price', currency: choice.currency, scale: 2 },
-    ],
+    slots: units.map((unit) => ({
+      kind: 'money',
+      id: slotOf(unit),
+      currency: choice.currency,
+      scale: 2,
+    })),
     components: [
       fee
         ? {
@@ -391,7 +430,9 @@ export function pricePlan(
             base: 'serviceInterval',
             stage: 'beforeMinimum',
             taxClassification: 'standard',
-            rates: { [choice.unit]: 'price' },
+            rates: Object.fromEntries(
+              units.map((unit) => [unit, slotOf(unit)]),
+            ),
           },
     ],
   };
@@ -401,6 +442,7 @@ interface PricedPlan {
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
+    readonly amount?: string;
     readonly occurrence?: { readonly kind: string; readonly at?: string };
   }[];
   readonly bindings?:
@@ -429,9 +471,11 @@ const PLAIN_TERMS: ReadonlySet<string> = new Set([
   'perQuantity',
 ]);
 
-/** The unit of a plan's one money price, or null when the plan has any other
- * term, which "CAD 45.00 per day" would leave out. */
-export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
+/** What each money slot of a plan buys, shortest time first, or null when the
+ * plan has any other term, which "CAD 45.00 per day" would leave out. */
+export function planPriceUnits(
+  plan: PricedPlan,
+): readonly { readonly slot: string; readonly unit: PriceUnit }[] | null {
   const [component, ...more] = plan.components;
   if (
     !component ||
@@ -441,7 +485,12 @@ export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
         value !== undefined &&
         !PLAIN_TERMS.has(term) &&
         // The default a release states: a started period is charged whole.
-        !(term === 'partialTime' && value === 'wholeStarted'),
+        !(term === 'partialTime' && value === 'wholeStarted') &&
+        // The combination a plan that states none has.
+        !(
+          term === 'combination' &&
+          (value as { rule?: unknown }).rule === 'bestPrice'
+        ),
     )
   )
     return null;
@@ -449,18 +498,39 @@ export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
     { earlyReturn?: { minimumTerm?: unknown } } | undefined;
   if (source?.earlyReturn?.minimumTerm) return null;
   if (component.kind === 'time') {
-    const units = Object.keys(component.rates ?? {});
-    return units.length === 1 && isPriceUnit(units[0]) ? units[0] : null;
+    const rates = component.rates as Partial<Record<string, string>>;
+    const units = TIME_PRICE_UNITS.flatMap((unit) => {
+      const slot = rates[unit];
+      return slot === undefined ? [] : [{ slot, unit }];
+    });
+    // One amount for two units has no one unit to be shown beside.
+    return units.length &&
+      new Set(units.map((u) => u.slot)).size === units.length
+      ? units
+      : null;
   }
   if (component.kind !== 'fixed' || component.occurrence?.kind !== 'oneOff')
     return null;
-  return component.occurrence.at === 'serviceEnd' ? 'atEnd' : 'atStart';
+  return [
+    {
+      slot: component.amount ?? '',
+      unit: component.occurrence.at === 'serviceEnd' ? 'atEnd' : 'atStart',
+    },
+  ];
 }
 
-/** The same in words, saying "per unit" when the engine multiplies by the
- * record's quantity: always for time, for a fee only when it says so. */
-export function planPriceWords(plan: PricedPlan): string | null {
-  const unit = planPriceUnit(plan);
+/** The unit of a plan's one money price, or null when it has several prices
+ * or any other term. */
+export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
+  const units = planPriceUnits(plan);
+  return units?.length === 1 ? units[0]!.unit : null;
+}
+
+/** What one slot of a plan buys, in words, saying "per unit" when the engine
+ * multiplies by the record's quantity: always for time, for a fee only when
+ * it says so. */
+export function planPriceWords(plan: PricedPlan, slot: string): string | null {
+  const unit = planPriceUnits(plan)?.find((u) => u.slot === slot)?.unit;
   if (!unit) return null;
   const component = plan.components[0]!;
   const each =
@@ -519,6 +589,13 @@ export function draftPriceRule(
   } else invoice = choice.invoice;
   const base = [...document, planPatch];
   const targets = ratePlanBindingTargets(applied(authored, base).authored);
+  // Several prices: the invoice line says which of them made its amount, in
+  // the first plain text field its lines have.
+  const wordsField =
+    planPatch.ratePlan.slots.length > 1
+      ? targets.invoices.find((i) => i.entityId === invoice.target)
+          ?.lineTexts?.[0]?.id
+      : undefined;
   const member = draftRatePlanBinding(targets, {
     kind: 'bindRatePlan',
     binding,
@@ -548,6 +625,7 @@ export function draftPriceRule(
           },
         ],
       }),
+      ...(wordsField && { wordsField }),
     },
   });
   return applied(authored, [...base, member]).patch;
@@ -620,7 +698,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const plan = members.at(-2);
   if (bind?.kind !== 'bindRatePlan' || plan?.kind !== 'addRatePlanVersion')
     return false;
-  const unit = planPriceUnit(plan.ratePlan);
+  const [unit, ...also] = (planPriceUnits(plan.ratePlan) ?? []).map(
+    (price) => price.unit,
+  );
   const schedule = PRICE_SCHEDULES.find((key) =>
     isDeepStrictEqual(SCHEDULES[key], plan.ratePlan.schedule),
   );
@@ -634,6 +714,7 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
       record: bind.billedType,
       name: plan.ratePlan.id,
       unit,
+      ...(also.length && { also: also as TimePriceUnit[] }),
       schedule,
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
@@ -683,6 +764,7 @@ export function priceRuleSentences(
   const record = entityLabel(authored, choice.record);
   const labelOf = (id: string) => memberLabel(authored, id);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
+  const units = priceRuleUnits(choice).map((unit) => PRICE_UNIT_WORDS[unit]);
   const slot = choice.slot
     ? priceRuleTargets(authored, everyEntity(authored))
         .find((t) => t.record === choice.record)
@@ -693,7 +775,14 @@ export function priceRuleSentences(
       ? choice.invoice.newLabel.trim()
       : entityLabel(authored, choice.invoice.target);
   return [
-    `${choice.name.trim()} charges one ${choice.currency} price ${PRICE_UNIT_WORDS[choice.unit]} on each of the ${record}.`,
+    ...(units.length === 1
+      ? [
+          `${choice.name.trim()} charges one ${choice.currency} price ${units[0]!} on each of the ${record}.`,
+        ]
+      : [
+          `${choice.name.trim()} holds ${String(units.length)} ${choice.currency} prices for the time of each of the ${record}: ${units.slice(0, -1).join(', ')} and ${units.at(-1)!}.`,
+          'The cheapest combination of them is charged, so a longer price is used as soon as it costs less than the shorter ones. A started hour, day, week or month counts as a whole one.',
+        ]),
     fee
       ? `It counts the ${choice.unit === 'atStart' ? 'start' : 'end'} of ${slot ? `the time ${slot} was out, from hand-over to return` : `the agreed time, ${labelOf(choice.start)} to ${labelOf(choice.end)}`}.`
       : slot
@@ -709,7 +798,14 @@ export function priceRuleSentences(
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
-    'This sets no price. After it is live, publish the price on one of the records.',
+    ...(units.length > 1
+      ? [
+          'The page that person confirms says which prices were used and why, and so does the invoice line when its lines have a text field.',
+        ]
+      : []),
+    units.length === 1
+      ? 'This sets no price. After it is live, publish the price on one of the records.'
+      : 'This sets no price. After it is live, publish all its prices together on one of the records.',
   ];
 }
 

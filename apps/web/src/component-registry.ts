@@ -194,6 +194,7 @@ import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   invoiceKey,
+  alsoControl,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -206,6 +207,7 @@ import {
   PRICE_SCHEDULE_WORDS,
   PRICE_UNITS,
   PRICE_UNIT_WORDS,
+  TIME_PRICE_UNITS,
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
@@ -2254,6 +2256,10 @@ function priceRuleForm(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
     )}</select></label>` +
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices.</p>${TIME_PRICE_UNITS.map(
+      (unit) =>
+        `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
+    ).join('')}</fieldset>` +
     `<label>Price currency<select name="designCurrency">${designOptions(
       PRICE_CURRENCIES.map((code) => [code, code]),
       values.designCurrency,

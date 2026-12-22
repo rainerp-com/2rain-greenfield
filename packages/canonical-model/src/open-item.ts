@@ -8,7 +8,10 @@ import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
-import type { AuthoredBillingPlan } from './billing.js';
+import {
+  BILLING_LINE_WORDS_LIMIT,
+  type AuthoredBillingPlan,
+} from './billing.js';
 import {
   bindDocumentTaxes,
   declaresDocumentTaxes,
@@ -2168,10 +2171,31 @@ export function draftLinesProblem(
     } else if (code !== undefined)
       return { message: 'a tax code needs a taxed document type' };
   }
+  // RATE-CARD-1: words are plain text and never a field that classifies.
+  const wordsFieldId = p.bindings!.drafts!.wordsFieldId;
+  if (wordsFieldId !== undefined) {
+    const field = lineField(wordsFieldId);
+    if (
+      field?.lifecycle !== 'active' ||
+      field.fieldType.kind !== 'textFieldType' ||
+      field.fieldType.maximumLength < BILLING_LINE_WORDS_LIMIT ||
+      [
+        roleFieldId,
+        codeFieldId,
+        tax?.lineExemptionReasonFieldId,
+        tax?.lineExemptComponentsFieldId,
+      ].includes(wordsFieldId)
+    )
+      return {
+        message:
+          'the reason for an amount goes into a plain text field of the invoice lines',
+      };
+  }
   return {
     written: [
       ...(roleFieldId !== undefined ? [roleFieldId] : []),
       ...(codeFieldId !== undefined ? [codeFieldId] : []),
+      ...(wordsFieldId !== undefined ? [wordsFieldId] : []),
     ],
   };
 }

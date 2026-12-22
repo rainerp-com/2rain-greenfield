@@ -1,4 +1,5 @@
 import {
+  BILLING_LINE_WORDS_LIMIT,
   BillingListAssignmentSchema,
   BillingPlansSchema,
   BillingRateTableSchema,
@@ -10,7 +11,12 @@ import {
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
-import { planPriceWords } from './booked-record-draft.js';
+import {
+  planPriceUnits,
+  planPriceWords,
+  TIME_PRICE_UNITS,
+  type TimePriceUnit,
+} from './booked-record-draft.js';
 
 /**
  * PRICE-FORMS-2: a price in words, pure. One wording for the price forms,
@@ -20,9 +26,9 @@ import { planPriceWords } from './booked-record-draft.js';
 type Slot = AuthoredBillingPlan['slots'][number];
 
 /** What one slot's amount buys. A plan with other terms is not described by
- * one price: its slot is named by its ID, and the words say there is more. */
+ * its prices: its slot is named by its ID, and the words say there is more. */
 export const slotWords = (plan: AuthoredBillingPlan, slot: Slot) =>
-  (plan.slots.length === 1 ? planPriceWords(plan) : null) ??
+  planPriceWords(plan, slot.id) ??
   `for ${slot.id.replace(/[_-]+/gu, ' ')}, with the rule’s other terms`;
 export const slotUnit = (slot: Slot) =>
   slot.kind === 'money'
@@ -30,6 +36,15 @@ export const slotUnit = (slot: Slot) =>
     : slot.kind === 'quantity'
       ? slot.unit
       : '%';
+
+/** The slots as people read prices, shortest time first. A release keeps
+ * them in the order of their IDs, which would put a day before an hour. */
+export const slotsInOrder = (plan: AuthoredBillingPlan): readonly Slot[] => {
+  const order = (planPriceUnits(plan) ?? []).map((price) => price.slot);
+  return [...plan.slots].sort(
+    (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
+  );
+};
 
 /** The stored decimal, never rounded, with at least the slot's cents. */
 const amountText = (value: string, slot: Slot) => {
@@ -41,7 +56,7 @@ export const priceWords = (
   plan: AuthoredBillingPlan,
   table: Pick<BillingRateTable, 'values'>,
 ) =>
-  plan.slots.map((slot) => {
+  slotsInOrder(plan).map((slot) => {
     const value = amountText(table.values[slot.id] ?? '', slot);
     const amount =
       slot.kind === 'money'
@@ -49,6 +64,147 @@ export const priceWords = (
         : `${value} ${slotUnit(slot)}`;
     return `${amount} ${slotWords(plan, slot)}`;
   });
+
+const RATE_NAMES: Record<TimePriceUnit, string> = {
+  hour: 'hourly rate',
+  day: 'daily rate',
+  week: 'weekly rate',
+  fourWeek: '4-week rate',
+  month: 'monthly rate',
+};
+interface PricedBlock {
+  readonly period: TimePriceUnit;
+  readonly rate: string;
+}
+/** One pricing window as the billing engine rated it (`timeWindows` of its quote). */
+export interface RatedTime {
+  readonly quantity: string;
+  readonly days: number;
+  readonly restMs: number;
+  readonly monthDays: number;
+  readonly blocks: readonly PricedBlock[];
+  readonly cents: string;
+  readonly instead: {
+    readonly blocks: readonly PricedBlock[];
+    readonly cents: string;
+  } | null;
+}
+
+const grouped = (whole: string) => whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');
+/** "1,000.00": a stored price with its cents, never rounded. */
+const plainAmount = (value: string) => {
+  const [whole = '0', fraction = ''] = value.split('.');
+  return `${grouped(whole)}.${fraction.padEnd(2, '0')}`;
+};
+const centsWords = (cents: bigint) => {
+  const digits = cents.toString().padStart(3, '0');
+  return `${grouped(digits.slice(0, -2))}.${digits.slice(-2)}`;
+};
+
+/** The blocks longest first, equal ones counted together. */
+const blockGroups = (blocks: readonly PricedBlock[]) =>
+  [...TIME_PRICE_UNITS].reverse().flatMap((period) => {
+    const same = blocks.filter((block) => block.period === period);
+    return same.length
+      ? [{ period, count: same.length, rate: plainAmount(same[0]!.rate) }]
+      : [];
+  });
+
+function lengthWords({ days, restMs, monthDays }: RatedTime): string {
+  const minutes = Math.ceil(restMs / 60_000);
+  const count = (n: number, unit: string) =>
+    n ? [`${String(n)} ${unit}${n === 1 ? '' : 's'}`] : [];
+  const rest = [
+    ...count(Math.floor(minutes / 60), 'hour'),
+    ...count(minutes % 60, 'minute'),
+  ];
+  if (!rest.length && days >= 28 && days === monthDays) return '1 month';
+  const whole =
+    !rest.length && days % 7 === 0
+      ? count(days / 7, 'week')
+      : count(days, 'day');
+  return [...whole, ...rest].join(' ') || 'No time';
+}
+
+function windowWords(window: RatedTime, why: boolean): string {
+  const used = blockGroups(window.blocks)
+    .map(
+      ({ period, count, rate }) =>
+        `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${rate}`,
+    )
+    .join(' + ');
+  const { instead } = window;
+  const dearer =
+    why && instead && BigInt(instead.cents) > BigInt(window.cents)
+      ? `, cheaper than ${blockGroups(instead.blocks)
+          .map(({ count, rate }) => `${String(count)} x ${rate}`)
+          .join(' + ')}`
+      : '';
+  return `${lengthWords(window)}: ${used}${dearer}`;
+}
+
+/** How much of a long charge is told: this many pricing periods one by one,
+ * with their reasons or not; the first of these that fits the line's text. */
+const TELLINGS = [
+  [3, true],
+  [2, true],
+  [1, true],
+  [1, false],
+] as const;
+
+/**
+ * RATE-CARD-1: which of a rule's rates a time charge used and why, from the
+ * blocks the engine charged. The time is all of it so far; what is billed
+ * already is said beside it, and so is a longer rate that took over and made
+ * this bill smaller. Null for a rule with one price or with other terms,
+ * whose amounts these words would not account for.
+ */
+export function timeChargeWords(
+  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings'>,
+  windows: readonly RatedTime[],
+  billed: { readonly before: string; readonly now: string },
+): string | null {
+  if ((planPriceUnits(plan)?.length ?? 0) < 2) return null;
+  const last = windows.at(-1);
+  if (!last || !/^[1-9]\d*$/u.test(last.quantity)) return null;
+  const units = BigInt(last.quantity);
+  const sum = (rows: readonly RatedTime[]) =>
+    rows.reduce((total, row) => total + BigInt(row.cents), 0n);
+  const before = BigInt(billed.before),
+    now = BigInt(billed.now);
+  const [longest] = blockGroups(last.blocks);
+  const earlier = sum(windows.slice(0, -1)) * units;
+  // Without the longest rate this bill would have been the rest of the
+  // shorter ones: only while part of this same pricing period is billed.
+  const without =
+    last.instead && longest?.count === 1 && before > earlier
+      ? earlier + BigInt(last.instead.cents) * units - before
+      : 0n;
+  const after =
+    before <= 0n
+      ? ''
+      : without > now
+        ? ` The ${RATE_NAMES[longest!.period]} took over: ${centsWords(before)} is billed already, so this bill is ${centsWords(now)} instead of ${centsWords(without)}.`
+        : ` ${centsWords(before)} of it is billed already.`;
+  const each = units === 1n ? '' : `For each of ${String(units)} units, `;
+  for (const [most, why] of TELLINGS) {
+    const untold = windows.slice(0, Math.max(0, windows.length - most));
+    const words =
+      each +
+      [
+        ...(untold.length
+          ? [
+              `${String(untold.length)} earlier months: ${centsWords(sum(untold))}`,
+            ]
+          : []),
+        ...windows.slice(untold.length).map((w) => windowWords(w, why)),
+      ].join('; then ') +
+      '.' +
+      after;
+    if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
+  }
+  return null;
+}
 
 /** The calendar day an instant falls on in the plan's zone. */
 export const dayIn = (instant: string, zone: string) => {

@@ -5,7 +5,10 @@ import {
   BILLING_TIMING_CALCULATION,
   hasBillingRules,
   hasBillingV5Keys,
+  billingPeriods,
+  type BillingPeriod,
   type BillingPlan,
+  type TimeComponent,
 } from '../../../canonical-model/src/billing.js';
 import {
   BillingQuoteEvidenceSchema,
@@ -28,7 +31,7 @@ import {
   timeline,
   type CoverBlock,
 } from './cover.js';
-import { decimal, type Fraction, integer, one, zero } from './fraction.js';
+import { decimal, Fraction, integer, one, zero } from './fraction.js';
 import {
   bindingTerm,
   occurrences,
@@ -231,6 +234,104 @@ export function replayBillingQuote(
     throw new Error('Billing replay digest mismatch');
   return replay;
 }
+
+/** RATE-CARD-1: one pricing window of a time line as the engine rated it. */
+export interface RatedWindow {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly quantity: string;
+  /** The time charged: whole local days and the milliseconds after them. */
+  readonly days: number;
+  readonly restMs: number;
+  /** The days of the calendar month this window prices. */
+  readonly monthDays: number;
+  /** The winning blocks, each with its published price. */
+  readonly blocks: readonly RatedBlock[];
+  readonly cents: string;
+  /** The same time on the rates shorter than the longest one used: what the
+   * engine itself would have charged without that rate. Null without one. */
+  readonly instead: {
+    readonly blocks: readonly RatedBlock[];
+    readonly cents: string;
+  } | null;
+}
+export interface RatedBlock {
+  readonly period: BillingPeriod;
+  readonly rate: string;
+}
+
+/**
+ * RATE-CARD-1: why one window costs what it does. The blocks are the ones
+ * that were charged, and the comparison is the same cover run on fewer rates:
+ * no amount is worked out another way.
+ */
+function ratedWindow(
+  component: TimeComponent,
+  band: { readonly id: string; readonly quantity: Fraction },
+  segments: ReturnType<typeof timeline>,
+  monthDays: number,
+  values: Readonly<Record<string, string>>,
+  cover: ReturnType<typeof priceCover>,
+): RatedWindow {
+  const priced = (blocks: readonly CoverBlock[]) =>
+    blocks.map(({ period }) => ({
+      period,
+      rate: values[component.rates[period]!]!,
+    }));
+  const longest = Math.max(
+    ...cover.blocks.map((b) => billingPeriods.indexOf(b.period)),
+  );
+  const shorter = Object.fromEntries(
+    Object.entries(component.rates).filter(
+      ([period]) => billingPeriods.indexOf(period as BillingPeriod) < longest,
+    ),
+  );
+  const instead = Object.keys(shorter).length
+    ? priceCover(
+        segments,
+        monthDays,
+        { ...component, rates: shorter },
+        values,
+        { remaining: 100000 },
+      )
+    : null;
+  let days = zero,
+    from = zero,
+    dayLength = one;
+  for (const segment of segments) {
+    days = days.plus(segment.end.minus(from).over(segment.dayLength));
+    from = segment.end;
+    dayLength = segment.dayLength;
+  }
+  const whole = days.n / days.d;
+  return {
+    componentId: component.id,
+    occurrence: occurrenceId('time', band.id),
+    quantity: band.quantity.toString(),
+    days: Number(whole),
+    restMs: Number(
+      days.minus(new Fraction(whole)).times(dayLength).cents() / 100n,
+    ),
+    monthDays,
+    blocks: priced(cover.blocks),
+    cents: String(cover.price.cents()),
+    instead: instead && {
+      blocks: priced(instead.blocks),
+      cents: String(instead.price.cents()),
+    },
+  };
+}
+/** Several rates under the cheapest combination and no other term: only then
+ * do the blocks alone account for the amount. */
+const choosesRates = (c: TimeComponent) =>
+  Object.keys(c.rates).length > 1 &&
+  (c.combination?.rule ?? 'bestPrice') === 'bestPrice' &&
+  !c.partial &&
+  !c.cap &&
+  !c.minimumMoney &&
+  !c.minimumDuration &&
+  !c.discount &&
+  c.partialTime === 'wholeStarted';
 function calculate(
   planInput: unknown,
   evidenceInput: unknown,
@@ -598,6 +699,8 @@ function calculate(
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
   const billedTime: Span[] = [];
+  // Beside the result, never in its digest: the reasons change no amount.
+  const ratedWindows: RatedWindow[] = [];
   let timeRated = false;
   for (const c of advanceOnly
     ? advanceTime
@@ -635,6 +738,10 @@ function calculate(
         const t = terms(w.start).table,
           values = t.values;
         const cover = priceCover(segments, w.monthDays, c, values, budget);
+        if (choosesRates(c))
+          ratedWindows.push(
+            ratedWindow(c, band, segments, w.monthDays, values, cover),
+          );
         const cap = capValue(c, values);
         const floor: Fraction =
           c.minimumScope === 'perEnrollment' && enrollmentFloor !== null
@@ -1072,6 +1179,7 @@ function calculate(
     inputs: { plan, evidence: e },
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
+    ...(ratedWindows.length && { timeWindows: ratedWindows }),
   };
 }
 function prorate(ms: number, o: Occurrence, policy: 'none' | 'activeCoverage') {
