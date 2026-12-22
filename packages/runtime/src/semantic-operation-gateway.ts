@@ -2507,13 +2507,6 @@ export class SemanticOperationGateway {
         return withOpened(result, opened);
       });
     } catch (error) {
-      if (process.env.GT_DEBUG)
-        (await import('node:fs')).appendFileSync(
-          '/tmp/gt.log',
-          String((error as Error)?.stack) +
-            JSON.stringify(error) +
-            String(((error as Error)?.cause as Error)?.stack) +
-            '\n---\n',
       if (this.executor)
         await this.#recordNonAccepted(
           view,
