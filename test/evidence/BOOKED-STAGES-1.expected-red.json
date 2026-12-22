@@ -95,8 +95,23 @@
       "kills": [
         {
           "file": "test/unit/booked-record-draft.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a booked record is ordinary members: two record types, a customer, two dates and one tracked booking",
+          "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "an existing record type can be booked by a second one",
+          "expected": "declareLifecycle"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "a design without the new boxes is the same members as before, and an empty stages part is never written",
+          "expected": "1134fa0518a16bcfc7b77508d050433407290ef813342cddd01be49f7251695c"
+        },
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "parity: the AI drafter drafts the same booked record",
+          "expected": "declareLifecycle"
         }
       ]
     }
