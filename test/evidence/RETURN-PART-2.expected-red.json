@@ -71,6 +71,26 @@
           "file": "test/postgres/put-back-part.test.ts",
           "name": "more than is out, nothing, no answer and an offered place are refused in words",
           "expected": "not refused"
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "2 come back and are not sent again: the order says so and asks for nothing",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "1 goes to a place that is not offered and is sent again from the shelf",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "no quantities is everything still out, and then nothing more comes back",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "the pages ask, show and say the same",
+          "expected": "2 !== 3"
         }
       ]
     },
@@ -89,6 +109,26 @@
           "file": "test/postgres/put-back-part.test.ts",
           "name": "more than is out, nothing, no answer and an offered place are refused in words",
           "expected": "not refused"
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "2 come back and are not sent again: the order says so and asks for nothing",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "1 goes to a place that is not offered and is sent again from the shelf",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "no quantities is everything still out, and then nothing more comes back",
+          "expected": "A stock slip is waiting. Confirm or discard it first."
+        },
+        {
+          "file": "test/postgres/put-back-part.test.ts",
+          "name": "the pages ask, show and say the same",
+          "expected": "2 !== 3"
         }
       ]
     },
