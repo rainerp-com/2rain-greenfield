@@ -29,6 +29,7 @@ import {
   readsBeyondRecord,
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import type { BilledUse } from '../../domain/src/billing/billed-period.js';
 import { isPlainRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import { readEngineRoles } from './engine-role-reader.js';
 import {
@@ -200,6 +201,7 @@ export type BillingServiceReview =
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
+      readonly period: ReviewSide['period'];
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -545,6 +547,7 @@ async function reviewService(
         review,
         evidence,
         use: side.use,
+        period: side.period,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -658,6 +661,8 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
+  /** BOOKING-EDGES-1 (N5): when it was really out, for the words only. */
+  period?: BilledUse;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -845,6 +850,7 @@ async function readServiceUseArrearsCycle(
   )
     throw new Error('Incomplete or stale service-use owner');
   const snapshot = provider.decode(owner.values[field]);
+  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
   const review = reviewArrearsCharges(
     plan,
     evidence,
@@ -861,6 +867,18 @@ async function readServiceUseArrearsCycle(
     },
     { checkpoint: side.checkpoint },
   );
+  // Read after the review accepted the use, so it holds one engagement.
+  const legs = snapshot.engagements
+    .filter((e) => e.subjectId === source.subjectId)
+    .flatMap((e) => e.legs);
+  if (legs.length)
+    side.period = {
+      start: legs.map((leg) => leg.start).reduce((a, b) => (a < b ? a : b)),
+      end: legs.some((leg) => leg.end === null)
+        ? null
+        : legs.map((leg) => leg.end!).reduce((a, b) => (a > b ? a : b)),
+      agreedEnd,
+    };
   side.use = {
     binding: provider.binding,
     queryId: usage.queryId,

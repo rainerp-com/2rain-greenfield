@@ -6,9 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   CUSTOMIZATION_MEMBER_SCHEMAS,
   recordCostJournal,
+  staffRoleChoices,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
@@ -132,4 +134,37 @@ test('one price rule holds the hour, day, week and month prices', () => {
 test('gap R5: once jobs collect cost, no second record type can', () => {
   assert.ok(recordCostJournal(base), 'the shipped application offers it');
   assert.ok(!recordCostJournal(authored), 'a rental could collect cost too');
+});
+
+test('BOOKING-EDGES-1 (C1): no two boxes of the role screen read the same', () => {
+  const definition = normalizeApplicationPackage(
+    structuredClone(composeThreeInOne().authored) as never,
+  );
+  const offered = staffRoleChoices(
+    definition as never,
+    new Set(definition.permissions.map((p) => String(p.permissionId))),
+  );
+  const words = offered.map((one) => one.label);
+  assert.deepEqual(
+    words.filter((one, index) => words.indexOf(one) !== index),
+    [],
+    'two boxes of the role screen read the same',
+  );
+  const named = (local: string) =>
+    offered.find((one) => one.permissionId.endsWith(`:permission.${local}`))
+      ?.label;
+  assert.equal(
+    named('custom_rental_orders_read'),
+    'Rental orders read (Rental orders)',
+  );
+  assert.equal(
+    named('custom_rental_orders_time_rates_billing_quote'),
+    'Rental orders read (Rental orders), charge of Time rates',
+  );
+  assert.equal(
+    named('custom_jobs_customer_invoices_generate'),
+    'Customer invoices create (Customer invoices): Bill lines, on Jobs',
+  );
+  // None falls back to the ID, which is only the last resort.
+  assert.ok(words.every((one) => !one.includes(':permission.')));
 });

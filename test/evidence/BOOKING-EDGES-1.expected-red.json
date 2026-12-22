@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "packet": "BOOKING-EDGES-1",
+  "entries": [
+    {
+      "name": "be-hold-of-another-record-forgotten",
+      "file": "packages/postgres-provider/src/record-holds.ts",
+      "claim": "A unit two jobs hold stays blocked until both let go: were the other holder not looked for, the first job's return would make it bookable.",
+      "original": "    const states = [...taken].filter((state) => canGive.has(state));",
+      "replacement": "    const states = [...taken].filter(() => false);",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "a unit two jobs hold stays in repair until both let go"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "a unit two jobs hold stays in repair until both let go",
+          "expected": "the unit was freed while another job holds it"
+        }
+      ]
+    },
+    {
+      "name": "be-hold-only-on-the-step",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "The hold is decided by the state writer, not by the review: were it left to the linked step, the unit's own move by hand would free it.",
+      "original": "  if (!held.length) return;",
+      "replacement": "  if (held.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/booking-edges-holds.test.ts"],
+        "namePattern": "pressed by hand on the unit it is refused, naming the job that holds it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-holds.test.ts",
+          "name": "pressed by hand on the unit it is refused, naming the job that holds it",
+          "expected": "the unit was freed by hand while a job holds it"
+        }
+      ]
+    },
+    {
+      "name": "be-guard-only-on-the-page",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A refusing rule on an action is the server's, under the record's lock: were it only shown, the job would close while its unit is in repair.",
+      "original": "  if (fact)\n    throw failure(",
+      "replacement": "  if (fact && !conditions.length)\n    throw failure(",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "a job whose unit is in repair does not close; one without a unit does"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "a job whose unit is in repair does not close; one without a unit does",
+          "expected": "the job closed while its unit is in repair"
+        }
+      ]
+    },
+    {
+      "name": "be-booking-named-to-a-stranger",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A warning names the record that booked a unit only to a person who may read that record: without the check another customer's order would be named.",
+      "original": "      return queryId && readable.has(queryId)\n",
+      "replacement": "      return queryId\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "who booked it is named only to a person who may read that record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "who booked it is named only to a person who may read that record",
+          "expected": "another customer’s record was named in the warning"
+        }
+      ]
+    },
+    {
+      "name": "be-taken-named-to-a-stranger",
+      "file": "packages/postgres-provider/src/booking-availability.ts",
+      "claim": "The list of units says by whom a unit is booked only after the person's own read of that record: without it another customer's order would be sent to the page.",
+      "original": "        by: (await readable(b.entityId, b.recordId))\n",
+      "replacement": "        by: (await readable(b.entityId, b.recordId)) || true\n",
+      "test": {
+        "files": ["test/postgres/booking-edges-moves.test.ts"],
+        "namePattern": "who booked it is named only to a person who may read that record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-moves.test.ts",
+          "name": "who booked it is named only to a person who may read that record",
+          "expected": "another customer’s record was named in the list"
+        }
+      ]
+    },
+    {
+      "name": "be-blocked-offered-as-free",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "A unit in repair is never offered as free: were the engine's blocked answer not used, it would stand in the list like any other.",
+      "original": "        if (one.fits && !one.blocked) continue;",
+      "replacement": "        if (one.fits || one.blocked) continue;",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "the list says which units are not free for the hours, and why"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "the list says which units are not free for the hours, and why",
+          "expected": "a unit in repair was offered as free"
+        }
+      ]
+    },
+    {
+      "name": "be-booking-differs-without-a-word",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "When the order's dates change after it was booked, the page says so and compares: without this the booking and the order would disagree in silence.",
+      "original": "    if (!says || samePeriod(says, b.agreed)) return [];",
+      "replacement": "    if (!says || says.start !== '') return [];",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "expected": "the page did not say the dates differ"
+        }
+      ]
+    },
+    {
+      "name": "be-other-hours-without-a-word",
+      "file": "apps/web/src/booking-task.ts",
+      "claim": "Hours other than the order's own are compared before anything is held: without this a mistyped day would be booked without a word.",
+      "original": "  if (!start || !end || samePeriod(says, { start, end })) return null;",
+      "replacement": "  if (!start || !end || says.start !== '') return null;",
+      "test": {
+        "files": ["test/postgres/booking-edges-hold.test.ts"],
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-hold.test.ts",
+          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "expected": "the review did not compare the hours"
+        }
+      ]
+    },
+    {
+      "name": "be-wording-changes-the-amount",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "claim": "The words of a billed period take nothing from the amount: were the agreed start they show written into the use, the days before the hand-over would be billed.",
+      "original": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n",
+      "replacement": "  const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;\n  for (const e of snapshot.engagements)\n    for (const l of e.legs) l.start = evidence.anchor;\n",
+      "test": {
+        "files": ["test/postgres/billing-binding-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-possession.test.ts",
+          "name": "a hand-over and a return both recorded late bill the days between the two stated times",
+          "expected": "the words of the period changed the amount"
+        }
+      ]
+    }
+  ]
+}

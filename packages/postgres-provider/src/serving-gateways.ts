@@ -889,6 +889,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.
+  // BOOKING-EDGES-1: what a move warns of, routed the same way.
+  override async previewMoveWarnings(
+    ...args: Parameters<SemanticOperationGateway['previewMoveWarnings']>
+  ): ReturnType<SemanticOperationGateway['previewMoveWarnings']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
+  }
+
   override async readLinkedStepRuns(
     ...args: Parameters<SemanticOperationGateway['readLinkedStepRuns']>
   ) {

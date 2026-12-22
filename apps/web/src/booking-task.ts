@@ -16,9 +16,11 @@
 import {
   offsetLabel,
   resolveTypedEntry,
+  zoneOffsetSeconds,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
+  BookingFreeAnswer,
   BookingOwnerLiveSchema,
   BookingIntervalValue,
   type LiveBooking,
@@ -90,28 +92,51 @@ interface SlotBinding {
   readonly resourceEntity: string;
   readonly resourceReadPermission: string;
   readonly roleLabel: string;
+  /** The field whose value stops bookings, where the owner chose one. */
+  readonly blockFieldId?: string;
 }
 /** The slot's declared booking binding, from its active Hold operation. */
 export function slotBinding(
   view: RequestRuntimeView,
   slotId: string,
 ): SlotBinding | null {
-  for (const op of parsePinnedOperationCatalog(
+  const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  )) {
+  );
+  for (const op of catalog) {
     const b = (op as { booking?: Record<string, unknown> }).booking;
     if (
       op.lifecycle === 'active' &&
       b?.bindingVersion === 'booking.commitment/v1' &&
       b.slotId === slotId &&
       b.operation === 'hold'
-    )
+    ) {
+      // One operation of the booked type carries its block, whichever it is.
+      const blockFieldId = catalog
+        .filter((one) => one.lifecycle === 'active')
+        .map(
+          (one) =>
+            (
+              one as {
+                booking?: {
+                  resourceEntity?: string;
+                  resourceBlocks?: { fieldId: string };
+                };
+              }
+            ).booking,
+        )
+        .find(
+          (one) =>
+            one?.resourceEntity === b.resourceEntity && one?.resourceBlocks,
+        )?.resourceBlocks?.fieldId;
       return {
         ownerEntity: String(b.ownerEntity),
         resourceEntity: String(b.resourceEntity),
         resourceReadPermission: String(b.resourceReadPermission),
         roleLabel: (op.label ?? '').replace(/^Hold\s+/u, ''),
+        ...(blockFieldId ? { blockFieldId } : {}),
       };
+    }
   }
   return null;
 }
@@ -502,18 +527,115 @@ export function bookingNotices(
   composition: SurfaceComposition,
   bookings: LiveBookings | undefined,
   owner: string,
+  /** BOOKING-EDGES-1: reads a value of the page's own record. */
+  value: (fieldId: string) => unknown = () => null,
 ): readonly { readonly kind: string; readonly sentence: string }[] {
   if (!usesBookingValues(composition)) return [];
   if (!bookings || bookings.status !== 'ready') {
     const cause = bookings?.cause ?? 'failed';
     return [{ kind: cause, sentence: bookingReadSentence(cause, owner) }];
   }
-  return [...bookings.slots.values()]
-    .filter((b) => b.groupId)
-    .map((b) => ({
-      kind: 'group',
-      sentence: `${slotBinding(view, b.slotId)?.roleLabel ?? 'This role'} is booked with a group; change it from the group.`,
-    }));
+  return [...bookings.slots.values()].flatMap((b) => {
+    const role = slotBinding(view, b.slotId)?.roleLabel ?? 'This role';
+    if (b.groupId)
+      return [
+        {
+          kind: 'group',
+          sentence: `${role} is booked with a group; change it from the group.`,
+        },
+      ];
+    // BOOKING-EDGES-1 (N3): the record's dates and the booked hours no longer
+    // agree. Said, never acted on.
+    const from = composition.actions
+      .filter((a) => actionBookingSlot(a) === b.slotId)
+      .flatMap((a) => a.inputs)
+      .find((i) => i.periodFrom)?.periodFrom;
+    const says = from && recordPeriod(from, value, bookings.zone);
+    if (!says || samePeriod(says, b.agreed)) return [];
+    return [
+      {
+        kind: 'period',
+        sentence: `${role} is booked for ${periodWords(b.agreed, bookings.zone)}, but this ${owner} says ${periodWords(says, bookings.zone)}. The booking was not moved. ${b.state === 'inUse' ? 'It is handed over already and keeps its hours.' : `To book the ${owner}'s hours, cancel the booking and hold again.`}`,
+      },
+    ];
+  });
+}
+
+// ---- BOOKING-EDGES-1 (N3): the hours the record itself says ----
+
+export interface Period {
+  readonly start: string;
+  readonly end: string;
+}
+/** The record's two dates as the hours of a booking, with the wall times the
+ * form shows; null while either is empty, unreadable or not in order. */
+export function recordPeriod(
+  from: Period,
+  value: (fieldId: string) => unknown,
+  zone: string | null,
+): (Period & { readonly entry: IntervalEntry }) | null {
+  if (!zone) return null;
+  const read = (fieldId: string) => {
+    try {
+      // A date-and-time value is one saved object; its instant is what counts.
+      const stored = value(fieldId) as { instant?: unknown } | string | null;
+      const at = Date.parse(
+        String(stored && typeof stored === 'object' ? stored.instant : stored),
+      );
+      return Number.isNaN(at) ? null : at - (at % 60_000);
+    } catch {
+      return null;
+    }
+  };
+  const [start, end] = [read(from.start), read(from.end)];
+  if (start === null || end === null || end <= start) return null;
+  const typed = (at: number) => {
+    const offset = zoneOffsetSeconds(zone, at);
+    const civil = new Date(at + offset * 1000).toISOString().slice(0, 16);
+    return {
+      civil,
+      offset: repeatedOffsets(civil, zone).length ? String(offset) : '',
+    };
+  };
+  const [s, e] = [typed(start), typed(end)];
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    entry: {
+      start: s.civil,
+      end: e.civil,
+      startOffset: s.offset,
+      endOffset: e.offset,
+    },
+  };
+}
+const minuteOf = (instant: string) => Math.floor(Date.parse(instant) / 60_000);
+export const samePeriod = (a: Period, b: Period): boolean =>
+  minuteOf(a.start) === minuteOf(b.start) &&
+  minuteOf(a.end) === minuteOf(b.end);
+export const periodWords = (p: Period, zone: string | null): string =>
+  `${zoned(p.start, zone)} to ${zoned(p.end, zone)}`;
+
+/** What the review says when the person chose other hours than the record's;
+ * null when they are the same or the record says none. */
+export function periodCompared(
+  from: Period | undefined,
+  value: (fieldId: string) => unknown,
+  chosen: string,
+  zone: string | null,
+  owner: string,
+): string | null {
+  const says = from && recordPeriod(from, value, zone);
+  const typed = intervalValue(chosen);
+  if (!says || !typed || !zone) return null;
+  const at = (civil: string, offset?: number) => {
+    const read = resolveTypedEntry(civil, zone, offset);
+    return read.status === 'resolved' ? read.instant : null;
+  };
+  const start = at(typed.start, typed.startOffsetSeconds);
+  const end = at(typed.end, typed.endOffsetSeconds);
+  if (!start || !end || samePeriod(says, { start, end })) return null;
+  return `This ${owner} says ${periodWords(says, zone)}. You chose ${periodWords({ start, end }, zone)}. The ${owner}'s own dates are not changed.`;
 }
 
 // ---- T1: the interval input ----
@@ -801,3 +923,187 @@ export function shownInterval(value: string, zone: string | null): string {
 
 /** The verb a refusal sentence names ("there is nothing to hand over"). */
 export const bookingVerbWords = bookingVerb;
+
+// ---- BOOKING-EDGES-1 (N7): which records are free for the chosen hours ----
+
+const AVAILABILITY_BINDING = 'northstar.booking:protocol.availability_v1';
+/** One availability read takes this many records; at most this many reads. */
+const AVAILABILITY_BATCH = 16;
+const AVAILABILITY_BATCHES = 10;
+/** The Hold a Task makes, and the two inputs that choose its record and hours. */
+export interface HoldInputs {
+  readonly slotId: string;
+  readonly resourceInputId: string;
+  readonly intervalInputId: string;
+}
+export function holdInputs(
+  view: RequestRuntimeView,
+  action: Action,
+): HoldInputs | null {
+  const [step, ...others] = action.steps;
+  const booking = firstStepBooking(view, action) as
+    (StepBooking & { slotId?: string }) | undefined;
+  if (
+    !step ||
+    others.length ||
+    step.each ||
+    booking?.bindingVersion !== 'booking.commitment/v1' ||
+    booking.operation !== 'hold' ||
+    !booking.slotId
+  )
+    return null;
+  const input = (key: string) => {
+    const value = step.bindings.find(
+      (b) => b.path.join('.') === `arguments.${key}`,
+    )?.value;
+    return value?.source === 'input' ? value.inputId : null;
+  };
+  const [resourceInputId, intervalInputId] = [
+    input('resourceId'),
+    input('interval'),
+  ];
+  return resourceInputId && intervalInputId
+    ? { slotId: booking.slotId, resourceInputId, intervalInputId }
+    : null;
+}
+
+/** A stored interval value as the two instants booking would take. */
+export function intervalInstants(
+  value: string,
+  zone: string | null,
+): Period | null {
+  const typed = intervalValue(value);
+  if (!typed || !zone) return null;
+  const at = (civil: string, offset?: number) => {
+    const read = resolveTypedEntry(civil, zone, offset);
+    return read.status === 'resolved' ? read.instant : null;
+  };
+  const start = at(typed.start, typed.startOffsetSeconds);
+  const end = at(typed.end, typed.endOffsetSeconds);
+  return start && end ? { start, end } : null;
+}
+
+/**
+ * Why each record that is not free for these hours is not, by record ID, as
+ * the booking engine decides it now. A record that is free is not in it. With
+ * no hours chosen only a blocked record is named. Null when this person may
+ * not see availability, or it could not be read: nothing is then said to be
+ * free, and Confirm still refuses.
+ */
+export async function notAvailable(
+  view: RequestRuntimeView,
+  slotId: string,
+  resources: readonly string[],
+  /** The words of the state a record is blocked by ("In repair"). */
+  blockedState: (value: string, fieldId: string) => string | null,
+  hours: Period | null,
+  scope: string | null,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+  typeLabel: (entityId: string) => string,
+): Promise<ReadonlyMap<string, string> | null> {
+  const binding = slotBinding(view, slotId);
+  const raw = rawQueries(view).find(
+    (q) =>
+      q.lifecycle === 'active' &&
+      q.sourceEntityId === binding?.resourceEntity &&
+      (q.readModel as RawQuery | undefined)?.binding === AVAILABILITY_BINDING,
+  );
+  const query = raw
+    ? registeredSemanticQueryFromPinnedView(view, String(raw.queryId))
+    : undefined;
+  const field =
+    query && 'readModel' in query
+      ? query.readModel?.resultFields.availability
+      : undefined;
+  if (!binding || !query || !field) return null;
+  if (resources.length > AVAILABILITY_BATCH * AVAILABILITY_BATCHES) return null;
+  const now = Date.now();
+  const window = hours ?? {
+    start: new Date(now).toISOString(),
+    end: new Date(now + 3_600_000).toISOString(),
+  };
+  const reasons = new Map<string, string>();
+  const titles = new Map<string, Promise<string | null>>();
+  const name = (entityId: string, recordId: string) => {
+    const key = `${entityId}:${recordId}`;
+    const known = titles.get(key);
+    if (known) return known;
+    const get = rawQueries(view).find(
+      (q) =>
+        q.lifecycle === 'active' &&
+        q.sourceEntityId === entityId &&
+        q.queryType === 'get' &&
+        q.tier === 'q0' &&
+        !q.readModel,
+    );
+    const definition = get
+      ? registeredSemanticQueryFromPinnedView(view, String(get.queryId))
+      : undefined;
+    const read = definition
+      ? recordTitle(view, definition, recordId, scope, invoke, isText).catch(
+          () => null,
+        )
+      : Promise.resolve(null);
+    titles.set(key, read);
+    return read;
+  };
+  try {
+    for (let i = 0; i < resources.length; i += AVAILABILITY_BATCH) {
+      const [anchor, ...among] = resources.slice(i, i + AVAILABILITY_BATCH);
+      const result = await invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: anchor!,
+          ...(query.legalEntityScope && scope
+            ? {
+                [query.legalEntityScope.operand.parameterId]:
+                  query.legalEntityScope.cardinality === 'exactlyOne'
+                    ? scope
+                    : [scope],
+              }
+            : {}),
+          availability: {
+            from: window.start,
+            until: window.end,
+            taken: true,
+            ...(among.length ? { among } : {}),
+          },
+        },
+      });
+      const answer = BookingFreeAnswer.parse(result.records[0]?.values[field]);
+      for (const one of answer.resources) {
+        if (one.fits && !one.blocked) continue;
+        if (one.blocked) {
+          const state = answer.taken.find(
+            (t) => t.recordId === one.recordId,
+          )?.state;
+          const says =
+            state && binding.blockFieldId
+              ? blockedState(state, binding.blockFieldId)
+              : null;
+          reasons.set(
+            one.recordId,
+            says ? `${says} now` : 'marked unavailable now',
+          );
+          continue;
+        }
+        if (!hours) continue;
+        const words = [];
+        for (const b of (
+          answer.taken.find((t) => t.recordId === one.recordId)?.bookings ?? []
+        ).slice(0, 2)) {
+          const title = b.by && (await name(b.by.entityId, b.by.recordId));
+          words.push(
+            `${b.state === 'hold' ? 'held' : b.state === 'inUse' ? 'out' : 'booked'} ${wall(b.start)} to ${wall(b.end)}${title ? ` by ${typeLabel(b.by!.entityId)} ${title}` : ''}`,
+          );
+        }
+        reasons.set(one.recordId, words.join('; ') || 'not free then');
+      }
+    }
+  } catch {
+    return null;
+  }
+  return reasons;
+}

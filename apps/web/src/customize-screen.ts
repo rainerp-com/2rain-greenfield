@@ -76,6 +76,11 @@ import {
   draftBookingSlot,
 } from '../../../packages/customization/src/booking-slot.js';
 import {
+  draftSlotPeriod,
+  slotPeriodSentence,
+  type SlotPeriodTarget,
+} from '../../../packages/customization/src/booking-slot-period.js';
+import {
   draftSlotStock,
   slotStockSentence,
   type SlotStockTarget,
@@ -255,6 +260,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
+  readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1206,6 +1212,31 @@ export async function renderCustomizeScreen(
         }
         if (
           submission.kind === 'addBookingSlotTasks' &&
+          submission.periodAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPeriod(
+                (await loadTargets()).bookingSlotPeriods ?? [],
+                submission.periodAction === 'leavePeriod'
+                  ? {
+                      action: 'leavePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                    }
+                  : {
+                      action: 'takePeriod',
+                      slotId: String(submission.slotId ?? ''),
+                      start: String(submission.periodStart ?? ''),
+                      end: String(submission.periodEnd ?? ''),
+                    },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
           submission.stockAction
         ) {
           const members = draftSlotStock(
@@ -1277,6 +1308,21 @@ export async function renderCustomizeScreen(
           const move = target?.moves.find(
             (m) => m.operationId === submission.operationId,
           );
+          // BOOKING-EDGES-1 (N8): refuse or warn, and the record's own bookings.
+          const warn = submission.otherwise === 'warn';
+          if (submission.notBooked && target?.booked && move)
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'guardMove',
+                  entity: target.entityId,
+                  action: move.label,
+                  requires: { kind: 'notBooked' },
+                  ...(warn ? { otherwise: 'warn' } : {}),
+                },
+                'visualBuilder',
+              ),
+            );
           const link = target?.linkedLifecycles.find(
             (l) => l.link === submission.link,
           );
@@ -1289,6 +1335,26 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>Choose an action and at least one stage.</p>${backLink()}`,
             );
           const message = String(submission.message ?? '').trim();
+          const allowed = submission.whenEmpty === 'allow' || warn;
+          if (allowed)
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'guardMove',
+                  entity: target.entityId,
+                  action: move.label,
+                  requires: {
+                    kind: 'linkedIn',
+                    link: link.link,
+                    states: stages.map((state) => state.label),
+                    whenEmpty: 'allow',
+                  },
+                  ...(warn ? { otherwise: 'warn' } : {}),
+                  ...(message ? { message } : {}),
+                },
+                'visualBuilder',
+              ),
+            );
           const words = [
             guardMovePreview(
               target.label,
@@ -2020,6 +2086,7 @@ function overviewGroups(
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
+        bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
         metricPicker(targets),
@@ -3665,7 +3732,11 @@ function describe(patch: PatchSummary): string {
         ? choices.stock
           ? 'Hand over and Return move stock'
           : 'Hand over and Return stop moving stock'
-        : 'Adds Hold, Confirm and Cancel to the record page';
+        : choices && 'period' in choices
+          ? choices.period
+            ? 'Hold takes its hours from the record’s dates'
+            : 'Hold no longer takes its hours from the record'
+          : 'Adds Hold, Confirm and Cancel to the record page';
     }
     case 'limitBookingStates':
       return 'When a booking role may be booked';
@@ -5215,6 +5286,10 @@ function timeRulesForm(targets: CustomizationTargets): string {
   return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
 }
 
+/** BOOKING-EDGES-1 (N8): the owner's choice for a rule on an action. */
+const OTHERWISE =
+  '<label>Otherwise <select name="otherwise"><option value="refuse">Refuse the action</option><option value="warn">Warn, and let the person confirm</option></select></label>';
+
 /**
  * CROSS-RECORD-RULES §2.4: "Add to this record type: Rule on an action", one
  * form per record type and link: an action, the linked record's stages and an
@@ -5222,12 +5297,17 @@ function timeRulesForm(targets: CustomizationTargets): string {
  */
 function guardMoveForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
-    .flatMap((target) =>
-      target.linkedLifecycles.map(
+    .flatMap((target) => [
+      ...(target.booked
+        ? [
+            `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} while it is booked</legend><p>Before an action on ${escapeHtml(target.label)}, its bookings are looked at: held, confirmed or handed over. Every action into the same stage is looked at too. The record that booked it is named only to a person who may read it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="notBooked" value="yes"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`,
+          ]
+        : []),
+      ...target.linkedLifecycles.map(
         (link) =>
-          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}<label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
+          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused. You can leave such records out below.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}${OTHERWISE}<label><input type="checkbox" name="whenEmpty" value="allow"> Not for a record with no ${escapeHtml(link.targetLabel)} linked (a warning never is)</label><label>Your own sentence (optional, only when it refuses with nothing linked too) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
       ),
-    )
+    ])
     .join('');
 }
 
@@ -5960,6 +6040,23 @@ function bookingSlotStockForms(targets: readonly SlotStockTarget[]): string {
         ? `<form method="post"><fieldset class="panel"><legend>Stop moving stock with ${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}</legend><p>Hand over and Return stay, and move no stock. This cannot go live while a ${escapeHtml(t.resourceLabel)} is handed over: return it first.</p>${head}<input type="hidden" name="stockAction" value="unlinkStock"><button>Review removal</button></fieldset></form>`
         : '';
       return link + stop;
+    })
+    .join('');
+}
+
+/** BOOKING-EDGES-1 (N3): the two dates of the record a role's Hold takes. */
+function bookingSlotPeriodForms(targets: readonly SlotPeriodTarget[]): string {
+  return targets
+    .map((t) => {
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      const on = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const pick = (label: string, name: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${name}" required><option value="">Choose a date of the ${escapeHtml(t.ownerLabel)}</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Hours of ${on}</legend><p>${escapeHtml(slotPeriodSentence(t))}</p>${head}<input type="hidden" name="periodAction" value="takePeriod">${pick('When the booking starts', 'periodStart', t.taken?.start)}${pick('When the booking ends', 'periodEnd', t.taken?.end)}<button>Review booking hours</button></fieldset></form>${
+        t.taken
+          ? `<form method="post"><fieldset class="panel"><legend>Stop taking the hours of ${on} from its dates</legend><p>Hold asks for both times again. Bookings stay as they are.</p>${head}<input type="hidden" name="periodAction" value="leavePeriod"><button>Review removal</button></fieldset></form>`
+          : ''
+      }`;
     })
     .join('');
 }

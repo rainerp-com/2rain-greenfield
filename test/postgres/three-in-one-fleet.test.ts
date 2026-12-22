@@ -126,10 +126,15 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       for (const [label, value] of [
         ['Start', wall(2)],
         ['End', wall(2 * 24 * 60)],
-        ['Which Fleet units', UNIT],
+        // BOOKING-EDGES-1 (N7): the list itself says it is not free.
+        ['Which Fleet units', `${UNIT} (not available: In repair now)`],
       ] as const)
         await o.fill(label, value);
       await o.press('Review Hold Fleet unit');
+      assert.match(
+        await o.text(),
+        /Loader 1 is not available: In repair now\./u,
+      );
       await o.press('Confirm Hold Fleet unit');
       assert.match(
         await o.text(),

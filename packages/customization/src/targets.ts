@@ -56,6 +56,10 @@ import {
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
 import {
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';
+import {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
@@ -211,6 +215,7 @@ export interface CustomizationTargets {
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
   readonly bookingSlotStock?: readonly SlotStockTarget[];
+  readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -1834,6 +1839,7 @@ function formOffers(definition: unknown): {
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
+  bookingSlotPeriods?: readonly SlotPeriodTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -1896,12 +1902,18 @@ function formOffers(definition: unknown): {
     () => slotStockTargets(definition),
     [],
   );
+  const bookingSlotPeriods = safe(
+    'booking role dates',
+    () => slotPeriodTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
+    ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(lineStock.length ? { lineStock } : {}),

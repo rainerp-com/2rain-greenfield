@@ -6,7 +6,7 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
-import { guardMoveRuleSentence } from './guard-move.js';
+import { guardMoveRuleSentence, moveConditionLines } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
@@ -2695,7 +2695,10 @@ function moveMeaningSentences(
     return found;
   };
   const before = transitionsOf(from);
-  const lines: string[] = [];
+  const lines: string[] = moveConditionLines(
+    from as unknown as Parameters<typeof moveConditionLines>[0],
+    to as unknown as Parameters<typeof moveConditionLines>[1],
+  );
   for (const [id, { machine, transition }] of transitionsOf(to)) {
     const was = before.get(id)?.transition;
     const cancels = transition.meaning === 'cancels';

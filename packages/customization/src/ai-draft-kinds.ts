@@ -250,9 +250,14 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** A listed move (operation ID) of that record type. */
     action: id,
     /** A listed link of that record type to a record type with stages. */
-    link: id,
+    link: id.optional(),
     /** Listed stage IDs of the linked record type. */
-    states: z.array(id).min(1).max(12),
+    states: z.array(id).min(1).max(12).optional(),
+    /** The move also goes ahead for a record that links to none. */
+    whenEmpty: z.literal('allow').optional(),
+    /** Instead of a link: no booking of the record waits or is out. */
+    notBooked: z.literal(true).optional(),
+    otherwise: z.enum(['refuse', 'warn']).optional(),
     message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
@@ -303,7 +308,7 @@ export const DRAFTER_KINDS = {
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
     guidance:
-      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles, with action add. The same change kind says what stock a role moves, for a booked record that is also stock: action linkStock with slotId (a listed role that tracks hand-over and return), item (its listed link to an Item), location (its listed link to where it sits when it is available) and outLocation (a different listed link, to where it is when it is out). Each confirmed hand-over then moves one of that item to the out place in stock, and each return moves it back; the value of stock does not change. A role listed with a problem cannot be linked: say the problem. A listed link may be one a record can leave empty; such a record cannot be handed over. Make the links with required true in the change that creates a new booked record type; on a type that exists already a new link must be optional. Linking again with other choices replaces them; action unlinkStock removes the setting. Either is refused at publish while one of them is handed over.",
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles, with action add. The same change kind says what stock a role moves, for a booked record that is also stock: action linkStock with slotId (a listed role that tracks hand-over and return), item (its listed link to an Item), location (its listed link to where it sits when it is available) and outLocation (a different listed link, to where it is when it is out). Each confirmed hand-over then moves one of that item to the out place in stock, and each return moves it back; the value of stock does not change. A role listed with a problem cannot be linked: say the problem. A listed link may be one a record can leave empty; such a record cannot be handed over. Make the links with required true in the change that creates a new booked record type; on a type that exists already a new link must be optional. Linking again with other choices replaces them; action unlinkStock removes the setting. Either is refused at publish while one of them is handed over. The same change kind also says which two dates of the record a listed role books for: action takePeriod with slotId, start and end (two different listed dates of that role); Hold then starts from them, the review compares when a person chooses other hours, and the page says so when the dates change after booking; a booking is never moved by itself. Action leavePeriod removes it.",
   },
   bindRatePlan: {
     input: BindRatePlanDraft,
@@ -429,7 +434,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). With whenEmpty, notBooked or warn there is no own message. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

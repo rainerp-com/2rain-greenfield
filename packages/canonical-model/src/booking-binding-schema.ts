@@ -326,3 +326,38 @@ export const BookingIntervalValue = z.strictObject({
  */
 export const BOOKING_TASK_SURFACE_READER = 89;
 export const BOOKING_LIVE_SURFACE_READER = 90;
+/**
+ * BOOKING-EDGES-1: an interval input that starts from the record's own dates
+ * (`periodFrom`). A runtime below it would ask for the hours again and compare
+ * nothing. Next above the base's top, renumbered at merge.
+ */
+export const BOOKING_PERIOD_SURFACE_READER = 147;
+
+/** BOOKING-EDGES-1 (N7): the availability answer as the Hold's list reads it:
+ * whether each record is free, and the bookings that take it. */
+export const BookingFreeAnswer = z.object({
+  resources: z.array(
+    z.object({
+      recordId: z.string(),
+      fits: z.boolean(),
+      blocked: z.boolean().optional(),
+    }),
+  ),
+  taken: z.array(
+    z.object({
+      recordId: z.string(),
+      /** The value that decides whether it is blocked, as the caller reads it. */
+      state: z.string().nullable(),
+      bookings: z.array(
+        z.object({
+          by: z
+            .object({ entityId: z.string(), recordId: z.string() })
+            .nullable(),
+          state: z.enum(['hold', 'confirmed', 'inUse']),
+          start: z.string(),
+          end: z.string(),
+        }),
+      ),
+    }),
+  ),
+});

@@ -788,8 +788,10 @@ function applyRefusal(
   // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
   // type or linked type is absent, anything else is a changed contract.
   if (patch.kind === 'guardMove') {
+    const link =
+      patch.requires.kind === 'linkedIn' ? patch.requires.link : undefined;
     const relation = (target.relations as Member[] | undefined)?.find(
-      (r) => r.relationId === patch.requires.link,
+      (r) => link !== undefined && r.relationId === link,
     );
     const linked = relation
       ? String((relation.targetEntity as Member).targetId)
@@ -802,8 +804,9 @@ function applyRefusal(
         ),
     );
     return {
-      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
-      subject: retired ?? patch.requires.link,
+      code:
+        retired || (link && !relation) ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? link ?? patch.entity,
       expected: { action: patch.action, requires: patch.requires },
       observed: outcome.message,
     };
