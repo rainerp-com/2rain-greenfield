@@ -4,6 +4,10 @@ import type {
   StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
 import type { LineStockPositionGateway } from './line-position.js';
+import type {
+  RaisedFromGateway,
+  RecordInvoicedGateway,
+} from './record-invoiced.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -650,6 +654,10 @@ interface RatePriceRow {
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
+  readonly recordInvoiced?: RecordInvoicedGateway;
+  /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
+  readonly raisedFrom?: RaisedFromGateway;
   readonly chargeSources?: (
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
@@ -1997,6 +2005,29 @@ async function renderSurfaceRuntimeWithDataInContext(
             .lineStockPosition(view, compositionScope, data.records[0]!)
             .catch(() => []);
           if (linePosition.length) data = { ...data, linePosition };
+        }
+        if (
+          compositionScope &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const page = data.records[0]!;
+          const [invoiced, raisedFrom] = await Promise.all([
+            // Only where the margin panel is this person's to see.
+            page.costObjectProfitAndLoss
+              ? gateways
+                  .recordInvoiced?.(view, compositionScope, page)
+                  .catch(() => ({ status: 'withheld' }) as const)
+              : undefined,
+            gateways
+              .raisedFrom?.(view, compositionScope, page)
+              .catch(() => undefined),
+          ]);
+          data = {
+            ...data,
+            ...(invoiced && { invoiced }),
+            ...(raisedFrom?.records.length && { raisedFrom }),
+          };
         }
         if (
           reads &&

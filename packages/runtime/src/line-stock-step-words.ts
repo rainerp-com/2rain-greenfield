@@ -5,7 +5,7 @@
  * state or record type is never named by its ID; without every label the
  * sentence names no step.
  */
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { RequestRuntimeView } from './request-runtime-view.js';
 
 type Row = Record<string, unknown>;
 const rows = (value: unknown): Row[] =>
