@@ -14,6 +14,7 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import {
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -24,24 +25,35 @@ import {
   draftPatchFromRequest,
   draftingSystemPrompt,
   parseCustomizationPatch,
+  renderReleaseDiff,
   serializeRelease,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { changeMemberTitle } from '../../packages/customization/src/change-member.js';
 import {
   draftLinkedStep,
   draftLinkedStepRemoval,
   linkedStepSentence,
 } from '../../packages/customization/src/linked-step.js';
+import { diffSemanticModels } from '../../packages/compiler/src/index.js';
+import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   approveSendOut,
   deliveryId,
   deliveryVisit,
+  driverNote,
   linkedMoveAuthored,
   linkedMoveChain,
   sendOutOp,
+  visitId,
 } from '../helpers/linked-move-fixture.js';
-import { completeOp, linkedStepBase } from '../helpers/linked-step-fixture.js';
+import {
+  completeOp,
+  handOverOp,
+  linkedStepBase,
+  returnOp,
+} from '../helpers/linked-step-fixture.js';
 
 const targetsOf = (authored: unknown) =>
   customizationTargets(authored as never);
@@ -252,4 +264,159 @@ test('only a listed step is taken off, and a removal names no new step', () => {
   ])
     assert.throws(() => draftLinkedStepRemoval(removals, wrong));
   assert.throws(() => draftLinkedStep([], removal), /names no new step/u);
+});
+
+/** What the approver reads for one change set, from the real compared diff. */
+function said(before: readonly unknown[], change: readonly unknown[]): string {
+  const base = linkedStepBase();
+  const at = (chain: readonly unknown[]) => {
+    const applied = applyCustomizationPatches(
+      base,
+      chain as readonly CustomizationPatch[],
+    );
+    assert.equal(applied.status, 'applied', JSON.stringify(applied));
+    return normalizeApplicationPackage({
+      ...applied.authored,
+      package: base.package,
+    } as never);
+  };
+  const from = at(before);
+  const to = at([...before, { kind: 'changeSet', patches: change }]);
+  const { text } = renderReleaseDiff({
+    diff: { changes: diffSemanticModels(from, to) } as never,
+    from: from as never,
+    storage: [],
+    to: to as never,
+  });
+  assert.doesNotMatch(
+    text,
+    /No change a person would see/u,
+    'LINKED-STEP-MOVE-2 B1: a changed move reads as nothing',
+  );
+  return text;
+}
+const cancelVisit = {
+  kind: 'extendLifecycle',
+  entity: visitId,
+  states: [{ label: 'Cancelled' }],
+  transitions: [
+    {
+      label: 'Cancel visit',
+      from: 'Reserved',
+      to: 'Cancelled',
+      cancels: true,
+    },
+  ],
+};
+const cancelOp = 'northstar.app:operation.custom_visit_action_cancel_visit';
+const secondVisit = 'northstar.app:relation.custom_delivery_second_visit';
+const doing = (operation: string, link = deliveryVisit) => ({
+  kind: 'addLinkedStep',
+  entity: deliveryId,
+  action: 'Complete',
+  link,
+  operation,
+});
+
+test('exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link', () => {
+  const { before } = linkedMoveChain();
+  // The defect as reviewed: "sends the visit out" becomes "cancels it".
+  const move = said(
+    [...before, cancelVisit, doing(sendOutOp)],
+    [removal, doing(cancelOp)],
+  );
+  assert.match(
+    move,
+    /Delivery "Complete" does another linked step from now on: “Cancel visit” on the Visit its “Visit” link names\. It no longer does “Send out” on the Visit its “Visit” link names\./u,
+  );
+  assert.match(
+    move,
+    /also moves the Visit it links to from Reserved to Cancelled \(Cancel visit\)/u,
+  );
+  // Hand over exchanged for Return.
+  const booking = said(
+    [...before, doing(handOverOp)],
+    [removal, doing(returnOp)],
+  );
+  assert.match(booking, /does another linked step from now on: “Return/u);
+  assert.match(booking, /It no longer does “Hand over/u);
+  assert.match(booking, /also returns the Equipment on the Visit/u);
+  // The same move on the record another link names.
+  assert.match(
+    said(
+      [
+        ...before,
+        {
+          kind: 'addLink',
+          entity: deliveryId,
+          label: 'Second visit',
+          target: visitId,
+        },
+        doing(sendOutOp),
+      ],
+      [removal, doing(sendOutOp, secondVisit)],
+    ),
+    /“Send out” on the Visit its “Second visit” link names\. It no longer does “Send out” on the Visit its “Visit” link names\./u,
+  );
+});
+
+test('an approval put on or taken off a move that a live linked step does names the first record too', () => {
+  const { before, step } = linkedMoveChain();
+  assert.match(
+    said([...before, step], [approveSendOut, cancelVisit]),
+    /Delivery "Complete" also does “Send out” on the Visit its “Visit” link names, so it now waits too: unless that record has already moved, neither record moves without an approval that covers it as it is\./u,
+  );
+  assert.match(
+    said(
+      [...before, approveSendOut, step],
+      [{ ...approveSendOut, required: false }, cancelVisit],
+    ),
+    /Delivery "Complete" also does “Send out” on the Visit its “Visit” link names, and no longer waits for an approval of it\./u,
+  );
+});
+
+test('two more blocks that keep their ID: an approval that now covers values, and a new action on a lifecycle', () => {
+  const { before } = linkedMoveChain();
+  assert.match(
+    said(
+      [...before, approveSendOut],
+      [
+        { ...approveSendOut, required: false },
+        { ...approveSendOut, argumentFields: [driverNote] },
+      ],
+    ),
+    /Visit "Send out": the person who asks for the approval enters "Driver note", and the approval covers those values\./u,
+  );
+  assert.match(
+    said(before, [
+      {
+        kind: 'extendLifecycle',
+        entity: visitId,
+        states: [],
+        transitions: [
+          { label: 'Close early', from: 'Reserved', to: 'Returned' },
+        ],
+      },
+    ]),
+    /New action on Visit: "Close early" changes "Reserved" to "Returned" after confirmation\./u,
+  );
+});
+
+test('a change that takes a linked step off is titled as a removal', () => {
+  assert.equal(
+    changeMemberTitle(removal),
+    'Takes off a linked step between records',
+  );
+  assert.equal(
+    changeMemberTitle(doing(sendOutOp)),
+    'Adds a linked step between records',
+  );
+  assert.equal(
+    customizeChangeTitle(removal),
+    'Linked step of Complete: taken off',
+  );
+  assert.equal(
+    customizeChangeTitle(doing(sendOutOp)),
+    'Linked step of Complete: added',
+  );
 });
