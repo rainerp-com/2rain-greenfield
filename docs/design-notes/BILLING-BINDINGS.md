@@ -335,7 +335,11 @@ that is gone billed, by time or a recurring fee, are never billed again by a tim
 whatever kind (`periodBilledBefore`; a flat weekly price after a daily one), unless that charge already
 billed some of them while the old one stood, on a line that may since have been withdrawn or voided. The
 days are those an amount is for (`covers`), and Generate, its preview and the charge so far ask one function
-(`refuseChargedBefore`). A record the old plan never billed bills normally. The way out, record by
+(`refuseChargedBefore`). An old charge for a day the record no longer runs on (its start, end, hand-over or a
+pause changed since), or for another quantity, counts for every day until it is voided: a running total may have
+set it against other days, and that is stored nowhere. So does such a charge of a plan still drafted when an old
+plan's charge stands. A charge also stood beside an old one when one press drafted both plans, which keeps time
+billable beside a fee billed in advance. A record the old plan never billed bills normally. The way out, record by
 record, is to void the invoice that carries the old charges (a draft is issued first, then voided; one whose record
 changed can no longer be sent, so only the earlier rule bound again helps); the
 next Generate bills the record once under the new plan. The same plan id bound again with a version that

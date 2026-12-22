@@ -76,7 +76,8 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
    Time is searched for open periods from the service start, so a voided first week keeps its own label
    (BILLING-FOLLOWUPS-1). Beside the label each line stores the days its amount is for (`covers`, 0231;
    `runningCover`): the open days its total is split into, or every day of the total when it also corrects
-   billed ones. Checks between plans read those days, never the label.
+   billed ones. Checks between plans read those days, never the label. The line's fence also keeps the quantity
+   it was worked out for; a fence comparison ignores it.
 
 ## 5. The issue fence (open-item core, engine-neutral)
 A line with no supplied row is issued as it stands (section 2). A supplied line refuses
