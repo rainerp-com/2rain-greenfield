@@ -1,7 +1,8 @@
 # BATCH-254: pieces and joining notes (orchestrator, not a brief yet)
-- RETURN-PART-1 8b7b4fb27: ACCEPT (review: reviews/RETURN-PART-1.md); needs its 63 GitHub controls green (51017673763). Conditions at the join:
+- RETURN-PART-1: ACCEPT at 8b7b4fb27 (reviews/RETURN-PART-1.md), then one test-only commit; 62 of 63 controls green in 51017673763, the last reruns. Conditions at the join:
   1. Reader number 144 is used twice (RUNNING_CHARGE_SURFACE_READER in 253, another file): take the next free number. Git merges this silently.
   2. The owed and put-back figures of TAKE-QUANTITY-1 (`line-stock-position-read.ts`, `lineStockFigures` in `line-stock.ts`) count any return as the whole slip: 7 taken, 2 back must read 2 put back and 2 owed. Fix AT the join, test red first, control.
   3. Migration after 0224, next free number, agreed with STOCK-BOOKS-CARRY-2 and BILL-TAKEN-1; 50 evidence entries over 13 files.
   4. HARD RULE: nothing publishes documentStock/v7 before slice 3. Slice 3 must also: put-back button for a part; published-posting-requirements.ts:255 (a v7 return shows as malformed); approver sentence "puts back its full quantity"; refuse or keep the reading when a v7 design goes back to v3; tell the owner stock accounting asks again on the change v3 to v7; with BILL-TAKEN-1 a test of a part return after a bill.
 - ROLLBACK-DRIFT-1 (held: D1 + FIELD-MEANING-1), EXT-FIELDS-1 (held: FIELD-MEANING-1), FIELD-MEANING-1, SIGNED-MOVE-1, CONTRACT-DRAFT-1, BOOKED-STAGES-1, DOC-GRANTS-1 (held: owner's yes), PRICED-SUPPLY-1, BILL-TAKEN-1, BILLING-FOLLOWUPS-1, AI-IMPORT-S1, FILL-FROM-FILE-2, NARROW-SCREENS-1, HELD-SESSION-2: when accepted.
+- FILL-FROM-FILE-2 when accepted: in app-server.ts keep its block AND pass `options.pageFailed` to `handleRequest` (git loses the "being updated" page silently); keep both `taskLabel` and `renderPopupFillButton`; surface reader 120 is also claimed by MENU-VISIBILITY-1; both uploads keep their own form-token check.
