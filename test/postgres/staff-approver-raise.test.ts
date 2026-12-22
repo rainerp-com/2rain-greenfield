@@ -761,8 +761,8 @@ test('the owner raises a design reviewer to full approver from a list; a refused
 
         // CONTROLS-MAIN-1: a staging cut before its own clean-up could run
         // (the retire is refused here, as if the process had died) leaves its
-        // storage prepared; the next staging expires it before preparing its
-        // own, so one upgrade never has two live generations.
+        // storage prepared; the next staging retires it before preparing its
+        // own (kept, it makes that staging refused, so the upgrade is stuck).
         await pool.query(`
           CREATE FUNCTION north_star_internal.cut_test_retire() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'test cut before the clean-up'; END $$;
@@ -816,12 +816,6 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           staging: new Map(),
           staged: lostReply,
         });
-        // A dropped connection is an error that clears by itself: the pass
-        // reports it and the next pass tries again.
-        assert.deepEqual(
-          lostReply.map((row) => row.status),
-          ['FAILED'],
-        );
         assert.deepEqual(
           (
             await pool.query<{ state: string }>(
@@ -830,7 +824,13 @@ test('the owner raises a design reviewer to full approver from a list; a refused
             )
           ).rows,
           [{ state: 'EXPIRED' }],
-          'storage a cut upgrade staging left behind was kept beside the new one',
+          'storage a cut upgrade staging left behind was not retired by the next staging',
+        );
+        // A dropped connection is an error that clears by itself: the pass
+        // reports it and the next pass tries again.
+        assert.deepEqual(
+          lostReply.map((row) => row.status),
+          ['FAILED'],
         );
         assert.equal(
           await preparedGenerations(),

@@ -94,7 +94,7 @@
     },
     {
       "name": "upgrade-cut-storage-retired",
-      "claim": "Storage of a platform upgrade whose staging was cut before its own clean-up ran is expired by the next staging of that upgrade, so an interrupted upgrade never keeps two live generations. The mutant finds the leftover and does not retire it.",
+      "claim": "Storage of a platform upgrade whose staging was cut before its own clean-up ran is expired by the next staging of that upgrade. The mutant finds the leftover and does not retire it: it stays PREPARED and the next staging is refused, so the upgrade cannot be offered again.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "      await this.#retireGeneration(stale.generation_id);\n",
       "replacement": "      void stale;\n",
@@ -105,7 +105,7 @@
         {
           "file": "test/postgres/staff-approver-raise.test.ts",
           "name": "the owner raises a design reviewer to full approver from a list; a refused decision says so; the worker stages a drafted upgrade once and the raised approver takes it live; removal stops a stored approval",
-          "expected": "storage a cut upgrade staging left behind was kept beside the new one"
+          "expected": "storage a cut upgrade staging left behind was not retired by the next staging"
         }
       ]
     },
