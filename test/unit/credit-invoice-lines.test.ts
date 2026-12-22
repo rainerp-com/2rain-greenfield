@@ -111,6 +111,62 @@ test('a line credit reverses the invoice’s own account and is bound to its lin
   assert.notEqual(floors(base)[0], CREDIT_LINES_OPERATION_READER);
 });
 
+test('a typed credit counts with the line credits of its invoice, money received does not', () => {
+  const typed = recorded(
+    draftSettlement(base, 'Goodwill credit', {
+      ...intent,
+      applicationLabel: 'Use goodwill',
+      prefix: 'GC',
+      creditRole: 'northstar.ledger:role.revenue',
+    }),
+  );
+  const receipt = recorded(
+    draftSettlement(base, 'Customer receipt', {
+      target: intent.target,
+      applicationLabel: 'Payment allocation',
+      prefix: 'RC',
+    }),
+  );
+  const before = apply(apply(base, typed), receipt);
+  const applyOf = (authored: Json, type: string) => {
+    const result = bind(authored);
+    assert.ok(result.status === 'bound', JSON.stringify(result));
+    const issue = result.binding.operations.get(
+      ns + 'operation.custom_bill_credit_action_issue',
+    );
+    const binding = result.binding.operations.get(
+      ns + 'operation.' + type + '_create',
+    );
+    assert.ok(binding?.bindingVersion === 'openItem.apply/v1');
+    return {
+      binding,
+      credits:
+        issue?.bindingVersion === 'openItem.issue/v2'
+          ? issue.item.credits
+          : undefined,
+    };
+  };
+  assert.equal(
+    applyOf(before, 'custom_use_goodwill').binding.creditors,
+    undefined,
+    'a design without a line credit changed',
+  );
+  const after = apply(before, change());
+  const { binding, credits } = applyOf(after, 'custom_use_goodwill');
+  assert.equal(binding.creditors?.length, 1);
+  assert.deepEqual(
+    credits?.uses.map((use) => use.credit.entityId).sort(),
+    [ns + 'entity.custom_bill_credit', ns + 'entity.custom_goodwill_credit'],
+    'the invoice’s other credit notes are not counted',
+  );
+  assert.deepEqual(binding.creditUses, credits?.uses);
+  assert.equal(
+    applyOf(after, 'custom_payment_allocation').binding.creditors,
+    undefined,
+    'a payment was counted as a credit',
+  );
+});
+
 test('approval rebuilds a line credit whole', () => {
   const patch = change();
   const reviewed = pinCompiledPostings(
@@ -153,5 +209,15 @@ test('what is left to credit is said in words, naming no record', () => {
     creditLineRefusal(new Error('openItemPost.creditOverLine: CAD 5.00 6.00')),
     'Only CAD 5.00 of an invoice line is left to credit, and this credit takes 6.00 of it. Lower the amount, or void an earlier credit first.',
   );
+  for (const [refusal, words] of [
+    ['creditOverInvoice: CAD 0 100.00', /only CAD 0 is left to credit/u],
+    ['creditUseOverInvoice: CAD 40.00 40.01', /would use 40\.01/u],
+    ['creditAccountRetired: 4000 Sales', /account 4000 Sales, which is no/u],
+    ['creditInvoiceAccounts', /booked on more than one account/u],
+  ] as const) {
+    const said = creditLineRefusal(new Error('openItemPost.' + refusal));
+    assert.match(said ?? '', words);
+    assert.ok(said!.length <= 600, 'too long for a page to show');
+  }
   assert.equal(creditLineRefusal(new Error('openItemPost.other')), undefined);
 });

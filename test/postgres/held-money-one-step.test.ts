@@ -2,11 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import {
-  creditBench,
-  publishBillCredit,
-} from '../helpers/staff-credit-lines.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import { billInitial, creditBench } from '../helpers/staff-credit-lines.js';
 import {
   BILL,
   CREDIT,
@@ -25,11 +21,7 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 test('one press uses held money on an invoice once, and that invoice is then credited', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { session } = await publishCustomerCredit(
-        f,
-        passkeyPlanningSession,
-      );
-      await publishBillCredit(session);
+      const session = await passkeyPlanningSession(f);
       const model = await publishCreditUse(session, {
         label: 'Held money',
         application: 'Hold allocation',
@@ -109,6 +101,6 @@ test('one press uses held money on an invoice once, and that invoice is then cre
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, '219.95');
       assert.equal(await b.agree(), 0);
     },
-    { drafts: true },
+    { drafts: true, initial: billInitial('payment', 'lineCredit') },
   );
 });

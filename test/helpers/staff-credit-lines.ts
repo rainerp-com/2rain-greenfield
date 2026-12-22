@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import {
+  draftLinkedDocument,
+  draftSettlement,
+} from '../../packages/customization/src/index.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { publishThroughReview } from './staff-customer-credit.js';
 import {
@@ -15,13 +20,86 @@ import {
 } from './staff-held-money.js';
 import type { planningSession } from './staff-planning-session.js';
 import { field } from './staff-preview-client.js';
+import { composeSteps, initialOf } from './three-in-one-setup.js';
 
 const ns = 'northstar.app:';
 type Session = Awaited<ReturnType<typeof planningSession>>;
 
+const drafted = (
+  label: string,
+  prefix: string,
+  use: string,
+  role?: string,
+) => ({
+  name: label,
+  draft: (authored: unknown) =>
+    draftSettlement(authored, label, {
+      target: ns + 'entity.' + BILL,
+      applicationLabel: use,
+      prefix,
+      ...(role ? { creditRole: role as never } : {}),
+    }),
+});
+/**
+ * The company's design, installed as its own application: the priced order
+ * and its customer bill, and the payment and credit types a case needs. Each
+ * is drafted by the function the Builder's form calls, so a case spends its
+ * minutes on credits and not on publishing one design after another.
+ */
+export function billInitial(
+  ...types: readonly ('payment' | 'lineCredit' | 'typedCredit')[]
+) {
+  const offered = {
+    payment: drafted('Customer receipt', 'RC', 'Payment allocation'),
+    typedCredit: drafted(
+      'Goodwill credit',
+      'GC',
+      'Use goodwill',
+      'northstar.ledger:role.revenue',
+    ),
+    lineCredit: drafted(
+      'Bill credit',
+      'CN',
+      'Use bill credit',
+      CREDIT_INVOICE_LINES,
+    ),
+  };
+  return initialOf(
+    composeSteps([
+      {
+        name: 'Dispatch orders',
+        draft: (authored) =>
+          draftLinkedDocument(
+            authored,
+            ns + 'entity.location',
+            'Dispatch orders',
+            'exactDecimal',
+            {
+              linesLabel: 'Entries',
+              valueLabel: 'Requested',
+              stock: 'demandAndTakeWithCost',
+              reference: { label: 'Product', target: ns + 'entity.item' },
+              headerReference: {
+                label: 'Customer',
+                target: ns + 'entity.party',
+              },
+              columns: [{ label: 'Charge', format: 'money' }],
+              invoice: {
+                label: 'Customer bill',
+                prefix: 'CB',
+                amountLabel: 'Charge',
+              },
+            },
+          ),
+      },
+      ...types.map((type) => offered[type]),
+    ]),
+  );
+}
+
 /** The owner proposes a credit note for the customer bill in the Builder form:
- * its lines take back the bill's own, or (typed) are entered freely. */
-export function publishBillCredit(session: Session, typed = false) {
+ * its lines take back the bill's own. */
+export function publishBillCredit(session: Session) {
   const { visit, builder, handle } = session;
   return visit(builder).then((opened) =>
     publishThroughReview(
@@ -29,16 +107,14 @@ export function publishBillCredit(session: Session, typed = false) {
       new URLSearchParams({
         _csrf: csrf(handle),
         previewBase: field(opened.html, 'previewBase'),
-        previewLabel: typed ? 'Goodwill credit' : 'Bill credit',
+        previewLabel: 'Bill credit',
         previewReceiptTarget: ns + 'entity.' + BILL,
-        previewReceiptPrefix: typed ? 'GC' : 'CN',
-        previewApplication: typed ? 'Use goodwill' : 'Use bill credit',
-        previewCreditRole: typed
-          ? 'northstar.ledger:role.revenue'
-          : 'northstar.openitem:credit.invoice_lines',
+        previewReceiptPrefix: 'CN',
+        previewApplication: 'Use bill credit',
+        previewCreditRole: CREDIT_INVOICE_LINES,
         previewType: 'text',
       }),
-      typed ? 'typed credit' : 'line credit',
+      'line credit',
     ),
   );
 }

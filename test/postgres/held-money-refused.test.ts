@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import {
   BILL,
   heldMoneyBench,
@@ -14,6 +13,7 @@ import {
   publishCreditUse,
   RECEIPT,
 } from '../helpers/staff-held-money.js';
+import { billInitial } from '../helpers/staff-credit-lines.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
 // CREDIT-PART-1: a press on held money that cannot finish leaves nothing behind,
@@ -21,10 +21,7 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 test('one press uses held money: all of its steps, or none, and never twice', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { session } = await publishCustomerCredit(
-        f,
-        passkeyPlanningSession,
-      );
+      const session = await passkeyPlanningSession(f);
       const model = await publishCreditUse(session, {
         label: 'Held money',
         application: 'Hold allocation',
@@ -130,6 +127,6 @@ test('one press uses held money: all of its steps, or none, and never twice', as
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, balance);
       await b.agree();
     },
-    { drafts: true },
+    { drafts: true, initial: billInitial('payment') },
   );
 });

@@ -601,16 +601,15 @@ export interface ThreeInOne {
   }[];
 }
 
-let composed: ThreeInOne | undefined;
-export function composeThreeInOne(): ThreeInOne {
-  if (composed) return composed;
+/** The shipped application with each step drafted and applied in turn. */
+export function composeSteps(steps: readonly Step[]): ThreeInOne {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of STEPS) {
+  for (const step of steps) {
     const next = applyStep(
       base,
       authored,
@@ -622,12 +621,19 @@ export function composeThreeInOne(): ThreeInOne {
     changes.push({ name: step.name, patch: next.patch });
   }
   authored.package = base.package;
-  return (composed = { base, authored, changes });
+  return { base, authored, changes };
+}
+
+let composed: ThreeInOne | undefined;
+export function composeThreeInOne(): ThreeInOne {
+  return (composed ??= composeSteps(STEPS));
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
 export function threeInOneInitial() {
-  const { authored, changes } = composeThreeInOne();
+  return initialOf(composeThreeInOne());
+}
+export function initialOf({ authored, changes }: ThreeInOne) {
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
+  billInitial,
   creditBench,
   publishBillCredit,
 } from '../helpers/staff-credit-lines.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import { BILL, CREDIT, CREDIT_LINE } from '../helpers/staff-held-money.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -19,10 +19,7 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 test('part of an issued invoice is credited once, on its own accounts, never above what was billed', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { session } = await publishCustomerCredit(
-        f,
-        passkeyPlanningSession,
-      );
+      const session = await passkeyPlanningSession(f);
       const model = await publishBillCredit(session);
       const ns = 'northstar.app:';
       const c = await creditBench(f, session, model.permissions);
@@ -172,6 +169,6 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         'a credited invoice was voided',
       );
     },
-    { drafts: true },
+    { drafts: true, initial: billInitial() },
   );
 });

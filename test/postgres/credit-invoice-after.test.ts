@@ -4,11 +4,7 @@ import test from 'node:test';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import {
-  creditBench,
-  publishBillCredit,
-} from '../helpers/staff-credit-lines.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import { billInitial, creditBench } from '../helpers/staff-credit-lines.js';
 import {
   BILL,
   CREDIT,
@@ -24,11 +20,8 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 test('a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { session } = await publishCustomerCredit(
-        f,
-        passkeyPlanningSession,
-      );
-      const model = await publishBillCredit(session);
+      const session = await passkeyPlanningSession(f);
+      const model = await session.active();
       const c = await creditBench(f, session, model.permissions);
       const { b, scope, customer, credit, accounts, refusedAs } = c;
 
@@ -162,6 +155,6 @@ test('a credit follows what became of its invoice: paid, part paid, voided, clos
       assert.equal(blind.balance, '5', 'an unread invoice was lowered');
       assert.equal((await b.header(BILL, elsewhere.id)).balance, '10');
     },
-    { drafts: true },
+    { drafts: true, initial: billInitial('payment', 'lineCredit') },
   );
 });

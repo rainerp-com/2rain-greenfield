@@ -2,7 +2,12 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Base `packet/BATCH-253`, `claude/older-controls-254`, `packet/THREE-IN-ONE-1`, and `packet/OWNER-PURCHASE-2` 2ce80aab9 (accepted): the credit note this packet extends is only there. Critical: migration `0231_open_item_credit_lines`. Provisional: 0231, reader rung 145, shards 208 and 209.
+Base `packet/BATCH-253`, `claude/older-controls-254`, `packet/THREE-IN-ONE-1`, and `packet/OWNER-PURCHASE-2` 2ce80aab9 (accepted): the credit note this packet extends is only there. Critical: migration `0231_open_item_credit_lines`. Provisional: 0231, reader rung 145, shards 208, 209 and 211 to 213.
+
+## Review round 1 (REVISE 54e7ccbdd)
+- **B1, right:** an invoice credited with a typed credit could be credited in full again by line. Now every posted, not void credit counts, of any kind and in either order (claim 2). Red first: `typed-credit-not-counted` is the review's example with the fix taken out.
+- **Smaller notes, all done:** "owes nothing now" only when the balance was read and is zero; a credited line stays billed, said on the page and here; several accounts and a retired account are refused at the review for their true reason; the five untested cases have tests; the two long files are five.
+- **Confirmed:** the separate Release and Void presses the journeys no longer use are still pressed in `staff-held-money.test.ts`.
 
 ## Start
 - **Exists:** a credit note with typed lines and one chosen account (OWNER-PURCHASE-2); the refund block, which pays back any posted credit; release, void and apply as three confirmed operations (DEPOSIT-HOLD-1); a host that runs several writes in one transaction, with grants bound to it (0105, built for record import).
@@ -12,15 +17,17 @@ Base `packet/BATCH-253`, `claude/older-controls-254`, `packet/THREE-IN-ONE-1`, a
 
 ## Claims
 1. **Set up.** In "New credit note", under the account, choose "The invoice's own account, line by line". Each credit then names one invoice and each of its lines the invoice line it takes back. Approval rebuilds the change; the assistant has the same choice.
-2. **Never too much.** Per invoice line, a credit plus every issued, not void credit before it takes at most what was billed. Naming a line twice, or two people crediting the last part at once, does not get past it. The refusal says what is left.
-3. **The exact opposite.** The credit goes back to the accounts of the invoice's own entry, also after the account map was changed. It posts on its own date: not before the invoice, not in closed books.
+2. **Never too much.** Per invoice line, the line credits take at most what was billed. Per invoice, all credits together take at most its total: line credits issued for it, and any other credit note as far as it is used on it. The database holds both orders to it, under the invoice's lock; the refusal says what is left. The Issue review names each earlier credit with number and amount; one the person may not read is said without details. A credit used between review and Confirm makes the review stale.
+   A credit note of the customer used on nothing yet is a warning, never counted: nothing ties it to an invoice. Money received is not a credit.
+3. **The exact opposite.** The credit goes back to the accounts of the invoice's own entry, also after the account map was changed. The entry holds one amount per account and names no line, so an invoice on several accounts is refused, and so is one whose account was retired, by its name. It posts on its own date: not before the invoice, not in closed books.
 4. **Refused in words:** another company's, customer's or currency's invoice; another invoice's line; a draft or void invoice; an invoice that never posted. An invoice type with sales tax, revenue recognized over months, lines that choose their account or lines that name a job cannot have such a credit.
 5. **One press.** Issuing the credit also lowers what the invoice owes, as far as it owes anything. What is over stays the customer's credit: refund it with the refund block, use it, or keep it.
-6. **An invoice with a live credit cannot be voided.** The credit goes first, or the same revenue would be taken back twice.
+6. **An invoice with a live credit cannot be voided.** The credit goes first, or the same revenue would be taken back twice. **A credited line does not become billable again:** the order, slip or hours it came from stay billed until the invoice itself is voided. The form and the review say so.
 7. **The deposit.** One confirmation releases a held amount, voids its hold and, if a document is chosen, applies it there. All of it happens or none of it; a second press adds nothing; a refused press leaves an audit row. Ledger and records agree after every step.
 8. **Three in one.** The distribution journey now credits the returned goods and pays the credit back (D6); the rental journey uses the deposit in one press and refunds the rest (N6). Both rows of the gap table changed because of these runs.
 
 ## How
+- `creditors` and `uses` on the binding list every credit type of the invoice; `open_item_invoice_credits` adds them up for the issue and, in a deferred trigger, for the use of a credit note.
 - 0231 wraps the two functions the review and the post share, so both make the same checks. It was unavoidable: only the owner role reads the invoice's journal lines. The post runs after the locks on the customer, the credit and the invoice.
 - `invokeTogether` runs each step as the ordinary operation: its own confirmation, permission decision, grant and trust receipt. A step's grant is usable in that transaction only.
 - The credit's links to its invoice and lines are frozen once it is issued.

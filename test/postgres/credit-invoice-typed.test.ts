@@ -3,11 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
-import {
-  creditBench,
-  publishBillCredit,
-} from '../helpers/staff-credit-lines.js';
-import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import { billInitial, creditBench } from '../helpers/staff-credit-lines.js';
 import { BILL, CREDIT, TYPED } from '../helpers/staff-held-money.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 
@@ -17,12 +13,8 @@ import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
 test('typed and line credits together never take more than the invoice billed, in either order', async () => {
   await withStaffBrowser(
     async (f) => {
-      const { session } = await publishCustomerCredit(
-        f,
-        passkeyPlanningSession,
-      );
-      await publishBillCredit(session, true);
-      const model = await publishBillCredit(session);
+      const session = await passkeyPlanningSession(f);
+      const model = await session.active();
       const c = await creditBench(f, session, model.permissions);
       const { b, customer } = c;
       const words = async (id: string) => (await c.review(id)).review.summary;
@@ -123,6 +115,6 @@ test('typed and line credits together never take more than the invoice billed, i
       );
       assert.doesNotMatch(hidden, /GC-/u, 'an unreadable credit was named');
     },
-    { drafts: true },
+    { drafts: true, initial: billInitial('typedCredit', 'lineCredit') },
   );
 });
