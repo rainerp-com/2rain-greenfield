@@ -1,68 +1,44 @@
-Verdict: REVISE
-b29cb25c3e819458a035bc89e8f1eb7f6226f6af
+Verdict: ACCEPT
+ba2fd8cfa3839307586ded08ce5fd30183f5933c
 
-Read: the four commits of 61146fa4a..b29cb25c3, plus the existing price engine, publication SQL and Generate code they call. Reading only; nothing was run except a small hand-written model of the selection rule.
+Round 2. Read: the commits after b29cb25c3 (both sessions' lines and their merges), the merge of packet/RENTAL-FORMS-1 06c438549, and the engine, publication SQL and Task code they touch. Reading only; nothing was run.
 
-## Blocking (1)
+## Blocking
+None.
 
-### B1. A price or list with a last day silently ends the customer's earlier one for good, and nothing says so
-Where: the "last day (optional)" boxes in `ratePricePanel`, `customerPriceReview` in `apps/web/src/surface-runtime.ts`, and `whyWords`, `after()` and `rows` in `packages/postgres-provider/src/rate-prices.ts`. The engine rule is in `packages/domain/src/billing/terms.ts` (`headsAt`, `selectTable`): "An ended successor never revives an older override."
+## B1 of round 1 (a price with a last day ends the earlier one for good, unsaid): closed at the cause
+- The confirmation now goes through every later day on which a price or list starts or ends and asks the billing engine's own `selectTable` what applies then (`changesAfter` in `rate-prices.ts`). For own 40 open, own 30 for February, everyone 45 it says: from 2026-03-01 CAD 45.00 per day, why, and "The earlier CAD 40.00 per day does not come back."
+- All five shapes named in round 1 are covered: an own price, a list given again with a last day, a list price with one (also said for customers who hold the list when this record's customer does not), a price entered before an already published later one (customer and everyone), and a new list after an ended price.
+- The page's sentence uses the same code, and the table gives the day an entry was really replaced ("2026-01-31, then replaced") instead of an empty last day.
+- The engine's rule is unchanged: `instant`, `headsAt` and `selectTable` moved to `canonical-model/src/billing-selection.ts` word for word, and the engine imports them from there. No second copy exists.
+- The new PostgreSQL test reads the review, the page and the table, then generates and confirms a March record and finds 9000 cents in the ledger. Without the fix its first assertion fails; `pf2-after-last-day-hidden` removes exactly that call.
 
-This packet puts an end day within reach of a click. The engine rule is old, and it is the opposite of what a person expects of a temporary price.
-
-Scenario, daily rule:
-1. Everyone pays CAD 45.00 from 2026-01-01. Harbour has its own price of CAD 40.00 from 2026-01-01, no end.
-2. A person enters a February offer for Harbour: CAD 30.00, from 2026-02-01, last day 2026-02-28.
-3. The confirmation says only what applies on the FIRST day: "For a period that starts on 2026-02-01, this customer is charged CAD 30.00 per day, because a price of their own comes before ...".
-4. A Harbour record whose period starts on 2026-03-01 is charged CAD 45.00 per day, not CAD 40.00. Over 31 days that is CAD 155.00 too much against the price agreed. Prices are append-only, so the CAD 40.00 has to be noticed and entered again.
-
-The page then misleads too. Its table still lists "This customer, 2026-01-01, (no last day), CAD 40.00 per day", and in March the sentence above it says "they have no price of their own".
-
-Same cause, other shapes:
-- A list given with no end, then given again with a last day: after that day the customer has lost the list, not gone back to it.
-- A list price with a last day entered over an open one: every customer on the list falls to the next price after that day.
-- A price entered from an EARLIER day than one already published: the confirmation says "Last day: No end", but the later price takes over on its own day. With CAD 40.00 published from 2026-03-01, a new CAD 30.00 from 2026-01-01 stops on 2026-02-28.
-- `after()` treats an older open price as still in force when an ended one has replaced it. It then says a list new to the customer has no price, which claim 5 says never happens.
-
-The brief asks that which price applies, and why, is said before a person confirms. Here the half that costs money is left out.
-
-Fix expected (words only; do not change the engine's rule, that would be a ruling):
-- After the first-day sentence, say what applies next when the stored proposal has a last day, or when a later price or list entry already takes over. Use the same `selectTable` at that instant: "From 2026-03-01 this customer is charged CAD 45.00 per day, because ...; the earlier CAD 40.00 does not come back."
-- For a list price, say it for the customers who hold the list, also when this record's customer does not.
-- In the table, show the day an entry was really replaced, instead of an empty last day.
-
-Test that would catch it: own 40 open, own 30 for February, everyone 45. The review must name 2026-03-01 and CAD 45.00, the March sentence and table must agree with it, and Generate on a March record must charge that amount. Repeat for a list given again with a last day. Today no PostgreSQL test publishes any price or list with a last day; the only use of one there is a refusal.
+## The other notes of round 1
+- N1 closed. A retry works the figures out again. A first try that committed is found by its own request key under the same person and action, and is replayed. A retry that cannot be looked into stays a retry. The new request keys after a new review cannot charge twice: the coverage rows still refuse a period already drafted.
+- N2 closed in words ("this record's customer" or "another customer, not this record's customer"); see note 2 below for the rest.
+- N3 closed. A confirmation whose words or list standing no longer hold is refused with nothing published. A second press of one already published is replayed.
+- N5, N7, N8 closed. N4, N6 and N9 are listed in the record.
+- RENTAL-FORMS-1's newest tip is merged. "per unit" and "with the rule's other terms" are in `rate-price-words.ts`, and the company check runs before all four kinds, at the review and at the confirmation. Its files outside this packet's topic are identical to its tip.
 
 ## Non-blocking
-- N1. Retry: `surface-composition.ts` compares the figures only before the FIRST confirmation. If that try fails without committing and the price then changes, "Retry same request" charges the new price unseen. Claim 6 ("a retry ... is replayed") holds only when the first try committed. Compare again when no receipt exists, or list it beside the race already listed.
-- N2. A person who may publish but not edit still gets the bare Override and Assign commands. The page now says "for one customer" where the raw text had the customer's ID. If the record's customer was changed after the proposal was stored, they publish for the earlier customer without being told. Name the customer in the words, or say it is not this record's customer.
-- N3. The sentence and the list priority are fixed at the review. If another list is given before the confirmation, the older page still confirms and "the list given last comes first" is then untrue. Equal standing refuses loudly; a lower one does not.
-- N4. List names are now stored in capitals. A list entered earlier as JSON text in small letters ("gold") is a different list from the form's "GOLD".
-- N5. "This record names no customer yet" is also shown when the person may not read the prices or the customer.
-- N6. A list price can only be entered from a record that names a customer, though it does not concern that customer. The record lists this only for customer prices.
-- N7. The claim that a price stored for another customer is refused (`row.customerId !== own.customerId`) has no test and no control. The no-permission test checks prices and lists, not that the record's revision stayed the same.
-- N8. The record still holds CONTROLS_RESULT, GATES_RESULT and NOT_VERIFIED as placeholders under a status that says gates are green. They must be filled before the join.
-- N9. Not building a price for one record is right: ADR-0083 line 48 fixes the order, and a new rank is the owner's to rule.
-
-## Checked and found sound
-- The customer is never posted; it is read as the quote reads it. The amount, unit, days and list shown come from the stored text. The grant binds the action, the record and its exact revision, and the publisher and the database check the stored text again.
-- Posting another `priceKind` with a grant fails: the action differs, or it is the same action on the same stored text.
-- Prices are read through `billing_quote_terms` under the person's own grants, per company and per customer. No migration, grant, permission or AI exception was added.
-- Issued charges keep their price through the engine's pins.
-- The changed-price check compares everything the preview shows, voids the earlier review, and two presses at once do not charge twice.
-- No industry word is in the runtime code added.
+1. The later sentences say "From 2026-03-01 this customer is charged CAD 45.00 per day". The engine picks a price when a pricing period opens, by default each month from the start of the time billed. A record opened on 2026-02-15 stays at CAD 30.00 until 2026-03-15, 14 days longer than that sentence reads. The first sentence says "For a period that starts on", and the Prices page explains the rule, but the confirmation does not. Say "For a period that starts on or after 2026-03-01 ..." in `changesAfter` and `basePriceReview`.
+2. A person who may publish but not edit still uses the bare Override or Assign command. It shows the amount, for whom and the last day, but not what follows that day. The person who entered it saw the full review. List it as a gap, or show the same sentence there.
+3. The price for everyone is not compared again at its confirmation, unlike the other three kinds. If a later price for everyone is published in between, "then takes over" is missing on the page confirmed.
+4. For a list new to the customer the review says its price "comes before the price for everyone". It also comes before the lists given earlier; the sentence that follows shows it only when the list has a last day.
+5. The takeover sentence for the price for everyone, and the sentence for a list given again, are tested but have no control of their own. The three controls on the shared parts are enough for this packet.
+6. The database read stops at 129 lists and 257 prices for one rule. The page does not say so when it is cut there, so its reason could then be untrue. This is older code and far from any present use.
 
 ## Controls
-All six new controls remove the protection they name, and each `original` occurs once. The three re-pointed RENTAL-FORMS-1 controls keep the same mutation. Not genuine: none. `pf2-price-without-permission` and `rf1-price-without-permission` are now the same mutation, killed by different test files. Missing: one for B1.
+The eight new controls each remove the protection they name, and each `original` occurs once in the tip. The re-pointed `pf2-price-of-another-customer`, `pf2-reason-is-the-price`, `rf1-price-cents-shown` and `rf1-price-without-permission` keep their mutation. Not genuine: none. No existing test, limit or control was weakened. No migration, grant, permission or AI exception was added, and no industry word is in the runtime code added.
 
 ## Join notes
-- RENTAL-FORMS-1 has moved on to 4f929bf17, which this branch does not have. Conflicts: `surface-runtime.ts`, `rate-prices.ts` and `RENTAL-FORMS-1.expected-red.json`.
-- MONEY in that merge: 4f929bf17 changes `slotWords` to `planPriceWords` ("per unit", "with the rule's other terms"). This branch moved `slotWords` to `rate-price-words.ts`, which has no textual conflict and still uses the old words. Port the change there, or a price multiplied by quantity is confirmed as a plain "per day". Keep that commit's company check at the top of `submitRatePrice`, for all four kinds.
-- That commit also changes the charge preview's columns. The comparison here is of the whole preview, so it carries over.
-- Shard 187 is taken by `linked-step.test.ts` on BATCH-252 and by `booking-times.test.ts` on BOOKING-TIMES-1. `ci.yml`, `package.json` and `run-matrix.sh` conflict; renumber and regenerate.
+- A trial merge with packet/BATCH-252 conflicts in four files only: `ci.yml`, `package.json`, `run-matrix.sh` and `packages/runtime/src/semantic-operation-gateway.ts`.
+- In the gateway keep BOTH sides: `previewUnitStock` from BATCH-252, and `previewTaskStep` answering `TaskStepPreview | null` from here. Without `| null` a committed try cannot be told from one that did nothing. `serving-gateways.ts` passes the new `retryOf` through as it is.
+- PostgreSQL shard 187 is taken on BATCH-252 and BATCH-253: renumber and regenerate.
+- `terms.ts` and `calendar.ts` are unchanged on BATCH-251L, 252 and 253, so moving the selection rule has nothing to lose there. A lane that edits `selectTable` later must edit `billing-selection.ts`.
+- `engines.manifest.json` gains one line and is a Critical path; keep it.
 
 ## Not verified
-- No test, control, typecheck or browser run was made. The numbers in B1 come from reading the code and the hand-written model of it.
-- Whether the bare Generate command can be reached without the reviewed Task (older code, not this diff).
-- The size of the test database during the new PostgreSQL file.
-
+- No test, control, typecheck or browser run was made. The lane's counts are its own claims. By its record, some files last ran on commits just before the tip (`rate-price-form` and `owner-clicks-rental` on 8b503e015, the three billing binding files on 394aa3baf); full CI must cover them.
+- Two Retry presses at the same instant: read only. The request key and the coverage rows make a second charge impossible, but the page the second press gets was not worked out.
+- The size of the test database during `customer-price-form.test.ts`.
