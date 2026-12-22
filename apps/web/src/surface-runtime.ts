@@ -7234,11 +7234,11 @@ async function submitPayment(
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     // DEPOSIT-HOLD-1: a refusal in words rolled back, and says what to do.
-    const plainSentence = plainRefusalSentence(error);
-    if (plainSentence)
+    const refusedBecause = plainRefusalSentence(error);
+    if (refusedBecause)
       return {
         statusCode: 422,
-        html: `<main role="alert" data-plain-refusal><h1>Payment not applied</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+        html: `<main role="alert" data-plain-refusal><h1>Payment not applied</h1><p>${escapeHtml(refusedBecause)}</p></main>`,
       };
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
