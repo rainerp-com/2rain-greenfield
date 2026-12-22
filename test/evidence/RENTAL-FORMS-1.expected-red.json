@@ -196,7 +196,7 @@
         {
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
-          "expected": "another action waits"
+          "expected": "a contract nobody has to sign"
         }
       ]
     },
@@ -204,8 +204,8 @@
       "name": "rf1-unbuilt-booked-record-admitted",
       "claim": "A booked record is admitted by the staff worker only when its choices rebuild it whole (silent harm: a release activated that should be refused, such as a record type shared by every company).",
       "file": "packages/customization/src/booked-record-draft.ts",
-      "original": "  return sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
-      "replacement": "  return !!patch || sameChange(authored, patch, () =>\n    draftBookedRecord(authored, {",
+      "original": "  return sameChange(authored, patch, () =>\n    draftBookedRecord(",
+      "replacement": "  return !!patch || sameChange(authored, patch, () =>\n    draftBookedRecord(",
       "test": {
         "files": ["test/unit/booked-record-draft.test.ts"]
       },
@@ -223,7 +223,7 @@
         {
           "file": "test/unit/booked-record-draft.test.ts",
           "name": "a contract is admitted only as drafted, and needs its stages and a consent revision",
-          "expected": "another action waits"
+          "expected": "a contract nobody has to sign"
         }
       ]
     },
