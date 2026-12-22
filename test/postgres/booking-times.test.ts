@@ -10,19 +10,37 @@
  * booking can be held yesterday. Stock keeps the real clock.
  */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { chromium } from '@playwright/test';
 import pg from 'pg';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
+import {
+  applyCustomizationPatches,
+  customizationTargets,
+} from '../../packages/customization/src/index.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import {
+  PAGE,
   preparedId,
+  SCOPE,
   taskDriver,
   visitWorld,
   type World,
 } from '../helpers/booking-slot-ui-world.js';
-import { unitStockRelease } from '../helpers/unit-stock-fixture.js';
+import {
+  unitStockDefinition,
+  unitStockRelease,
+} from '../helpers/unit-stock-fixture.js';
 import {
   unitStockWorld,
   type UnitStockWorld,
@@ -34,29 +52,31 @@ let u!: UnitStockWorld;
 let zone!: string;
 const release = unitStockRelease();
 /** Runs one test in its own world (closed whatever happens). */
-const inWorld = (name: string, run: () => Promise<void>) => async () => {
-  ({ world } = await visitWorld(name, release));
-  admin = new pg.Pool({ connectionString: world.databaseUrl });
-  try {
-    u = await unitStockWorld(world, admin);
-    zone = (
-      await admin.query<{ time_zone: string }>(
-        'SELECT time_zone FROM platform.inventory_tenant_calendars',
-      )
-    ).rows[0]!.time_zone;
-    await admin.query(
-      'CREATE TABLE public.booking_test_clock(instant timestamptz)',
-    );
-    await admin.query('INSERT INTO public.booking_test_clock VALUES (NULL)');
-    await admin.query(
-      'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT coalesce(instant,clock_timestamp()) FROM public.booking_test_clock $$',
-    );
-    await run();
-  } finally {
-    await admin.end();
-    await world.close();
-  }
-};
+const inWorld =
+  (name: string, run: () => Promise<void>, of: unknown = release) =>
+  async () => {
+    ({ world } = await visitWorld(name, of));
+    admin = new pg.Pool({ connectionString: world.databaseUrl });
+    try {
+      u = await unitStockWorld(world, admin);
+      zone = (
+        await admin.query<{ time_zone: string }>(
+          'SELECT time_zone FROM platform.inventory_tenant_calendars',
+        )
+      ).rows[0]!.time_zone;
+      await admin.query(
+        'CREATE TABLE public.booking_test_clock(instant timestamptz)',
+      );
+      await admin.query('INSERT INTO public.booking_test_clock VALUES (NULL)');
+      await admin.query(
+        'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT coalesce(instant,clock_timestamp()) FROM public.booking_test_clock $$',
+      );
+      await run();
+    } finally {
+      await admin.end();
+      await world.close();
+    }
+  };
 
 /** The booking engine's clock; null is the real one. */
 const clock = (at: string | null) =>
@@ -134,6 +154,7 @@ async function booked(stockSince = instantOf(dayBefore(3) + 'T08:00')) {
   return {
     from,
     out,
+    visit,
     act,
     bookingId: held.bookingId,
     state: async () => (await u.booked(held.bookingId)).state,
@@ -266,11 +287,15 @@ test(
       assert.match(
         beside(html) ?? html,
         sentence,
-        `${when} was not refused beside the field: ${sentence.source}`,
+        `was not refused beside the field: ${sentence.source}`,
       );
       assert.ok(html.includes(`value="${when}"`), 'the typed time was lost');
       assert.ok(html.includes('Written down later'), 'the note was lost');
-      assert.deepEqual([await b.state(), await b.sides()], before, when);
+      assert.deepEqual(
+        [await b.state(), await b.sides()],
+        before,
+        'a refused time moved something',
+      );
     };
     const bound = /too far back for this role, or in the future/u;
     // Later today or tomorrow, whichever engine is asked first.
@@ -330,4 +355,115 @@ test(
     assert.match(beside(html) ?? html, /would leave less than nothing/u);
     assert.deepEqual([await b.state(), await b.sides()], ['confirmed', [1, 0]]);
   }),
+);
+
+/** The same application with the hand-over as a button the owner placed on the
+ * record page: the page's script posts that Task and reviews it by itself. */
+function placedButtonRelease() {
+  const app = unitStockDefinition();
+  const option = customizationTargets(
+    normalizeApplicationPackage(app as never) as never,
+  ).popupActions?.find((o) => o.label === 'Hand over Rental unit');
+  assert.ok(option, 'Customize does not offer the Task as a button');
+  const placed = applyCustomizationPatches(app, [
+    popupCommand([option], {
+      option: popupOptionId(option),
+      label: 'Send it out',
+      inputs: option.fields.map((f) => ({ binding: f.id, source: 'entry' })),
+    }) as never,
+  ]);
+  assert.ok(placed.status === 'applied', JSON.stringify(placed).slice(0, 600));
+  const authored = placed.authored as typeof app;
+  authored.package = app.package;
+  return unitStockRelease(authored);
+}
+
+test(
+  'on a placed hand-over button the refusal stays until the time is changed, and the refused time is not offered again by itself',
+  inWorld(
+    'booking-times-5',
+    async () => {
+      const b = await booked();
+      const { runtime } = world;
+      const server = createSurfaceRuntimeServer(
+        runtime.entry,
+        {
+          operationGateway: runtime.operationGateway,
+          operationMediation: runtime.operationMediation,
+          queryGateway: runtime.queryGateway,
+        },
+        runtime.localDemoActors,
+      );
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const installed = [
+        chromium.executablePath(),
+        '/usr/bin/google-chrome',
+      ].find(existsSync);
+      const browser = await chromium.launch({
+        ...(installed ? { executablePath: installed } : {}),
+        args: ['--no-proxy-server'],
+      });
+      try {
+        const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+        const context = await browser.newContext();
+        await context.addCookies([
+          { name: 'northstar-demo-actor', value: 'manager', url: origin },
+        ]);
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        let posts = 0;
+        page.on('request', (r) => {
+          if (r.method() === 'POST') posts++;
+        });
+        await page.goto(
+          `${origin}/?surface=${encodeURIComponent(PAGE)}&record=${b.visit}&${encodeURIComponent(SCOPE)}=${COMPANY}`,
+        );
+        await page.locator('summary', { hasText: 'More' }).last().click();
+        await page.locator('summary', { hasText: 'Custom actions' }).click();
+        await page.getByRole('button', { name: 'Send it out' }).click();
+        const task = page.locator('[data-composition-task]');
+        const when = task.locator('input[name="bookingWhen"]');
+        const sentence = task.locator('#bookingWhen-error');
+        const confirm = task.locator('button[value="confirm"]');
+        await when.waitFor();
+        await task.locator('textarea').fill('Written down later');
+        // Before its booked hours: a good preview, then the engine refuses.
+        const refused = YESTERDAY() + 'T08:30';
+        await when.fill(refused);
+        await confirm.click();
+        await sentence.waitFor();
+        const answered = posts;
+        // Longer than the script waits before it reviews a form by itself, and
+        // an edit elsewhere on the form does not bring the time back either.
+        await page.waitForTimeout(1_500);
+        await task.locator('textarea').fill('Written down later, by hand');
+        await page.waitForTimeout(1_500);
+        assert.match(
+          (await sentence.count()) ? await sentence.innerText() : 'wiped',
+          /only during its booked hours/u,
+          'the page wiped the refusal of the stated time',
+        );
+        assert.equal(await confirm.count(), 0, 'the refused time is offered');
+        assert.equal(posts, answered, 'the refused time was reviewed again');
+        assert.equal(await when.inputValue(), refused);
+        assert.deepEqual(
+          [await b.state(), await b.sides()],
+          ['confirmed', [1, 0]],
+        );
+        // Another time is reviewed by itself again, and is recorded once.
+        await when.fill(YESTERDAY() + 'T12:00');
+        await confirm.waitFor();
+        assert.equal(await sentence.count(), 0);
+        await confirm.click();
+        await page.locator('[data-task-result]').first().waitFor();
+        const noon = instantOf(YESTERDAY() + 'T12:00');
+        assert.deepEqual(await kept(b.bookingId), [['out', noon, noon, 2]]);
+      } finally {
+        await browser.close();
+        server.closeAllConnections();
+        await new Promise((done) => server.close(done));
+      }
+    },
+    placedButtonRelease(),
+  ),
 );

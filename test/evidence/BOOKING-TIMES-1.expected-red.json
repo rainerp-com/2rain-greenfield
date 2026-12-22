@@ -58,7 +58,7 @@
     },
     {
       "name": "booking-times-future-refused",
-      "claim": "A stated time that is still to come is refused. Without the engine's bound, a hand-over later today is recorded as if it had happened.",
+      "claim": "A stated time that is still to come is refused. Without the engine's bound the person is not told so beside the field. The table's own CHECK still refuses the row, so this proves the sentence, not the harm.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
       "original": "NOT isfinite(instant) OR instant>decision OR days IS NULL",
       "replacement": "NOT isfinite(instant) OR days IS NULL",
@@ -70,13 +70,13 @@
         {
           "file": "test/postgres/booking-times.test.ts",
           "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
-          "expected": "was not refused beside the field: too far back"
+          "expected": "^was not refused beside the field: too far back"
         }
       ]
     },
     {
       "name": "booking-times-before-hand-over",
-      "claim": "A return is never recorded before its hand-over. Without the comparison, the unit comes back before it left.",
+      "claim": "A return is never recorded before its hand-over. Without the comparison the person is not told that the unit went out after that time. The table's own CHECK still refuses the row, so this proves the sentence, not the harm.",
       "file": "db/migrations/0059_booking_fulfilment.sql",
       "original": "    IF effective<ev.effective_start THEN RAISE EXCEPTION 'booking.inconsistentTimeline'; END IF;\n",
       "replacement": "",
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/booking-times.test.ts",
           "name": "every refusal of a stated time is a sentence beside the field, keeps what was typed and moves nothing",
-          "expected": "was not refused beside the field: went out after"
+          "expected": "^was not refused beside the field: went out after"
         }
       ]
     },
