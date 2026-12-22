@@ -2,12 +2,12 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/PRICE-FORMS-2` from `packet/RENTAL-FORMS-1` 61146fa4a. Money: Critical. No migration, reader rung, permission, grant, Customize change kind or AI exception.
+Branch `packet/PRICE-FORMS-2` from `packet/RENTAL-FORMS-1` 61146fa4a, its review round merged at 06c438549. Money: Critical. No migration, reader rung, permission, grant, Customize change kind or AI exception.
 
 ## What existed, what was missing, what this builds
 - The gap is real: RENTAL-FORMS-1 has a form for the price for everyone only; Override and Assign needed a typed JSON text, and that text showed raw on the record.
 - **The brief's premise is partly wrong.** It calls Override price "one record". The engine has no price for one record: a price is for everyone, one customer, or one price list (`BillingRateTableSchema`, `billing_quote_terms`), and Override publishes the last two. See the stop below.
-- Built, on the record page of any type with a price rule: (1) a price for this record's customer; (2) a price on a named list; (3) giving this customer a list; each with an optional last day; (4) one sentence saying which price applies and why; (5) the stored text in words; (6) a new review when charges changed after the review.
+- Built, on the record page of any type with a price rule: (1) a price for this record's customer; (2) a price on a named list; (3) giving this customer a list; each with an optional last day; (4) which price applies, why, and what follows it on each later day; (5) the stored text in words; (6) a new review when charges, prices or lists changed after the review.
 - The bare Override and Assign commands are hidden from a person who has the forms, as Publish already was.
 
 ## STOP on one part: a price for one record (not built)
@@ -16,15 +16,17 @@ ADR-0083 (accepted, line 48) fixes the order: customer, then the list with the h
 ## Claims
 1. The customer is never typed or posted. It is the one the rule bills, read by the quote's own role read; the confirmation names whom the STORED proposal is for and refuses when that is not this record's customer.
 2. The amount, unit, days, customer and list a person confirms are read back from the stored proposal, and exactly that record revision is published, by the rule's existing Override or Assign action. Nothing published is edited.
-3. The reason comes from the billing engine's own selection (`selectTable`), run on the rows the quote reads; before a confirmation the proposal is added to them.
+3. The reason comes from the billing engine's own selection (`selectTable`), run on the rows the quote reads; before a confirmation the proposal is added to them. An ended price or list never brings back an older one (the engine's old rule, unchanged), so the confirmation names the day and amount that follow a last day or an already published later price, and the page lists the day an entry was really replaced.
 4. The list given last comes first: the form sets the priority above all earlier ones. List names are stored in one spelling ("gold" is "GOLD").
 5. The database shows a list's prices only once the customer has the list, so the review of a new list says "if it has a price", and the page says afterwards when it has none.
-6. Confirming a Task whose step was previewed (today: Generate charges) works the preview out again. If anything shown differs, nothing runs, the page says so and shows the new figures to confirm. A retry of a confirmed Task is replayed, not asked again.
-7. A price rule's stored text shows as "Last entered here: CAD 40.00 per day for one customer, from ..." and is no longer a box on the ordinary create and edit forms.
+6. Confirming a Task whose step was previewed (today: Generate charges) works the preview out again. If anything shown differs, nothing runs and the new figures are shown to confirm. A retry is asked again too, unless the first try committed (found by its own request key): then it is replayed.
+7. A customer price, list price or list whose review is older than another published one is not confirmed; the person enters it again.
+8. A price rule's stored text shows as "Last entered here: CAD 40.00 per day for this record's customer, from ..." (or "another customer, not this record's") and is no longer a box on the ordinary create and edit forms.
 
 ## Controls (`test/evidence/PRICE-FORMS-2.expected-red.json`)
 CONTROLS_RESULT
-- `pf2-price-of-another-customer`, `pf2-wrong-customer-stored`, `pf2-last-day-charged`, `pf2-changed-price-charged`, `pf2-reason-is-the-price`, `pf2-price-without-permission`.
+- Unit: `pf2-price-of-another-customer`, `pf2-wrong-customer-stored`, `pf2-stored-customer-unchecked`, `pf2-other-customer-words`, `pf2-last-day-charged`.
+- PostgreSQL: `pf2-changed-price-charged`, `pf2-retry-charges-unseen`, `pf2-committed-try-forgotten`, `pf2-older-review-confirmed`, `pf2-reason-is-the-price`, `pf2-after-last-day-hidden`, `pf2-replaced-price-looks-open`, `pf2-list-holders-untold`, `pf2-price-without-permission`.
 - RENTAL-FORMS-1's `rf1-price-unit-shown`, `rf1-price-cents-shown` and `rf1-price-without-permission` follow their code to its new place (same mutation; the first two also break one new test).
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
@@ -33,16 +35,20 @@ GATES_RESULT
 ## Not verified
 NOT_VERIFIED
 
+## Review round 1 (REVISE at b29cb25c3, `claude/review-PRICE-FORMS-2`)
+B1 (a last day silently ends the earlier price) fixed in words, the engine's rule untouched. N1, N2, N3, N5, N7, N8 done; N4 and N6 listed below; N9 agrees with the stop. Two sessions worked on this branch: the other one's fix of B1, N1, N2, N5 was kept whole over mine (merge fff04ac66), then N3 added.
+
 ## Gaps left, listed
 - A price published in the moment between the second look and the charge itself still goes through; the draft invoice shows it before issue. Closing it needs the reviewed figures inside the Generate request.
 - No page lists all price lists or offers them to pick; a list's name is typed. That needs a new database read, so a new database grant.
-- A price cannot be entered for a customer without opening one of their records.
+- A customer or list price is entered from a record that names a customer. A list typed as text before this packet in small letters ("gold") is another list than the form's "GOLD".
 - Two lists given to one customer at the same moment can get equal standing; the engine then refuses to charge, and the page says so.
 
 ## Decisions
+- `selectTable` and `instant` moved word for word to `canonical-model/src/billing-selection.ts` (the engine re-exports them), because shared code may not import the billing engine and a second copy of the rule could disagree with it. Added to `engines.manifest.json`.
 - No price for one record (above). No migration, to keep the database read and its grants as they are.
 - The wording moved from `rate-prices.ts` to `rate-price-words.ts` (customization), so the record page and the forms share it.
-- Outside my topic, kept small: the Task confirmation in `surface-composition.ts`; `priceProposalFieldIds` in `surface-contract.ts`; `field-value-format.ts`.
+- Outside my topic, kept small: `previewTaskStep` takes the key of an earlier try (gateway, `billing-generate.ts`); the Task confirmation in `surface-composition.ts`; `priceProposalFieldIds` in `surface-contract.ts`; `field-value-format.ts`.
 
 ## Test it yourself
 1. Follow RENTAL-FORMS-1 steps 1 and 2, so a record type has a price rule with a price, and open a record that names a customer.
