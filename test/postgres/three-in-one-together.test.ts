@@ -152,7 +152,9 @@ test('one company sells, repairs and rents at the same time in one stock and one
       assert.deepEqual(
         (await o.table()).rows
           .filter((row) => row.includes('Compact loader'))
-          .map((row) => row.slice(2, 4)),
+          .map((row) => row.slice(2, 4))
+          // The list is sorted by item; two places of one item have no order.
+          .sort(),
         [
           ['NORTH', '0'],
           ['OUT', '1'],
