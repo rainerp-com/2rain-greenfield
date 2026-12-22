@@ -50,10 +50,14 @@ CREATE FUNCTION north_star_internal.booking_stock_keep(moved jsonb,root regclass
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id')::uuid; c uuid:=(moved->>'legal_entity_id')::uuid;
   r uuid; plan jsonb; cols jsonb; item uuid; place uuid; link record; held bigint; left_over numeric; BEGIN
-  IF NOT EXISTS (SELECT FROM platform.booking_resources d JOIN platform.booking_commitments f USING (tenant_id,environment_id,resource_key)
-    WHERE (d.tenant_id,d.environment_id,d.company_id,d.kind)=(t,e,c,'unit')) THEN RETURN; END IF;
   SELECT p.release_id INTO r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
   plan:=north_star_internal.inventory_stock_plan(t,e,r);
+  -- Never "is anything booked yet" here: the first booking may be in flight.
+  IF NOT coalesce(jsonb_path_exists(plan,'$.documentStock.operations[*].block ? (@.effect == "transfer")'),false)
+    AND NOT EXISTS (SELECT FROM platform.inventory_document_grants a JOIN platform.booking_commitments f
+      ON (f.tenant_id,f.environment_id,f.booking_id::text)=(a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}')
+      WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody' AND (a.tenant_id,a.environment_id,a.company_id)=(t,e,c) AND f.state='inUse')
+    THEN RETURN; END IF;
   SELECT ent#>'{factStorage,fieldColumns}' INTO cols FROM jsonb_array_elements(plan->'entities') ent
     WHERE ent ? 'factStorage' AND to_regclass(format('north_star_module.%I',ent->>'physicalTableName'))=root;
   IF NOT (moved->>(cols->>'quantityDelta'))::numeric<0 IS TRUE OR moved->>(cols->>'sourceType')='stockCount'
