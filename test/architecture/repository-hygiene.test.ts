@@ -292,6 +292,7 @@ const suiteDefinitions = [
       'test/unit/task-refusal-certainty.test.ts',
       'test/unit/task-sections.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/three-in-one-setup.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
       'test/unit/time-totals.test.ts',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 240 s)
+// postgres-suite: postgres-203 (estimate 215 s)
 /**
  * THREE-IN-ONE-1, distribution: the configured company (sales, repair and
  * rental in one application, owner-built record types only) buys at cost,
@@ -115,7 +115,11 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
     await o.press('Open return');
     const back = o.record();
     await o.press('Put back in stock');
-    assert.equal((await o.preview()).rows[0]!.at(-2), 'CAD 17.50');
+    assert.equal(
+      (await o.preview()).rows[0]!.at(-2),
+      'CAD 17.50',
+      'the return did not come back at the cost it left at',
+    );
     await o.press('Confirm Put back in stock');
     assert.match(await o.text(), /Put back in stock complete\./u);
     // No replacement is wanted: closing the order drops what is owed.

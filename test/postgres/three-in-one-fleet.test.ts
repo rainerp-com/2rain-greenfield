@@ -50,12 +50,6 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         await newParty(o, number, name);
       await buy(o, {
         name: 'Lot 1',
-        item: 'Seal kit',
-        quantity: '10',
-        cost: '2.5',
-      });
-      await buy(o, {
-        name: 'Lot 2',
         item: 'Compact loader',
         quantity: '1',
         cost: '5000',
@@ -75,11 +69,14 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         address: await quoteRental(o, 'Rental 1'),
       };
       await agreeRental(o, approver, first);
-      await handOver(o, first.address, await bookUnit(o, UNIT, first.address));
-      await task(o, 'Return Fleet unit');
-      mark('first rental out and back');
-
-      // The job takes the unit in: one press moves both records.
+      const firstOpens = await bookUnit(o, UNIT, first.address);
+      // While its minute comes: parts, the next quote and the repair job.
+      await buy(o, {
+        name: 'Lot 2',
+        item: 'Seal kit',
+        quantity: '10',
+        cost: '2.5',
+      });
       const second = {
         name: 'Rental 2',
         address: await quoteRental(o, 'Rental 2'),
@@ -92,6 +89,12 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         charge: '0',
         unit: UNIT,
       });
+      await handOver(o, first.address, firstOpens);
+      await task(o, 'Return Fleet unit');
+      mark('first rental out and back');
+
+      // The job takes the unit in: one press moves both records.
+      await o.visit(job.address);
       await o.press('Take unit in');
       assert.match(
         await o.text(),
