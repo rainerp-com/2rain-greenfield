@@ -6,8 +6,8 @@
       "name": "order-bill-rebind",
       "claim": "Changing only the selected money column changes the generated invoice binding.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "const total = lineAmountId(entity, invoice.amountLabel);",
-      "replacement": "const total = lineAmountId(entity, 'Charge');",
+      "original": "const amount = lineAmountId(entity, invoice.amountLabel);",
+      "replacement": "const amount = lineAmountId(entity, 'Charge');",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "a demand document bills only the chosen money column into a new receivable"

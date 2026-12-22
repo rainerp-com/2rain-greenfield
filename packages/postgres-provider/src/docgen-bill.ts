@@ -855,7 +855,7 @@ export async function executeBill(
             value: blank(line.cells[`copy${String(k)}`]),
           }));
           // PRICED-SUPPLY-1: the document's rules price the line, once.
-          if (!unit && documentAmount?.pricing && amount !== null) {
+          if (documentAmount?.pricing && amount !== null) {
             const priced = priceSuppliedLine(
               documentLines,
               documentAmount.fieldId,
