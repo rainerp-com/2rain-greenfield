@@ -6,8 +6,7 @@ Lane 2026-12-22, `packet/FILL-FROM-FILE-2` from BATCH-251L; round 2 merged BATCH
 No migration. No permission or grant added or widened. Surface reader rung 120 (`LAYOUT_FILL_SURFACE_READER`) (also MENU-VISIBILITY-1's: the joiner renumbers one) and shard 154 are provisional.
 
 ## Start (what exists, what is missing, the slice)
-- Exists: attachments with a content check and scanner; a form's `writableFieldIds`; layouts and pop-ups in Customize. **Nothing fills a form from a file.** Slice: read in
-  memory, then forgotten; create and edit forms, pop-ups.
+- Exists: attachments with a content check and scanner; a form's `writableFieldIds`; layouts and pop-ups in Customize. **Nothing fills a form from a file.** Slice: read in memory, then forgotten.
 - **For the owner:** no deployment shows the button yet. It appears once an AI provider and a scanner for unsaved files are chosen; tests use a scripted reader.
 
 ## Claims
