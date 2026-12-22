@@ -2622,16 +2622,6 @@ async function authorizeSharedListProjection(
                   stock.returnStateFieldId,
                   [stock.returnSlipRelationId, stock.returnHostRelationId],
                 ] as const,
-                ...(stock.returnAgain
-                  ? [
-                      [
-                        stock.returnQueryId,
-                        stock.returnEntityId,
-                        stock.returnAgain.fieldId,
-                        [stock.returnSlipRelationId],
-                      ] as const,
-                    ]
-                  : []),
                 ...(stock.returnLine
                   ? [
                       [
@@ -2642,6 +2632,16 @@ async function authorizeSharedListProjection(
                           stock.returnLine.parentRelationId,
                           stock.returnLine.originalLineRelationId,
                         ],
+                      ] as const,
+                    ]
+                  : []),
+                ...(stock.returnLine?.closedFieldId !== undefined
+                  ? [
+                      [
+                        stock.returnLine.queryId,
+                        stock.returnLine.entityId,
+                        stock.returnLine.closedFieldId,
+                        [stock.returnLine.parentRelationId],
                       ] as const,
                     ]
                   : []),

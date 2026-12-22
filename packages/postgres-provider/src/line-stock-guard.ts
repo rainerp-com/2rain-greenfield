@@ -123,6 +123,8 @@ export interface LineStockMachines {
       readonly field: string;
       readonly yes: string;
       readonly no: string;
+      /** What "no" closed, on the return's own line. */
+      readonly closed: string;
     };
     /** RETURN-PART-2: a line's place for goods that are not offered again. */
     readonly placeRelationId?: string;
@@ -131,8 +133,8 @@ export interface LineStockMachines {
 
 /**
  * RETURN-PART-1: whether everything on a slip line is back, and how much its
- * part returns put back, and how much of that is not sent again
- * (RETURN-PART-2), as three selected columns over aliases `s` (the slip) and
+ * part returns put back, and how much of that closed what the order owed
+ * (RETURN-PART-2: "not sent again"), as three selected columns over aliases `s` (the slip) and
  * `sl` (its line). `returned` is a bound parameter: the Returned state. A
  * return without lines of its own put back everything still out.
  */
@@ -160,19 +162,17 @@ export function slipLineBackSql(
                   WHERE rl.${storage.relation(line, own.relationId)} = r.${storage.id(back)}
                     AND rl.${storage.company(line)} = r.${storage.company(back)}
                     AND rl.${storage.archived(line)} IS NULL`;
-  const parts = `(SELECT trim_scale(coalesce(sum((
-                SELECT coalesce(sum(rl.${storage.column(line, own.quantityFieldId)}), 0) ${lines}
+  const total = (fieldId: string) => `(SELECT trim_scale(coalesce(sum((
+                SELECT coalesce(sum(rl.${storage.column(line, fieldId)}), 0) ${lines}
                     AND rl.${storage.relation(line, own.originalLineId)} = sl.${storage.id(slipLine)})), 0))
-              ${returns}`;
+              ${returns})::text`;
   const again = machines.back.sendAgain;
-  if (again && !/^[a-z0-9.:_-]+$/u.test(again.no))
-    throw new Error('line-stock catalog names an invalid answer');
   return `EXISTS (
               SELECT 1 ${returns}
                  AND NOT EXISTS (SELECT 1 ${lines})
             ) AS returned,
-            ${parts})::text AS returned_quantity,
-            ${again ? `${parts} AND r.${storage.column(back, again.field)} = '${again.no}')::text` : 'NULL::text'} AS not_again`;
+            ${total(own.quantityFieldId)} AS returned_quantity,
+            ${again ? total(again.closed) : 'NULL::text'} AS not_again`;
 }
 
 /**

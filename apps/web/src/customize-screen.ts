@@ -226,6 +226,8 @@ interface CustomizationStatus {
   readonly activeFence: number;
   readonly historyUnavailable?: true;
   readonly rollbackAvailable: boolean;
+  /** Why the latest change cannot be rolled back, shown instead of the button. */
+  readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
   readonly activeReleaseId: string;
   readonly upgradeRefusal: {
@@ -1978,7 +1980,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',

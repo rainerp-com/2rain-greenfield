@@ -218,7 +218,7 @@ function itemNames(binding: LineStockBinding) {
   };
 }
 
-async function readLines(
+export async function readLines(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   storage: LineStockStorage,
@@ -306,7 +306,7 @@ async function readLines(
 }
 
 /** Slip lines of the record that are Ready or Taken (not returned). */
-async function slipLinesOf(
+export async function slipLinesOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   storage: LineStockStorage,

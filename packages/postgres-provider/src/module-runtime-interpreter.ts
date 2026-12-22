@@ -20,6 +20,7 @@ import {
   applyLineStockHold,
   lineStockHoldIdentities,
 } from './line-stock-hold.js';
+import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -6839,6 +6840,7 @@ async function rederiveLine(
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await settleReturnedLine(client, storage, line, request, input);
   return onHeader
     ? prepared.changes.map((change) =>
         Object.freeze({
@@ -8923,6 +8925,31 @@ async function projectProgressSourceEdit(
   return toDto(entity, rawRecord(entity, result.rows[0]!), selections);
 }
 
+/** RETURN-PART-2: a changed order line gives up what its returns had closed
+ * beyond what it still orders; the stored line decides, after the write. */
+async function settleReturnedLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<void> {
+  const catalog = request.view.projections.operation.payload;
+  if (!closesLinesOf(catalog, entity.entityId)) return;
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  await settleEditedLine(
+    client,
+    storage,
+    catalog,
+    entity.entityId,
+    input.recordId,
+    company,
+  );
+}
+
 async function executeMutationOnClient(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -9048,6 +9075,12 @@ async function executeMutationOnClient(
       );
       break;
   }
+  if (
+    definition.effect.kind === 'updateRecordEffect' ||
+    definition.effect.kind === 'transitionStateEffect' ||
+    definition.effect.kind === 'setRelationEffect'
+  )
+    await settleReturnedLine(client, storage, entity, request, input);
   const record = await loadRawRecord(
     client,
     entity,
@@ -12895,9 +12928,9 @@ type FigureStockPlan = {
         readonly parent: string;
         readonly original: string;
         readonly quantity: string;
+        /** RETURN-PART-2: of it, what the order no longer owes. */
+        readonly closed?: string;
       };
-      /** RETURN-PART-2: the answer that leaves the order settled. */
-      readonly backAgain?: { readonly column: string; readonly no: string };
     }
 );
 
@@ -13284,6 +13317,14 @@ function figurePartsPlanner(
           ['exactDecimalFieldType'],
           'a returned quantity requires a compiled exact decimal',
         ).physicalName,
+        ...(own.closedFieldId !== undefined && {
+          closed: column(
+            entity,
+            own.closedFieldId,
+            ['exactDecimalFieldType'],
+            'a quantity that is no longer owed requires a compiled exact decimal',
+          ).physicalName,
+        }),
       });
     };
     const back = entityOf(read.returnQueryId);
@@ -13302,19 +13343,6 @@ function figurePartsPlanner(
       returned: read.returnedState,
       ...(read.returnLine
         ? { backLine: backLinePlan(read.returnLine, back, line) }
-        : {}),
-      ...(read.returnAgain
-        ? {
-            backAgain: {
-              column: column(
-                back,
-                read.returnAgain.fieldId,
-                ['enumFieldType'],
-                'the answer of a return requires a compiled choice',
-              ).physicalName,
-              no: read.returnAgain.no,
-            },
-          }
         : {}),
     });
   };
@@ -13666,13 +13694,7 @@ function figureStockTotalSql(
           WHERE ${scoped(back, stock.back)}
             AND ${qualified(back, stock.backSlip)} = ${issue}
             AND ${qualified(back, stock.backHost)} = ${host}
-            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text${
-              // RETURN-PART-2: not sent again, so it is not demanded again.
-              stock.backAgain
-                ? `
-            AND ${qualified(back, stock.backAgain.column)} IS DISTINCT FROM ${parameter(values, stock.backAgain.no)}::text`
-                : ''
-            }`;
+            AND ${qualified(back, stock.backState)} = ${parameter(values, stock.returned)}::text`;
   if (!stock.backLine)
     return `${total}${taken()}
        AND NOT EXISTS (
@@ -13686,9 +13708,13 @@ function figureStockTotalSql(
     () => `FROM north_star_module.${quoted(own.entity.physicalTableName)} AS ${quoted(part)}
             WHERE ${scoped(part, own.entity)}
               AND ${qualified(part, own.parent)} = ${qualified(back, stock.back.recordIdentity.column)}`;
+  // RETURN-PART-2: what is back and no longer owed is not demanded again.
+  const open = own.closed
+    ? `${qualified(part, own.quantity)} - coalesce(${qualified(part, own.closed)},0)`
+    : qualified(part, own.quantity);
   return `(SELECT coalesce(sum(${quantity} - (
          SELECT CASE WHEN bool_or(NOT EXISTS (SELECT 1 ${lines()})) THEN ${quantity}
-             ELSE least(coalesce(sum((SELECT coalesce(sum(${qualified(part, own.quantity)}),0) ${lines()}
+             ELSE least(coalesce(sum((SELECT coalesce(sum(${open}),0) ${lines()}
               AND ${qualified(part, own.original)} = ${qualified(line, stock.line.recordIdentity.column)})),0), ${quantity}) END
            FROM ${returns()})),0)
       ${from}

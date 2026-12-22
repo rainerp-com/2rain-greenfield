@@ -186,9 +186,13 @@ export const LineStockBinding = z.strictObject({
     /**
      * RETURN-PART-2: the return's own answer to "Send them again?". What
      * comes back with `no` is no longer owed; the ordered quantity stays
-     * what it was. No answer reads as `yes`.
+     * what it was. No answer reads as `yes`. `closed` is the return line's own
+     * quantity of what that answer closed, written when the return is
+     * confirmed: only what the order still owed then. Every reader takes it.
      */
-    sendAgain: z.strictObject({ field: id, yes: id, no: id }).optional(),
+    sendAgain: z
+      .strictObject({ field: id, yes: id, no: id, closed: id })
+      .optional(),
   }),
 });
 export type LineStockBinding = z.infer<typeof LineStockBinding>;
@@ -1291,6 +1295,28 @@ export function lineStockDeclarationProblem(
         !options.includes(again.no)
       )
         return fail('lineStock.sendAgain');
+      // What the answer closed is a second quantity of the return's own line,
+      // as exact as the first, and empty until the return is confirmed.
+      const own = returnBlock.lines;
+      const [back, closed] = [own.quantity, again.closed].map((fieldId) =>
+        fields.find(
+          (f) =>
+            f.fieldId === fieldId &&
+            f.lifecycle !== 'retired' &&
+            target(f.entity) === own.entity,
+        ),
+      );
+      if (
+        again.closed === own.quantity ||
+        !closed ||
+        closed.presence === 'required' ||
+        !record(closed.fieldType) ||
+        !record(back?.fieldType) ||
+        closed.fieldType.kind !== 'exactDecimalFieldType' ||
+        closed.fieldType.scale !== back.fieldType.scale ||
+        closed.fieldType.precision !== back.fieldType.precision
+      )
+        return fail('lineStock.sendAgain');
     }
     // A2: nothing but the draft step enters the slip's or return's Ready
     // state, and nothing but a Discard leaves it by hand. A later extendLifecycle
@@ -1556,6 +1582,11 @@ export const LINE_STOCK_PUT_BACK_KEYS: readonly string[] = Object.freeze([
 export const PART_RETURNS_SENTENCE =
   'Put back asks how many of each line come back, never more than is still out, and whether they are sent again: if not, that much is no longer owed, and the ordered quantity stays as it was. Goods that are not to be offered again can go to a place whose stock is not offered. Putting back credits no bill.';
 
+/** RETURN-PART-2: the button that bills a line whole bills what is ordered,
+ * whatever came back (BILL-TAKEN-1 owns another way of billing). */
+export const billsAsOrdered = (button: string): string =>
+  `\u201c${button}\u201d still bills each line as ordered: if it is not billed yet and fewer are to be billed, change the quantity on the line first.`;
+
 export const SEND_AGAIN_UNANSWERED =
   'Say whether these goods are to be sent again.';
 
@@ -1648,7 +1679,7 @@ export interface LineStockSlipLine {
   readonly returned: boolean;
   /** RETURN-PART-1: what its part returns put back, when it has any. */
   readonly returnedQuantity?: string;
-  /** RETURN-PART-2: the part of it a person said is not sent again. */
+  /** RETURN-PART-2: what "not sent again" closed of what the order owed. */
   readonly notAgain?: string;
   readonly hostLineId: string;
   readonly itemId: string;
@@ -1791,6 +1822,24 @@ export function lineStockPosition(
   };
 }
 
+/**
+ * RETURN-PART-2: what "No, they are no longer owed" closes of a part that is
+ * back, and what a line can keep closed once it is changed.
+ *
+ * Only what the order still owed is closed: 7 taken of 5 ordered with 2 back
+ * owes nothing, so nothing is closed and an order raised to 7 owes 2. A line
+ * lowered afterwards gives up what it had closed beyond what it still orders,
+ * so a raise after a lowering counts in full. `owed` is ordered less out and
+ * less what is closed already; `ordered` is 0 for another item.
+ */
+export const closedByReturn = (back: bigint, owed: bigint): bigint =>
+  owed <= 0n ? 0n : owed < back ? owed : back;
+export const closedAfterEdit = (
+  closed: bigint,
+  ordered: bigint,
+  out: bigint,
+): bigint => closedByReturn(closed, ordered - out);
+
 /** LINE-OWED-1: one stock line of a record, as its page shows it. */
 export interface LineStockFigure {
   readonly lineId: string;
@@ -1834,6 +1883,8 @@ export type LineStockFigures = {
   | {
       readonly status: 'ready';
       readonly lines: readonly LineStockFigure[];
+      /** RETURN-PART-2: the button that bills these lines as ordered. */
+      readonly billsAsOrdered?: string;
       /** A slip or return that waits for a person to confirm it. */
       readonly waiting: string | null;
       /** Stock is out for a line that was removed or changed its item. */

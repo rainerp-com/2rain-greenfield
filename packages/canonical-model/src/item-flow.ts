@@ -329,6 +329,9 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
         parentRelationId: String(backLines.relation),
         originalLineRelationId: String(backLines.originalLine),
         quantityFieldId: String(backLines.quantity),
+        // RETURN-PART-2: of it, what is back and not owed again: the line
+        // stays settled for that much.
+        ...(back.sendAgain ? { closedFieldId: back.sendAgain.closed } : {}),
       })
     : undefined;
   return Object.freeze({
@@ -357,16 +360,6 @@ export function stockSettlementRead(catalog: unknown, operationId: string) {
     returnStateFieldId,
     returnedState,
     ...(returnLine ? { returnLine } : {}),
-    // RETURN-PART-2: a return whose goods are not sent again leaves the order
-    // settled for them.
-    ...(back.sendAgain
-      ? {
-          returnAgain: Object.freeze({
-            fieldId: back.sendAgain.field,
-            no: back.sendAgain.no,
-          }),
-        }
-      : {}),
   });
 }
 export type StockSettlementRead = NonNullable<

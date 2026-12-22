@@ -408,7 +408,7 @@ function listsOf(
 /**
  * RETURN-PART-1: a return with lines of its own put back what they state; one
  * without lines put back everything still out (`whole`, by slip). RETURN-PART-2:
- * `notAgain` is the part a person said is not sent again. As
+ * `notAgain` is what "not sent again" closed of what the order owed. As
  * `slipLineBackSql` counts.
  */
 async function returnedOf(
@@ -441,8 +441,7 @@ async function returnedOf(
           ],
         )
       : [];
-    const again = machines.back.sendAgain;
-    const closes = again !== undefined && cell(row, again.field) === again.no;
+    const closedField = machines.back.sendAgain?.closed;
     if (!parts.length)
       whole.add(required(linked(row, machines.back.slipRelationId)?.recordId));
     for (const part of parts) {
@@ -451,7 +450,12 @@ async function returnedOf(
         required(exact(cell(part, own!.quantityFieldId))),
       );
       back.set(line, (back.get(line) ?? 0n) + quantity);
-      if (closes) notAgain.set(line, (notAgain.get(line) ?? 0n) + quantity);
+      const closed = closedField && cell(part, closedField);
+      if (closed)
+        notAgain.set(
+          line,
+          (notAgain.get(line) ?? 0n) + decimalUnits(required(exact(closed))),
+        );
     }
   });
   return { whole, back, notAgain };

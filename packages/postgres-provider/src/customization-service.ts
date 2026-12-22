@@ -258,6 +258,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
+  | 'CUSTOMIZE_PART_RETURNS_USED'
   | 'CUSTOMIZE_NOT_APPROVED'
   | 'REPORT_INDEX_UNAVAILABLE'
   | 'CUSTOMIZE_ALREADY_ACTIVE'
@@ -1314,6 +1315,8 @@ export interface CustomizationStatus {
     readonly fence: string;
   };
   readonly rollbackAvailable: boolean;
+  /** RETURN-PART-2: why the latest change cannot be rolled back, in words. */
+  readonly rollbackRefused?: string;
   readonly historyUnavailable?: true;
   readonly activeFence: number;
   readonly upgradeRefusal: UpgradeRefusal | null;
@@ -2251,17 +2254,28 @@ export class PostgresCustomizationService {
           },
         }
       : {};
-    const rollbackAvailable = await this.#rollbackEdge(context, pointer).then(
-      (edge) => !!edge,
+    const reverse = await this.#rollbackEdge(context, pointer).catch(
       (error: unknown) => {
         if (
           error instanceof ReleaseReverseTransitionRefusal ||
           error instanceof CustomizationServiceRefusal
         )
-          return false;
+          return null;
         throw error;
       },
     );
+    const refused =
+      reverse && !('draftingOnly' in this.connection)
+        ? await this.#partReturnsUnread(
+            context,
+            pointer.releaseId,
+            reverse.targetReleaseId,
+          )
+        : null;
+    const rollback = {
+      rollbackAvailable: !!reverse && !refused,
+      ...(refused && { rollbackRefused: refused.message }),
+    };
     const disclose =
       !actor || (await this.#permissionRoles(context)).length > 0;
     const refusal = disclose
@@ -2303,7 +2317,7 @@ export class PostgresCustomizationService {
       return {
         ...recovery,
         historyUnavailable: true,
-        rollbackAvailable,
+        ...rollback,
         activeFence: pointer.fence,
         activeChain: [],
         patches: [],
@@ -2403,7 +2417,7 @@ export class PostgresCustomizationService {
     return Object.freeze({
       ...recovery,
       activeFence: pointer.fence,
-      rollbackAvailable,
+      ...rollback,
       upgradeRefusal: !disclose
         ? null
         : (refusal.rows[0]?.diagnostic ??
@@ -5974,6 +5988,13 @@ export class PostgresCustomizationService {
               opened.find(({ permissionId }) => permissionId === missing)!,
             );
         }
+        // RETURN-PART-2: said here; the pointer write asks again (0238).
+        const unread = await this.#partReturnsUnread(
+          context,
+          pointer.releaseId,
+          targetReleaseId,
+        );
+        if (unread) throw unread;
         const target = await this.#identity(context, targetReleaseId);
         await assertExactSwapTriggerEnabled(admin);
         const attemptId = await approveReleaseWithoutStorageTransition(
@@ -6160,6 +6181,24 @@ export class PostgresCustomizationService {
         'the verified pointer changed during reconciliation',
       );
     return pointer;
+  }
+
+  /** RETURN-PART-2: returns of a part the release `next` would read as whole
+   * slips; the refusal to go there, or null. */
+  async #partReturnsUnread(
+    context: TrustedRequestContext,
+    live: MintedUuid,
+    next: MintedUuid,
+  ): Promise<CustomizationServiceRefusal | null> {
+    const { rows } = await this.#full().adminPool.query<{
+      confirmed: string;
+      waiting: string;
+    }>(
+      'SELECT confirmed::text, waiting::text FROM north_star_internal.part_returns_unread($1,$2,$3,$4)',
+      [context.tenantId, context.environmentId, live, next],
+    );
+    const { confirmed, waiting } = rows[0]!;
+    return partReturnsRefusal(Number(confirmed), Number(waiting));
   }
 
   /** UNIT-STOCK-2: said before anyone approves; the pointer write asks again
@@ -7522,14 +7561,39 @@ function stockUnitsOutRefusal(
   );
 }
 
+/**
+ * RETURN-PART-2: the design before part returns reads every return as the whole
+ * slip. Going back to it is refused once a return of a part was confirmed, and
+ * while one waits: confirmed under that design it would bring back everything.
+ */
+function partReturnsRefusal(
+  confirmed: number,
+  waiting: number,
+): CustomizationServiceRefusal | null {
+  if (confirmed + waiting <= 0) return null;
+  const count = (n: number) => `${String(n)} ${n === 1 ? 'return' : 'returns'}`;
+  return new CustomizationServiceRefusal(
+    'CUSTOMIZE_PART_RETURNS_USED',
+    confirmed > 0
+      ? `This change can no longer be rolled back. ${count(confirmed)} used it to put goods back line by line, and the design before it would read each as the whole slip: the record would owe goods the customer still has, and the rest could not come back. You can keep the change and still put a slip back whole: leave its quantities as they are filled in. A later change can still be made, and rolled back.`
+      : `This change cannot be rolled back yet. ${count(waiting)} with its own quantities ${waiting === 1 ? 'waits' : 'wait'} to be confirmed, and under the design before it ${waiting === 1 ? 'it' : 'each'} would bring back the whole slip. Discard ${waiting === 1 ? 'it' : 'them'}, then roll back. Once one is confirmed, this change stays.`,
+  );
+}
+
 /** The refusal the database raised inside the pointer write, in words with
  * what to do after the return; null for any other error. */
 export function stockUnitsOut(
   error: unknown,
   then?: string,
 ): CustomizationServiceRefusal | null {
-  return error instanceof Error && error.message === 'booking.stockUnitsOut'
-    ? stockUnitsOutRefusal(String((error as { detail?: unknown }).detail), then)
+  if (!(error instanceof Error)) return null;
+  const detail = String((error as { detail?: unknown }).detail);
+  if (error.message === 'stock.partReturnsUsed') {
+    const [confirmed, waiting] = detail.split(' ').map(Number);
+    return partReturnsRefusal(confirmed!, waiting!);
+  }
+  return error.message === 'booking.stockUnitsOut'
+    ? stockUnitsOutRefusal(detail, then)
     : null;
 }
 

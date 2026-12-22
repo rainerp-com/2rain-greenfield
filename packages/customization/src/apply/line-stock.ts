@@ -805,6 +805,13 @@ function addPartReturns(
           required: true,
         },
         { label: 'Unit', type: 'text', required: true },
+        // Of that, what the order no longer owes: written at confirm.
+        {
+          label: 'Not sent again',
+          type: 'exactDecimal',
+          precision: Number(quantity.precision),
+          scale: Number(quantity.scale),
+        },
       ],
     }) ??
     addLink(work, {
@@ -867,7 +874,12 @@ function addPartReturns(
     ...stock,
     return: {
       ...(stock.return as Json),
-      sendAgain: { field: sendAgain, yes, no },
+      sendAgain: {
+        field: sendAgain,
+        yes,
+        no,
+        closed: `${lines.replace(':entity.', ':field.')}_not_sent_again`,
+      },
     },
   };
   // Nobody makes or edits a return by hand, its lines included.
