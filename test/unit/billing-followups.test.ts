@@ -8,9 +8,10 @@ import test from 'node:test';
 
 import {
   chargesBilledAgain,
-  periodBilledBefore,
+  periodBilledBefore as periodBilledBeforeOn,
   type PlanCharge,
 } from '../../packages/canonical-model/src/billing-charge-set.js';
+import { runDays } from '../../packages/canonical-model/src/billing-cover.js';
 import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
@@ -22,6 +23,22 @@ import { serviceUseCoverage } from '../../packages/domain/src/billing/service-us
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 
 type Json = Record<string, unknown>;
+/** `periodBilledBefore` for a record that runs on every day, unless told. */
+const periodBilledBefore = <
+  C extends Parameters<typeof periodBilledBeforeOn>[0][number],
+>(
+  stored: readonly C[],
+  drafted: Parameters<typeof periodBilledBeforeOn>[1],
+  next: readonly C[],
+  withdrawn?: (charge: C) => boolean,
+  runs: readonly (readonly [number, number])[] = [[-Infinity, Infinity]],
+) =>
+  periodBilledBeforeOn(
+    stored,
+    drafted,
+    next.map((line) => ({ planId: line.planId, lines: [line], runs })),
+    withdrawn,
+  );
 const at = (day: number) =>
   new Date(
     Date.parse('2027-06-10T06:00:00.000Z') + day * 86_400_000,
@@ -239,12 +256,12 @@ test('days a plan that is gone billed are never billed at another kind of price'
   const byWeek = charge('old', 'flat', 0, 7);
   assert.deepEqual(
     periodBilledBefore([byDay], [flat], [charge('new', 'flat', 0, 7)]),
-    { charges: [byDay], by: 'new' },
+    { charges: [byDay], moved: [], by: 'new' },
     twice,
   );
   assert.deepEqual(
     periodBilledBefore([byWeek], [daily], [charge('new', 'time', 6, 13)]),
-    { charges: [byWeek], by: 'new' },
+    { charges: [byWeek], moved: [], by: 'new' },
     twice,
   );
   // The next week shares no day; a one-off fee is not for a period.
@@ -368,6 +385,110 @@ test('a line withdrawn now is never the earlier charge, but it stood beside one'
   assert.equal(
     periodBilledBefore([weekly], [daily], next, (c) => c === weekly),
     null,
+  );
+});
+
+test('a charge for days the record no longer runs on counts for every day', () => {
+  const weekly = {
+    planId: 'new',
+    componentId: 'flat',
+    occurrence: left.get('weekly')!.occurrence,
+    periodEnd: at(14),
+    covers: [[at(7), at(14)]] as [string, string][],
+  };
+  const byDay = {
+    ...weekly,
+    planId: 'old',
+    componentId: 'time',
+    occurrence: left.get('time')!.occurrence,
+    periodEnd: at(7),
+    covers: [[at(0), at(7)]] as [string, string][],
+  };
+  const flat = plan(
+    'new',
+    fee('flat', { kind: 'recurring', cadence: { kind: 'fixedDays', days: 7 } }),
+  );
+  const day = (n: number) => Date.parse(at(n));
+  const found = (
+    runs: readonly (readonly [number, number])[],
+    stored: (typeof weekly)[] = [byDay],
+  ) => periodBilledBefore(stored, [flat], [weekly], undefined, runs);
+  const twice = 'a charge for days no longer run on may pay for any other day';
+  assert.equal(found([[day(0), Infinity]]), null);
+  for (const runs of [
+    [[day(7), Infinity]], // the start, or the hand-over, moved later
+    [[day(3), Infinity]],
+    [
+      [day(0), day(2)],
+      [day(4), Infinity],
+    ], // a pause recorded since
+  ] as const)
+    assert.deepEqual(
+      found(runs),
+      { charges: [byDay], moved: [byDay], by: 'new' },
+      twice,
+    );
+  // Its own price beside it, by one press or by days they shared, goes on.
+  const pressed = (pressId: string) => (line: typeof weekly) => ({
+    ...line,
+    pressId,
+    suppliedAt: at(20),
+  });
+  const beside = {
+    ...weekly,
+    covers: [[at(20), at(27)]] as [string, string][],
+  };
+  const stands = (a: string, b: string) =>
+    found([[day(7), Infinity]], [pressed(a)(byDay), pressed(b)(beside)]);
+  assert.equal(stands('p1', 'p1'), null, 'one press drafted both');
+  assert.notEqual(stands('p1', 'p2'), null, twice);
+});
+
+test('the days a record runs on: its use between its start and end, without its pauses', () => {
+  const days = (
+    serviceEnd: number | null,
+    intervals: [number, number | null][],
+    pauses: [number, number][] = [],
+  ) => {
+    const part = (s: number, e: number | null) => ({
+      id: 'i',
+      revision: '1',
+      start: at(s),
+      end: e === null ? null : at(e),
+    });
+    return runDays({
+      anchor: at(0),
+      serviceEnd: serviceEnd === null ? null : at(serviceEnd),
+      bands: intervals.length
+        ? [
+            {
+              id: 'b',
+              quantity: '1',
+              intervals: intervals.map(([s, e]) => part(s, e)),
+            },
+          ]
+        : [],
+      pauses: pauses.map(([s, e]) => part(s, e)),
+    }).map((span) =>
+      span.map((t) => (t === Infinity ? t : (t - Date.parse(at(0))) / 864e5)),
+    );
+  };
+  assert.deepEqual(days(null, []), [[0, Infinity]]);
+  assert.deepEqual(days(9, [[0, 9]]), [[0, 9]]);
+  assert.deepEqual(days(null, [[7, null]]), [[7, Infinity]]);
+  assert.deepEqual(
+    days(
+      9,
+      [
+        [1, 4],
+        [4, 8],
+      ],
+      [[2, 3]],
+    ),
+    [
+      [1, 2],
+      [3, 8],
+    ],
   );
 });
 

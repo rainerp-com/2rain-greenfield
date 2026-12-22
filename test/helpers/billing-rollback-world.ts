@@ -72,7 +72,12 @@ export const addFee = (id: string, feeId = 'cleaning', more: Json = {}): Json =>
     ...more,
   });
 /** One flat price for every week of the service, charged when it is over. */
-export const addWeeklyFee = (id: string, feeId = 'weekly-price'): Json =>
+export const addWeeklyFee = (
+  id: string,
+  feeId = 'weekly-price',
+  more: Json = {},
+  occurrence: Json = {},
+): Json =>
   addFee(id, feeId, {
     schedule: { kind: 'fixedDays', days: 7 },
     components: [
@@ -87,9 +92,11 @@ export const addWeeklyFee = (id: string, feeId = 'weekly-price'): Json =>
         occurrence: {
           kind: 'recurring',
           cadence: { kind: 'fixedDays', days: 7 },
+          ...occurrence,
         },
       },
     ],
+    ...more,
   });
 /** Bind a plan to the service order; drafts onto the invoice unless told. */
 export const bind = (
@@ -98,15 +105,86 @@ export const bind = (
     name,
     version = '1',
     drafts = true,
-  }: { name?: string; version?: string; drafts?: boolean } = {},
+    slotId,
+    timing,
+  }: {
+    name?: string;
+    version?: string;
+    drafts?: boolean;
+    /** Billed from hand-over to return of this booked role. */
+    slotId?: string;
+    /** When a component is charged, by component ID. */
+    timing?: Json;
+  } = {},
 ): Json => ({
   ...Object.fromEntries(
     Object.entries(bindTime).filter(([key]) => drafts || key !== 'drafts'),
   ),
-  roles: { ...(bindTime.roles as Json), quantity },
+  roles: {
+    ...(bindTime.roles as Json),
+    ...(slotId === undefined && { quantity }),
+  },
+  ...(slotId !== undefined && {
+    source: { kind: 'bookingPossession', slotId },
+  }),
+  ...(timing !== undefined && { timing }),
   plan: { id, version },
   ...(name !== undefined && { binding: name }),
 });
+
+/** The members that let a service order hand over and take back a unit of
+ * equipment, drafted as Customize drafts them. */
+export const EQUIPMENT_SLOT = `${NS}slot.custom_service_order_equipment`;
+export function equipmentRole(maxBackdateDays: number): Json[] {
+  const type = {
+    kind: 'addRecordType',
+    label: 'Equipment',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  };
+  const applied = customization.applyCustomizationPatches(
+    JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as Json,
+    [
+      customization.preparePatchForRecording(
+        customization.CustomizationPatchSchema.parse({
+          kind: 'changeSet',
+          patches: [...recordTypes, type],
+        }),
+      ),
+    ],
+  );
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const resources = customization.bookableResourceTargets(
+    applied.authored as never,
+  );
+  const resource = customization.draftBookableResource(resources, {
+    kind: 'declareBookableResource',
+    bookableResource: {
+      action: 'declare',
+      entityId: `${NS}entity.custom_equipment`,
+    },
+  });
+  const slot = customization.draftBookingSlot(
+    resources,
+    customization.bookingOwnerTargets(applied.authored as never),
+    {
+      kind: 'declareBookingSlot',
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: ORDER,
+        resourceEntityId: `${NS}entity.custom_equipment`,
+        role: 'equipment',
+        roleLabel: 'Equipment',
+        fulfilment: 'tracked',
+        maxBackdateDays,
+      },
+    },
+    [resource],
+  );
+  return [type, resource as unknown as Json, slot as unknown as Json];
+}
 
 export type RollbackWorld = Parameters<
   Parameters<typeof withRollbackWorld>[1]
@@ -435,6 +513,9 @@ async function open(
       }),
     );
   return {
+    pool,
+    world,
+    revisionOf: (recordId: string) => revisionOf(ORDER, recordId),
     service: opened.service,
     ship,
     rollback,

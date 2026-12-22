@@ -9,8 +9,8 @@
 --
 -- The two functions are 0082's, word for word, with the new column written and
 -- read. Also read: the line's currency, for the refusal that names a charge, and
--- when the line was drafted and released, which says whether two charges ever
--- stood at the same time.
+-- when the line was drafted and released and by which press, which says whether
+-- two charges ever stood side by side.
 -- No grant changes: CREATE OR REPLACE keeps theirs.
 ALTER TABLE platform.billing_charge_lines ADD COLUMN covers jsonb
   CHECK (covers IS NULL OR (jsonb_typeof(covers) = 'array' AND jsonb_array_length(covers) >= 1));
@@ -25,7 +25,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, entity, record)
           AND s.released_at IS NULL), '[]'::jsonb),
     'sets', coalesce((SELECT jsonb_agg(jsonb_build_object('chargeSetId', cs.charge_set_id, 'cycleEnd', cs.cycle_end,
-          'documentId', cs.document_id) ORDER BY cs.created_at, cs.charge_set_id) FROM platform.billing_charge_sets cs
+          'documentId', cs.document_id, 'pressId', cs.invocation_id, 'planDigest', cs.plan_digest) ORDER BY cs.created_at, cs.charge_set_id) FROM platform.billing_charge_sets cs
         WHERE (cs.tenant_id, cs.environment_id, cs.legal_entity_id, cs.service_entity, cs.service_record, cs.plan_id)
           = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, entity, record, plan)),
         '[]'::jsonb),
@@ -34,7 +34,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           'componentId', l.component_id, 'occurrence', l.occurrence, 'periodStart', l.period_start,
           'periodEnd', l.period_end, 'covers', l.covers, 'cents', l.cents::text, 'currency', l.currency, 'fence', l.fence,
           'issued', s.issued_at IS NOT NULL, 'released', s.released_at IS NOT NULL,
-          'suppliedAt', s.supplied_at, 'releasedAt', s.released_at) ORDER BY l.line_id)
+          'suppliedAt', s.supplied_at, 'releasedAt', s.released_at, 'pressId', cs.invocation_id) ORDER BY l.line_id)
         FROM platform.billing_charge_lines l
         JOIN platform.billing_charge_sets cs USING (tenant_id, environment_id, charge_set_id)
         JOIN platform.open_item_supplied_lines s USING (tenant_id, environment_id, line_id)

@@ -6,6 +6,8 @@
  * the line is drafted, and stored with it.
  */
 
+import type { BillingQuoteEvidence } from './billing-evidence.js';
+
 /** [start, end) instants, in order, never overlapping. */
 export type BillingCover = readonly (readonly [string, string])[];
 export type Span = readonly [number, number];
@@ -73,6 +75,37 @@ export function uncovered(
   }
   if (at < to) out.push([at, to]);
   return out;
+}
+
+/** Whether every day of `spans` is one of `runs`. */
+export const daysWithin = (spans: readonly Span[], runs: readonly Span[]) =>
+  spans.every(([s, e]) => uncovered(s, e, runs).length === 0);
+
+/**
+ * The days a record runs on, as its review read them: the intervals it was in
+ * use (or its agreed ones) between its present start and end, without its
+ * pauses. The start, the end and a hand-over can all be corrected after a
+ * charge, so a charge may be for days that are no longer among these.
+ */
+export function runDays(
+  evidence: Pick<
+    BillingQuoteEvidence,
+    'anchor' | 'serviceEnd' | 'bands' | 'pauses'
+  >,
+): Span[] {
+  const from = Date.parse(evidence.anchor);
+  const to = evidence.serviceEnd ? Date.parse(evidence.serviceEnd) : Infinity;
+  const span = (i: { readonly start: string; readonly end: string | null }) =>
+    [
+      Date.parse(i.start),
+      i.end === null ? Infinity : Date.parse(i.end),
+    ] as const;
+  const used = evidence.bands.flatMap((band) => band.intervals.map(span));
+  const idle = [
+    ...(used.length ? uncovered(from, to, used) : []),
+    ...evidence.pauses.map(span),
+  ];
+  return uncovered(from, to, idle);
 }
 
 export const coverOf = (spans: readonly Span[]): BillingCover =>

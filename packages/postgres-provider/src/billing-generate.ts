@@ -25,7 +25,10 @@ import {
   type BillingCoverage,
   type BillingSourceFence,
 } from '../../canonical-model/src/billing-charge-set.js';
-import type { BillingCover } from '../../canonical-model/src/billing-cover.js';
+import {
+  runDays,
+  type BillingCover,
+} from '../../canonical-model/src/billing-cover.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -118,12 +121,18 @@ const versionUnknown = (planId: string) =>
 /** A charge of the record, as stored, under the plan that drafted it. */
 export type StoredCharge = StoredCoverage['lines'][number] & {
   readonly planId: string;
+  readonly quantity: string | undefined;
 };
 /** The charges of one stored coverage, released ones too. */
 export const storedCharges = (
   state: StoredCoverage,
   planId: string,
-): StoredCharge[] => state.lines.map((line) => ({ ...line, planId }));
+): StoredCharge[] =>
+  state.lines.map((line) => ({
+    ...line,
+    planId,
+    quantity: line.fence.quantity,
+  }));
 
 /**
  * BILLING-FOLLOWUPS-1: refuses when something this record owes now is billed
@@ -145,6 +154,9 @@ export async function refuseChargedBefore(
       readonly plan: ChargePlan;
       readonly lines: readonly BillingChargeLine[];
       readonly withdraw: readonly string[];
+      readonly runs: readonly (readonly [number, number])[];
+      readonly quantity: string | undefined;
+      readonly presses: ReadonlySet<string>;
     }[];
     readonly current: BillingSourceFence;
   },
@@ -153,9 +165,10 @@ export async function refuseChargedBefore(
     stored,
     drafted,
     due && {
-      lines: due.reviews.flatMap(({ plan, lines }) =>
-        lines.map((line) => ({ ...line, planId: plan.id })),
-      ),
+      plans: due.reviews.map(({ plan, ...review }) => ({
+        planId: plan.id,
+        ...review,
+      })),
       withdrawn: new Set(due.reviews.flatMap(({ withdraw }) => withdraw)),
     },
   );
@@ -209,17 +222,6 @@ export async function refuseChargedBefore(
   };
   const drafts = charges.filter((c) => !c.issued);
   const more = charges.length - 1;
-  const beside = stored.some(
-    (line) =>
-      !line.released &&
-      onIt.has(line.documentId) &&
-      !charges.includes(line) &&
-      !drafted.some(
-        (plan) =>
-          plan.id === line.planId &&
-          plan.components.some((c) => c.id === line.componentId),
-      ),
-  );
   const back =
     'ut the earlier billing rules back, then generate charges again.';
   const wayOut = unsent.every(sendable)
@@ -227,7 +229,7 @@ export async function refuseChargedBefore(
         drafts.length === charges.length
           ? 'Issue the draft invoice that carries that charge and then void it'
           : `Void the invoice that carries that charge${drafts.length ? ' (issue it first if it is still a draft)' : ''}`
-      }, or p${back}${beside ? ' Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.' : ''}`
+      }, or p${back} Voiding an invoice takes back every charge on it; one whose billing rule is gone is not billed again until its rule is back.`
     : `${more ? 'One of them' : 'It'} is on a draft invoice that can no longer be sent, because the record or the draft changed since. P${back}`;
   const amount = `${first.currency} ${centsText(BigInt(first.cents))} for ${day(first.periodStart)} to ${day(first.periodEnd)}${wider ? ' (an amount that also corrects other days)' : ''}`;
   const from = quoted([...new Set(charges.map((c) => c.planId))].sort());
@@ -237,7 +239,11 @@ export async function refuseChargedBefore(
     `Nothing was drafted. This record was already billed ${
       found.kind === 'work'
         ? `under rate plan ${from} (${more ? 'first ' : ''}${amount}), before the billing rules changed, for something rate plan ${quoted(found.by)} bills now, so billing it again could charge the same thing twice.`
-        : `${amount} under rate plan ${quoted([first.planId])}, before the billing rules changed, and rate plan ${quoted(found.by)} would bill some of those days again.`
+        : `${amount} under rate plan ${quoted([first.planId])}, before the billing rules changed, and ${
+            found.moved.includes(first)
+              ? `the days or the quantity this record bills are no longer those it was billed for, so that amount may pay for days rate plan ${quoted(found.by)} also charges for.`
+              : `rate plan ${quoted(found.by)} would bill some of those days again.`
+          }`
     }${more ? ` ${String(more)} more such ${more === 1 ? 'charge stands' : 'charges stand'} on its invoices.` : ''} ${wayOut}`,
   );
 }
@@ -325,6 +331,8 @@ export interface StoredCoverage {
   readonly sets: readonly {
     readonly chargeSetId: string;
     readonly cycleEnd: string | null;
+    readonly pressId: string;
+    readonly planDigest: string;
   }[];
   readonly lines: readonly {
     readonly lineId: string;
@@ -343,6 +351,7 @@ export interface StoredCoverage {
     readonly released: boolean;
     readonly suppliedAt: string;
     readonly releasedAt: string | null;
+    readonly pressId: string;
   }[];
 }
 
@@ -731,6 +740,12 @@ export async function reviewChargeBinding(
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
+  const digest = billingPlanDigest(plan);
+  const presses: ReadonlySet<string> = new Set(
+    stored.sets.flatMap((set) =>
+      set.planDigest === digest ? [set.pressId] : [],
+    ),
+  );
   /** The charge set of the next Generate, against the coverage it finds. */
   const against = async (coverage: BillingCoverage) => {
     const prior = coverageEvidence(
@@ -776,6 +791,9 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
+      runs: runDays(reviewed.evidence),
+      quantity: reviewed.evidence.bands[0]?.quantity,
+      presses,
       reviewStatus: outcome.status,
     };
   };
@@ -1182,7 +1200,14 @@ function generateExecutor(
           // Review B1: no day an earlier rule billed is billed again, at
           // whatever kind of price.
           await refuseChargedBefore(reads, allLines, drafted, {
-            reviews: drafting.map(({ plan, set }) => ({ plan, ...set })),
+            reviews: charges.map(({ plan, set, runs, quantity, presses }) => ({
+              plan,
+              quantity,
+              presses,
+              runs,
+              lines: set.status === 'draft' ? set.lines : [],
+              withdraw: set.status === 'draft' ? set.withdraw : [],
+            })),
             current,
           });
           if (previews.has(r)) throw new ChargesPreviewed(charges);
@@ -1321,6 +1346,7 @@ function generateExecutor(
                 due,
                 closed,
                 set,
+                quantity,
                 lines,
                 reviewStatus,
               }) => {
@@ -1352,7 +1378,7 @@ function generateExecutor(
                     cents: line.cents,
                     currency: line.currency,
                     taxClassification: line.taxClassification,
-                    fence: current,
+                    fence: { ...current, quantity },
                   })),
                 };
               },

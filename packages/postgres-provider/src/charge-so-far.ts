@@ -433,10 +433,13 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         // The same answer Generate gives, over every period it would draft.
         rule = null;
         await refuseChargedBefore(reads, charges, drafted, {
-          reviews: reviews.map(({ plan, set, drafting }) => ({
-            plan,
-            lines: drafting,
-            withdraw: set.status === 'draft' ? set.withdraw : [],
+          reviews: reviews.map((r) => ({
+            plan: r.plan,
+            quantity: r.quantity,
+            presses: r.presses,
+            runs: r.runs,
+            lines: r.drafting,
+            withdraw: r.set.status === 'draft' ? r.set.withdraw : [],
           })),
           current: first.current,
         });

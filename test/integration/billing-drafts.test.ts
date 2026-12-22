@@ -181,7 +181,10 @@ class Service {
       closed,
       this.coverage,
       this.fence,
-      { start, owed: owedThrough(compileRatePlan(this.p).plan, evidence) },
+      {
+        start,
+        owed: owedThrough(compileRatePlan(this.p).plan, evidence),
+      },
     );
     if (set.status === 'refused') return set.reason;
     if (set.status !== 'draft') return set.status;

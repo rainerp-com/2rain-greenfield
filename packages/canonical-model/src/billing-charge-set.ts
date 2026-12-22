@@ -6,6 +6,7 @@ import {
 import {
   coverOf,
   coverSpans,
+  daysWithin,
   periodKind,
   runningCover,
   spansMeet,
@@ -51,6 +52,9 @@ export interface BillingSourceFence {
    * own counter, so a return or a corrected pickup moves it without moving
    * the billed record's revision. The agreed interval's is the revision. */
   readonly cursor: string;
+  /** The quantity its charges were worked out for: kept with a line, never
+   * compared here (a changed quantity has moved the revision). */
+  readonly quantity?: string | undefined;
   /** For a billed line: its parent (G1 note b: the record ID AND revision). */
   readonly parent?:
     { readonly recordId: string; readonly revision: number } | undefined;
@@ -553,6 +557,22 @@ export interface PlanPeriodCharge extends PlanCharge {
    * it was released: whether two lines ever stood at the same time. */
   readonly suppliedAt?: string | undefined;
   readonly releasedAt?: string | null | undefined;
+  /** The quantity it was worked out for. */
+  readonly quantity?: string | undefined;
+  /** The press that drafted a stored line. */
+  readonly pressId?: string | undefined;
+}
+
+/** What a Generate would draft under one plan. */
+export interface DueCharges {
+  readonly planId: string;
+  readonly lines: readonly Omit<PlanPeriodCharge, 'planId'>[];
+  /** The days the record runs on now, and its quantity, as the plan's review
+   * read them. */
+  readonly runs: readonly Span[];
+  readonly quantity?: string | undefined;
+  /** The presses that drafted this plan, as it is now, also without a line. */
+  readonly presses?: ReadonlySet<string> | undefined;
 }
 
 /** Whether a standing charge for days, time or a recurring fee, is one that no
@@ -585,48 +605,95 @@ export function goneForDays(
  * of the gone one stood while that one stood was billed beside it, so both are
  * owed and it may go on: also when its line was withdrawn or voided since
  * (round 2, B2), but never when it was released before the gone charge came
- * (it was then replaced by it). A line this Generate withdraws bills nothing
- * any more, so it is never the gone charge.
+ * (it was then replaced by it). One press that drafted both shows the same
+ * (round 3, N1): a fee billed in advance is always ahead of the time beside
+ * it, so the two may share no day yet, and a press may have found no time to
+ * add (`presses`). A line this Generate withdraws bills
+ * nothing any more, so it is never the gone charge.
+ *
+ * Round 3, B1: a gone charge for a day the record no longer runs on (its start
+ * or hand-over was corrected since), or for another quantity than it has now,
+ * counts for EVERY day until it is voided.
+ * The rule that drafted it may have set the amount against other days since,
+ * which is stored nowhere. So does such a standing charge of a drafted plan
+ * itself: its total now sets that amount against the days it runs on, also
+ * when nothing is left to draft. `moved` are the gone charges that share no
+ * day with what would be drafted.
  */
 export function periodBilledBefore<Charge extends PlanPeriodCharge>(
   stored: readonly Charge[],
   drafted: readonly PlanWork[],
-  next: readonly PlanPeriodCharge[],
+  next: readonly DueCharges[],
   withdrawn: (charge: Charge) => boolean = () => false,
-): { readonly charges: readonly Charge[]; readonly by: string } | null {
+): {
+  readonly charges: readonly Charge[];
+  readonly moved: readonly Charge[];
+  readonly by: string;
+} | null {
   const meet = (a: PlanPeriodCharge, b: PlanPeriodCharge) =>
     spansMeet(coverSpans(a), coverSpans(b));
   const stoodBeside = (line: Charge, charge: Charge) =>
     !line.releasedAt ||
     Date.parse(line.releasedAt) > Date.parse(charge.suppliedAt ?? '');
+  const samePress = (line: Charge, charge: Charge) =>
+    line.pressId !== undefined && line.pressId === charge.pressId;
+  /** A percentage follows its base, which is held to this itself. */
+  const forDays = (line: Pick<PlanPeriodCharge, 'occurrence'>) =>
+    periodKind(line.occurrence) !== 'other' &&
+    !line.occurrence.startsWith('["pct"');
+  const billing = next.flatMap(({ planId, lines, runs, quantity, presses }) => {
+    /** Whether the charge is still for days and a quantity the record has. */
+    const ran = (line: PlanPeriodCharge) =>
+      daysWithin(coverSpans(line), runs) &&
+      sameQuantity(line.quantity, quantity);
+    return [
+      ...lines.map((line) => ({
+        line: { ...line, planId },
+        ran,
+        presses,
+        due: true,
+      })),
+      ...stored
+        .filter(
+          (l) =>
+            l.planId === planId &&
+            !l.releasedAt &&
+            !withdrawn(l) &&
+            !goneForDays(l, drafted),
+        )
+        .map((line) => ({ line, ran, presses, due: false })),
+    ].filter(({ line }) => forDays(line));
+  });
   const charges: Charge[] = [];
+  const moved: Charge[] = [];
   let by: string | undefined;
   for (const charge of stored.filter(
     (c) => goneForDays(c, drafted) && !withdrawn(c),
-  ))
-    for (const line of next) {
-      const kind = periodKind(line.occurrence);
-      if (
-        kind !== 'other' &&
-        // A percentage follows its base, which is held to this itself.
-        !line.occurrence.startsWith('["pct"') &&
-        meet(charge, line) &&
+  )) {
+    const again = billing.find(
+      ({ line, ran, presses, due }) =>
+        ((due && meet(charge, line)) || !ran(charge) || (!due && !ran(line))) &&
+        !(charge.pressId !== undefined && presses?.has(charge.pressId)) &&
         !stored.some(
           (l) =>
             l.planId === line.planId &&
             l.componentId === line.componentId &&
-            periodKind(l.occurrence) === kind &&
-            meet(charge, l) &&
-            stoodBeside(l, charge),
-        )
-      ) {
-        charges.push(charge);
-        by ??= line.planId;
-        break;
-      }
-    }
-  return by === undefined ? null : { charges, by };
+            periodKind(l.occurrence) === periodKind(line.occurrence) &&
+            (samePress(l, charge) ||
+              (meet(charge, l) && stoodBeside(l, charge))),
+        ),
+    );
+    if (!again) continue;
+    charges.push(charge);
+    if (!billing.some(({ line, due }) => due && meet(charge, line)))
+      moved.push(charge);
+    by ??= again.line.planId;
+  }
+  return by === undefined ? null : { charges, moved, by };
 }
+
+const sameQuantity = (a: string | undefined, b: string | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
 
 /** A stored charge line of the record, under the plan that drafted it. */
 export interface RecordCharge extends PlanPeriodCharge {
@@ -647,7 +714,7 @@ export function chargedBefore<Charge extends RecordCharge>(
   stored: readonly Charge[],
   drafted: readonly PlanWork[],
   due?: {
-    readonly lines: readonly PlanPeriodCharge[];
+    readonly plans: readonly DueCharges[];
     readonly withdrawn: ReadonlySet<string>;
   },
 ):
@@ -659,6 +726,8 @@ export function chargedBefore<Charge extends RecordCharge>(
   | {
       readonly kind: 'days';
       readonly charges: readonly Charge[];
+      /** Of these, those that share no day with what would be drafted. */
+      readonly moved: readonly Charge[];
       readonly by: readonly string[];
     }
   | null {
@@ -674,10 +743,15 @@ export function chargedBefore<Charge extends RecordCharge>(
     };
   const before =
     due &&
-    periodBilledBefore(stored, drafted, due.lines, (charge) =>
+    periodBilledBefore(stored, drafted, due.plans, (charge) =>
       due.withdrawn.has(charge.lineId),
     );
   return before
-    ? { kind: 'days', charges: before.charges, by: [before.by] }
+    ? {
+        kind: 'days',
+        charges: before.charges,
+        moved: before.moved,
+        by: [before.by],
+      }
     : null;
 }
