@@ -172,6 +172,8 @@ export interface ModuleStorageMaterializerFaultHooks {
     readonly rowsApplied: number;
   }) => Promise<void> | void;
   readonly afterClaimCommitted?: () => Promise<void> | void;
+  /** after each step of an attempt is committed: the storage lock is free */
+  readonly afterStepCommitted?: () => Promise<void> | void;
 }
 
 interface ArtifactRow {
@@ -656,7 +658,7 @@ export class PostgresModuleStorageMaterializer {
       if (generation.state === 'READY_TO_SWAP') {
         throw failure(
           'ATTEMPT_READY_EVIDENCE_MISSING',
-          'ready generation is missing its completed claim and receipt',
+          "this change's storage was already finished under an earlier approval, and only that approval can still make it live: approving it again does not help. Send another change; once that is live, this one is closed and can be prepared again",
         );
       }
       await assertApprovedAttempt(client, command, generation.preparation_id);
@@ -706,9 +708,6 @@ export class PostgresModuleStorageMaterializer {
       await client.query('COMMIT');
       await this.faultHooks.afterClaimCommitted?.();
 
-      // The live set does not change inside the attempt: the union every
-      // search-key rebuild builds is loaded once, on the first one.
-      let liveTables: Map<string, StorageEntityTarget> | undefined;
       for (const element of transition.elements.filter((candidate) =>
         executesInApprovedAttempt(candidate),
       )) {
@@ -742,8 +741,10 @@ export class PostgresModuleStorageMaterializer {
             if (searchKey) {
               // The key column is shared by every tenant on the table, so it
               // is built from the union over every live root, never from the
-              // activating tenant's layout alone.
-              liveTables ??= mergeExpectedTables(
+              // activating tenant's layout alone. Loaded again for each key:
+              // the storage lock is free between two steps, so another company
+              // may have gone live with a field this key must find.
+              const liveTables = mergeExpectedTables(
                 await loadAccountedLiveTargets(client, command.context, [
                   source.target,
                   target.target,
@@ -760,6 +761,16 @@ export class PostgresModuleStorageMaterializer {
                 target.target,
                 element,
                 this.policy.dateTimeWindowRowCeiling,
+                element.kind === 'addNotValidConstraint'
+                  ? {
+                      ...NO_INERT_PREPARATION,
+                      abandonedEnumOptions: await neverLiveEnumOptions(
+                        client,
+                        command.context,
+                        generation,
+                      ),
+                    }
+                  : undefined,
               );
             }
           }
@@ -772,6 +783,7 @@ export class PostgresModuleStorageMaterializer {
           );
         }
         await client.query('COMMIT');
+        await this.faultHooks.afterStepCommitted?.();
       }
 
       await beginLocked(client);
@@ -1730,7 +1742,14 @@ async function applyDdlElement(
         // STORAGE-ON-1: another company's design with fewer of these options
         // may have gone live between this change's review and its go-live. Its
         // check is then on the shared table already, and only widened.
-        await widenNarrowerEnumCheck(client, located.entity, located.check);
+        await widenNarrowerEnumCheck(
+          client,
+          located.entity,
+          located.check,
+          inert.abandonedEnumOptions.get(
+            `${located.entity.physicalTableName}.${located.check.physicalName}`,
+          ),
+        );
       }
       return;
     case 'widenEnumDomain':
@@ -3312,12 +3331,14 @@ async function ensureEnumCheckConstraint(
   );
 }
 
-/** Widens a stored choice check that admits only some of these options. One
- *  that admits all of them, or any other, is left to the catalog check. */
+/** Widens a stored choice check that lacks one of these options, keeping what
+ *  it admits. One with an option neither this design nor a plan that
+ *  never went live (`abandoned`) names is left to the catalog check. */
 async function widenNarrowerEnumCheck(
   client: PoolClient,
   entity: StorageEntityTarget,
   check: StorageEntityTarget['checkConstraints'][number],
+  abandoned: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   const stored = await client.query<{ definition: string }>(
     `SELECT pg_get_expr(constraint_record.conbin, constraint_record.conrelid, true) AS definition
@@ -3333,11 +3354,34 @@ async function widenNarrowerEnumCheck(
   const options = enumOptionLiterals(stored.rows[0]?.definition ?? '');
   if (
     options.length === 0 ||
-    options.length >= check.enumOptionIds.length ||
-    !options.every((option) => check.enumOptionIds.includes(option))
+    check.enumOptionIds.every((option) => options.includes(option)) ||
+    !options.every(
+      (option) => check.enumOptionIds.includes(option) || abandoned.has(option),
+    )
   )
     return;
-  await widenEnumDomainCheck(client, entity, check);
+  await widenEnumDomainCheck(client, entity, check, abandoned);
+}
+
+/**
+ * Per choice check, the options plans that never went live name: a go-live
+ * keeps them when it widens the shared check, as a preparation does, and they
+ * are the ones the final catalog check accepts beside the live designs'.
+ */
+async function neverLiveEnumOptions(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  generation: GenerationRow,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const retired = await loadRetiredStorage(
+    client,
+    context,
+    new Set([generation.source_release_id, generation.target_release_id]),
+  );
+  return abandonedEnumOptionsOf([
+    ...retired.targets,
+    ...(retired.inFlight ?? []),
+  ]);
 }
 
 /** The option IDs a stored choice check names. */
@@ -4521,8 +4565,9 @@ async function verifyCatalogOnClient(
  *
  * STORAGE-ON-1: a plan that did enter an attempt and never switched (failed, or
  * still able to try again) explains, the same way, the plain and generated
- * columns it added and those of its rules that stand only on columns no live
- * design names (`rulesOnUnnamedColumns`). Its rules on live columns and the
+ * columns it added, its indexes that are not unique (`plainIndexes`) and those
+ * of its rules that stand only on columns no live design names
+ * (`rulesOnUnnamedColumns`). Its rules on live columns and the
  * columns its backfill wrote stay unaccounted and refuse, by name. It is never
  * acted on.
  *
@@ -4560,7 +4605,8 @@ interface RetiredStorage {
    * generated column, and of every column its backfill wrote. No retired plan
    * explains one of these, whichever release names it: a plan that never
    * entered go-live cannot have added it. STORAGE-ON-1: the failed release's
-   * own plan does, for a rule on columns no live design names.
+   * own plan does, for a rule on columns no live design names and for an
+   * index that is not unique.
    */
   readonly failedAttemptObjects?: ReadonlySet<string>;
   /** Fix round 2 (review D5): this company's columns among them that hold
@@ -5026,8 +5072,9 @@ function assertNoFailedBackfillReused(
 /**
  * BATCH-250C (review J3): every company's never-live generation that is not
  * a root and is IN_ATTEMPT, RECONCILING or READY_TO_SWAP. A failed upgrade's
- * target can be approved again and resume the same generation
- * (`loadGeneration` admits these states), so its tables must not be
+ * target can be approved again and resume the same generation (one that is
+ * READY_TO_SWAP only under the approval that finished it), so its tables must
+ * not be
  * converged over by a third design. Another company's generation is never
  * named; only its tables are used.
  */
@@ -5388,7 +5435,10 @@ function buildInertCatalog(
   for (const target of [...retired, ...leftBehind]) {
     harmless = refusedPlans.has(target)
       ? new Set()
-      : rulesOnUnnamedColumns(target, liveColumns);
+      : new Set([
+          ...rulesOnUnnamedColumns(target, liveColumns),
+          ...plainIndexes(target),
+        ]);
     // Merged table by table, as live roots merge; a table the plan gives a
     // shape that conflicts with an accounted root keeps the accounted shape.
     const tables = new Map(accountedTables);
@@ -5490,12 +5540,13 @@ function buildInertCatalog(
 
 /**
  * STORAGE-ON-1: the checks, foreign keys and indexes of a plan (`table.name`)
- * that stand only on columns no live design names. Every live write leaves such
- * a column empty, and each kind listed here admits an empty value: a choice
- * check and a capture check compare it, a foreign key with an empty column is
- * not followed, a unique index never finds two empty values equal. Any other
- * kind, and one that also stands on a live column, is not listed. A folded
- * column counts as the column it is made from.
+ * that refuse no live write because of a column no live design names. Every
+ * live write leaves such a column empty, and each kind listed here admits an
+ * empty value: a choice check and a capture check compare it, a foreign key
+ * with an empty column is not followed, a unique index never finds two rows
+ * equal when one of its columns is empty (so one such column is enough: a field
+ * unique within its parent also stands on the live parent link). Any other kind
+ * is not listed. A folded column counts as the column it is made from.
  */
 function rulesOnUnnamedColumns(
   plan: StorageTargetPayloadV1,
@@ -5515,33 +5566,24 @@ function rulesOnUnnamedColumns(
     for (const relation of plan.relations)
       if (relation.sourceEntityId === entity.entityId)
         own.add(relation.relationColumn.physicalName);
-    const scope = new Set<string>(['tenant_id', 'environment_id']);
-    if (entity.legalEntity) scope.add(entity.legalEntity.column);
-    /** the rule's columns beside the company's: some, and none of them live */
-    const unnamed = (columns: readonly string[]) => {
-      const fields = columns
-        .filter((column) => !scope.has(column))
-        .map((column) => source.get(column) ?? column);
-      return (
-        fields.length > 0 &&
-        fields.every(
-          (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),
-        )
+    /** a field's column no live design names: every live write leaves it empty */
+    const unnamed = (name: string) =>
+      [source.get(name) ?? name].every(
+        (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),
       );
-    };
     for (const check of entity.checkConstraints ?? [])
       if (
         check.checkKind === 'enumDomain' &&
-        unnamed([
+        unnamed(
           requiredStorageColumn(entity, check.canonicalFieldId).physicalName,
-        ])
+        )
       )
         result.add(`${table}.${check.physicalName}`);
     for (const check of entity.dateTimeCaptureChecks ?? [])
-      if (unnamed(dateTimeCaptureColumns(check)))
+      if (dateTimeCaptureColumns(check).every(unnamed))
         result.add(`${table}.${check.physicalName}`);
     for (const index of entity.indexes)
-      if (unnamed(index.columnNames))
+      if (index.columnNames.some(unnamed))
         result.add(`${table}.${index.physicalName}`);
   }
   for (const relation of plan.relations) {
@@ -5554,6 +5596,20 @@ function rulesOnUnnamedColumns(
       result.add(`${table}.${relation.foreignKey.physicalName}`);
   }
   return result;
+}
+
+/**
+ * The indexes of a plan (`table.name`) that enforce nothing: a date-time
+ * field's window, a report's, a search's. They refuse no write on any column,
+ * so a failed go-live may leave one over a live column too (its shape is still
+ * compared). A date-time or report index always ends in the record ID.
+ */
+function plainIndexes(plan: StorageTargetPayloadV1): string[] {
+  return plan.entities.flatMap((entity) =>
+    entity.indexes
+      .filter((index) => !isUniqueStorageIndex(index))
+      .map((index) => `${entity.physicalTableName}.${index.physicalName}`),
+  );
 }
 
 /** The drift entries of a preparation that are a failed go-live's rules on a
