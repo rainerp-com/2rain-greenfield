@@ -78,8 +78,8 @@
       "name": "tracking-hold-not-history",
       "claim": "A live hold names its item as text, so only its own lookup finds it. Without it an item turns to serials under a hold that names none.",
       "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
-      "original": "            ...(hold && holdItem",
-      "replacement": "            ...(hold && holdItem && fieldId === ''",
+      "original": "        ...(hold && holdItem",
+      "replacement": "        ...(hold && holdItem && fieldId === ''",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"
