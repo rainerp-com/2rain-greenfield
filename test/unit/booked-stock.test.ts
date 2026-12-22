@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  renderBookedStock,
-  showsBookedStock,
-} from '../../apps/web/src/booked-stock.js';
+import { showsBookedStock } from '../../apps/web/src/booked-stock.js';
+import { renderBookedStock } from '../../apps/web/src/component-registry.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { heldAtPlaces } from '../../packages/canonical-model/src/booked-stock.js';
 import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';

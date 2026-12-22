@@ -11,7 +11,7 @@ import type {
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
-import { renderBookedStock } from './booked-stock.js';
+import { bookedStockWords } from './booked-stock.js';
 import { linePositionWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
@@ -4786,6 +4786,21 @@ export function renderRecordProfitability(
 }
 
 /** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
+/** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
+export function renderBookedStock(stock: BookedStock | undefined): string {
+  const words = bookedStockWords(stock);
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table><thead><tr>${words.columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${words.rows
+        .map(
+          ([item, ...cells]) =>
+            `<tr><th scope="row">${escapeHtml(item)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
+}
+
 export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
 ): string {
