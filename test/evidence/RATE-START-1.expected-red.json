@@ -248,7 +248,7 @@
         {
           "file": "test/postgres/rate-start-corrections.test.ts",
           "name": "lower prices since, and a hand-over days later: still nothing to credit",
-          "expected": "Nothing new to charge"
+          "expected": "that needs a credit"
         }
       ]
     }
