@@ -270,13 +270,13 @@ export function heldRecordTargets(
     ),
   );
   // Stock slips and their returns belong to the server's stock operations.
-  const stockRecords = new Set(
+  const stockRecords = new Set<string>(
     (base.operations ?? []).flatMap((op) => {
       const binding = op.lineStock;
       if (!binding) return [];
-      const hosts: string[] = [binding.slip.host, binding.return.host];
+      const hosts = new Set<string>([binding.slip.host, binding.return.host]);
       return base.relations
-        .filter((r) => hosts.includes(r.relationId))
+        .filter((r) => hosts.has(r.relationId))
         .map((r) => r.sourceEntity.targetId);
     }),
   );

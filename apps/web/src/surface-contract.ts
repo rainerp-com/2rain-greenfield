@@ -2,6 +2,7 @@ import {
   HELD_MONEY_ROLE,
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
@@ -563,6 +564,12 @@ export type EntityRelationAuthority =
 
 export interface CompiledSurfaceDataBinding {
   readonly displayFieldId: string | null;
+  /** DEPOSIT-HOLD-1: the types that hold a customer's money for this record,
+   * each with its own link to it. Record pages only; absent when none. */
+  readonly heldMoney?: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly relationId: string;
+  }[];
   readonly operations: readonly CompiledSurfaceOperationBinding[];
   readonly query: RegisteredSemanticQueryDefinition;
   /**
@@ -754,6 +761,8 @@ function bindSurfaceData(
   // The apply operations of money held for a record: released here, never
   // applied here (the hold's own issue does that).
   const held = new Set<string>();
+  const holdTypes = new Map<string, OpenItemTypeBinding>();
+  const heldMoney: { item: OpenItemTypeBinding; relationId: string }[] = [];
   if (surface.surfaceRole === 'record' && query.queryType === 'get') {
     for (const op of operationCatalog) {
       if (
@@ -766,6 +775,7 @@ function bindSurfaceData(
         holdsMoney(op.openItem)
       ) {
         held.add(op.openItem.applyOperationId);
+        holdTypes.set(op.openItem.issue.item.entityId, op.openItem.issue.item);
       } else if (
         op.lifecycle === 'active' &&
         'openItem' in op &&
@@ -779,6 +789,14 @@ function bindSurfaceData(
   for (const value of operationCatalog) {
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
+    const hold = operation.entityId && holdTypes.get(operation.entityId);
+    if (hold && operation.intent === 'create')
+      for (const relation of operation.relationInputs ?? [])
+        if (
+          relation.targetEntityId === query.sourceEntityId &&
+          relation.relationId !== hold.counterpartyRelationId
+        )
+          heldMoney.push({ item: hold, relationId: relation.relationId });
     const paymentApplication =
       surface.surfaceRole === 'record' &&
       query.queryType === 'get' &&
@@ -902,6 +920,7 @@ function bindSurfaceData(
 
   return Object.freeze({
     displayFieldId: displayFieldIdFromPinnedQueries(view, query),
+    ...(heldMoney.length ? { heldMoney: Object.freeze(heldMoney) } : {}),
     // Intent first so the four single-control intents keep the order every
     // existing expectation was written against, then operation id, which is
     // the only ordering signal the catalog carries -- `operationDefinition`

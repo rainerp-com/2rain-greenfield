@@ -86,6 +86,26 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         'held money was not booked as owed back',
       );
       assert.equal(await b.agree(), 30000);
+      // The record says what it still holds before anyone closes it.
+      const page = () =>
+        b
+          .page(ORDER, order)
+          .then(
+            (html) =>
+              /<section[^>]*aria-label="Held money">([\s\S]*?)<\/section>/u.exec(
+                html,
+              )?.[1],
+          );
+      assert.match(
+        (await page()) ?? '',
+        /CAD 300\.00 still held for this record and owed back[\s\S]*before you close or cancel/u,
+        'the record hides the money it holds',
+      );
+      // The receipt keeps its ordinary invoice form beside held money.
+      assert.match(
+        await b.page(RECEIPT, receipt.id),
+        /Show applied amounts[\s\S]*Show held amounts/u,
+      );
 
       // Held money cannot be used while it is held.
       const invoice = await b.bill(customer, '80.05');
@@ -124,6 +144,11 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         ns + 'state.' + HOLD + '_void',
       );
 
+      assert.match(
+        (await page()) ?? '',
+        /Nothing is held for this record now/u,
+      );
+
       // ---- apply part, return part, hold the rest again
       await b.apply(receipt.id, invoice.id, '80.05');
       assert.equal((await b.header(BILL, invoice.id)).balance, '0');
@@ -159,6 +184,10 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         revenue: -8005,
         undeposited_funds: 80000,
       });
+      assert.match((await page()) ?? '', /CAD 100\.00 still held/u);
+      // Partly used, partly held: the receipt still explains every cent.
+      const mixed = await b.page(RECEIPT, receipt.id, 'applied');
+      assert.match(mixed, /<td>CB-0*1<\/td><td>CAD 80\.05<\/td>/u);
       // Nothing of the receipt is left over, and the neighbour never moved.
       const spent = await b.header(RECEIPT, receipt.id);
       assert.deepEqual([spent.applied, spent.balance], ['300', '0']);

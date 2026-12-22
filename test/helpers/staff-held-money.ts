@@ -202,7 +202,7 @@ export async function heldMoneyBench(
   const agree = async () => {
     const held = await heldOnRecords();
     const books = (await net()).other_current_liability ?? 0;
-    assert.equal(-books, held, 'the ledger and the records disagree');
+    assert.equal(0 - books, held, 'the ledger and the records disagree');
     return held;
   };
   const day = (
@@ -332,7 +332,21 @@ export async function heldMoneyBench(
         arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
       }),
     );
+  const page = async (type: string, id: string, show?: string) => {
+    const shown = await session.visit(
+      '/?' +
+        new URLSearchParams({
+          surface: ns + 'surface.' + type + '_detail',
+          record: id,
+          [ns + 'parameter.' + type + '_get_legal_entity_scope']: f.company,
+          ...(show ? { openBalances: show } : {}),
+        }),
+    );
+    assert.equal(shown.status, 200, 'no page for ' + type);
+    return shown.html;
+  };
   return {
+    page,
     create,
     request,
     invoke,

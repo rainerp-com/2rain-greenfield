@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { heldMoneyRows } from '../../apps/web/src/surface-runtime.js';
 import {
   bindOpenItems,
   HELD_MONEY_ROLE,
@@ -305,4 +306,47 @@ test('the AI drafter drafts the same hold from the same lists, and nothing outsi
   );
   assert.doesNotMatch(none.seen[1]!, /changeSet selection customerCreditHold/u);
   assert.ok('status' in none.result && none.result.status === 'invalid');
+});
+
+test('the record shows issued holds only, and nothing when a figure is missing', () => {
+  const drafted = draftCustomerCreditRefund(base, 'Held money', choice);
+  assert.ok(drafted.status === 'drafted');
+  const bound = bindOpenItems(
+    normalizeApplicationPackage(apply(base, drafted.change)),
+  );
+  assert.ok(bound.status === 'bound');
+  const issue = [...bound.binding.operations.values()].find(
+    (op) => op.bindingVersion === 'openItem.issueApply/v2',
+  );
+  assert.ok(issue?.bindingVersion === 'openItem.issueApply/v2');
+  const { item } = issue.issue;
+  const row = (state: string, balance: string | null, total = '300.05') =>
+    ({
+      entityId: hold,
+      archived: false,
+      values: {
+        [item.stateFieldId]: state,
+        [item.totalFieldId]: total,
+        [item.balanceFieldId]: balance,
+        [item.numberFieldId]: 'HM-1',
+        [item.currencyFieldId]: 'CAD',
+      },
+    }) as unknown as Parameters<typeof heldMoneyRows>[1][number];
+  const { draft, open, settled } = item.states;
+  assert.deepEqual(
+    heldMoneyRows(item, [
+      row(draft, null),
+      row(settled, '0'),
+      row(open, '300.05'),
+      row(item.states.void, '0'),
+    ])?.map(({ units, held, funded }) => [units, held, funded]),
+    [
+      [30005n, true, true],
+      [30005n, true, false],
+      [30005n, false, true],
+    ],
+    'a released hold still counts, or a draft does',
+  );
+  assert.equal(heldMoneyRows(item, [row(settled, null)]), null);
+  assert.equal(heldMoneyRows(item, [row('other', '0')]), null);
 });

@@ -1780,7 +1780,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             openBalances:
               legalEntitySelection.length === 1
-                ? await openBalances(
+                ? (await openBalances(
                     view,
                     gateways,
                     data.records[0],
@@ -1789,7 +1789,15 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.selected.surfaceId,
                     selection.surfaces,
                     url.searchParams.get('openBalances'),
-                  )
+                  )) +
+                  (await heldMoneyDetails(
+                    view,
+                    gateways,
+                    data.records[0],
+                    company,
+                    binding,
+                    selection.surfaces,
+                  ))
                 : '',
             bookingSetActions: await bookingSetActions(
               view,
@@ -6715,6 +6723,113 @@ function paymentPath(
       openBalances,
     })
   );
+}
+
+/**
+ * DEPOSIT-HOLD-1: the money held for this record, read from the holds that
+ * link to it under this person's own access. Issued holds that are not void
+ * are what the liability account carries, so the sum here is the books'.
+ * Nothing is shown in part: an unreadable list says so.
+ */
+async function heldMoneyDetails(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: PaymentGateways,
+  record: SemanticRecordDto,
+  company: string,
+  detail: CompiledSurfaceDataBinding,
+  surfaces: readonly CompiledSurfaceDefinition[],
+): Promise<string> {
+  if (!detail.heldMoney) return '';
+  let shown: NonNullable<ReturnType<typeof heldMoneyRows>> | undefined;
+  try {
+    const lines: NonNullable<typeof shown> = [];
+    for (const { item, relationId } of detail.heldMoney) {
+      const list = paymentList(view, surfaces, item.entityId);
+      const rows =
+        list &&
+        (await scopedPaymentRows(view, gateways, list, company, {
+          relationId,
+          recordId: record.recordId,
+        }));
+      const read = rows && heldMoneyRows(item, rows);
+      if (!rows || !read) throw new Error('held money unreadable');
+      lines.push(...read);
+    }
+    shown = lines;
+  } catch {
+    shown = undefined;
+  }
+  if (!shown)
+    return '<p role="status">Money held for this record could not be shown. Check the held money list before you close it.</p>';
+  if (!shown.length) return '';
+  const totals = new Map<string, bigint>();
+  for (const row of shown)
+    if (row.held)
+      totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.units);
+  const money = (currency: string, units: bigint) =>
+    `${currency} ${String(units / 100n)}.${String(units % 100n).padStart(2, '0')}`;
+  return (
+    '<section class="panel" aria-label="Held money"><h2>Held money</h2>' +
+    (totals.size
+      ? `<p><strong>${[...totals]
+          .map(([currency, units]) => escapeHtml(money(currency, units)))
+          .join(
+            ' and ',
+          )} still held for this record and owed back.</strong> Release it from the receipt and void the hold before you close or cancel this record.</p>`
+      : '<p>Nothing is held for this record now.</p>') +
+    '<table><thead><tr><th scope="col">Hold</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead><tbody>' +
+    shown
+      .map(
+        (row) =>
+          `<tr><td>${escapeHtml(row.number)}</td><td>${escapeHtml(money(row.currency, row.units))}</td><td>${row.held ? (row.funded ? 'Held' : 'Released, not voided yet') : 'Given back to the customer’s credit'}</td></tr>`,
+      )
+      .join('') +
+    '</tbody></table></section>'
+  );
+}
+
+/** DEPOSIT-HOLD-1: issued holds only; null when any figure is missing. */
+export function heldMoneyRows(
+  item: OpenItemTypeBinding,
+  records: readonly SemanticRecordDto[],
+) {
+  const rows: {
+    number: string;
+    currency: string;
+    units: bigint;
+    held: boolean;
+    funded: boolean;
+  }[] = [];
+  for (const { values, archived, entityId } of records) {
+    const state = values[item.stateFieldId];
+    if (entityId !== item.entityId || archived) return null;
+    if (state === item.states.draft) continue;
+    const total = values[item.totalFieldId];
+    const balance = values[item.balanceFieldId];
+    const number = values[item.numberFieldId];
+    const currency = values[item.currencyFieldId];
+    if (
+      typeof total !== 'string' ||
+      typeof balance !== 'string' ||
+      typeof number !== 'string' ||
+      typeof currency !== 'string' ||
+      item.scale !== 2 ||
+      !Object.values(item.states).includes(String(state))
+    )
+      return null;
+    try {
+      rows.push({
+        number,
+        currency,
+        units: openItemUnits(total, item.scale),
+        held: state !== item.states.void,
+        funded: openItemUnits(balance, item.scale) === 0n,
+      });
+    } catch {
+      return null;
+    }
+  }
+  return rows;
 }
 
 async function openBalances(
