@@ -220,6 +220,7 @@ function describeKind(field: FillField): string {
 /** One value for the unsaved form, with the words it came from. */
 export interface FieldProposal {
   readonly fieldId: string;
+  readonly label: string;
   readonly value: string;
   /** The value as the form words it: an option's label, else the value. */
   readonly shown: string;
@@ -387,6 +388,7 @@ export function admitProposal(
     kind: 'proposal',
     proposal: {
       fieldId: field.fieldId,
+      label: field.label,
       value,
       shown: worded(field, value),
       snippet,
@@ -531,6 +533,7 @@ function admitCell(
     kind: 'proposal',
     proposal: {
       fieldId: field.fieldId,
+      label: field.label,
       value: taken.value,
       shown: worded(field, taken.value),
       snippet:

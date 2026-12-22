@@ -6227,7 +6227,8 @@ export function recordApprovalForm(
 
 /**
  * THE fillable set of a record form: the inputs the form draws, the operation
- * accepts from a person and nothing else writes. Never bank or terms fields.
+ * accepts from a person and nothing else writes. Never bank or terms fields,
+ * and never one that picks another record.
  */
 export function fillableFieldIds(
   view: RequestRuntimeView,
@@ -6263,6 +6264,7 @@ export function fillableFieldIds(
       : []),
   ]);
   const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  const picksRecord = recordPickingFieldIds(view);
   return formFieldIds(surface).filter((fieldId) => {
     const field = rendered.get(fieldId);
     return (
@@ -6270,11 +6272,26 @@ export function fillableFieldIds(
       writable.has(fieldId) &&
       !owned.has(fieldId) &&
       !dateTimes.has(fieldId) &&
+      !picksRecord.has(fieldId) &&
       (placed === null || placed.has(fieldId)) &&
       !isNeverFilled(fieldId, labelOf(fieldId)) &&
       isFillableKind(field.kind)
     );
   });
+}
+
+/**
+ * Text fields whose value is another record's id, picked from a list on some
+ * form: a file's words are never a record, so they are left out everywhere.
+ */
+function recordPickingFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
+  return new Set(
+    readCompiledSurfaceManifest(view).surfaces.flatMap((surface) =>
+      (surface.form?.references ?? []).map((reference) =>
+        String(reference.field),
+      ),
+    ),
+  );
 }
 
 function fillInputContract(
@@ -6364,6 +6381,12 @@ export function popupFillableFieldIds(
   const dateTimes = dateTimeBindings(view.projections.surface.payload);
   const kinds = new Map(contract.fields.map((f) => [f.fieldId, f.fieldKind]));
   const labelOf = popupLabel(popup);
+  const picksRecord = new Set<string>([
+    ...recordPickingFieldIds(view),
+    ...(popup.task?.inputs ?? [])
+      .filter((input) => input.type === 'reference')
+      .map((input) => input.inputId),
+  ]);
   return popup.revision.inputs
     .filter(({ source }) => source.kind === 'userEntry')
     .map(({ binding }) => binding)
@@ -6372,6 +6395,7 @@ export function popupFillableFieldIds(
         writable.has(fieldId) &&
         !owned.has(fieldId) &&
         !dateTimes.has(fieldId) &&
+        !picksRecord.has(fieldId) &&
         !isNeverFilled(fieldId, labelOf(fieldId)) &&
         isFillableKind(kinds.get(fieldId) ?? ''),
     );

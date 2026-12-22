@@ -1682,6 +1682,15 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
 (() => {
   // FILL-FROM-FILE-2: read files into this UNSAVED form. Nothing here submits;
   // the person checks the marked fields and saves.
+  // A refused save draws the form again with its values: the marks sent with
+  // it are put back, so a guessed value never looks typed. They wait in this
+  // tab only until the next page has read them.
+  const KEPT = 'northstar-fill-marks';
+  let kept = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
+    sessionStorage.removeItem(KEPT);
+  } catch { kept = null; }
   const enhance = () => { for (const block of document.querySelectorAll('[data-form-fill][hidden]')) {
     const pick = block.querySelector('[data-fill-pick]');
     const input = block.querySelector('[data-fill-input]');
@@ -1692,11 +1701,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
     if (!form) continue;
     const prefix = block.closest('form') ? 'value:' : '';
+    const key = ['Surface', 'Operation', 'Mode', 'Record', 'Action'].map((name) => block.dataset['fill' + name]).join('|');
     block.hidden = false;
     const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id && element.type !== 'hidden');
     const say = (text) => { status.textContent = text; };
     // What the file put in, with the value each field had before.
     const ours = new Map();
+    const items = new Map();
     let busy = false;
     const valueOf = (element) => element.type === 'checkbox' ? (element.checked ? 'true' : '') : element.value;
     const setValue = (element, value) => {
@@ -1720,26 +1731,35 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     form.addEventListener('input', (event) => {
       if (ours.delete(event.target)) clearMark(event.target);
     });
-    const mark = (item, taken) => {
+    const mark = (item, taken, redrawn) => {
       const element = control(item.fieldId);
       if (!element || element.disabled || element.readOnly) return 'none';
       const from = item.source;
       const where = from.fileName + (from.page ? ', page ' + from.page : '') + (from.cell ? ', sheet ' + from.sheet + ', cell ' + from.cell : '');
       const words = '“' + item.snippet + '” — ' + where;
+      const readings = item.readings || [];
+      const advice = item.check === 'percent' ? '. The file shows a percentage; it was filled as a fraction.'
+        : readings.length ? '. This can be read as ' + readings.join(' or ') + '. Compare it with the file.'
+        : item.check ? '. Read by the assistant: compare it with the file.' : '';
       // A long list of choices is typed in words, not as the option's id.
       const value = element.list ? item.shown : item.value;
-      const free = taken || ours.has(element) || valueOf(element) === '';
+      const free = taken || redrawn || ours.has(element) || valueOf(element) === '';
       const same = valueOf(element) === value;
-      if (free && !same) {
+      if (redrawn) {
+        // The server drew the value again, perhaps in its own spelling.
+        if (element.type !== 'checkbox' && valueOf(element) === '') return 'none';
+        ours.set(element, redrawn.had);
+      } else if (free && !same) {
         const had = ours.has(element) ? ours.get(element) : valueOf(element);
         if (!setValue(element, value)) return 'none';
         ours.set(element, had);
       }
       if (same && !ours.has(element)) return 'same';
+      if (free) items.set(element, item);
       clearMark(element);
       const wrap = wrapOf(element);
       const [button, source] = Array.from(markTemplate.content.cloneNode(true).children);
-      source.textContent = words + (item.check ? '. Read by the assistant: compare it with the file.' : '');
+      source.textContent = words + advice;
       button.title = words;
       wrap.append(button, source);
       const details = wrap.closest('details');
@@ -1751,7 +1771,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         return 'offered';
       }
       wrap.dataset.filled = item.check ? 'check' : 'sure';
-      button.textContent = item.check ? 'Check this' : 'From file';
+      button.textContent = readings.length ? 'Check this: ' + readings.join(' or ') : item.check ? 'Check this' : 'From file';
       button.setAttribute('aria-expanded', 'false');
       button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
       return 'filled';
@@ -1794,12 +1814,15 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
         const results = answer.fields.map((item) => mark(item));
+        const unusable = answer.unsure.filter((entry) => entry.reason === 'notAccepted').concat(answer.fields.filter((item, index) => results[index] === 'none'));
+        const unsure = answer.unsure.filter((entry) => entry.reason !== 'notAccepted');
         const filled = results.filter((result) => result === 'filled').length;
         const offered = results.filter((result) => result === 'offered').length;
         say([
           filled ? 'Filled ' + filled + (filled === 1 ? ' field' : ' fields') + ' for you to check.' : 'No field was filled.',
           offered ? offered + ' already had a value; yours was kept.' : '',
-          answer.unsure.length ? 'Not sure, not filled: ' + names(answer.unsure) + '.' : '',
+          unsure.length ? 'Not sure, not filled: ' + names(unsure) + '.' : '',
+          unusable.length ? 'In the file, but the field cannot take it as written: ' + names(unusable) + '.' : '',
           answer.unread.length ? 'Not found in the file: ' + names(answer.unread) + '.' : '',
           ...answer.notices,
           'Nothing is saved until you save it yourself.',
@@ -1821,6 +1844,20 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       undo.hidden = true;
       say('Fill undone. Nothing was saved.');
     });
+    form.addEventListener('submit', () => {
+      kept = ours.size ? { key, marks: Array.from(ours, ([element, had]) => ({ item: items.get(element), had })) } : null;
+      try {
+        if (kept) sessionStorage.setItem(KEPT, JSON.stringify(kept));
+        else sessionStorage.removeItem(KEPT);
+      } catch { /* The marks still hold for a form redrawn on this page. */ }
+    });
+    if (kept && kept.key === key) {
+      for (const { item, had } of kept.marks) mark(item, false, { had });
+      if (ours.size) {
+        undo.hidden = false;
+        say('Not saved yet. The marked fields came from your file; check them.');
+      }
+    }
     block.addEventListener('dragover', (event) => { event.preventDefault(); block.dataset.dragging = ''; });
     block.addEventListener('dragleave', () => { delete block.dataset.dragging; });
     block.addEventListener('drop', (event) => {
@@ -1830,7 +1867,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     });
   } };
   enhance();
-  document.addEventListener('northstar-form-ready', enhance);
+  document.addEventListener('northstar-form-ready', () => {
+    try { sessionStorage.removeItem(KEPT); } catch { /* Nothing was kept. */ }
+    if (document.querySelector('[data-task-result]')) kept = null;
+    enhance();
+  });
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;
