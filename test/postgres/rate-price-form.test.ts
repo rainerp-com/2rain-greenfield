@@ -47,7 +47,7 @@ const at = (days: number) => {
 };
 const words = (html: string) =>
   html
-    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/giu, ' ')
+    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script\s*>/giu, ' ')
     .replace(/<[^>]+>/gu, ' ')
     .replace(/&quot;|&#34;/gu, '"')
     .replace(/&#39;/gu, "'")
