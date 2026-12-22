@@ -313,7 +313,7 @@ export interface SemanticAggregateResultEnvelope {
       }>;
 }
 
-interface RegisteredQueryParameterDefinition {
+export interface RegisteredQueryParameterDefinition {
   readonly orderKey: number;
   readonly parameterId: string;
   readonly parameterType: Readonly<Record<string, ImmutableJsonValue>>;
