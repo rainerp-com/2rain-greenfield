@@ -12,17 +12,20 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import { LISTED_STOCK_NUMBERS } from '../../canonical-model/src/stock-numbers.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { storageOf } from './charge-so-far.js';
 import {
+  canonicalNumber,
   fulfillmentBinding,
   fulfillmentColumn,
   fulfillmentDecimal,
   fulfillmentQuantity,
+  fulfillmentRelation,
   fulfillmentTable,
-  heldNumberOf,
+  optionalColumn,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
-import { reservationRemaining } from './fulfillment-lifecycle.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
   frozenLineStockBindings,
@@ -42,8 +45,16 @@ import { withTrustedRequestRead } from './request-context.js';
  */
 export interface StockNumberOnHand {
   readonly number: string;
+  /** Zero for a number asked for by name that is here but kept for something. */
   readonly free: string;
 }
+
+/** The first numbers free at a place, every asked one, and how many are free. */
+export interface StockNumbersAtPlace {
+  readonly rows: readonly StockNumberOnHand[];
+  readonly total: number;
+}
+const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
 /** One module-role read, inside a page's snapshot or in its own transaction. */
 export function moduleRead<T>(
@@ -119,13 +130,15 @@ export function stockNumbersRead(
         readonly company: string;
         readonly takeOperationId: string;
         readonly lineIds: readonly string[];
+        /** Numbers a person typed for a line, looked up by name. */
+        readonly asked?: ReadonlyMap<string, readonly string[]>;
       },
     ) {
       const found = new Map<
         string,
         {
           readonly mode: 'none' | 'batch' | 'unit';
-          readonly onHand: readonly StockNumberOnHand[] | 'withheld';
+          readonly onHand: StockNumbersAtPlace | 'withheld';
         }
       >();
       const take = frozenLineStockBindings(
@@ -167,11 +180,12 @@ export function stockNumbersRead(
           mode,
           onHand:
             mode === 'none' || !row.location
-              ? []
+              ? NOTHING_HERE
               : await read.onHand(view, {
                   company: where.company,
                   itemId: row.item!,
                   locationId: row.location,
+                  asked: where.asked?.get(row.id) ?? [],
                 }),
         });
       }
@@ -204,8 +218,10 @@ export function stockNumbersRead(
         readonly company: string;
         readonly itemId: string;
         readonly locationId: string;
+        /** Numbers a person typed or chose: always looked up, however many. */
+        readonly asked?: readonly string[];
       },
-    ): Promise<readonly StockNumberOnHand[] | 'withheld'> {
+    ): Promise<StockNumbersAtPlace | 'withheld'> {
       const storage = await storageOf(pool, view);
       if (!(await mayReadMovements(queries, view, storage, where.company)))
         return 'withheld';
@@ -224,7 +240,7 @@ export function stockNumbersRead(
               AND ${q(movement.legalEntity!.column)} = $3
               AND ${m('item_id')} = $4 AND ${m('location_id')} = $5
               AND ${m('tracking_number')} IS NOT NULL AND archived_at IS NULL
-            GROUP BY 1 HAVING sum(${m('quantity_delta')}) > 0 ORDER BY 1 LIMIT 500`,
+            GROUP BY 1 HAVING sum(${m('quantity_delta')}) > 0 ORDER BY 1`,
           [
             context.tenantId,
             context.environmentId,
@@ -239,43 +255,75 @@ export function stockNumbersRead(
         if (binding) {
           const r = (name: string) =>
             q(fulfillmentColumn(binding.reservation, `reservation_${name}`));
-          const holds = await client.query<Record<string, unknown>>(
-            `SELECT * FROM ${fulfillmentTable(binding.reservation)}
-              WHERE tenant_id = $1 AND environment_id = $2
-                AND ${q(binding.reservation.legalEntity!.column)} = $3
-                AND ${r('item_id')} = $4 AND ${r('location_id')} = $5
-                AND ${r('state')} LIKE ANY(ARRAY['%_active','%_partially_consumed'])
-                AND archived_at IS NULL`,
-            [
-              context.tenantId,
-              context.environmentId,
-              where.company,
-              where.itemId,
-              where.locationId,
-            ],
-          );
-          for (const hold of holds.rows) {
-            const number = heldNumberOf(binding, hold);
-            if (number === null || !free.has(number)) continue;
-            free.set(
-              number,
-              free.get(number)! -
-                (await reservationRemaining(
-                  client,
-                  binding,
-                  { context },
-                  where.company,
-                  hold,
-                )),
+          const f = (name: string) =>
+            q(
+              fulfillmentColumn(binding.movement, `inventory_movement_${name}`),
             );
+          const line = binding.shipmentLine;
+          const held = optionalColumn(
+            binding.reservation,
+            'reservation_tracking_number',
+          );
+          // What each numbered hold still keeps, as the posting kernel counts
+          // it: goods that came back under a used-up hold are kept again.
+          const holds = held
+            ? await client.query<{ number: string; left: string }>(
+                `SELECT h.${q(held)} AS number,
+                        trim_scale(h.${r('quantity')} - coalesce((
+                          SELECT sum(-m.${f('quantity_delta')})
+                            FROM ${fulfillmentTable(line)} sl
+                            JOIN ${fulfillmentTable(binding.movement)} m
+                              ON m.tenant_id = sl.tenant_id AND m.environment_id = sl.environment_id
+                             AND m.${q(binding.movement.legalEntity!.column)} = sl.${q(line.legalEntity!.column)}
+                             AND m.${f('source_line')} = sl.record_id::text
+                             AND m.${f('source_type')} = 'shipment' AND m.archived_at IS NULL
+                           WHERE sl.tenant_id = h.tenant_id AND sl.environment_id = h.environment_id
+                             AND sl.${q(fulfillmentRelation(binding, line, 'shipment_line_reservation'))} = h.record_id
+                        ), 0))::text AS left
+                   FROM ${fulfillmentTable(binding.reservation)} h
+                  WHERE h.tenant_id = $1 AND h.environment_id = $2
+                    AND h.${q(binding.reservation.legalEntity!.column)} = $3
+                    AND h.${r('item_id')} = $4 AND h.${r('location_id')} = $5
+                    AND h.${r('state')} LIKE ANY(ARRAY['%_active','%_partially_consumed','%_consumed'])
+                    AND h.${q(held)} IS NOT NULL AND h.archived_at IS NULL`,
+                [
+                  context.tenantId,
+                  context.environmentId,
+                  where.company,
+                  where.itemId,
+                  where.locationId,
+                ],
+              )
+            : { rows: [] };
+          for (const hold of holds.rows) {
+            const number = canonicalNumber(hold.number);
+            if (number !== null && free.has(number))
+              free.set(
+                number,
+                free.get(number)! - fulfillmentQuantity(hold.left),
+              );
           }
         }
-        return [...free]
-          .filter(([, quantity]) => quantity > 0n)
-          .map(([number, quantity]) => ({
+        const open = [...free].filter(([, quantity]) => quantity > 0n);
+        const asked = new Set(
+          (where.asked ?? []).map((number) =>
+            canonicalStockTrackingNumber(number),
+          ),
+        );
+        const listed = open.slice(0, LISTED_STOCK_NUMBERS);
+        const shown = new Set(listed.map(([number]) => number));
+        return {
+          total: open.length,
+          rows: [
+            ...listed,
+            ...[...free].filter(
+              ([number]) => asked.has(number) && !shown.has(number),
+            ),
+          ].map(([number, quantity]) => ({
             number,
-            free: fulfillmentDecimal(quantity),
-          }));
+            free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
+          })),
+        };
       });
     },
   };

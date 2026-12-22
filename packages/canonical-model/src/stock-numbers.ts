@@ -16,6 +16,10 @@
  */
 export const STOCK_NUMBERS_SURFACE_READER = 147;
 
+/** Most numbers a page lists for one item at one place. It always says how
+ * many there are, and any other is typed: none is out of reach. */
+export const LISTED_STOCK_NUMBERS = 100;
+
 interface TaskInputs {
   readonly surfaces: readonly unknown[];
 }

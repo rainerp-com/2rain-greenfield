@@ -114,6 +114,10 @@ import {
   notFree,
   readNumbers,
   CHOSEN,
+  moreNumbers,
+  namedNumbers,
+  NO_NUMBERS_HERE,
+  type StockNumbersAtPlace,
   submittedNumbers,
   type StockNumberEntry,
   type StockNumberMode,
@@ -127,6 +131,7 @@ import {
   type StockNumberTraceView,
   type TracedRecord,
 } from './stock-number-page.js';
+import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -4674,11 +4679,15 @@ async function submitTaskStage(
               company: current.data.scope,
               itemId,
               locationId,
+              asked: namedNumbers(inputs[input.inputId] ?? ''),
             })
-          : [],
+          : NO_NUMBERS_HERE,
     };
   };
-  const loadNumbers = async (inputs: Readonly<Record<string, string>>) => {
+  const loadNumbers = async (
+    inputs: Readonly<Record<string, string>>,
+    entered: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  ) => {
     const byRow = new Map<string, NumbersOf>();
     if (!numbersPlan) return byRow;
     const items = new Map(
@@ -4707,8 +4716,11 @@ async function submitTaskStage(
                   company: current.data.scope,
                   itemId: item,
                   locationId: place,
+                  asked: namedNumbers(
+                    entered[rowId]?.[numbersInput!.inputId] ?? '',
+                  ),
                 })
-              : [],
+              : NO_NUMBERS_HERE,
       });
     }
     return byRow;
@@ -5098,7 +5110,7 @@ async function submitTaskStage(
     const preparedRows: Record<string, Record<string, string>> = {};
     if (taskRowsDeclared) {
       const entered = enteredRows();
-      const numbers = await loadNumbers(collected);
+      const numbers = await loadNumbers(collected, entered);
       for (const rowId of current.rowIds) {
         const row = frozenRow(rowId);
         const values = entered[rowId]!;
@@ -5190,6 +5202,7 @@ async function submitTaskStage(
       current.data.scope,
       current.data.record,
       collected,
+      gateways.stockNumbers,
     ))
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
@@ -6138,7 +6151,7 @@ async function submitTaskStage(
   }
   if (current.confirmed) return uncertain();
   // LOT-SERIAL-2: what each row's item needs, and what is free to choose from.
-  const shownNumbers = await loadNumbers(current.inputs);
+  const shownNumbers = await loadNumbers(current.inputs, current.rowInputs);
   const shownOneNumber = new Map<string, NumbersOf>();
   for (const input of headerInputs)
     if (input.presentation?.kind === 'stockNumbers')
@@ -6731,7 +6744,7 @@ export function journalReadBack(record: SemanticRecordDto): ImmutableJsonValue {
 interface NumbersOf {
   readonly mode: StockNumberMode;
   /** Null: typed. `withheld`: this person may not read stock there. */
-  readonly onHand: readonly StockNumberOnHand[] | 'withheld' | null;
+  readonly onHand: StockNumbersAtPlace | 'withheld' | null;
 }
 
 interface CompositionGateways {
@@ -6895,7 +6908,7 @@ export function renderMyTimeEntries(
 /** One number for one line: picked where it is on hand, typed coming in. */
 export function renderOneNumber(
   name: string,
-  onHand: readonly StockNumberOnHand[] | 'withheld' | null,
+  onHand: StockNumbersAtPlace | 'withheld' | null,
   value: string,
   attributes: string,
 ): string {
@@ -6903,7 +6916,13 @@ export function renderOneNumber(
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
   if (onHand === null)
     return `<input name="${h(name)}" value="${h(value)}" autocomplete="off" data-stock-numbers="typed"${attributes}>`;
-  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${onHand.length ? 'Select…' : 'No number is free here'}</option>${onHand.map(({ number, free }) => `<option value="${h(number)}"${number === value ? ' selected' : ''}>${h(number)} (${h(canonicalDecimal(free) ?? free)} free)</option>`).join('')}</select>`;
+  const rows = onHand.rows.filter((row) => row.free !== '0');
+  const more = moreNumbers(onHand);
+  const words = ({ free }: StockNumberOnHand) =>
+    `${canonicalDecimal(free) ?? free} free`;
+  if (more)
+    return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>`;
+  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>`;
 }
 
 /** The row's control: nothing for an item that is not followed. */
@@ -6912,26 +6931,40 @@ export function renderNumbers(options: {
   readonly label: string;
   readonly mode: StockNumberMode;
   /** Null when the numbers are typed; the place's stock when they are chosen. */
-  readonly onHand: readonly StockNumberOnHand[] | 'withheld' | null;
+  readonly onHand: StockNumbersAtPlace | 'withheld' | null;
   readonly value: string;
   readonly attributes: string;
 }): string {
   const { key, label, mode, onHand, value, attributes } = options;
   if (mode === 'none')
     return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
+  const example = mode === 'unit' ? 'One serial to a line' : 'L-17 = 12';
   if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${mode === 'unit' ? 'One serial to a line' : 'L-17 = 12'}"${attributes}>${h(value)}</textarea>`;
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${example}"${attributes}>${h(value)}</textarea>`;
   if (onHand === 'withheld')
     return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
-  if (!onHand.length)
+  const rows = onHand.rows.filter((row) => row.free !== '0');
+  if (!rows.length)
     return '<span data-stock-numbers="empty">No number is free here</span>';
+  const named = value.split('\n').filter(Boolean);
   const chosen = new Map(
-    value
-      .split('\n')
-      .map((line) => /^(.*\S)\s*=\s*(\S+)$/u.exec(line))
-      .flatMap((match) => (match ? [[match[1]!, match[2]!] as const] : [])),
+    named.map((line) => {
+      const match = /^(.*\S)\s+=\s+(\S+)$/u.exec(line);
+      return [
+        canonicalStockTrackingNumber(match?.[1] ?? line),
+        match?.[2] ?? (mode === 'unit' ? '1' : ''),
+      ] as const;
+    }),
   );
-  return `<div data-stock-numbers="chosen">${onHand
+  const listed = new Set(rows.map((row) => row.number));
+  // A typed number that is free is ticked in the list; one that is not stays
+  // where it was typed, beside what is wrong with it.
+  const typed = named.filter(
+    (line) =>
+      !listed.has(canonicalStockTrackingNumber(namedNumbers(line)[0] ?? '')),
+  );
+  const more = moreNumbers(onHand);
+  return `<div data-stock-numbers="chosen">${rows
     .map(({ number, free }, index) => {
       const name = `name="${h(key + CHOSEN + number)}"`;
       const first = index === 0 ? attributes : '';
@@ -6939,7 +6972,9 @@ export function renderNumbers(options: {
         ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
         : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
     })
-    .join('')}</div>`;
+    .join(
+      '',
+    )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}</div>`;
 }
 
 /** LOT-SERIAL-2 part C: every movement of one lot or serial number. */

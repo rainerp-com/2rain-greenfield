@@ -38,5 +38,5 @@ export const STOCK_TRACKING_SETTING = Object.freeze({
   confirmation:
     'I understand: once the first movement with a lot or serial number posts, the tracking part of stock identity can never be removed from this database. This setting cannot be turned off.',
   screenText:
-    "Turn this on to give items a lot (By batch) or serial (By unit) number on every stock movement. Only the owner can turn it on, and it stays on. A lot or serial can never go below zero, whatever the company's negative-stock setting says. An item that already has stock history stays Not tracked: only an item that has never moved can be given a lot or serial number.",
+    "Turn this on to give items a lot (By batch) or serial (By unit) number on every stock movement. Only the owner can turn it on, and it stays on. A lot or serial can never go below zero, whatever the company's negative-stock setting says. An item that already has stock history stays Not tracked: only an item that has never moved can be given a lot or serial number. Items are shared by all your companies: once an item has lot or serial numbers, a company that has not turned this on cannot move it.",
 } as const);

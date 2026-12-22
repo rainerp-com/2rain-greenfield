@@ -166,7 +166,7 @@ export function stockNumberTraceRead(
       for (const itemId of new Set(rows.map((r) => r.item))) {
         const mine = rows.filter((r) => r.item === itemId);
         const movements: TracedMovement[] = [];
-        const held = new Map<string, bigint>();
+        const held = new Map<string, { place: string; quantity: bigint }>();
         for (const row of mine) {
           const document = read.documents.get(row.id) ?? null;
           const link = document && read.links.get(key(document));
@@ -176,7 +176,12 @@ export function stockNumberTraceRead(
               recordId: row.location,
             })
           ).label;
-          held.set(place, (held.get(place) ?? 0n) + scaled(row.quantity));
+          // By the place itself: two places a reader may not open share words.
+          held.set(row.location, {
+            place,
+            quantity:
+              (held.get(row.location)?.quantity ?? 0n) + scaled(row.quantity),
+          });
           movements.push({
             day: row.day,
             what: whatHappened(row.role, row.quantity, row.source_type),
@@ -195,9 +200,12 @@ export function stockNumberTraceRead(
           }),
           number,
           movements,
-          onHand: [...held]
-            .filter(([, quantity]) => quantity !== 0n)
-            .map(([place, quantity]) => ({ place, quantity: text(quantity) })),
+          onHand: [...held.values()]
+            .filter(({ quantity }) => quantity !== 0n)
+            .map(({ place, quantity }) => ({
+              place,
+              quantity: text(quantity),
+            })),
         });
       }
     }

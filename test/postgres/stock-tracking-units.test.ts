@@ -190,9 +190,27 @@ test(
                 'D-2': '1',
                 'D-3': '1',
               });
+              // Renamed while it is out: it comes back as what left.
+              const renamed = await tool('d-3');
+              const trip = await book(renamed);
+              const away = await trip.start();
+              const { revision } = await w.world.read('custom_tool', renamed);
+              w.succeeded(
+                await w.world.invoke('custom_tool_update', {
+                  recordId: renamed,
+                  expectedRevision: revision,
+                  patch: { [`${NS}field.custom_tool_name`]: 'D-1' },
+                } as Record<string, ImmutableJsonValue>),
+              );
+              await trip.back(away.revision);
+              assert.deepEqual(await held(drill), {
+                'D-1': '1',
+                'D-2': '1',
+                'D-3': '1',
+              });
               // Its number is not one of this item's: nothing leaves.
               const stranger = await book(await tool('D-77'));
-              assert.notEqual(await refused(stranger.start()), 'not refused');
+              assert.match(await refused(stranger.start()), /PROBE/u);
               assert.deepEqual(await held(drill), {
                 'D-1': '1',
                 'D-2': '1',

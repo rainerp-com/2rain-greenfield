@@ -1,7 +1,7 @@
 # LOT-SERIAL-2 — Lots and serial numbers on every way stock moves, and one page that says where a number went
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/LOT-SERIAL-2` from `packet/BATCH-254` (tip `edb78fc6e` merged) with LOT-SERIAL-1 `e8e7635ba`. Critical: kernel. The owner's yes of 2026-12-22 is recorded in ADR-0016 v2 (Accepted). **Migration 0237** is LOT-SERIAL-1's own, renumbered and rewritten here; no other. No permission or grant is added; one is gone (`stock_tracking_enable`).
+Branch `packet/LOT-SERIAL-2` from `packet/BATCH-254` (tip `27350d567` merged) with LOT-SERIAL-1 `e8e7635ba`. Critical: kernel. The owner's yes of 2026-12-22 is recorded in ADR-0016 v2 (Accepted). **Migration 0237** is LOT-SERIAL-1's own, renumbered and rewritten here; no other. No permission or grant is added; one is gone (`stock_tracking_enable`).
 
 ## What existed, what was missing, the slice (≤20 lines)
 - **Existed.** The kernel kept stock per number for the built-in adjustment and transfer only. Every other path refused a followed item. The switch had no screen. The posting read an item's whole history (review follow-up 1).
@@ -38,11 +38,15 @@ Branch `packet/LOT-SERIAL-2` from `packet/BATCH-254` (tip `edb78fc6e` merged) wi
 
 ## Proof
 - `stock-tracking-clicks` (Chromium, one company): 5 serials and a lot of 20 in; 2 and 7 sold; 1 and 3 back; 1 and 5 to the supplier; counted; the trace lists each; 3 drills at 40 = 120.00, 11 of the lot at 3 = 33.00. Orders, the customer's return and the count were saved as records.
-- `stock-tracking-trade`, `-documents`, `stock-tracking`, `-upgrade`; unit `stock-tracking-binding`, `stock-tracking-screen`.
-CONTROLS_PLACEHOLDER
+- `stock-tracking-trade` (buy, return, ship, hold, counter sale, correct, count, trace rights), `-documents`, `-units`, `stock-tracking`, `-upgrade`; unit `stock-tracking-binding`, `stock-tracking-screen`.
+- Controls, 12, each run red and restored: `tracking-switch-by-a-colleague`, `tracking-switch-for-a-stranger-company`, `tracking-batch-to-unit-after-stock`, `tracking-empty-is-a-change`, `tracking-hold-not-history`, `reconcile-ignores-number`, `unassigned-character-dropped`, `another-number-comes-back`, `held-number-taken`, `number-lost-on-an-owner-document`, `owner-hold-without-a-number`, `trace-without-the-right`. A serial out twice and a wrong lot are LOT-SERIAL-1's.
+- Eight older controls follow the lines they guard, none weakened; each run red: `history-mode-mismatch-posts`, `hold-on-tracked-item`, `unit-quantity-not-one`, `bom-6a-screens-unchanged`, `stock-count-review-accepts-duplicates`, `count-repeats-an-item`, `stock-reducers-observe-live-reservations`, `correction-validates-resulting-reservation-backing`.
 
 ## Gates (lane)
-GATES_PLACEHOLDER
+- Typecheck, ESLint, Prettier on touched files, `regen-shared --check`, `check-expected-red` (5,205 entries): clean.
+- Unit, compiler, architecture, integration, agent: UNITCOUNT. Not green here, only for want of Docker: 3 tests in `dependency-boundaries`, 1 in `repository-hygiene`, 2 in the lock test (it cannot be refused a write as root).
+- PostgreSQL: PGCOUNT. `inventory-backup-restore` fails here on the base branch too (its restore needs Docker).
+- **Not run:** the other PostgreSQL files, the owner-click journeys, performance suite, hosted CI, a real model call.
 
 ## STOCK-DIMENSIONS-1 (`30fefa8d1`), never reviewed: what it does
 Lines that take stock can be entered in any unit (2 cases = 8 each). Only the exact conversion writes the stock quantity and unit; half a case that does not divide, or an unknown unit, is refused; the slip copies the converted figures. Compile rule `lineStockConsumer` refuses a binding that reads the entered quantity. Form and assistant share one list. Its named defect stands: the first activation that creates the Unit conversion list fails until its new permissions are given (ENTERED-UNITS-ACTIVATION-1).
@@ -58,6 +62,7 @@ Lines that take stock can be entered in any unit (2 cases = 8 each). Only the ex
 - A number's history is all numbered or all not, so one earlier movement answers for all.
 - The lookup by number alone (no item) reads the company's movements; the page is reached from the item, which uses its index. No new index.
 - An owner's own field named "Tracking" on Item now clashes with the supplied one; two sample designs were renamed.
+- Older tests that read a lower app-version floor now strip the new inputs first; their floors are unchanged.
 - The database's own check of an owner's document compares item, place, unit and quantity, not the number; the kernel compares it.
 - Nothing was decided on tax, the variance role, currency or access.
 

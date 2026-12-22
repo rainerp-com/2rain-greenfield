@@ -7,7 +7,7 @@ type World = Awaited<ReturnType<typeof prepareLineStockWorld>>;
 
 /** Followed items made from the world's own demo item. */
 export function itemsOf(w: Pick<World, 'world' | 'item' | 'succeeded'>) {
-  return async (mode: 'batch' | 'unit', name: string) => {
+  return async (mode: 'none' | 'batch' | 'unit', name: string) => {
     const seeded = (await w.world.read('item', w.item)).values;
     const recordId = randomUUID();
     const values = Object.fromEntries(

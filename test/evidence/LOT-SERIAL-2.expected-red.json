@@ -222,6 +222,47 @@
           "expected": "strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "tracking-any-link-is-history",
+      "claim": "Only what moves, holds or counts stock fixes an item's Tracking. If every link counts, a quoted, bookable or converted item that never moved can never be followed, and the page names a history it does not have.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "            (stockLinks.has(relation.relationId) ||\n              STOCK_LINE_ENTITY.test(relation.sourceEntityId)),",
+      "replacement": "            relation.sourceEntityId !== item.entityId,",
+      "test": {
+        "files": ["test/postgres/stock-tracking-history.test.ts"],
+        "namePattern": "LOT-SERIAL-2 history"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-history.test.ts",
+          "name": "LOT-SERIAL-2 history: a line of an owner-built order names the item and fixes nothing",
+          "expected": "an owner-built order line"
+        },
+        {
+          "file": "test/postgres/stock-tracking-history.test.ts",
+          "name": "LOT-SERIAL-2 history: a bookable unit names the item and fixes nothing",
+          "expected": "a bookable unit"
+        }
+      ]
+    },
+    {
+      "name": "numbers-past-the-list-not-looked-up",
+      "claim": "A page lists the first numbers at a place and says how many there are. A number typed by name is looked up among all of them: without that, serial 550 of 600 is called not on hand although it is there.",
+      "file": "packages/postgres-provider/src/stock-numbers-read.ts",
+      "original": "([number]) => asked.has(number) && !shown.has(number),",
+      "replacement": "([number]) => asked.has(number) && shown.has(number),",
+      "test": {
+        "files": ["test/postgres/stock-tracking-many.test.ts"],
+        "namePattern": "LOT-SERIAL-2 many"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking-many.test.ts",
+          "name": "LOT-SERIAL-2 many: the list says how many there are, and number 550 is typed and shipped",
+          "expected": "not on hand"
+        }
+      ]
     }
   ]
 }

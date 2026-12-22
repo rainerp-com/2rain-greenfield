@@ -246,6 +246,40 @@ function numberProblem(
     : null;
 }
 
+/** What the ledger holds of one number at one place, however many there are. */
+async function onHandOfNumber(
+  client: PoolClient,
+  input: DraftInput,
+  item: string,
+  location: string,
+  number: string,
+): Promise<bigint> {
+  const movement = input.target.entities.find((e) => e.factStorage);
+  const columns = movement?.factStorage?.fieldColumns;
+  const tracking = movement?.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
+  )?.physicalName;
+  if (!movement || !columns || !tracking) return malformed();
+  const { rows } = await client.query<{ quantity: string }>(
+    `SELECT trim_scale(coalesce(sum(m.${quote(columns.quantityDelta!)}), 0))::text AS quantity
+       FROM north_star_module.${quote(movement.physicalTableName)} m
+      WHERE m.tenant_id = $1 AND m.environment_id = $2
+        AND m.${quote(movement.legalEntity!.column)} = $3::uuid
+        AND m.${quote(columns.itemId!)}::text = $4 AND m.${quote(columns.locationId!)}::text = $5
+        AND m.${quote(tracking)} = $6 AND m.archived_at IS NULL`,
+    [
+      input.tenantId,
+      input.environmentId,
+      input.company,
+      item,
+      location,
+      canonicalStockTrackingNumber(number),
+    ],
+  );
+  const quantity = rows[0]!.quantity;
+  return quantity.startsWith('-') ? 0n : decimalUnits(quantity);
+}
+
 /** Steps 1-5 inside the receipt's transaction. */
 async function draftTake(
   client: PoolClient,
@@ -579,6 +613,25 @@ async function draftTake(
       refuse(
         `Line ${row.number} is in ${row.unit}, but ${row.sku ?? 'its item'} is counted in ${row.base_unit}. Change the line to ${row.base_unit}.`,
       );
+    // LOT-SERIAL-2: the number is looked up by name where the line takes from,
+    // so a person or the assistant is told now, and not at the confirmation.
+    if (row.trackingNumber !== null) {
+      const here = await onHandOfNumber(
+        client,
+        input,
+        row.item!,
+        location!,
+        row.trackingNumber,
+      );
+      if (here <= 0n)
+        refuse(
+          `Line ${row.number}: number ${row.trackingNumber} is not on hand where this line takes from.`,
+        );
+      if (here < decimalUnits(row.outstanding))
+        refuse(
+          `Line ${row.number}: only ${unitsDecimal(here)} of ${row.trackingNumber} is on hand where this line takes from.`,
+        );
+    }
   }
 
   // 5. The slip, in Draft, then Ready.

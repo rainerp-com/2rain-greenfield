@@ -327,29 +327,65 @@ test(
           await t.test(
             'LOT-SERIAL-2 documents take: a serial that is out, or never came in, does not leave again',
             async () => {
-              for (const trackingNumber of ['D-1', 'D-9']) {
-                w.succeeded(
-                  await take([
-                    { lineId: drills, quantity: '1', trackingNumber },
-                  ]),
-                );
-                const slip = (await w.slips(order.recordId)).find((s) =>
-                  s.state.endsWith('_ready'),
-                )!;
+              for (const trackingNumber of ['D-1', 'D-9'])
                 assert.match(
                   await refused(
-                    (async () =>
-                      w.post(await w.review(slip.id, ISSUE), ISSUE))(),
+                    take([{ lineId: drills, quantity: '1', trackingNumber }]),
                   ),
-                  /INVENTORY_(?:NEGATIVE|TRACKING|INSUFFICIENT|STOCK)/u,
-                );
-                w.succeeded(
-                  await w.world.invoke(
-                    'custom_repair_order_lines_stock_slip_action_discard',
-                    { recordId: slip.id, expectedRevision: 2 },
+                  new RegExp(
+                    `number ${trackingNumber} is not on hand where this line takes from`,
+                    'u',
                   ),
                 );
-              }
+              // Two drafts name one serial: the books let it leave once.
+              const waiting = async (recordId: string) => {
+                const slip = (await w.slips(recordId)).find((s) =>
+                  s.state.endsWith('_ready'),
+                );
+                assert.ok(slip, 'no slip waits');
+                return slip;
+              };
+              w.succeeded(
+                await take([
+                  { lineId: drills, quantity: '1', trackingNumber: 'D-2' },
+                ]),
+              );
+              const late = await waiting(order.recordId);
+              const other = await w.order('RP-D2', [
+                { description: 'Drills', qty: '1', item: drill },
+              ]);
+              w.succeeded(
+                await w.world.invoke(TAKE, {
+                  recordId: other.recordId,
+                  quantities: [
+                    {
+                      lineId: other.lineIds[0]!,
+                      quantity: '1',
+                      trackingNumber: 'D-2',
+                    },
+                  ],
+                }),
+              );
+              const first = await waiting(other.recordId);
+              w.succeeded(await w.post(await w.review(first.id, ISSUE), ISSUE));
+              assert.match(
+                await refused(
+                  (async () => w.post(await w.review(late.id, ISSUE), ISSUE))(),
+                ),
+                /INVENTORY_(?:NEGATIVE|TRACKING|INSUFFICIENT|STOCK)/u,
+              );
+              w.succeeded(
+                await w.world.invoke(
+                  'custom_repair_order_lines_stock_slip_action_discard',
+                  { recordId: late.id, expectedRevision: 2 },
+                ),
+              );
+              const back = w.succeeded(
+                await w.world.invoke(PUT_BACK, { recordId: first.id }),
+              );
+              w.succeeded(
+                await w.post(await w.review(back.recordId, RETURN), RETURN),
+              );
               assert.deepEqual(await held(drill), { 'D-2': '1', 'D-3': '1' });
             },
           );

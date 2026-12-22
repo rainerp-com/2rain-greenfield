@@ -225,7 +225,10 @@ test('LOT-SERIAL-2 trade', { timeout: 600_000 }, async (t) => {
         });
         assert.doesNotMatch(other.form, /~D-3/u);
         assert.match(other.form, /~D-4/u);
-        assert.match(words(other.review), /D-3 is not on hand here/u);
+        assert.match(
+          words(other.review),
+          /D-3 is here, but it is kept for something else/u,
+        );
       },
     );
 

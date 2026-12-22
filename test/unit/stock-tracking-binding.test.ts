@@ -21,6 +21,10 @@ import {
   PostgresInventoryPostingService,
   type InventoryPostingRegistrationV1,
 } from '../../packages/postgres-provider/src/inventory-posting-service.js';
+import { itemTrackingStorage } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import { projectionPayload } from '../compiler/helpers.js';
+import { enteredUnitsApplication } from '../helpers/entered-units-fixture.js';
+import { compileRental } from '../helpers/line-totals-fixture.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 
 test('LOT-SERIAL-1: one canonical form per tracking number', () => {
@@ -137,4 +141,34 @@ test('LOT-SERIAL-1: a partial tracking declaration is refused when the kernel bi
       `partial tracking declaration (no ${field}) was not refused as storage invalid; got ${String(error)}`,
     );
   }
+});
+
+test('LOT-SERIAL-2 history: a unit conversion that names the item fixes nothing; a line that receives stock does', () => {
+  const { authored, bindings } = enteredUnitsApplication();
+  const compiled = compileRental(authored as never, bindings);
+  assert.ok(compiled.status === 'compiled', JSON.stringify(compiled));
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    compiled,
+    'northstar.compiler:projection-family.storage-target',
+  );
+  const [tracking] = itemTrackingStorage(storage);
+  assert.ok(tracking?.usedSql);
+  const table = (local: string) => {
+    const entity = storage.entities.find(({ entityId }) =>
+      entityId.endsWith(`:entity.${local}`),
+    );
+    assert.ok(entity, local);
+    // It links the item, so only the rule decides whether it counts.
+    assert.ok(
+      storage.relations.some(
+        (relation) =>
+          relation.sourceEntityId === entity.entityId &&
+          relation.targetEntityId === tracking.item.entityId,
+      ),
+      local,
+    );
+    return `"${entity.physicalTableName}"`;
+  };
+  assert.ok(tracking.usedSql.includes(table('custom_arrivals_lines')));
+  assert.ok(!tracking.usedSql.includes(table('custom_unit_conversion')));
 });

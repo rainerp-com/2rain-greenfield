@@ -5,15 +5,23 @@
  * keeps one text, so the page, a retry and the assistant read the same thing,
  * and the row's steps run once for each number.
  */
+import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import type { StockNumberTraceGateway } from './stock-number-page.js';
 
 export type StockNumberMode = 'none' | 'batch' | 'unit';
 
 export interface StockNumberOnHand {
   readonly number: string;
-  /** On hand here and not held for something else. */
+  /** On hand here and not held; zero when it is here but kept. */
   readonly free: string;
 }
+
+/** The first numbers free at a place, every asked one, and the true total. */
+export interface StockNumbersAtPlace {
+  readonly rows: readonly StockNumberOnHand[];
+  readonly total: number;
+}
+export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
 export interface StockNumbersGateway {
   /** How each item is followed; an item the reader may not see is left out. */
@@ -28,8 +36,10 @@ export interface StockNumbersGateway {
       readonly company: string;
       readonly itemId: string;
       readonly locationId: string;
+      /** Numbers typed or chosen: looked up by name, however many there are. */
+      readonly asked?: readonly string[];
     },
-  ) => Promise<readonly StockNumberOnHand[] | 'withheld'>;
+  ) => Promise<StockNumbersAtPlace | 'withheld'>;
   /** Every movement of one number (`stock-number-page.ts`). */
   readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */
@@ -39,13 +49,14 @@ export interface StockNumbersGateway {
       readonly company: string;
       readonly takeOperationId: string;
       readonly lineIds: readonly string[];
+      readonly asked?: ReadonlyMap<string, readonly string[]>;
     },
   ) => Promise<
     ReadonlyMap<
       string,
       {
         readonly mode: StockNumberMode;
-        readonly onHand: readonly StockNumberOnHand[] | 'withheld';
+        readonly onHand: StockNumbersAtPlace | 'withheld';
       }
     >
   >;
@@ -70,6 +81,17 @@ export function plainDecimal(value: string): string | null {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 const POSITIVE = /^(?!0+(?:\.0+)?$)(?:0|[1-9]\d*)(?:\.\d{1,18})?$/u;
+
+/** A number, and how many of it: the spaces tell the two apart. */
+const SPLIT = /^(.*\S)\s+=\s+(\S+)$/u;
+
+/** The numbers a text names, whatever is wrong with its quantities. */
+export const namedNumbers = (text: string): string[] =>
+  text
+    .split(/[\r\n]+/u)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => SPLIT.exec(line)?.[1] ?? line);
 
 /** The one text of a list of numbers. */
 export const numbersText = (entries: readonly StockNumberEntry[]) =>
@@ -105,7 +127,7 @@ export function readNumbers(
     };
   const entries: StockNumberEntry[] = [];
   for (const line of lines) {
-    const split = /^(.*\S)\s*=\s*(\S+)$/u.exec(line);
+    const split = SPLIT.exec(line);
     const amount = split ? plainDecimal(split[2]!) : null;
     if (mode === 'unit') {
       // "S-1 = 1" is what a chosen serial reads as; any other "=" is a part
@@ -117,6 +139,11 @@ export function readNumbers(
       );
       continue;
     }
+    // "A=12" may be a lot's own number: never guessed.
+    if (!split && line.includes('='))
+      return {
+        problem: `Put a space on each side of the “=” that says how many: “${line.split('=')[0]!.trim()} = 12”.`,
+      };
     if (split) {
       if (amount === null || !POSITIVE.test(amount))
         return { problem: `Write lot ${split[1]!} as “${split[1]!} = 12”.` };
@@ -155,10 +182,10 @@ export function submittedNumbers(
   key: string,
   submission: Readonly<Record<string, string>>,
 ): string {
+  // What was ticked, then what was typed because it was not listed.
   const typed = (submission[key] ?? '').trim();
-  if (typed) return typed;
   const prefix = key + CHOSEN;
-  return numbersText(
+  const chosen = numbersText(
     Object.entries(submission)
       .filter(([name, value]) => name.startsWith(prefix) && value.trim())
       .map(([name, value]) => ({
@@ -166,24 +193,36 @@ export function submittedNumbers(
         quantity: value.trim(),
       })),
   );
+  return [chosen, typed].filter(Boolean).join('\n');
 }
 
-/** Chosen numbers that are not free at the place, in the words of the page. */
+/** Numbers that cannot be taken at the place, in the words of the page. Each
+ * was looked up by name there, so "not on hand" is never a cut-off list. */
 export function notFree(
   entries: readonly StockNumberEntry[],
-  onHand: readonly StockNumberOnHand[],
+  onHand: StockNumbersAtPlace,
 ): string | null {
   const free = new Map(
-    onHand.map((row) => [row.number, plainDecimal(row.free) ?? '0']),
+    onHand.rows.map((row) => [row.number, plainDecimal(row.free) ?? '0']),
   );
   for (const entry of entries) {
-    const left = free.get(entry.number);
+    const left = free.get(canonicalStockTrackingNumber(entry.number));
     if (left === undefined)
       return `Number ${entry.number} is not on hand here.`;
+    if (left === '0')
+      return `Number ${entry.number} is here, but it is kept for something else.`;
     if (scaled18(entry.quantity) > scaled18(left))
       return `Only ${left} of ${entry.number} can be taken here.`;
   }
   return null;
+}
+
+/** How many there are, and how to reach the ones not listed; or null. */
+export function moreNumbers(onHand: StockNumbersAtPlace): string | null {
+  const listed = onHand.rows.filter((row) => row.free !== '0').length;
+  return onHand.total > listed
+    ? `${String(listed)} of the ${String(onHand.total)} numbers here are listed. Type any other one.`
+    : null;
 }
 
 function scaled18(value: string): bigint {

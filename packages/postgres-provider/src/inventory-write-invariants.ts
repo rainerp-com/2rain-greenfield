@@ -59,6 +59,10 @@ export const ITEM_TRACKING_SWITCH_OFF_REFUSAL = `Turn on "${STOCK_TRACKING_SETTI
 export const ITEM_TRACKING_FIXED_REFUSAL =
   'Tracking cannot change once the item has stock movements, a live hold, or a line on a stock document or stock count.';
 
+/** The supplied lines that move or count stock and link their item. */
+const STOCK_LINE_ENTITY =
+  /:entity\.(?:inventory_transaction_line|stock_count_line)$/u;
+
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** The mode a stored or sent Tracking value means; empty is "Not tracked". */
@@ -119,12 +123,24 @@ export function itemTrackingStorage(
       );
       const holdItem =
         hold && column(hold, `${namespace}:field.reservation_item_id`);
+      // Only lines that move or count stock: the supplied stock document's and
+      // the count's, and each owner-built stock document's own item link. An
+      // order, a quote, a bookable unit or a unit conversion that names the
+      // item moves nothing, so it fixes nothing.
+      const stockLinks = new Set(
+        (storage.documentStock?.operations ?? []).flatMap(({ block }) =>
+          block.effect === 'issue' || block.effect === 'receive'
+            ? [block.roles.item]
+            : [],
+        ),
+      );
       const referrers = storage.relations
         .filter(
           (relation) =>
             relation.targetEntityId === item.entityId &&
             relation.ownership === 'reference' &&
-            relation.sourceEntityId !== item.entityId,
+            (stockLinks.has(relation.relationId) ||
+              STOCK_LINE_ENTITY.test(relation.sourceEntityId)),
         )
         .flatMap((relation) => {
           const source = storage.entities.find(
@@ -185,9 +201,9 @@ export function itemTrackingStorage(
  *    has turned on "Track lots and serial numbers" (items are shared by every
  *    company; each company's postings still need their own switch);
  *  - cannot change at all once the item has any stock movement (and so any
- *    balance) in any company, a live hold, or a live record whose declared
- *    link names it (a stock document line, a stock count line, a line an owner
- *    built). An order line is NOT checked: it moves nothing, and the slip that
+ *    balance) in any company, a live hold, or a live line of a stock document or
+ *    stock count that names it, the supplied ones and those an owner built. An
+ *    order line is NOT checked: it moves nothing, and the slip that
  *    does is asked for the number then. A later packet may add a guarded
  *    conversion ("assign tracking numbers"); until then this refuses.
  *

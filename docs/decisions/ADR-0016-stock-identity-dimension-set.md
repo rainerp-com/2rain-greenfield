@@ -196,9 +196,9 @@ What v2 declares (the frozen contract `stockDimensionSet.v2`, validated by the c
   posts there (kernel), and no item can be given a tracking mode while no company of the
   environment has it on (item write path; items are shared by every company).
 - **An item's Tracking mode is fixed once the item has stock history**: any movement (in
-  any company), a live hold, or a live record whose declared link names it (a stock document
-  line, a stock count line, a line an owner built). An order line is not checked: it moves
-  nothing. Empty and "Not tracked" are one mode. The item write path refuses the change under the item row lock, and the
+  any company), a live hold, or a live line of a stock document or stock count that names
+  it, supplied or built by the owner. An order or quote line, a bookable unit and
+  a unit conversion are not checked: they move nothing. Empty and "Not tracked" are one mode. The item write path refuses the change under the item row lock, and the
   kernel fails closed if an item's history and its mode ever disagree. A later guarded
   conversion ("assign tracking numbers") may lift the untracked-to-tracked case only.
 - Serial uniqueness is per company; the same number may exist under two items or in two
