@@ -261,6 +261,7 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { reviewPairs } from './review-pairs.js';
 import type {
   GuideDocument,
   GuideStep,
@@ -4421,30 +4422,14 @@ async function submitSurfaceRuntimeIntentInContext(
       const label = (id: string) =>
         fields.find((f) => f.fieldId === id)?.label ??
         id.split('.').at(-1)!.replaceAll('_', ' ');
-      const table =
-        '<table><thead><tr>' +
-        fill.map
-          .map((p) => '<th scope="col">' + escapeHtml(label(p.to)) + '</th>')
-          .join('') +
-        '</tr></thead><tbody>' +
-        preview.rows
-          .map(
-            (row) =>
-              '<tr>' +
-              fill.map
-                .map(
-                  (p) =>
-                    '<td>' +
-                    escapeHtml(
-                      String(row.values[p.to] ?? row.relations[p.to] ?? ''),
-                    ) +
-                    '</td>',
-                )
-                .join('') +
-              '</tr>',
-          )
-          .join('') +
-        '</tbody></table>';
+      const table = reviewPairs(
+        fill.map.map((p) => label(p.to)),
+        preview.rows.map((row) =>
+          fill.map.map((p) =>
+            String(row.values[p.to] ?? row.relations[p.to] ?? ''),
+          ),
+        ),
+      );
       const hidden = Object.entries({
         lineFill: fill.id,
         confirmationGrant: grant,
@@ -9315,7 +9300,7 @@ function renderConfirmationTransition(
     )
     .join('');
   const reviewHtml = review
-    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${review.columns.map((c) => `<th scope="col" role="columnheader">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${review.rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(review.columns[at] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}`
+    ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}`
     : '';
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,

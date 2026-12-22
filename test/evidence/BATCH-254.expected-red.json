@@ -96,6 +96,24 @@
           "expected": "a type of bill that may not be listed reads as nothing billed"
         }
       ]
+    },
+    {
+      "name": "b254-charge-preview-unnamed-figures",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "On a phone every amount about to be drafted is read beside its name before Confirm: were the preview a bare table again, its columns would run together and past the sheet's edge.",
+      "original": "reviewPairs(stepPreview.columns, stepPreview.rows)",
+      "replacement": "reviewPairs(stepPreview.columns, stepPreview.rows).replace(' class=\"review-pairs\"', '')",
+      "test": {
+        "files": ["test/postgres/narrow-screens-charges.test.ts"],
+        "namePattern": "^the charges about to be drafted are readable on a phone and a small tablet$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/narrow-screens-charges.test.ts",
+          "name": "the charges about to be drafted are readable on a phone and a small tablet",
+          "expected": "an amount about to be drafted has no name beside it"
+        }
+      ]
     }
   ]
 }

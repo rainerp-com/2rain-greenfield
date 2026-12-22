@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "sale-preview-read-from-page",
-      "file": "apps/web/src/surface-runtime.ts",
+      "file": "apps/web/src/review-pairs.ts",
       "claim": "The figures a person confirms are read from the confirmation page itself, not from the service: when the page shows a review row other than the one the service prepared, the sale journey fails before anything is received.",
-      "original": "review.rows.map((row) => `<tr role=\"row\">${row.map((cell, at) =>",
-      "replacement": "review.rows.map((row) => `<tr role=\"row\">${row.slice(1).map((cell, at) =>",
+      "original": "${rows.map((row) => `<tr role=\"row\">${row.map((cell, at) =>",
+      "replacement": "${rows.map((row) => `<tr role=\"row\">${row.slice(1).map((cell, at) =>",
       "test": {
         "files": ["test/postgres/from-blank-sale.test.ts"],
         "namePattern": "from a blank company"

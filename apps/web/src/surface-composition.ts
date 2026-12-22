@@ -55,6 +55,7 @@ import {
 } from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
+import { reviewPairs } from './review-pairs.js';
 import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
@@ -5146,7 +5147,7 @@ async function submitTaskStage(
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
-              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              ? reviewPairs(stepPreview.columns, stepPreview.rows)
               : ''
           }</section>`
         : '';

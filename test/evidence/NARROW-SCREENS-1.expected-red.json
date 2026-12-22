@@ -42,7 +42,7 @@
       "name": "narrow-posting-figures-out-of-view",
       "file": "apps/web/src/ledger-styles.ts",
       "claim": "On a phone every figure of the page that posts stock or journals is on the screen before Confirm.",
-      "original": ".standalone__card>table.review-pairs{overflow-x:visible}\n.standalone__card>table.review-pairs tbody,.standalone__card>table.review-pairs tr{display:block}\n.standalone__card>table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}\n.standalone__card>table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}\n.standalone__card>table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}\n.standalone__card>table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}\n",
+      "original": "table.review-pairs{display:block;overflow-x:visible}\ntable.review-pairs :is(tbody,tr){display:block}\ntable.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}\ntable.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}\ntable.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}\ntable.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/narrow-screens.test.ts"],

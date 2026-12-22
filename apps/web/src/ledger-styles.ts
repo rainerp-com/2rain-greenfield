@@ -1309,6 +1309,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
    Shared by every page: what is tapped is at least 44px each way, what is
    typed into is 16px so the phone does not zoom, and a field reached by tap or
    key stops clear of the bars stuck to the top and bottom. */
+:is([data-task-step-preview],.panel)>table.review-pairs :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
 @container ledger (max-width:900px){
 .topbar{padding-block:2px 6px;row-gap:4px}
 .shell-menu{top:2px;left:max(4px,env(safe-area-inset-left,0px))}
@@ -1327,17 +1328,18 @@ main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:
 main .composition-task-footer{flex-wrap:wrap}
 main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 .standalone{padding:12px}
-.standalone:has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.standalone:not(.print-page):has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .standalone__card{min-width:0;padding:20px 16px}
 .standalone__card>table{display:block;overflow-x:auto}
 .standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
-/* A page that posts hides no figure: each row reads as label and value pairs. */
-.standalone__card>table.review-pairs{overflow-x:visible}
-.standalone__card>table.review-pairs tbody,.standalone__card>table.review-pairs tr{display:block}
-.standalone__card>table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.standalone__card>table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}
-.standalone__card>table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
-.standalone__card>table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
+/* What is read before Confirm hides no figure: each row reads as label and
+   value pairs, on the page that posts and in a Task's sheet. */
+table.review-pairs{display:block;overflow-x:visible}
+table.review-pairs :is(tbody,tr){display:block}
+table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}
+table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
+table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
 .demo-identity :is(select,button){min-width:44px;height:44px;min-height:44px;font-size:16px}
 main .composition-task-rows>button[type]{min-height:44px}
 }

@@ -8,10 +8,6 @@ import {
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
 import { chargeSourceView } from '@north-star/customization';
-import {
-  decimalUnits,
-  unitsDecimal,
-} from '../../canonical-model/src/line-stock.js';
 import type { ChargeSourceValues } from '../../canonical-model/src/record-members.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -24,6 +20,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool } from 'pg';
+import { fulfillmentDecimal, fulfillmentQuantity } from './fulfillment.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
 
@@ -264,9 +261,9 @@ export async function goodsSentBack(
       arrival.recordId,
     )) {
       if (value(undone, field('unit_id')) !== unit) return null;
-      back -= decimalUnits(value(undone, field('quantity_delta')));
+      back -= fulfillmentQuantity(value(undone, field('quantity_delta')));
     }
-    return unitsDecimal(back);
+    return fulfillmentDecimal(back);
   } catch {
     return null;
   }
