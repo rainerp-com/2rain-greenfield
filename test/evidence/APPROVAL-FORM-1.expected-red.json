@@ -34,7 +34,7 @@
         {
           "file": "test/unit/move-approval-form.test.ts",
           "name": "the role a person picks by name is the role the change stores, on the preview and on the save",
-          "expected": "APPROVAL-FORM-1 role: Save draft saves another change than the one shown"
+          "expected": "APPROVAL-FORM-1 role: Save draft posts another choice than the one shown"
         }
       ]
     }

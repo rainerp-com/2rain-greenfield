@@ -479,7 +479,7 @@ async function approvalPair(
     ],
     'another role': [{ required: true, roleKey: 'lead' }, named('lead')],
     'taken off': [{ required: false }, { ...on, required: false }],
-  }[setting] as [Row, Row];
+  }[setting] as unknown as [Row, Row];
   const composed = composeMoveApproval(
     normalizeApplicationPackage(made),
     made,

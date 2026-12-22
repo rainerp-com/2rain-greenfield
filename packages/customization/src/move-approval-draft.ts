@@ -246,8 +246,10 @@ export function composeMoveApproval(
         approver =
           target.approval.requesterMayDecide === stored.requesterMayDecide;
       else {
-        const { roleKey: _named, ...unnamed } = stored;
-        const without = parseCustomizationPatch(draftMoveApproval(unnamed));
+        const { entity, action, required, requesterMayDecide } = stored;
+        const without = parseCustomizationPatch(
+          draftMoveApproval({ entity, action, required, requesterMayDecide }),
+        );
         approver =
           without.status === 'parsed' && 'to' in attempt(without.patch);
       }

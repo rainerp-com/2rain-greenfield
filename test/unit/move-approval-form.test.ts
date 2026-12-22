@@ -230,7 +230,11 @@ test('the role a person picks by name is the role the change stores, on the prev
     })!;
     assert.match(page, new RegExp(`decided by the staff role &quot;${who}`));
     const again = previewApproval(hidden(page));
-    assert.ok(again);
+    assert.deepEqual(
+      again,
+      request,
+      'APPROVAL-FORM-1 role: Save draft posts another choice than the one shown',
+    );
     const saved = composeMoveApproval(made.definition, made.authored, again);
     assert.ok(saved.status === 'proposed');
     assert.deepEqual(
