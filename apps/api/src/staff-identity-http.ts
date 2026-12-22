@@ -56,7 +56,7 @@ const post=async(path,body)=>{
     headers:{'content-type':'application/json','x-erp-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(body)});
   if(res.status===409){const refused=await res.json().catch(()=>null);if(refused&&typeof refused.message==='string')throw new Error(refused.message);}
   // STAFF-PICKERS-1: only the count of requests from this address says "wait".
-  if(res.status===403){const refused=await res.json().catch(()=>null);if(refused&&refused.wait===true)throw new Error(refused.message);}
+  if(res.status===403){const refused=await res.json().catch(()=>null);if(refused&&refused.wait===true)throw Object.assign(new Error(refused.message),{wait:true});}
   // Said after every refused sign-in alike, whether or not an account exists.
   if(!res.ok) throw new Error('Unable to verify this request. Open the page again to retry.'+(form.querySelector('button[value="signin"]')?' If you have tried several times, wait 15 minutes first.':''));
   return res.json();
@@ -119,17 +119,23 @@ const chosenFor=id=>picks.record&&picks.record.id===id?picks.record.sealed:undef
 const clearReview=()=>{reviewed=undefined;const terms=document.querySelector('#terms');if(terms)terms.replaceChildren();
   const button=document.querySelector('[value=decision]');if(button)button.disabled=true;};
 // A slower answer for an earlier choice never replaces the words on screen.
-let asked=0;
-const linkWords=async action=>{
-  const turn=++asked;
+// Words already asked for the same choice are used once more by the press: the
+// server compares them again before a passkey is asked for.
+let asked=0,said;
+const linkWords=action=>{
   const subject=form.elements.subject.value.trim(),record=form.elements.record.value.trim();
+  const body={action,subject,record,chosen:chosenFor(record)},key=JSON.stringify(body);
+  if(said&&said.key===key)return said.answer;
+  const turn=++asked;said=undefined;
   const terms=document.querySelector('#terms');terms.replaceChildren();
-  if(!subject||!record)return null;
-  const body={action,subject,record,chosen:chosenFor(record)};
-  const result=await post('/link-review',body);
-  if(turn!==asked)throw new Error('The choice changed. Check the words, then press again.');
-  const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=result.words;p.append(strong);terms.replaceChildren(p);
-  return {...body,reviewed:result.digest};
+  if(!subject||!record)return Promise.resolve(null);
+  const answer=post('/link-review',body).then(result=>{
+    if(turn!==asked)throw new Error('The choice changed. Check the words, then press again.');
+    const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=result.words;p.append(strong);terms.replaceChildren(p);
+    return {...body,reviewed:result.digest};
+  });
+  const mine=said={key,answer};answer.catch(()=>{if(said===mine)said=undefined;});
+  return answer;
 };
 const companyRoles=async()=>{
   const company=form.elements.company.value.trim();
@@ -158,7 +164,7 @@ const afterPick=async()=>{
 const showPeople=async after=>{
   const found=await post('/people',{search:form.elements.peopleSearch.value.trim(),after});
   status.replaceChildren();
-  if(!found.people.length){status.textContent='Nobody to choose by that name. A person is listed here once they have enrolled their passkey.';return;}
+  if(!found.people.length){status.textContent='Nobody to choose by that name. A person is listed here once they have enrolled their passkey. The owner and full approvers are not listed: type their Staff ID instead.';return;}
   for(const person of found.people){
     const pick=document.createElement('button');pick.type='button';pick.textContent=person.name+' · Staff ID '+person.id;
     pick.addEventListener('click',()=>{
@@ -187,7 +193,7 @@ const takeChosen=async()=>{
     else{if(picks.kind)form.elements.kind.value=picks.kind;else form.elements.kind.value='grant';form.elements.targets.value=picks.person.id;}}
   await afterPick();
 };
-const chosenOnLoad=()=>takeChosen().catch(()=>{status.textContent='That choice can no longer be used. Choose the name again.';});
+const chosenOnLoad=()=>takeChosen().catch(error=>{status.textContent=error.wait?error.message:'That choice can no longer be used. Choose the name again.';});
 if(named){
   chosenOnLoad();window.addEventListener('hashchange',chosenOnLoad);
   if(form.elements.kind)form.elements.kind.addEventListener('change',()=>{picks.kind=form.elements.kind.value==='revoke'?'revoke':undefined;keep();});
@@ -299,7 +305,7 @@ form.addEventListener('submit',async event=>{
         throw new Error('Review the selected decisions again.');
       Object.assign(fields,reviewed);
     }
-    if(action==='link-record'||action==='unlink-record')Object.assign(fields,await linkWords(action));
+    if(action==='link-record'||action==='unlink-record'){const words=await linkWords(action);said=undefined;Object.assign(fields,words);}
     const invite=action==='decision'?null:fragment.get('invite');
     const options=await post('/begin',{...fields,action,invite,binding:fragment.get('binding')});
     const credential=invite
