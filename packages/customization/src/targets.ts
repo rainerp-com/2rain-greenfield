@@ -217,6 +217,11 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** DEPOSIT-HOLD-1: the record types money can be held for. */
+  readonly heldMoneyTargets?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
   /**
    * BUILDER-SUPPLIER-SELECTION-1: supplier record types the signed-in author
    * may link a bill and payment to, recomputed by the drafter from the live

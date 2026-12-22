@@ -9,6 +9,7 @@ export * from './linked-document-draft.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,
+  heldReferenceTargets,
   matchesCustomerCreditRefund,
   savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,

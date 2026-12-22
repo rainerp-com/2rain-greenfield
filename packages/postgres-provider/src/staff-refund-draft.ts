@@ -257,25 +257,42 @@ export function staffRefundDraft(
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;
         // Only these editable fields cross the provider boundary.
-        const { label, credit, applicationLabel, prefix } = verified;
-        const choice = { label, credit, applicationLabel, prefix };
+        const { label, credit, applicationLabel, prefix, heldFor } = verified;
+        const choice = {
+          label,
+          credit,
+          applicationLabel,
+          prefix,
+          ...(heldFor === undefined ? {} : { heldFor }),
+        };
         const reopened = await staffRefundPreview(
           queries,
           view,
           definition,
           choice,
+          true,
         );
         if (reopened.status !== 'preview') continue;
         return {
           ...staffRefundDisplay(
-            { status: 'ready', choices: reopened.choices },
+            {
+              status: 'ready',
+              choices: reopened.choices,
+              heldTargets: reopened.heldTargets,
+            },
             paired.label,
           ),
           saved: choice,
         };
       }
     }
-    const result = await staffRefundPreview(queries, view, definition, refund);
+    const result = await staffRefundPreview(
+      queries,
+      view,
+      definition,
+      refund,
+      true,
+    );
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;
 

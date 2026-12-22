@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type V6AuthoredApplicationPackage,
   COMPANY_ACCESS_INDEX,
+  HELD_MONEY_ROLE,
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
@@ -1281,11 +1282,12 @@ export function staffSettlementTargets(
       (item.direction !== 'receivable' && item.direction !== 'payable') ||
       item.side !== 'debit' ||
       !item.posting ||
-      // A receivable debit crediting cash is a refund paid out, not an
-      // invoice: no receipt settles it.
+      // A receivable debit crediting cash is a refund paid out, and one
+      // crediting the held-money liability is a hold (DEPOSIT-HOLD-1), not
+      // an invoice: no receipt settles either.
       (item.direction === 'receivable' &&
-        item.posting.counterRole.allowedRoleIds.includes(
-          'northstar.ledger:role.cash',
+        item.posting.counterRole.allowedRoleIds.some(
+          (id) => id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,
         )) ||
       !isTenantId(item.entityId) ||
       item.scale !== 2

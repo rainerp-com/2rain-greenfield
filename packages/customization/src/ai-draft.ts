@@ -64,7 +64,10 @@ import {
 } from './ai-draft-kinds.js';
 import { canonicalAuthoredProjection } from '@north-star/canonical-model';
 import { catalogDefinition } from './document-generation-draft.js';
-import { customerCreditRefundPreview } from './customer-credit-refund.js';
+import {
+  customerCreditRefundPreview,
+  heldRecordTargets,
+} from './customer-credit-refund.js';
 import {
   draftCustomerReceipt,
   draftSupplierSettlement,
@@ -270,6 +273,17 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               customer: choice.customerLabel,
             }),
           ),
+          ...(targets.heldMoneyTargets?.length
+            ? [
+                'Record types money can be held for (changeSet selection customerCreditHold; heldFor is the ID, credit one of the customer credits above):',
+                ...targets.heldMoneyTargets.map((choice) =>
+                  JSON.stringify({
+                    heldFor: choice.target,
+                    label: choice.label,
+                  }),
+                ),
+              ]
+            : []),
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -1023,11 +1037,13 @@ function withGuidedChoices<T>(
 ): CustomizationTargets {
   const {
     customerCreditRefunds: _ignored,
+    heldMoneyTargets: _held,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
     ...rest
   } = targets;
   void _ignored;
+  void _held;
   void _planted;
   void _receipts;
   const suppliers =
@@ -1044,12 +1060,20 @@ function withGuidedChoices<T>(
     ...(invoices.length ? { customerReceipts: invoices } : {}),
   };
   if (!options.definition || !options.refundReadable) return withSuppliers;
-  const choices = customerCreditRefundPreview(
+  const { choices } = customerCreditRefundPreview(
     options.definition,
     options.refundReadable,
-  ).choices;
+  );
+  const heldTargets = heldRecordTargets(
+    options.definition,
+    options.receiptReadable ?? [],
+  );
   return choices.length
-    ? { ...withSuppliers, customerCreditRefunds: choices }
+    ? {
+        ...withSuppliers,
+        customerCreditRefunds: choices,
+        ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
+      }
     : withSuppliers;
 }
 
@@ -1200,7 +1224,7 @@ export function kindChoiceSystemPrompt(
     ...catalog,
     ...(targets.customerCreditRefunds?.length
       ? [
-          'A cash refund of a customer credit is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+          'A cash refund of a customer credit, or money received from a customer and held for a record, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -2267,6 +2291,45 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
           guided: 'customerCreditRefund',
         }
       : invalid('selection: the refund does not parse.');
+  },
+  customerCreditHold(selection, context, invalid) {
+    if (!context.definition || !context.refundReadable)
+      return invalid(
+        'selection: no customer credit can be held here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    if (typeof request.heldFor !== 'string')
+      return invalid(
+        'selection: heldFor names the listed record type the money is held for.',
+      );
+    const { refundReadable } = context;
+    const credits = customerCreditRefundPreview(
+      context.definition,
+      refundReadable,
+    ).choices;
+    if (!credits.some(({ credit }) => credit === request.credit))
+      return invalid('selection: choose a listed customer credit.');
+    // Both lists are the provider's own reads for this author.
+    const readable = [
+      ...refundReadable,
+      ...(context.receiptReadable ?? []).filter(
+        ({ target }) => !refundReadable.some((r) => r.target === target),
+      ),
+    ];
+    const preview = customerCreditRefundPreview(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      readable,
+      request,
+    );
+    if (preview.status !== 'preview')
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed customer credit and record type, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'customerCreditHold' }
+      : invalid('selection: the hold does not parse.');
   },
   supplierSettlement(selection, context, invalid) {
     if (!context.definition || !context.supplierReadable)

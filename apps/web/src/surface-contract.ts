@@ -1,4 +1,5 @@
 import {
+  HELD_MONEY_ROLE,
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
@@ -753,7 +754,11 @@ function bindSurfaceData(
       if (
         op.lifecycle === 'active' &&
         'openItem' in op &&
-        isOpenItemTargetIssue(op.openItem)
+        isOpenItemTargetIssue(op.openItem) &&
+        // DEPOSIT-HOLD-1: a hold pays nobody. Its money goes back to the
+        // credit by releasing the applied amount here, then voiding the
+        // hold; a refund paid cash out, so its application stays closed.
+        !holdsMoney(op.openItem)
       ) {
         paired.add(op.openItem.applyOperationId);
         pairedApplications.add(op.openItem.apply.application.entityId);
@@ -901,6 +906,20 @@ function bindSurfaceData(
         ? Object.freeze({ status: 'unavailable' as const })
         : Object.freeze({ relationInputs, status: 'known' as const }),
   });
+}
+
+/** DEPOSIT-HOLD-1: a target issue whose only counter is a liability. */
+function holdsMoney(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issueApply/v2' }
+  >,
+): boolean {
+  const role = binding.issue.item.posting?.counterRole;
+  return (
+    role?.allowedRoleIds.length === 1 &&
+    role.allowedRoleIds[0] === HELD_MONEY_ROLE
+  );
 }
 
 /**

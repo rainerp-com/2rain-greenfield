@@ -2454,7 +2454,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                   shown.refund.label !== refundRequest.label ||
                   shown.refund.applicationLabel !==
                     refundRequest.applicationLabel ||
-                  shown.refund.prefix !== refundRequest.prefix))
+                  shown.refund.prefix !== refundRequest.prefix ||
+                  shown.refund.heldFor !== refundRequest.heldFor))
             )
               return renderApplicationDiagnostic(409, {
                 code: 'FIELD_PREVIEW_STALE',
@@ -2486,6 +2487,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 invalid: shown.status === 'invalid',
                 refund: {
                   choices: shown.choices,
+                  ...(shown.heldTargets && { heldTargets: shown.heldTargets }),
                   request: refundRequest,
                   ...(shown.status === 'preview' && { terms: shown.refund }),
                   ...(refundDraft &&
@@ -2504,6 +2506,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ...data.fieldPreview,
                 refund: {
                   choices: shown.choices,
+                  ...(shown.heldTargets && { heldTargets: shown.heldTargets }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),
                 },
