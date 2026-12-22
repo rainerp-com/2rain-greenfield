@@ -2965,7 +2965,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // Sending a saved field to a separate reviewer has its own receipt.
   // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 69);
+  // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

@@ -119,6 +119,7 @@ export const reachabilityProducers = [
     'test/unit/change-title.test.ts',
     'test/unit/from-blank-debts.test.ts',
     'test/unit/retired-plan-cache.test.ts',
+    'test/unit/app-being-updated.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
