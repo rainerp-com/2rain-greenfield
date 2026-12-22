@@ -25,6 +25,7 @@ import {
   pressNotesHtml,
   pressOutcomeWords,
 } from '../../apps/web/src/press-notes.js';
+import { committedNotes } from '../../packages/operations-agent/src/session.js';
 import { oneSentenceEach } from '../../packages/postgres-provider/src/docgen-bill.js';
 import { renderReleaseDiff } from '../../packages/customization/src/index.js';
 import {
@@ -315,6 +316,14 @@ test('the page says what a press left out, and never "done" when it drafted noth
     assert.equal(pressOutcomeWords(pressNotes(plain)), 'done');
     assert.equal(pressNotesHtml(pressNotes(plain)), '');
   }
+});
+
+test('the assistant is told what a press left out, as the page is', () => {
+  assert.deepEqual(committedNotes({ drafted: 0, notes: ['B stays.'] }), {
+    notes: ['B stays.'],
+  });
+  for (const none of [undefined, null, [], { notes: [] }, { groupId: 'g' }])
+    assert.deepEqual(committedNotes(none as never), {});
 });
 
 test('many refusals of one press still fit the page, the last one always', () => {

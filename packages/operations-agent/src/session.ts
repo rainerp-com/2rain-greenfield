@@ -293,7 +293,7 @@ interface ChildSnapshot {
 }
 
 /** The sentences an engine committed with; nothing when it said none. */
-function committedNotes(result: ImmutableJsonValue | undefined): {
+export function committedNotes(result: ImmutableJsonValue | undefined): {
   readonly notes?: readonly string[];
 } {
   const notes =

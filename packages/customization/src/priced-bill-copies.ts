@@ -76,8 +76,7 @@ export function blankDiscounts(
   bill: {
     readonly amountFieldId: string;
     readonly copy?:
-      | readonly { readonly from: string; readonly to: string }[]
-      | undefined;
+      readonly { readonly from: string; readonly to: string }[] | undefined;
   },
 ): { readonly fieldIds: readonly string[]; readonly after: boolean } | null {
   if (!billsPricedLines(def, { lines: bill })) return null;

@@ -131,9 +131,8 @@ const otherNames = ([local, label, extra]: (typeof RENAMED)[number]) =>
   });
 const net = () => {
   const at = (name: string) => field(`mixed_order_lines_${name}`);
-  const { value, ...rest } = pricingChange('priced_order');
   return change({
-    ...rest,
+    ...pricingChange('priced_order'),
     entity: entity('mixed_order_lines'),
     value: {
       kind: 'derived',
