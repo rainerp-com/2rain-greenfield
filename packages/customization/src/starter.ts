@@ -338,3 +338,205 @@ export function savedStarterStep(
     ? names
     : null;
 }
+
+/** A saved change this progress may read, with what became of it. */
+export interface StarterChange {
+  readonly patchId: string;
+  readonly change: unknown;
+  /** Its approval was switched on and the switch verified. */
+  readonly live: boolean;
+  /** The signed-in person's own latest review request for it, if any. */
+  readonly request?: { readonly status: string; readonly sentence: string };
+}
+
+export type StarterState =
+  /** A step it links to is not live yet. */
+  | 'closed'
+  /** Ready to preview. */
+  | 'open'
+  /** Saved by this person, not sent for review. */
+  | 'saved'
+  /** Sent; the staff worker or an approver acts next. */
+  | 'waiting'
+  /** Prepared: an approval on Decisions comes next. */
+  | 'decision'
+  /** Its last request ended without going live; it may be sent again. */
+  | 'refused'
+  | 'live';
+
+export interface StarterStepProgress {
+  readonly id: string;
+  readonly about: string;
+  readonly state: StarterState;
+  /** The names in use: live, sent, saved, else the starter's own. */
+  readonly names: StarterNames;
+  /** What the second record type is, where the step creates one. */
+  readonly secondLabel?: string;
+  /** What the step waits for, or why it stopped. */
+  readonly reason?: string;
+  readonly patchId?: string;
+}
+
+const REQUEST_STATES: Readonly<Record<string, StarterState>> = {
+  REQUESTED: 'waiting',
+  PREPARING: 'waiting',
+  PREPARED: 'decision',
+  APPROVED: 'waiting',
+  // A verified switch whose record types are gone from the application.
+  LIVE: 'refused',
+};
+
+/**
+ * Where each step is, worked out from the application's record types and the
+ * saved changes alone. A step is live only when a change that is exactly
+ * that step was switched on, verified, and every record type it created is
+ * still active. `changes` are newest first.
+ */
+export function starterProgress(
+  namespace: string,
+  starter: StarterDefinition,
+  active: ReadonlyMap<string, string>,
+  changes: readonly StarterChange[],
+): { readonly steps: readonly StarterStepProgress[]; live: StarterLive } {
+  const live = new Map<string, readonly string[]>();
+  const label = new Map<string, string>();
+  const steps = starter.steps.map((step): StarterStepProgress => {
+    const shared = {
+      id: step.id,
+      about: step.about,
+      ...(starterNames(step).second !== undefined && {
+        secondLabel:
+          step.kind === 'settlement'
+            ? 'Payment application record name'
+            : 'Invoice record name',
+      }),
+    };
+    const missing = starterLinks(step).filter((id) => !live.has(id));
+    if (missing.length)
+      return {
+        ...shared,
+        state: 'closed',
+        names: starterNames(step),
+        reason: `Opens once ${missing.map((id) => label.get(id)!).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} live.`,
+      };
+    const own: (StarterChange & { names: StarterNames })[] = [];
+    for (const saved of changes) {
+      const names = savedStarterStep(namespace, step, saved.change, live);
+      if (!names) continue;
+      const created = createdRecordTypes(namespace, saved.change);
+      if (saved.live && created.every((one) => active.has(one.entityId))) {
+        live.set(
+          step.id,
+          created.map((one) => one.entityId),
+        );
+        // A record type renamed since keeps its identity; show its name now.
+        const [first, second] = created.map((one) => active.get(one.entityId)!);
+        label.set(step.id, first!);
+        return {
+          ...shared,
+          state: 'live',
+          names: {
+            ...names,
+            name: first!,
+            ...(second !== undefined && { second }),
+          },
+          patchId: saved.patchId,
+        };
+      }
+      if (!saved.live) own.push({ ...saved, names });
+    }
+    label.set(step.id, step.name);
+    // An open request outranks a newer draft: it is what is being decided.
+    const state = (one: StarterChange): StarterState =>
+      one.request ? (REQUEST_STATES[one.request.status] ?? 'refused') : 'saved';
+    const shown =
+      own.find((one) => ['waiting', 'decision'].includes(state(one))) ?? own[0];
+    return shown
+      ? {
+          ...shared,
+          state: state(shown),
+          names: shown.names,
+          patchId: shown.patchId,
+          ...(shown.request && { reason: shown.request.sentence }),
+        }
+      : { ...shared, state: 'open', names: starterNames(step) };
+  });
+  return { steps, live };
+}
+
+/** Whether a saved change is any step of the starter, under any names. */
+export function isStarterChange(
+  namespace: string,
+  starter: StarterDefinition,
+  live: StarterLive,
+  change: unknown,
+): boolean {
+  return starter.steps.some(
+    (step) => savedStarterStep(namespace, step, change, live) !== null,
+  );
+}
+
+const sameNames = (left: StarterNames, right: StarterNames) =>
+  left.name.trim() === right.name.trim() &&
+  (left.second ?? '').trim() === (right.second ?? '').trim() &&
+  (left.prefix ?? '') === (right.prefix ?? '');
+
+/**
+ * One step under the names a person gave it, as the Builder's own choices,
+ * or the one plain sentence that says why it cannot be previewed, saved or
+ * sent now. `taken` is every record type ID the application holds.
+ */
+export function requestedStarterStep(
+  namespace: string,
+  starter: StarterDefinition,
+  progress: ReturnType<typeof starterProgress>,
+  taken: ReadonlySet<string>,
+  request: { readonly step: string } & StarterNames,
+): StarterChoices | { readonly refusal: string } {
+  const step = starter.steps.find((one) => one.id === request.step);
+  const at = progress.steps.find((one) => one.id === request.step);
+  if (!step || !at)
+    return { refusal: 'This step is not part of the starter app.' };
+  if (at.state === 'closed') return { refusal: 'Not open yet. ' + at.reason! };
+  if (at.state === 'live')
+    return { refusal: `This step is already live as ${at.names.name}.` };
+  if (
+    (at.state === 'waiting' || at.state === 'decision') &&
+    !sameNames(at.names, request)
+  )
+    return {
+      refusal: `This step was already sent for review as ${at.names.name}. Withdraw that request first to send it under another name.`,
+    };
+  const expected = starterNames(step);
+  if (
+    (expected.second === undefined) !== (request.second === undefined) ||
+    (expected.prefix === undefined) !== (request.prefix === undefined)
+  )
+    return { refusal: 'Only the names and the number prefix can change.' };
+  const given = [request.name, request.second].filter(
+    (name): name is string => name !== undefined,
+  );
+  if (given.some((name) => !name.trim() || name.length > 80))
+    return { refusal: 'Give each name between 1 and 80 characters.' };
+  if (
+    request.prefix !== undefined &&
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(request.prefix)
+  )
+    return {
+      refusal:
+        'A number prefix starts with a capital letter and has up to 8 capital letters or digits.',
+    };
+  const ids = given.map((name) => recordTypeEntityId(namespace, name.trim()));
+  if (new Set(ids).size !== ids.length)
+    return { refusal: 'Give the two record types different names.' };
+  for (const [index, id] of ids.entries())
+    if (taken.has(id) || taken.has(lineTableEntityId(id)))
+      return {
+        refusal: `The name “${given[index]!.trim()}” is already used in this app. Choose another name.`,
+      };
+  return (
+    starterChoices(namespace, step, request, progress.live) ?? {
+      refusal: 'Not open yet. A step it links to is not live.',
+    }
+  );
+}

@@ -150,6 +150,13 @@ import type {
   SurfaceOperationIntent,
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
+import {
+  starterInputs,
+  starterPanel,
+  starterStepPanel,
+  type StarterRequest,
+  type StarterScreen,
+} from './starter-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 
 export interface SurfaceRelationPickerOption {
@@ -330,6 +337,10 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /** STARTER-INSTALL-1: the starter app and the step asked for. */
+        readonly starter?: StarterScreen;
+        readonly starterRequest?: StarterRequest;
+        readonly starterRefusal?: string;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         readonly activationGiveUps?: readonly {
           readonly reason: string;
@@ -2317,6 +2328,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    starter,
+    starterRequest,
+    starterRefusal,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -3048,71 +3062,72 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
-      const reviewedType =
-        (charge
-          ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
-            (charge.prefix
-              ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
-              : '') +
-            (chosen
-              ? '<input type="hidden" name="chargeComparison" value="' +
-                escapeHtml(chosen.target) +
-                '">'
-              : '') +
-            (charge.product
-              ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
-              : '')
-          : '') +
-        (chain
-          ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
-          : '') +
-        (payable
-          ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
-          : '') +
-        (receipt
-          ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
-          : '') +
-        (invoice
-          ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
-          : '') +
-        (stockLimitName
-          ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
-          : '') +
-        (enteredUnits && unitsOffered
-          ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
-          : '') +
-        (progressName && progressBaseUnit
-          ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
-          : '') +
-        (progressName && progressRateName
-          ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
-          : '') +
-        (progressName
-          ? `<input type="hidden" name="previewProgress" value="${progressName}">`
-          : '') +
-        (planning || receiving
-          ? `<input type="hidden" name="previewStock" value="${stock}">`
-          : stock === 'withCost'
-            ? '<input type="hidden" name="previewStock" value="valued">'
-            : stock
-              ? '<input type="hidden" name="previewStock" value="take">'
-              : '') +
-        (document
-          ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
-          : '') +
-        (headerReference
-          ? `<input type="hidden" name="previewHeaderLink" value="${escapeHtml(headerReference.target)}"><input type="hidden" name="previewHeaderLinkLabel" value="${headerName}">`
-          : '') +
-        (reference
-          ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
-          : '') +
-        requiredFields
-          .map(
-            (column, index) =>
-              `<input type="hidden" name="previewColumn${index + 1}" value="${column.name}"><input type="hidden" name="previewFormat${index + 1}" value="${column.format}">`,
-          )
-          .join('') +
-        `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const reviewedType = starterRequest
+        ? starterInputs(starterRequest)
+        : (charge
+            ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
+              (charge.prefix
+                ? `<input type="hidden" name="chargePrefix" value="${escapeHtml(charge.prefix)}">`
+                : '') +
+              (chosen
+                ? '<input type="hidden" name="chargeComparison" value="' +
+                  escapeHtml(chosen.target) +
+                  '">'
+                : '') +
+              (charge.product
+                ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
+                : '')
+            : '') +
+          (chain
+            ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
+            : '') +
+          (payable
+            ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
+            : '') +
+          (receipt
+            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
+            : '') +
+          (invoice
+            ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+            : '') +
+          (stockLimitName
+            ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
+            : '') +
+          (enteredUnits && unitsOffered
+            ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
+            : '') +
+          (progressName && progressBaseUnit
+            ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
+            : '') +
+          (progressName && progressRateName
+            ? `<input type="hidden" name="previewProgressRate" value="${progressRateName}">`
+            : '') +
+          (progressName
+            ? `<input type="hidden" name="previewProgress" value="${progressName}">`
+            : '') +
+          (planning || receiving
+            ? `<input type="hidden" name="previewStock" value="${stock}">`
+            : stock === 'withCost'
+              ? '<input type="hidden" name="previewStock" value="valued">'
+              : stock
+                ? '<input type="hidden" name="previewStock" value="take">'
+                : '') +
+          (document
+            ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+            : '') +
+          (headerReference
+            ? `<input type="hidden" name="previewHeaderLink" value="${escapeHtml(headerReference.target)}"><input type="hidden" name="previewHeaderLinkLabel" value="${headerName}">`
+            : '') +
+          (reference
+            ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
+            : '') +
+          requiredFields
+            .map(
+              (column, index) =>
+                `<input type="hidden" name="previewColumn${index + 1}" value="${column.name}"><input type="hidden" name="previewFormat${index + 1}" value="${column.format}">`,
+            )
+            .join('') +
+          `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
       const summary = charge
         ? `the charge draft <strong>${name}</strong>`
         : chain
@@ -3139,8 +3154,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                     : '')
                 : `<strong>${name}</strong> (${typeName})`;
       return (
+        // STARTER-INSTALL-1: a plain open lists the starter's steps first.
+        (starter && !starterRequest && !standalone && !document && !label
+          ? starterPanel(base, starter)
+          : '') +
         '<aside class="panel">' +
-        (invalid
+        (invalid && !starterRequest
           ? charge
             ? charge.prefix
               ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
@@ -3156,18 +3175,31 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (charge
-          ? '<h2>New charge draft</h2>' + chargeForm
-          : chain
-            ? '<h2>Follow-up quantities</h2>' + chainForm
-            : payable
-              ? '<h2>New supplier bills and payments</h2>' + payableForm
-              : receipt
-                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
-                : document
-                  ? '<h2>New record with lines</h2>' + documentForm
-                  : fieldForm) +
-        (!standalone && !document && !label
+        (starterRequest
+          ? starter
+            ? starterStepPanel(
+                base,
+                starter,
+                starterRequest,
+                invalid
+                  ? (starterRefusal ??
+                      'This step cannot be previewed with these names and your current access.')
+                  : undefined,
+                outcome !== undefined,
+              )
+            : ''
+          : charge
+            ? '<h2>New charge draft</h2>' + chargeForm
+            : chain
+              ? '<h2>Follow-up quantities</h2>' + chainForm
+              : payable
+                ? '<h2>New supplier bills and payments</h2>' + payableForm
+                : receipt
+                  ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                  : document
+                    ? '<h2>New record with lines</h2>' + documentForm
+                    : fieldForm) +
+        (!standalone && !document && !label && !starterRequest
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`

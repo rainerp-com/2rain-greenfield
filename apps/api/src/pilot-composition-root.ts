@@ -1,4 +1,5 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import { STARTERS } from '../../../packages/domain/src/starters/index.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import {
   staffActivationSettings,
@@ -204,6 +205,8 @@ export async function createPilotApplication(options: {
                 withheld: options.drafting.staffReviewWithheld,
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
+                // STARTER-INSTALL-1: the ready-made apps, as data.
+                starters: STARTERS,
               }
             : undefined,
         ),

@@ -277,6 +277,7 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
+import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
@@ -417,6 +418,8 @@ type FieldPreviewRequest = {
   payable?: StaffPayableChoice;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
+  /** STARTER-INSTALL-1: a starter's step, named; the gateway does the rest. */
+  starter?: StarterRequest;
   base: string;
   label: string;
   save?: string;
@@ -513,6 +516,7 @@ export interface SurfaceRuntimeGateways {
       queryId: string;
       entityId: string;
       label?: string;
+      starter?: StarterRequest;
       previewBase?: string;
       fieldType?: StaffLineValueType;
       document?: DocumentLabels;
@@ -532,6 +536,9 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        starter?: StarterScreen;
+        /** STARTER-INSTALL-1: why this step cannot be previewed now. */
+        starterRefusal?: string;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         activationGiveUps?: readonly {
           readonly reason: string;
@@ -586,6 +593,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        starter?: StarterScreen;
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
@@ -2133,6 +2141,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             !reads.preview.refund &&
             !reads.preview.role && {
               label: reads.preview.label,
+              ...(reads.preview.starter && { starter: reads.preview.starter }),
               ...(reads.preview.document && {
                 document: reads.preview.document,
               }),
@@ -2145,18 +2154,31 @@ async function renderSurfaceRuntimeWithDataInContext(
             }),
         });
         if (result && result.status !== 'eligible') {
-          const fieldType = reads.preview?.fieldType ?? 'text';
-          const columns = reads.preview?.document?.columns ?? [];
-          const headerReference = reads.preview?.document?.headerReference;
-          const stock = reads.preview?.document?.stock;
-          const invoice = reads.preview?.document?.invoice;
-          const charge = reads.preview?.charge;
+          // STARTER-INSTALL-1: a starter's step names no choices of its own;
+          // the ones the gateway made from the starter are what is shown.
+          const step = reads.preview?.starter;
+          const asked: FieldPreviewRequest | undefined =
+            step && reads.preview && result.status === 'preview'
+              ? {
+                  ...reads.preview,
+                  ...(result.fieldType && { fieldType: result.fieldType }),
+                  ...(result.document && { document: result.document }),
+                  ...(result.charge && { charge: result.charge }),
+                  ...(result.receipt && { receipt: result.receipt }),
+                }
+              : reads.preview;
+          const fieldType = asked?.fieldType ?? 'text';
+          const columns = asked?.document?.columns ?? [];
+          const headerReference = asked?.document?.headerReference;
+          const stock = asked?.document?.stock;
+          const invoice = asked?.document?.invoice;
+          const charge = asked?.charge;
           const options =
             charge &&
             staffChargeOptions(result.chargeChoices, result.referenceChoices);
-          const chain = reads.preview?.chain;
-          const receipt = reads.preview?.receipt;
-          const payable = reads.preview?.payable;
+          const chain = asked?.chain;
+          const receipt = asked?.receipt;
+          const payable = asked?.payable;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
@@ -2203,11 +2225,11 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.chargeAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   chain !== undefined ||
                   receipt !== undefined ||
                   payable !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   !options?.deliveries.some(
                     (choice) => choice.target === charge.target,
                   ) ||
@@ -2220,10 +2242,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.chainAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   receipt !== undefined ||
                   payable !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   result.chainChoices?.filter(
                     (choice) => choice.target === chain.target,
                   ).length !== 1)) ||
@@ -2236,9 +2258,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.payableAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
+                  asked?.document !== undefined ||
                   receipt !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  result.label !== asked?.label.trim() ||
                   result.payableChoices?.filter(
                     (choice) => choice.target === payable.target,
                   ).length !== 1)) ||
@@ -2249,8 +2271,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                 (result.receiptAvailable !== true ||
                   fieldType !== 'text' ||
                   result.document !== undefined ||
-                  reads.preview?.document !== undefined ||
-                  result.label !== reads.preview?.label.trim() ||
+                  asked?.document !== undefined ||
+                  result.label !== asked?.label.trim() ||
                   result.receiptChoices?.filter(
                     (choice) => choice.target === receipt.target,
                   ).length !== 1)) ||
@@ -2269,7 +2291,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                       column.label === invoice.amountLabel,
                   ))) ||
               result.document?.stockLimitLabel !==
-                reads.preview?.document?.stockLimitLabel ||
+                asked?.document?.stockLimitLabel ||
               (result.document?.stockLimitLabel !== undefined &&
                 (result.stockLimitAvailable !== true ||
                   fieldType !== 'exactDecimal' ||
@@ -2277,8 +2299,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                     stock !== 'demandAndTakeWithCost'))) ||
               // INVENTORY-FOR-CUSTOM-APPS-1: lines entered in any unit, only
               // on a receipt or on lines that take stock.
-              result.document?.enteredUnits !==
-                reads.preview?.document?.enteredUnits ||
+              result.document?.enteredUnits !== asked?.document?.enteredUnits ||
               (result.document?.enteredUnits !== undefined &&
                 (result.document.enteredUnits !== true ||
                   result.enteredUnitsAvailable !== true ||
@@ -2289,7 +2310,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                     isStaffStockReceipt(stock)
                   ))) ||
               result.document?.progressBaseUnit !==
-                reads.preview?.document?.progressBaseUnit ||
+                asked?.document?.progressBaseUnit ||
               (result.document?.progressBaseUnit !== undefined &&
                 (result.document.progressBaseUnit !== true ||
                   result.progressBaseUnitAvailable !== true ||
@@ -2297,14 +2318,14 @@ async function renderSurfaceRuntimeWithDataInContext(
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressRateLabel !==
-                reads.preview?.document?.progressRateLabel ||
+                asked?.document?.progressRateLabel ||
               (result.document?.progressRateLabel !== undefined &&
                 (result.progressRateAvailable !== true ||
                   !result.document.progressLabel ||
                   fieldType !== 'exactDecimal' ||
                   (stock !== 'supply' && stock !== 'demand'))) ||
               result.document?.progressLabel !==
-                reads.preview?.document?.progressLabel ||
+                asked?.document?.progressLabel ||
               (result.document?.progressLabel !== undefined &&
                 result.progressAvailable !== true) ||
               (isStaffStockReceipt(stock) &&
@@ -2320,7 +2341,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
               (['headerReference', 'reference'] as const).some((role) => {
-                const requested = reads.preview?.document?.[role];
+                const requested = asked?.document?.[role];
                 const offered = result.document?.[role];
                 return (
                   offered?.label !== requested?.label ||
@@ -2337,11 +2358,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   column.label !== result.document?.columns?.[index]?.label ||
                   column.format !== result.document?.columns?.[index]?.format,
               ) ||
-              result.document?.linesLabel !==
-                reads.preview?.document?.linesLabel ||
-              result.document?.valueLabel !==
-                reads.preview?.document?.valueLabel ||
-              (result.document && result.label !== reads.preview?.label.trim()))
+              result.document?.linesLabel !== asked?.document?.linesLabel ||
+              result.document?.valueLabel !== asked?.document?.valueLabel ||
+              (result.document && result.label !== asked?.label.trim()))
           )
             return renderApplicationDiagnostic(409, {
               code: 'FIELD_PREVIEW_STALE',
@@ -2365,9 +2384,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             writeDraft = () => draft.save(save);
           }
           // BUILDER-SUPPLIER-REOPEN-UI-1: never on a submitted request.
-          const savedPayable = reads.preview
-            ? undefined
-            : savedPayablePrefill(result);
+          const savedPayable = asked ? undefined : savedPayablePrefill(result);
           data = {
             ...data,
             fieldPreview: {
@@ -2390,23 +2407,23 @@ async function renderSurfaceRuntimeWithDataInContext(
                 chargeChoices: result.chargeChoices,
               }),
               ...(charge &&
-                reads.preview && {
+                asked && {
                   charge,
-                  label: reads.preview.label,
+                  label: asked.label,
                 }),
               ...(result.chainChoices && {
                 chainChoices: result.chainChoices,
               }),
-              ...(reads.preview?.chain && {
-                chain: reads.preview.chain,
-                label: reads.preview.label,
+              ...(asked?.chain && {
+                chain: asked.chain,
+                label: asked.label,
               }),
               ...(result.payableChoices && {
                 payableChoices: result.payableChoices,
               }),
-              ...(reads.preview?.payable && {
-                payable: reads.preview.payable,
-                label: reads.preview.label,
+              ...(asked?.payable && {
+                payable: asked.payable,
+                label: asked.label,
               }),
               ...(savedPayable && { savedPayable }),
               ...(result.activationGiveUps && {
@@ -2415,20 +2432,28 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(result.receiptChoices && {
                 receiptChoices: result.receiptChoices,
               }),
-              ...(reads.preview?.receipt && {
-                receipt: reads.preview.receipt,
-                label: reads.preview.label,
+              ...(asked?.receipt && {
+                receipt: asked.receipt,
+                label: asked.label,
               }),
-              ...(reads.preview?.document && {
-                document: reads.preview.document,
-                label: reads.preview.label,
+              ...(asked?.document && {
+                document: asked.document,
+                label: asked.label,
               }),
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
-                reads.preview &&
+                asked &&
                 !writeDraft && {
-                  offer: { token: draft.token, label: reads.preview.label },
+                  offer: { token: draft.token, label: asked.label },
                 }),
+              ...(result.starter && { starter: result.starter }),
+              ...(step && {
+                starterRequest: step,
+                ...(result.status === 'invalid' &&
+                  result.starterRefusal !== undefined && {
+                    starterRefusal: result.starterRefusal,
+                  }),
+              }),
               invalid: result.status === 'invalid',
             },
           };
