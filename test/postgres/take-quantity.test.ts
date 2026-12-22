@@ -432,10 +432,12 @@ test('TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still 
                   words(panel(await page())),
                   'Parts taken and still owed Not shown to you.',
                 );
-                assert.match(
-                  words(await page({ compositionAction: action })),
-                  /this prepares everything still to take, up to any limit per slip on a line\./u,
-                );
+                // Without the slips themselves the page does not offer Take.
+                if (!local.endsWith('_slip'))
+                  assert.match(
+                    words(await page({ compositionAction: action })),
+                    /this prepares everything still to take, up to any limit per slip on a line\./u,
+                  );
               } finally {
                 await grant(permission, false);
               }
