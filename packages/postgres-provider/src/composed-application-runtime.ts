@@ -165,6 +165,7 @@ import {
   recordInvoicedRead,
   storedInvoiceLinks,
 } from './record-invoiced-read.js';
+import { stockNumbersRead } from './stock-numbers-read.js';
 import {
   stockTrackingScreens,
   type StockTrackingScreens,
@@ -307,6 +308,7 @@ export interface ComposedApplicationRuntime {
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
   readonly stockTracking: StockTrackingScreens;
+  readonly stockNumbers: ReturnType<typeof stockNumbersRead>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -639,6 +641,7 @@ export async function createComposedApplicationRuntime(
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       stockTracking: stockTrackingScreens(runtimePool),
+      stockNumbers: stockNumbersRead(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

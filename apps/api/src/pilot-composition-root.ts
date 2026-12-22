@@ -15,6 +15,7 @@ import {
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import { ratePrices } from '../../../packages/postgres-provider/src/rate-prices.js';
 import { staffDesignDraft } from '../../../packages/postgres-provider/src/staff-design-draft.js';
@@ -253,6 +254,7 @@ export async function createPilotApplication(options: {
         activationSettings: staffActivationSettings(pool),
         // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
         stockTracking: stockTrackingScreens(pool),
+        stockNumbers: stockNumbersRead(pool, queryGateway),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.

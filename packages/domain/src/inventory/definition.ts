@@ -111,6 +111,8 @@ function ids(namespace: string) {
         ),
         unitId: field('stock_count_line', 'unit_id'),
         varianceQuantity: field('stock_count_line', 'variance_quantity'),
+        // LOT-SERIAL-2. Last, so earlier positional selections keep theirs.
+        trackingNumber: field('stock_count_line', 'tracking_number'),
       },
       transaction: {
         actorId: field('inventory_transaction', 'actor_id'),
@@ -759,6 +761,17 @@ export function inventoryModuleDefinition(
               decimal(),
               { optional: true },
             ),
+            // LOT-SERIAL-2: the lot or serial counted, for a followed item:
+            // one line for each number.
+            field(
+              definitionIds,
+              entityIds.stockCountLine,
+              fieldIds.stockCountLine.trackingNumber,
+              'Lot or serial number',
+              90,
+              text(80),
+              { optional: true },
+            ),
           ]
         : []),
 
@@ -1369,7 +1382,9 @@ function fieldsForEntity(
       return documentEntry
         ? entries
         : entries.filter(
-            (id) => id !== fieldIds.stockCountLine.physicalQuantity,
+            (id) =>
+              id !== fieldIds.stockCountLine.physicalQuantity &&
+              id !== fieldIds.stockCountLine.trackingNumber,
           );
     }
     default:

@@ -1,19 +1,16 @@
-import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
+import { storageOf } from './charge-so-far.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
-import {
-  MODULE_RUNTIME_READ_ROLE,
-  withModuleRuntimeRole,
-} from './module-runtime-interpreter.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { moduleRead } from './stock-numbers-read.js';
 import {
   enableStockTracking,
   readStockTrackingState,
@@ -61,8 +58,6 @@ export const ITEM_TRACKING_NOTES = Object.freeze({
 });
 
 export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
-  // One storage target per release: a release never changes.
-  const targets = new Map<string, ReturnType<typeof itemTrackingStorage>>();
   return {
     async settings(view, turnOn) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -89,45 +84,23 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
     async itemNote(view, record) {
       if (!record.entityId.endsWith(':entity.item')) return null;
       const context = trustedContextForRequestRuntimeView(view);
-      const releaseId = view.release.releaseId;
-      let known = targets.get(releaseId);
-      const enabled = await withTrustedRequestRead(
+      const { enabledAt } = await withTrustedRequestRead(
         pool,
         context,
-        async (client) => {
-          const { enabledAt } = await readStockTrackingState(client);
-          if (enabledAt.size > 0 && !known) {
-            const { rows } = await client.query<{
-              storage: StorageTargetPayloadV1 | null;
-            }>(
-              `SELECT north_star_internal.ledger_release_projection($1,
-                 'northstar.compiler:projection-family.storage-target') AS storage`,
-              [releaseId],
-            );
-            known = rows[0]?.storage
-              ? itemTrackingStorage(rows[0].storage)
-              : [];
-            targets.clear();
-            targets.set(releaseId, known);
-          }
-          return enabledAt.size > 0;
-        },
+        readStockTrackingState,
       );
-      const tracking = known?.find(
+      if (enabledAt.size === 0) return null;
+      const tracking = itemTrackingStorage(await storageOf(pool, view)).find(
         ({ item }) => item.entityId === record.entityId,
       );
       const usedSql = tracking?.usedSql;
-      if (!enabled || !tracking || !usedSql) return null;
-      const used = await withTrustedRequestRead(
+      if (!tracking || !usedSql) return null;
+      const used = await moduleRead(
         pool,
-        context,
-        async (client, snapshot) => {
-          const read = async () =>
-            (await client.query<{ used: boolean }>(usedSql, [record.recordId]))
-              .rows[0]?.used === true;
-          return snapshot ? read() : withModuleRuntimeRole(client, read);
-        },
-        MODULE_RUNTIME_READ_ROLE,
+        view,
+        async (client) =>
+          (await client.query<{ used: boolean }>(usedSql, [record.recordId]))
+            .rows[0]?.used === true,
       );
       const mode = tracking.modeOf(record.values[tracking.fieldId]);
       if (!used)

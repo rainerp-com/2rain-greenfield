@@ -52,6 +52,7 @@ import {
   ORDER_RECEIPT_COST_OPERATION_READER,
   ORDER_RECEIPT_ORIGIN_OPERATION_READER,
 } from './order-action.js';
+import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
   ITEM_FLOW_SURFACE_READER,
@@ -371,6 +372,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   LIST_FILTER_SURFACE_READER,
   WORKFLOW_SURFACE_FLOOR,
   STATEMENT_SURFACE_READER,
+  STOCK_NUMBERS_SURFACE_READER,
 });
 
 /** semantic-model reader rungs. */

@@ -1,5 +1,9 @@
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import {
+  STOCK_NUMBERS_SURFACE_READER,
+  takesStockNumbers,
+} from '../../canonical-model/src/stock-numbers.js';
+import {
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
@@ -1119,6 +1123,19 @@ export function lowerBaseProjectionPayloads(
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
         terms.floor,
+        surface.requiredRuntimeCapability.minimumVersion,
+      ),
+    };
+  }
+  // LOT-SERIAL-2: a Task whose rows take lot or serial numbers.
+  if (takesStockNumbers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.requiredRuntimeCapability = {
+      ...surface.requiredRuntimeCapability,
+      minimumVersion: Math.max(
+        STOCK_NUMBERS_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };

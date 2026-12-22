@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as q,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import { governedStorageTarget } from './governed-storage-target.js';
+import type { withOrderEntryFixture } from './order-entry-fixture.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from './stock-tracking-owner.js';
+
+const ns = 'northstar.app';
+export const OTHER_PLACE = '71000000-0000-4000-8000-000000000023';
+type Fixture = Parameters<Parameters<typeof withOrderEntryFixture>[0]>[0];
+type Record_ = { readonly recordId: string; readonly revision: number };
+
+export const trackingRefusal = (code: string) => (error: unknown) => {
+  assert.ok(
+    error instanceof InventoryPostingError && error.code === code,
+    `expected ${code}, got ${String(error)}`,
+  );
+  return true;
+};
+
+/**
+ * LOT-SERIAL-2: one company that follows lots and serial numbers, driven the
+ * way people drive it: records as the editor or the assistant saves them, and
+ * the application's own Task pages over HTTP. Balances are read from the
+ * movement ledger in PostgreSQL, never from a page.
+ */
+export async function trackedStockWorld(f: Fixture) {
+  const target = await governedStorageTarget();
+  const movement = target.entities.find(
+    (entity) => entity.entityId === `${ns}:entity.inventory_movement`,
+  )!;
+  const m = (name: string) =>
+    q(fulfillmentColumn(movement, `inventory_movement_${name}`));
+  const scope = {
+    tenantId: f.app.runtime.identity.tenantId,
+    environmentId: f.app.runtime.identity.environmentId,
+  };
+  await switchStockTracking(
+    f.pool,
+    scope,
+    await seatStaffAccount(f.pool, scope, 'staff-owner'),
+    f.scope,
+  );
+
+  const item = async (mode: 'none' | 'batch' | 'unit', name: string) =>
+    (
+      await f.create(
+        'item',
+        {
+          sku: `${name}-${randomUUID().slice(0, 6)}`,
+          name,
+          base_unit: 'EA',
+          price_cad: '25',
+          tracking: `${ns}:option.item_tracking_${mode}`,
+          preferred_location_id: f.location,
+        },
+        {},
+        false,
+      )
+    ).recordId;
+
+  /** What the ledger holds of an item, by number: `{ 'L-1@main': '4' }`. */
+  const stock = async (itemId: string) =>
+    Object.fromEntries(
+      (
+        await f.pool.query<{ key: string; quantity: string }>(
+          `SELECT coalesce(${m('tracking_number')}, '-') ||
+                  CASE ${m('location_id')}::text WHEN $4 THEN '' ELSE '@other' END AS key,
+                  trim_scale(sum(${m('quantity_delta')}))::text AS quantity
+             FROM ${fulfillmentTable(movement)}
+            WHERE tenant_id = $1 AND environment_id = $2 AND ${m('item_id')} = $3
+              AND archived_at IS NULL
+            GROUP BY 1 HAVING sum(${m('quantity_delta')}) <> 0 ORDER BY 1`,
+          [scope.tenantId, scope.environmentId, itemId, f.location],
+        )
+      ).rows.map((row) => [row.key, row.quantity]),
+    );
+  const movementsOf = async (source: string) =>
+    (
+      await f.pool.query<{ id: string; number: string; quantity: string }>(
+        `SELECT record_id::text AS id, ${m('tracking_number')} AS number,
+                trim_scale(${m('quantity_delta')})::text AS quantity
+           FROM ${fulfillmentTable(movement)}
+          WHERE tenant_id = $1 AND ${m('source_id')} = $2 ORDER BY 2`,
+        [scope.tenantId, source],
+      )
+    ).rows;
+
+  const operate = async (
+    operation: string,
+    record: Record_,
+    actor?: 'buyer' | 'manager',
+  ) => {
+    const result = await f.invoke(
+      operation,
+      { recordId: record.recordId, expectedRevision: record.revision },
+      randomUUID(),
+      actor,
+    );
+    assert.equal(result.outcome, 'succeeded', operation);
+    return result;
+  };
+
+  // --- the application's pages ------------------------------------------------
+  const page = async (at: string, form?: Record<string, string>) => {
+    const response = await fetch(at, {
+      headers: {
+        cookie: 'northstar-demo-actor=manager',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      redirect: 'manual',
+      ...(form
+        ? { method: 'POST', body: new URLSearchParams(form).toString() }
+        : {}),
+    });
+    return { status: response.status, html: await response.text() };
+  };
+  const pageOf = (
+    surface: string,
+    query: string,
+    parameters: Record<string, string>,
+  ) => {
+    const at = new URL(f.app.baseUrl);
+    at.searchParams.set('surface', `${ns}:surface.${surface}`);
+    at.searchParams.set(`${ns}:parameter.${query}_legal_entity_scope`, f.scope);
+    for (const [name, value] of Object.entries(parameters))
+      at.searchParams.set(name, value);
+    return at.href;
+  };
+  const hidden = (html: string, name: string) => {
+    const value = new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(
+      html,
+    )?.[1];
+    assert.ok(value, `no ${name} in ${words(html).slice(-1500)}`);
+    return value;
+  };
+  /**
+   * One Task: opened, filled, reviewed and confirmed. `fill` names its inputs
+   * by their local id, a row's by `<input>@<row>`, a chosen lot's by
+   * `<input>@<row>~<number>`.
+   */
+  const task = async (
+    at: string,
+    action: string,
+    fill: Record<string, string>,
+  ) => {
+    const compositionAction = `${ns}:action.${action}`;
+    const started = await page(at, { compositionAction });
+    const common = {
+      taskToken: hidden(started.html, 'taskToken'),
+      compositionAction,
+    };
+    const typed = Object.fromEntries(
+      Object.entries(fill).map(([name, value]) => [
+        `${ns}:input.${name}`,
+        value,
+      ]),
+    );
+    const review = await page(at, {
+      ...common,
+      taskStage: 'prepare',
+      ...typed,
+    });
+    return {
+      form: started.html,
+      review: review.html,
+      confirm: async () => {
+        const done = await page(at, {
+          ...common,
+          taskStage: 'confirm',
+          preparedId: hidden(review.html, 'preparedId'),
+        });
+        return done.html;
+      },
+    };
+  };
+
+  // --- buying -----------------------------------------------------------------
+  const buy = async (lines: readonly (readonly [string, string, string])[]) => {
+    const order = await f.create('purchase_order', {
+      supplier_party_id: f.customer,
+      order_date: new Date().toISOString(),
+      expected_date: null,
+      currency: 'CAD',
+      notes: null,
+      payment_terms: `${ns}:option.purchase_order_payment_terms_net_30`,
+      receiving_location_id: f.location,
+    });
+    const ids: string[] = [];
+    for (const [index, [itemId, quantity, price]] of lines.entries())
+      ids.push(
+        (
+          await f.create(
+            'purchase_order_line',
+            {
+              line_number: String(index + 1),
+              item_id: itemId,
+              ordered_quantity: quantity,
+              unit_price: price,
+            },
+            { order: order.recordId },
+          )
+        ).recordId,
+      );
+    await operate('purchase_order_release', order);
+    return { orderId: order.recordId, lines: ids };
+  };
+  const purchasePage = (orderId: string, selected?: string) => {
+    const receipts = `${ns}:dataset.purchasing_receipts`;
+    return pageOf('purchase_order_detail', 'commercial_purchase_order_get', {
+      record: orderId,
+      ...(selected
+        ? { dataset: receipts, selected, [`select:${receipts}`]: selected }
+        : {}),
+    });
+  };
+
+  // --- selling ----------------------------------------------------------------
+  const sell = async (lines: readonly (readonly [string, string])[]) => {
+    const now = new Date().toISOString();
+    const order = await f.create('sales_order', {
+      customer_party_id: f.customer,
+      order_date: now,
+      requested_date: now,
+      currency: 'CAD',
+      notes: null,
+      ship_to_name: 'Receiving dock',
+      ship_to_street: '100 Industrial Way',
+      ship_to_city: 'Calgary',
+      ship_to_region: 'AB',
+      ship_to_postal_code: 'T2P 0A1',
+      ship_to_country: 'Canada',
+    });
+    const ids: string[] = [];
+    for (const [index, [itemId, quantity]] of lines.entries())
+      ids.push(
+        (
+          await f.create(
+            'sales_order_line',
+            {
+              line_number: String(index + 1),
+              item_id: itemId,
+              ordered_quantity: quantity,
+              unit_id: 'EA',
+              unit_price: '25',
+            },
+            { order: order.recordId },
+          )
+        ).recordId,
+      );
+    await operate('sales_order_release', order);
+    return { orderId: order.recordId, lines: ids };
+  };
+  const salesPage = (orderId: string) =>
+    pageOf('sales_order_detail', 'commercial_sales_order_get', {
+      record: orderId,
+    });
+
+  return {
+    buy,
+    item,
+    movementsOf,
+    operate,
+    page,
+    pageOf,
+    purchasePage,
+    salesPage,
+    scope,
+    sell,
+    stock,
+    target,
+    task,
+  };
+}
+
+/** A page's words, for a message a person can read. */
+export const words = (html: string) =>
+  html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gu, ' ')
+    .replace(/<[^>]+>/gu, ' ')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&')
+    .replace(/\s+/gu, ' ')
+    .trim();

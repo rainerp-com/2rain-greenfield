@@ -23,7 +23,7 @@ export interface ChoicePresentation {
 }
 export type Presented = {
   readonly presentation?:
-    ChoicePresentation | { readonly kind: 'multiline' | 'derived' } | undefined;
+    ChoicePresentation | { readonly kind: 'multiline' | 'derived' | 'stockNumbers' } | undefined;
 };
 
 /**

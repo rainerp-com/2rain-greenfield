@@ -1,3 +1,4 @@
+import type { StockNumbersGateway } from './stock-numbers.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   RecordAdditionOffers,
@@ -694,6 +695,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordInvoiced?: RecordInvoicedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
+  /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
+  readonly stockNumbers?: StockNumbersGateway;
   /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
   readonly stockTracking?: StockTrackingScreens;
   readonly chargeSources?: (

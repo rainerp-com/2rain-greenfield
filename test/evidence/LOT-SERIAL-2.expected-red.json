@@ -9,7 +9,9 @@
       "original": "     OR NOT platform.stock_tracking_owner() THEN",
       "replacement": "     OR scope_company IS NULL THEN",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -17,6 +19,11 @@
           "file": "test/postgres/stock-tracking.test.ts",
           "name": "LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 door, postings: no numbered movement posts in a company whose switch is off",
+          "expected": "INVENTORY_TRACKING_SWITCH_OFF was not refused"
         }
       ]
     },
@@ -27,7 +34,9 @@
       "original": "  IF NOT north_star_internal.tax_company_live(scope_company, false) THEN",
       "replacement": "  IF scope_company IS NULL THEN",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -45,7 +54,9 @@
       "original": "            meaning: modeOf,",
       "replacement": "            meaning: (value) => modeOf(value) !== 'none',",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -63,7 +74,9 @@
       "original": "            meaning: modeOf,",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -81,7 +94,9 @@
       "original": "        ...(hold && holdItem",
       "replacement": "        ...(hold && holdItem && fieldId === ''",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -99,7 +114,9 @@
       "original": "      if ((movement.trackingNumber ?? '') !== declaredNumber) {",
       "replacement": "      if (movement.trackingNumber === '\\u0000never') {",
       "test": {
-        "files": ["test/postgres/stock-tracking.test.ts"],
+        "files": [
+          "test/postgres/stock-tracking.test.ts"
+        ],
         "namePattern": "LOT-SERIAL-1 tracked stock"
       },
       "kills": [
@@ -117,7 +134,9 @@
       "original": "  if (/\\p{Cn}/u.test(entered)) return '';",
       "replacement": "  entered = entered.replaceAll(/\\p{Cn}/gu, '');",
       "test": {
-        "files": ["test/unit/stock-tracking-binding.test.ts"],
+        "files": [
+          "test/unit/stock-tracking-binding.test.ts"
+        ],
         "namePattern": "one canonical form"
       },
       "kills": [

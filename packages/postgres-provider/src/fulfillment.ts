@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
+import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-service.js';
@@ -25,6 +26,8 @@ export interface ShipmentLineCommand {
   readonly unitId: string;
   readonly quantityDelta: string;
   readonly reversalOfMovementId: string | null;
+  /** LOT-SERIAL-2: the lot or serial, as typed; present for a tracked item. */
+  readonly trackingNumber?: string;
 }
 
 export interface ShipmentCommand extends Omit<
@@ -312,6 +315,55 @@ export function fulfillmentColumn(entity: Entity, suffix: string): string {
   );
   if (found.length !== 1) invalidBinding(`Missing field ${suffix}`);
   return found[0]!.physicalName;
+}
+
+/** LOT-SERIAL-2: a field a release may not declare yet; null when absent. */
+export function optionalColumn(entity: Entity, suffix: string): string | null {
+  const namespace = entity.entityId.split(':')[0];
+  return (
+    entity.columns.find(
+      (entry) => entry.canonicalFieldId === `${namespace}:field.${suffix}`,
+    )?.physicalName ?? null
+  );
+}
+
+export function optionalFulfillmentLineColumn(
+  binding: FulfillmentBinding,
+  name: 'tracking_number',
+): string | null {
+  return binding.stockLineColumns
+    ? null
+    : optionalColumn(binding.shipmentLine, `shipment_line_${name}`);
+}
+
+/** A stored number as typed; empty, blank and absent all read as none. */
+export function storedNumber(
+  row: Readonly<Record<string, unknown>>,
+  column: string | null,
+): string | null {
+  const value = column === null ? null : row[column];
+  return value === null || value === undefined || String(value).trim() === ''
+    ? null
+    : String(value);
+}
+
+/** The key a stored number is kept under; null when there is none. */
+export function canonicalNumber(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== ''
+    ? canonicalStockTrackingNumber(value)
+    : null;
+}
+
+/** LOT-SERIAL-2: the number a hold names, or null when it holds a quantity. */
+export function heldNumberOf(
+  binding: FulfillmentBinding,
+  reservation: Readonly<Record<string, unknown>>,
+): string | null {
+  const column = optionalColumn(
+    binding.reservation,
+    'reservation_tracking_number',
+  );
+  return column === null ? null : canonicalNumber(reservation[column]);
 }
 
 export function fulfillmentRelation(

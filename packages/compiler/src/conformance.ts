@@ -727,7 +727,13 @@ const POSTED_STOCK_BALANCE_MODULE_FIELD_RULES = Object.freeze([
     },
   },
 ] as const satisfies readonly PostedStockBalanceModuleFieldRule[]);
+/**
+ * LOT-SERIAL-2: the lot or serial a count line counts. A recorded revision
+ * from before it compiles without it; one that declares it has this shape.
+ */
+const STOCK_COUNT_NUMBER_FIELD = 'stock_count_line_tracking_number';
 const STOCK_COUNT_WORKFLOW_FIELDS = new Set([
+  STOCK_COUNT_NUMBER_FIELD,
   'stock_count_count_type',
   'stock_count_counting_mode',
   'stock_count_line_physical_quantity',
@@ -896,6 +902,11 @@ const STOCK_COUNT_LINE_MODULE_FIELD_RULES = Object.freeze([
     fieldLocalId: 'stock_count_line_physical_quantity',
     presence: 'optional',
     shape: { kind: 'decimal', precision: 38, scale: 18 },
+  },
+  {
+    fieldLocalId: STOCK_COUNT_NUMBER_FIELD,
+    presence: 'optional',
+    shape: { kind: 'text', maximumLength: 80 },
   },
 ] as const satisfies readonly InventoryMovementModuleFieldRule[]);
 const INVENTORY_MOVEMENT_CANDIDATE_FIELDS = Object.freeze([
@@ -1768,7 +1779,11 @@ function validatePinnedInventoryCountEntity(
     }
   }
   for (const rule of rules) {
-    if (observed.has(rule.fieldLocalId)) continue;
+    if (
+      observed.has(rule.fieldLocalId) ||
+      rule.fieldLocalId === STOCK_COUNT_NUMBER_FIELD
+    )
+      continue;
     diagnostics.push(
       inventoryModuleDiagnostic(
         'INVENTORY_COUNT_EVIDENCE_INVALID',
