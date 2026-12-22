@@ -1,4 +1,4 @@
-// postgres-suite: postgres-150 (estimate 80 s)
+// postgres-suite: postgres-154 (estimate 95 s)
 /**
  * SHARED-NAMES-1: the mark "sees shared names" on a role held in one company
  * opens the name and what identifies a record every company shares, and no

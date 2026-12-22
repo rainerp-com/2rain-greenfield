@@ -1,4 +1,4 @@
-// postgres-suite: postgres-203 (estimate 90 s)
+// postgres-suite: postgres-199 (estimate 90 s)
 /**
  * REPAIR-EDGES-1: what was invoiced from a record stands beside its costs,
  * and the invoice links back to the record. The record type, its invoice and
