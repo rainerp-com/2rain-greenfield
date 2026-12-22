@@ -127,6 +127,60 @@
           "expected": "is CAD 70"
         }
       ]
+    },
+    {
+      "name": "mtb-bank-choice-not-rebuilt",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A payment type that goes straight to the bank can be approved: were its choice left out when approval rebuilds the change, the saved change would never match and could never go live.",
+      "original": "          ]) && { goesTo: 'bank' as const }),",
+      "replacement": "          ]) && {}),",
+      "test": {
+        "files": ["test/unit/bank-receipt-selection.test.ts"],
+        "namePattern": "MONEY-TO-BANK-1: approval rebuilds a payment type that goes straight to the bank, and compares the whole change"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-receipt-selection.test.ts",
+          "name": "MONEY-TO-BANK-1: approval rebuilds a payment type that goes straight to the bank, and compares the whole change",
+          "expected": "made by the form, cannot be approved"
+        }
+      ]
+    },
+    {
+      "name": "mtb-below-zero-unsaid",
+      "file": "packages/postgres-provider/src/bank-deposit-review.ts",
+      "claim": "Money a journal already moved to the bank is not banked again in silence: the review of a deposit that takes undeposited funds below zero says so with both figures.",
+      "original": "  if (balance >= total) return '';",
+      "replacement": "  if (balance >= total || total > 0n) return '';",
+      "test": {
+        "files": ["test/unit/bank-deposit-review.test.ts"],
+        "namePattern": "a deposit that would take undeposited funds below zero says so with both figures, and is not refused"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-deposit-review.test.ts",
+          "name": "a deposit that would take undeposited funds below zero says so with both figures, and is not refused",
+          "expected": "may be banked already is banked without a word"
+        }
+      ]
+    },
+    {
+      "name": "mtb-two-deposits-at-once",
+      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "claim": "Repeated posting: two people banking one payment at the same moment have both passed every check; without the once-only index both deposits post and the bank shows CAD 25.00 twice.",
+      "original": "CREATE UNIQUE INDEX bank_deposit_items_once",
+      "replacement": "CREATE INDEX bank_deposit_items_once",
+      "test": {
+        "files": ["test/postgres/money-to-bank.test.ts"],
+        "namePattern": "waiting payments are offered once and by company, and cash moves only through the picked account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-to-bank.test.ts",
+          "name": "waiting payments are offered once and by company, and cash moves only through the picked account",
+          "expected": "one payment is in two deposits"
+        }
+      ]
     }
   ]
 }
