@@ -69,17 +69,29 @@ export function measureNarrow(): string[] {
       `sideways: the page is ${String(root.scrollWidth)} wide in ${String(width)}`,
     );
 
-  // 2. Nothing pokes out of the page, or is cut off by a box that cannot scroll.
+  // 2. Nothing pokes out of the page, past the edge of an open sheet, or is
+  // cut off by a box that cannot scroll. Only a box made to scroll sideways
+  // (a table's own wrapper, a named region) excuses what it holds; a sheet,
+  // which scrolls down, does not, and nothing does on a page that posts.
+  const sheet = scope.matches('dialog') ? scope.getBoundingClientRect() : null;
+  const left = sheet ? Math.max(sheet.left, 0) : 0;
+  const right = sheet ? Math.min(sheet.right, width) : width;
+  if (sheet && scope.scrollWidth > scope.clientWidth + 1)
+    findings.push(
+      `sideways: the sheet is ${String(scope.scrollWidth)} wide in ${String(scope.clientWidth)}`,
+    );
   for (const element of scope.querySelectorAll('*')) {
     if (!visible(element) || element.closest('svg')) continue;
     const box = element.getBoundingClientRect();
     const around = clipper(element);
     const scrolls =
-      around && /auto|scroll/u.test(getComputedStyle(around).overflowX);
+      around?.matches('.data-table-wrap,.print-table,pre,[role=region]') &&
+      /auto|scroll/u.test(getComputedStyle(around).overflowX) &&
+      !element.closest('[data-confirmation-step]');
     if (scrolls) continue;
-    if (box.right > width + 1 || box.left < -1)
+    if (box.right > right + 1 || box.left < left - 1)
       findings.push(
-        `outside: ${describe(element)} spans ${box.left.toFixed(0)}-${box.right.toFixed(0)} of ${String(width)}`,
+        `outside: ${describe(element)} spans ${box.left.toFixed(0)}-${box.right.toFixed(0)} of ${left.toFixed(0)}-${right.toFixed(0)}`,
       );
     const style = getComputedStyle(element);
     if (
@@ -135,6 +147,21 @@ export function measureNarrow(): string[] {
         findings.push(
           `cut off: the words of ${describe(control)} are ${words.width.toFixed(0)} wide in ${box.width.toFixed(0)}`,
         );
+    }
+    // A button's word is never broken in the middle.
+    if (control.matches('button,.button,.primary-action,.secondary-action')) {
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        for (const word of (node.textContent ?? '').matchAll(/[^\s\-/]+/gu)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const lines = new Set(
+            [...range.getClientRects()].map((part) => Math.round(part.top)),
+          );
+          if (lines.size > 1)
+            findings.push(`broken word: "${word[0]}" in ${describe(control)}`);
+        }
     }
     // 4. A name a screen reader can say.
     const by = control

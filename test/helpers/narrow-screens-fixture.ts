@@ -43,7 +43,7 @@ export function narrowScreensRelease() {
   const chain = [
     ...before,
     parse(hostChange()),
-    parse(lineStockMember({ noun: 'parts' })),
+    parse(lineStockMember({ noun: 'parts' }, { costing: 'withCost' })),
   ];
   const clock = draftTimeEntries(
     apply(chain) as never,

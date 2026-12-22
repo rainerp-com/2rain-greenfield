@@ -5,6 +5,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { measureNarrow } from '../../apps/web/test/browser/measure-narrow.js';
 import { WALK_GOODS, type NarrowScreensWorld } from './narrow-screens-world.js';
 
 export type WalkTarget = Omit<NarrowScreensWorld, 'world' | 'admin'>;
@@ -64,6 +65,9 @@ export async function walkNarrowScreens(
     .tap();
   await expect(task).toBeVisible();
   await see('receiving stock');
+  // The measurement sees inside the open sheet: a figure wider than the
+  // sheet, planted and taken away again, is reported.
+  expect(await plantedInSheet(page)).toContain('planted figure');
   await finish('receiving stock', /^Receive 10$/u);
 
   // Parts for a job: clock in, take them, clock out.
@@ -81,7 +85,15 @@ export async function walkNarrowScreens(
   await page.goto(w.detail('custom_repair_order', repair));
   await button(/Open parts slip/u).tap();
   await see('parts slip');
-  await run(/^Take from stock$/u, 'taking stock');
+  await run(/^Take from stock$/u, 'taking stock', async () => {
+    // What is frozen into the books is on the screen before Confirm.
+    const values = page
+      .locator('table.review-pairs td[data-column-label="Frozen value"]')
+      .filter({ visible: true });
+    await expect(values).toHaveCount(2);
+    for (const value of await values.all())
+      await expect(value).toBeInViewport({ ratio: 1 });
+  });
 
   // A unit goes out and comes back.
   await page.goto(w.detail('custom_visit', visit));
@@ -91,7 +103,11 @@ export async function walkNarrowScreens(
   await run(/^Return Rental unit$/u, 'returning');
 
   /** Open a Task by its button, wherever the page keeps it, and finish it. */
-  async function run(name: string | RegExp, step: string): Promise<void> {
+  async function run(
+    name: string | RegExp,
+    step: string,
+    check?: () => Promise<void>,
+  ): Promise<void> {
     const opener = button(name);
     if (!(await opener.isVisible()))
       await page.getByLabel('More record actions', { exact: true }).tap();
@@ -102,6 +118,7 @@ export async function walkNarrowScreens(
         .first(),
     ).toBeVisible();
     await see(step);
+    await check?.();
     await finish(step);
   }
   async function finish(step: string, confirm = /^Confirm\b/u) {
@@ -120,4 +137,19 @@ export async function walkNarrowScreens(
     await expect(confirms).toBeHidden();
     await see(`${step}, done`);
   }
+}
+
+/** What the measurement says while a too-wide figure sits in the sheet. */
+async function plantedInSheet(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    const figure = document.createElement('p');
+    figure.id = 'planted';
+    figure.textContent = 'planted figure';
+    figure.style.width = '900px';
+    document.querySelector('dialog:modal .composition-task-body')!.append(figure);
+  });
+  await page.evaluate('globalThis.__name ??= (value) => value');
+  const found = await page.evaluate(measureNarrow);
+  await page.evaluate(() => document.getElementById('planted')!.remove());
+  return found.join('\n');
 }
