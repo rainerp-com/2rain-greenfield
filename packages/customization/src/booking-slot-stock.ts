@@ -1,0 +1,510 @@
+import { createHash } from 'node:crypto';
+import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
+import { z } from 'zod';
+
+import { STOCK_TRANSFER_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
+import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../canonical-model/src/inventory-document-posting.js';
+import { relationLabels } from './relation-labels.js';
+
+/**
+ * UNIT-STOCK-2: a bookable record that is also stock. The owner says, for one
+ * tracked booking role, which link of the booked record is its item, where it
+ * sits and where it is when it is out; the role's confirmed Hand over and
+ * Return then move one of that item between the two places, in the same step.
+ *
+ * It is a setting of an existing role (`addBookingSlotTasks` with `stock`),
+ * never part of the role's own revision: a later member replaces it, and
+ * `stock: null` removes it. The stock operation it declares has its own
+ * permission (ruling K1, amendment C), as every owner-built stock action has.
+ * The compiler (`stockTransferProblem`) stays the authority; this file says the
+ * same things in words where the owner chooses.
+ */
+const id: z.ZodType<string, string> = CanonicalIdSchema;
+const link = z.strictObject({
+  operationId: id,
+  permissionId: id,
+  item: id,
+  location: id,
+  outLocation: id,
+});
+export const slotStockChoices = z.strictObject({ stock: link.nullable() });
+export type SlotStockChoices = z.infer<typeof slotStockChoices>;
+
+export const slotStockDraft = [
+  z.strictObject({
+    action: z.literal('linkStock'),
+    slotId: z.string().max(200),
+    /** Listed required links of the booked record. */
+    item: id,
+    location: id,
+    outLocation: id,
+  }),
+  z.strictObject({
+    action: z.literal('unlinkStock'),
+    slotId: z.string().max(200),
+  }),
+] as const;
+
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const active = (row: Row | undefined): row is Row =>
+  row !== undefined && row.lifecycle !== 'retired';
+const target = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+const ns = (value: string) => value.split(':')[0]!;
+const ref = (kind: string, targetId: string) => ({
+  kind,
+  targetId,
+  schemaVersion: 'v6',
+});
+
+export function slotStockIds(slotId: string) {
+  const at = (kind: string) =>
+    slotId.replace(':slot.', `:${kind}.`) + '_move_stock';
+  return { operationId: at('operation'), permissionId: at('permission') };
+}
+export function slotStockRevision(slotId: string, c: SlotStockChoices) {
+  return (
+    ns(slotId) +
+    ':revision.bk_' +
+    createHash('sha256')
+      .update(canonicalize(['booking.slotStock/v1', slotId, c]))
+      .digest('hex')
+  );
+}
+
+interface TrackedRole {
+  readonly slotId: string;
+  readonly owner: string;
+  readonly resource: string;
+  readonly start: Row;
+  readonly back: Row;
+}
+const bookingOf = (op: Row) => op.booking as Row | undefined;
+/** Every tracked role of single records: its Hand over and its Return. */
+function trackedRoles(source: unknown): TrackedRole[] {
+  const ops = rows(source, 'operations').filter(
+    (op) =>
+      active(op) &&
+      bookingOf(op)?.bindingVersion === 'booking.fulfilment/v1' &&
+      bookingOf(op)!.kind === 'unit' &&
+      bookingOf(op)!.fulfilmentMode === 'tracked',
+  );
+  return ops
+    .filter((op) => bookingOf(op)!.operation === 'start')
+    .flatMap((start) => {
+      const b = bookingOf(start)!;
+      const back = ops.find(
+        (op) =>
+          bookingOf(op)!.slotId === b.slotId &&
+          bookingOf(op)!.operation === 'return',
+      );
+      return back
+        ? [
+            {
+              slotId: String(b.slotId),
+              owner: String(b.ownerEntity),
+              resource: String(b.resourceEntity),
+              start,
+              back,
+            },
+          ]
+        : [];
+    });
+}
+const labelOf = (source: unknown, entityId: string) =>
+  String(
+    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
+      entityId,
+  );
+const roleLabel = (role: TrackedRole) =>
+  String(role.start.label ?? role.slotId).replace(/^Hand over /u, '');
+
+/** The booked record's own required links to an item, or to a place. */
+function requiredLinks(source: unknown, resource: string, family: string) {
+  const label = relationLabels(source);
+  return rows(source, 'relations')
+    .filter(
+      (r) =>
+        active(r) &&
+        r.ownership === 'reference' &&
+        r.cardinality === 'manyToOne' &&
+        r.required === true &&
+        target(r.sourceEntity) === resource &&
+        target(r.targetEntity) === `${ns(resource)}:entity.${family}`,
+    )
+    .map((r) => ({
+      id: String(r.relationId),
+      label: label(String(r.relationId)),
+    }));
+}
+
+export const SLOT_STOCK_SENTENCES = Object.freeze({
+  notTracked: (role: string) =>
+    `Stock moves with a hand-over and a return, and “${role}” records neither. Choose a role that tracks them.`,
+  company: (resource: string) =>
+    `${resource} is shared by every company, and stock belongs to one. Choose a record type whose records belong to one company.`,
+  item: (resource: string) =>
+    `${resource} needs a required link to an Item, so every one says what it is in stock. A required link is made with its record type.`,
+  places: (resource: string) =>
+    `${resource} needs two required links to Locations: where it sits when it is available, and where it is when it is out. Required links are made with their record type.`,
+  samePlace:
+    'Choose two different links: where it sits when it is available, and where it is when it is out.',
+  notItem: (resource: string, labels: readonly string[]) =>
+    `Choose the link of ${resource} that says which item it is: ${labels.join(', ')}.`,
+  notPlace: (resource: string, labels: readonly string[]) =>
+    `Choose links of ${resource} to Locations: ${labels.join(', ')}.`,
+  set: (role: string) =>
+    `“${role}” is part of a set that is handed over together, and a set does not move stock yet. Take it out of the set first.`,
+  reservable: (resource: string) =>
+    `${resource} is also reserved by quantity through a group it belongs to, which would hand it over without its stock. It cannot be linked to stock.`,
+  linkedStep: (role: string) =>
+    `Another record's action hands over or returns “${role}” by itself, and it would not move the stock. Remove that linked step first, then use Hand over and Return on the booking.`,
+  unchanged: (role: string) =>
+    `“${role}” already moves this stock between these places.`,
+  notLinked: (role: string) =>
+    `“${role}” moves no stock, so there is nothing to remove.`,
+  engine:
+    'This app declares stock in a way this change cannot reuse, so a role cannot move it.',
+  taken: (id: string) => `${id} already exists.`,
+});
+
+/** Why this role cannot move stock at all, whatever is chosen; or null. The
+ * compiler refuses each of these again, for any door. */
+function roleProblem(source: unknown, role: TrackedRole): string | null {
+  const resource = labelOf(source, role.resource);
+  const name = roleLabel(role);
+  if (
+    !rows(source, 'entities').some(
+      (e) =>
+        e.entityId === role.resource &&
+        active(e) &&
+        e.companyOwnership === 'entityOwned',
+    )
+  )
+    return SLOT_STOCK_SENTENCES.company(resource);
+  const operations = rows(source, 'operations').filter(active);
+  const own = new Set(
+    operations
+      .filter((op) => bookingOf(op)?.slotId === role.slotId)
+      .map((op) => String(op.operationId)),
+  );
+  for (const op of operations) {
+    const b = bookingOf(op);
+    if (
+      (b?.bindingVersion === 'booking.kit/v1' ||
+        b?.bindingVersion === 'booking.exactSet/v1') &&
+      ((b.memberOperations as string[] | undefined) ?? []).some((m) =>
+        own.has(m),
+      )
+    )
+      return SLOT_STOCK_SENTENCES.set(name);
+    if (
+      b?.bindingVersion === 'booking.class/v1' &&
+      b.memberEntity === role.resource
+    )
+      return SLOT_STOCK_SENTENCES.reservable(resource);
+  }
+  if (
+    rows(source, 'stateMachines')
+      .filter(active)
+      .flatMap((m) => rows(m, 'transitions'))
+      .flatMap((t) => rows(t, 'linkedSteps'))
+      .some((step) => own.has(String(step.operationId)))
+  )
+    return SLOT_STOCK_SENTENCES.linkedStep(name);
+  if (!requiredLinks(source, role.resource, 'item').length)
+    return SLOT_STOCK_SENTENCES.item(resource);
+  if (requiredLinks(source, role.resource, 'location').length < 2)
+    return SLOT_STOCK_SENTENCES.places(resource);
+  return null;
+}
+
+export interface SlotStockTarget {
+  readonly slotId: string;
+  readonly role: string;
+  readonly ownerLabel: string;
+  readonly resource: string;
+  readonly resourceLabel: string;
+  readonly items: readonly { readonly id: string; readonly label: string }[];
+  readonly locations: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
+  /**
+   * Other roles that also hand this record over. One of them left out would
+   * hand it over with no stock moved, so they are linked and unlinked together.
+   */
+  readonly together: readonly {
+    readonly slotId: string;
+    readonly role: string;
+    readonly ownerLabel: string;
+  }[];
+  /** What the role moves today. */
+  readonly linked?: {
+    readonly item: string;
+    readonly location: string;
+    readonly outLocation: string;
+  };
+  /** Why it cannot be linked as the app is now, in words. */
+  readonly problem?: string;
+}
+
+const stockOf = (source: unknown, role: TrackedRole): Row | undefined => {
+  const operationId = (bookingOf(role.start)!.stock as Row | undefined)
+    ?.operationId;
+  return rows(source, 'operations').find(
+    (op) => active(op) && op.operationId === operationId,
+  );
+};
+
+/** The catalog the Customize form and the AI drafter share. */
+export function slotStockTargets(source: unknown): SlotStockTarget[] {
+  const roles = trackedRoles(source);
+  const about = (role: TrackedRole) => ({
+    slotId: role.slotId,
+    role: roleLabel(role),
+    ownerLabel: labelOf(source, role.owner),
+  });
+  return roles
+    .map((role): SlotStockTarget => {
+      const others = roles.filter(
+        (r) => r.resource === role.resource && r.slotId !== role.slotId,
+      );
+      const linked = (stockOf(source, role)?.documentPosting as Row | undefined)
+        ?.roles as SlotStockTarget['linked'] | undefined;
+      const problem = [role, ...others]
+        .map((r) => roleProblem(source, r))
+        .find((p) => p !== null);
+      return {
+        ...about(role),
+        resource: role.resource,
+        resourceLabel: labelOf(source, role.resource),
+        items: requiredLinks(source, role.resource, 'item'),
+        locations: requiredLinks(source, role.resource, 'location'),
+        together: others.map(about),
+        ...(linked ? { linked } : {}),
+        ...(problem ? { problem } : {}),
+      };
+    })
+    .sort((a, b) =>
+      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
+    );
+}
+
+/** The sentence the form shows: what the owner turns on, in full. */
+export function slotStockSentence(t: SlotStockTarget): string {
+  const also = t.together.length
+    ? ` ${t.together.map((r) => `“${r.role}” on ${r.ownerLabel}`).join(' and ')} also ${t.together.length === 1 ? 'hands' : 'hand'} a ${t.resourceLabel} over, so ${t.together.length === 1 ? 'it is' : 'they are'} changed with it.`
+    : '';
+  return `When a person confirms Hand over for “${t.role}” on a ${t.ownerLabel}, one of the ${t.resourceLabel}'s item moves in stock from where it sits to where it is when it is out; Return moves it back to where it left from. The confirmation shows the item and both places. The person needs the permission to move this stock as well as the one to hand over. The value of stock does not change.${also}`;
+}
+
+/** The members for a listed role: it, and every role that hands the same
+ * record over. Anything not listed is refused here, before apply. */
+export function draftSlotStock(
+  targets: readonly SlotStockTarget[],
+  choice: z.infer<(typeof slotStockDraft)[number]>,
+) {
+  const t = targets.find((x) => x.slotId === choice.slotId);
+  if (!t)
+    throw new Error(
+      targets.length
+        ? `Choose a listed booking role that tracks hand-over and return: ${targets.map((x) => `${x.role} on ${x.ownerLabel}`).join(', ')}.`
+        : 'No booking role tracks hand-over and return yet. Add one first.',
+    );
+  if (choice.action === 'unlinkStock') {
+    if (!t.linked) throw new Error(SLOT_STOCK_SENTENCES.notLinked(t.role));
+  } else {
+    if (t.problem) throw new Error(t.problem);
+    if (!t.items.some((l) => l.id === choice.item))
+      throw new Error(
+        SLOT_STOCK_SENTENCES.notItem(
+          t.resourceLabel,
+          t.items.map((l) => l.label),
+        ),
+      );
+    if (
+      ![choice.location, choice.outLocation].every((c) =>
+        t.locations.some((l) => l.id === c),
+      )
+    )
+      throw new Error(
+        SLOT_STOCK_SENTENCES.notPlace(
+          t.resourceLabel,
+          t.locations.map((l) => l.label),
+        ),
+      );
+    if (choice.location === choice.outLocation)
+      throw new Error(SLOT_STOCK_SENTENCES.samePlace);
+  }
+  const slots = [t, ...t.together].filter(
+    ({ slotId }) =>
+      choice.action === 'linkStock' ||
+      targets.find((x) => x.slotId === slotId)?.linked,
+  );
+  return slots.map(({ slotId }) => {
+    const choices = slotStockChoices.parse({
+      stock:
+        choice.action === 'unlinkStock'
+          ? null
+          : {
+              ...slotStockIds(slotId),
+              item: choice.item,
+              location: choice.location,
+              outLocation: choice.outLocation,
+            },
+    });
+    return {
+      kind: 'addBookingSlotTasks' as const,
+      slotId,
+      revision: slotStockRevision(slotId, choices),
+      choices,
+    };
+  });
+}
+
+/** Writes, replaces or removes one role's stock setting. Returns the plain
+ * sentence of a refusal, with the ID it is about. */
+export function applySlotStock(
+  authored: Row,
+  slotId: string,
+  choices: SlotStockChoices,
+  name: string,
+): { readonly sentence: string; readonly subject: string } | null {
+  const refuse = (sentence: string, subject = slotId) => ({
+    sentence,
+    subject,
+  });
+  const role = trackedRoles(authored).find((r) => r.slotId === slotId);
+  if (!role) return refuse(SLOT_STOCK_SENTENCES.notTracked(name));
+  const operations = authored.operations as Row[];
+  const permissions = authored.permissions as Row[];
+  const { stock } = choices;
+  const held = stockOf(authored, role);
+  if (!stock) {
+    if (!held) return refuse(SLOT_STOCK_SENTENCES.notLinked(name));
+    held.lifecycle = 'retired';
+    for (const op of [role.start, role.back]) delete bookingOf(op)!.stock;
+    return null;
+  }
+  const ids = slotStockIds(slotId);
+  if (
+    stock.operationId !== ids.operationId ||
+    stock.permissionId !== ids.permissionId
+  )
+    return refuse(SLOT_STOCK_SENTENCES.notTracked(name), stock.operationId);
+  const problem = roleProblem(authored, role);
+  if (problem) return refuse(problem);
+  const resource = labelOf(authored, role.resource);
+  const items = requiredLinks(authored, role.resource, 'item');
+  const places = requiredLinks(authored, role.resource, 'location');
+  if (!items.some((l) => l.id === stock.item))
+    return refuse(
+      SLOT_STOCK_SENTENCES.notItem(
+        resource,
+        items.map((l) => l.label),
+      ),
+      stock.item,
+    );
+  for (const place of [stock.location, stock.outLocation])
+    if (!places.some((l) => l.id === place))
+      return refuse(
+        SLOT_STOCK_SENTENCES.notPlace(
+          resource,
+          places.map((l) => l.label),
+        ),
+        place,
+      );
+  if (stock.location === stock.outLocation)
+    return refuse(SLOT_STOCK_SENTENCES.samePlace, stock.location);
+  const engine = INVENTORY_DOCUMENT_POSTING_ENGINE.capabilityId;
+  if (
+    !rows(authored, 'capabilityRequirements').some(
+      (r) => r.capabilityId === engine && active(r),
+    )
+  )
+    return refuse(SLOT_STOCK_SENTENCES.engine, engine);
+  const linked = {
+    item: stock.item,
+    location: stock.location,
+    outLocation: stock.outLocation,
+  };
+  if (held) {
+    const block = held.documentPosting as Row;
+    if (canonicalize(block.roles) === canonicalize(linked))
+      return refuse(SLOT_STOCK_SENTENCES.unchanged(name));
+    held.documentPosting = { ...block, roles: linked };
+    return null;
+  }
+  // The same link made again after it was removed: its operation and
+  // permission come back under the same IDs.
+  const retired = operations.findIndex(
+    (op) => op.operationId === ids.operationId,
+  );
+  if (retired >= 0) {
+    if (
+      active(operations[retired]) ||
+      (operations[retired]!.documentPosting as Row | undefined)
+        ?.bindingVersion !== STOCK_TRANSFER_BINDING_VERSION
+    )
+      return refuse(SLOT_STOCK_SENTENCES.taken(ids.operationId));
+    operations.splice(retired, 1);
+  } else if (permissions.some((p) => p.permissionId === ids.permissionId))
+    return refuse(SLOT_STOCK_SENTENCES.taken(ids.permissionId));
+  else
+    permissions.push({
+      kind: 'permissionDefinition',
+      schemaVersion: 'v6',
+      permissionId: ids.permissionId,
+      action: 'transition',
+      label: `Move ${resource} stock with ${name}`,
+      resource: ref('entityReference', role.resource),
+    });
+  // The booked record is read back by the get its role already reads it by.
+  const read = rows(authored, 'queries').find(
+    (q) =>
+      active(q) &&
+      q.queryType === 'get' &&
+      q.tier === 'q0' &&
+      !q.readModel &&
+      target(q.sourceEntity) === role.resource &&
+      target(q.permission) === bookingOf(role.start)!.resourceReadPermission,
+  )!;
+  operations.push({
+    kind: 'operationDefinition',
+    schemaVersion: 'v6',
+    tier: 'o1',
+    operationId: ids.operationId,
+    label: `Move ${resource} stock with ${name}`,
+    module: structuredClone(role.start.module),
+    permission: ref('permissionReference', ids.permissionId),
+    readBack: ref('queryReference', String(read.queryId)),
+    confirmation: 'humanRequired',
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      schemaVersion: 'v6',
+      capability: ref('capabilityReference', engine),
+    },
+    documentPosting: {
+      bindingVersion: STOCK_TRANSFER_BINDING_VERSION,
+      engine,
+      effect: 'transfer',
+      costing: 'quantityOnly',
+      header: { entity: role.resource },
+      roles: linked,
+      options: {},
+      custody: {
+        slotId,
+        out: String(role.start.operationId),
+        back: String(role.back.operationId),
+      },
+    },
+  });
+  for (const op of [role.start, role.back])
+    bookingOf(op)!.stock = { operationId: ids.operationId };
+  return null;
+}

@@ -45,6 +45,7 @@ let confirmedVisit!: UnitStockWorld['confirmedVisit'];
 let local!: UnitStockWorld['local'];
 let location!: UnitStockWorld['location'];
 let onHand!: UnitStockWorld['onHand'];
+let review!: UnitStockWorld['review'];
 let sides!: UnitStockWorld['sides'];
 let stockedUnit!: UnitStockWorld['stockedUnit'];
 let table!: UnitStockWorld['table'];
@@ -64,6 +65,7 @@ before(async () => {
           local,
           location,
           onHand,
+          review,
           sides,
           stockedUnit,
           storage,
@@ -358,6 +360,8 @@ test('a unit that went out before its role was linked to stock can still be retu
   }
   const out = await booked(v.bookingId);
   assert.equal(out.state, 'inUse');
+  // The one case a review truly describes as moving no stock.
+  assert.equal(await review(v.visit, 'return', v.bookingId), null);
   assert.equal((await v.giveBack(out.revision)).state, 'returned');
   assert.deepEqual(await sides(s), [1, 0]);
   assert.deepEqual(await transfers(v.bookingId), []);
@@ -578,10 +582,18 @@ test('a booking whose endpoints changed under the locks is "try again" with noth
   assert.equal((await v.handOver()).state, 'inUse');
 });
 
-test('a company whose stock is in its books refuses the hand-over whole, until slice 2 gives it a neutral transfer', async () => {
+test('a company whose stock is in its books takes the hand-over and the return, each with one neutral decision and no journal line', async () => {
   const s = await stockedUnit();
   const v = await confirmedVisit(s.unit);
-  // Only the enrolment row is under test, so no ledger is set up behind it.
+  const journals = async () =>
+    (
+      await admin.query(
+        `SELECT 1 FROM platform.ledger_entries WHERE source_type_id='northstar.stock:transaction'`,
+      )
+    ).rowCount;
+  // Only the enrolment row is under test, so of the ledger behind it there is
+  // only the day its books start, which a company cannot enrol without
+  // (unit-stock-books.test.ts proves the money, with a whole one).
   const enrolment = async (sql: string) => {
     const client = await admin.connect();
     try {
@@ -598,16 +610,38 @@ test('a company whose stock is in its books refuses the hand-over whole, until s
      SELECT tenant_id,environment_id,$1,gen_random_uuid(),gen_random_uuid(),release_id FROM platform.active_release_pointers`,
   );
   try {
-    await assert.rejects(v.handOver(), {
-      code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-    });
+    await enrolment(
+      `INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start)
+       SELECT tenant_id,environment_id,$1,'2020-01-01' FROM platform.active_release_pointers`,
+    );
+    const out = await v.handOver();
+    assert.deepEqual(await sides(s), [0, 1]);
+    assert.equal((await v.giveBack(out.revision)).state, 'returned');
+    const { rows } = await admin.query<{ phase: string; decided: string }>(
+      `SELECT g.reviewed#>>'{custody,phase}' AS phase,o.disposition AS decided
+         FROM platform.inventory_document_grants g JOIN platform.stock_accounting_outcomes o
+           USING (tenant_id,environment_id,company_id,transaction_id)
+        WHERE g.reviewed#>>'{custody,bookingId}'=$1 ORDER BY 1`,
+      [v.bookingId],
+    );
+    assert.deepEqual(rows, [
+      { phase: 'back', decided: 'neutralTransfer' },
+      { phase: 'out', decided: 'neutralTransfer' },
+    ]);
+    assert.equal(await journals(), 0);
   } finally {
+    for (const table of ['outcomes', 'obligations'])
+      await enrolment(
+        `DELETE FROM platform.stock_accounting_${table} WHERE company_id=$1`,
+      );
     await enrolment(
       'DELETE FROM platform.stock_accounting_companies WHERE company_id=$1',
     );
+    await enrolment(
+      'DELETE FROM platform.ledger_companies WHERE company_id=$1',
+    );
   }
   assert.deepEqual(await sides(s), [1, 0]);
-  assert.equal((await booked(v.bookingId)).state, 'confirmed');
 });
 
 const deadlocks = async () =>

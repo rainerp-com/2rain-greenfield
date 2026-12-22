@@ -21,7 +21,12 @@ import {
   distinctStaffReferences,
   type ChargeSourceValues,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import {
+  RECOMMENDED_TIME_CLOCK_RULES,
+  timeClockRulesSentence,
+} from '../../../packages/customization/src/time-clock.js';
 import { savedChargeDifferences } from './saved-charge-differences.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -151,6 +156,23 @@ import type {
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import {
+  invoiceKey,
+  staffDesignControls,
+  type StaffDesignOffers,
+  type StaffDesignScreen,
+} from './staff-design-screen.js';
+import {
+  EARLY_RETURNS,
+  EARLY_RETURN_WORDS,
+  PRICE_CURRENCIES,
+  PRICE_SCHEDULES,
+  PRICE_SCHEDULE_WORDS,
+  PRICE_UNITS,
+  PRICE_UNIT_WORDS,
+  type PriceRuleTarget,
+} from '../../../packages/customization/src/booked-record-draft.js';
+import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -275,6 +297,13 @@ export function staffChargeOptions(
   };
 }
 
+/** UNIT-STOCK-2: the names of a booking that moves stock, as typed. */
+export interface StaffBookingChoice {
+  readonly record: string;
+  readonly itemLink: string;
+  readonly homeLink: string;
+  readonly outLink: string;
+}
 export interface StaffChainChoice {
   readonly target: string;
   readonly nextLabel: string;
@@ -305,6 +334,8 @@ export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
   readonly prefix: string;
+  /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
+  readonly receipt?: StaffInvoiceReceipt;
 }
 
 export type SurfaceDataRenderState =
@@ -320,10 +351,13 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
+        readonly recordCostAvailable?: true;
         readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly chargeChoices?: readonly StaffChargeTarget[];
         readonly charge?: StaffChargeChoice;
+        readonly bookingOffered?: true;
+        readonly booking?: StaffBookingChoice;
         readonly chainChoices?: readonly StaffChainTarget[];
         readonly chain?: StaffChainChoice;
         readonly receiptChoices?: readonly StaffReceiptTarget[];
@@ -358,6 +392,8 @@ export type SurfaceDataRenderState =
            * author as the sole owner (the reason says when).
            */
           readonly ownApproval?: { readonly label: string };
+          /** GO-LIVE-WAIT-1: the author's requests could not be read. */
+          readonly requestsUnread?: true;
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -370,6 +406,9 @@ export type SurfaceDataRenderState =
           readonly progressRateLabel?: string;
           readonly progressBaseUnit?: true;
           readonly stockLimitLabel?: string;
+          readonly openApproval?: true;
+          readonly recordCost?: true;
+          readonly timeEntries?: true;
           readonly enteredUnits?: true;
           readonly invoice?: StaffInvoiceChoice;
           readonly headerReference?: StaffLineReference;
@@ -398,6 +437,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly design?: StaffDesignScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -412,6 +452,8 @@ export type SurfaceDataRenderState =
       readonly addressMaps?: Readonly<Record<string, string>>;
       readonly hostedCardActions?: string;
       readonly openBalances?: string;
+      /** RENTAL-FORMS-1: the published prices and the price form. */
+      readonly ratePrices?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2060,6 +2102,224 @@ function referenceControls(
   );
 }
 
+// RENTAL-FORMS-1: two forms of the signed-in Builder. Each lists only what
+// the provider offers; preview, save and review repeat every check there.
+const designOptions = (
+  choices: readonly (readonly [value: string, label: string])[],
+  selected?: string,
+) =>
+  choices
+    .map(
+      ([value, label]) =>
+        `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+
+type DesignValues = Readonly<Record<string, string | undefined>>;
+
+function bookedRecordForm(
+  base: string,
+  offers: StaffDesignOffers,
+  values: DesignValues,
+): string {
+  return (
+    '<p>Create a record type that books one named thing for an agreed time, with Hand over and Return. It belongs to your company.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="bookedRecord">` +
+    `<label>Booking record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>Customer record type<select name="designParty" required><option value="">Choose a record type</option>${designOptions(
+      offers.parties.map((p) => [p.target, p.label]),
+      values.designParty,
+    )}</select></label>` +
+    `<label>Customer link name<input name="designPartyLabel" maxlength="80" required value="${escapeHtml(values.designPartyLabel ?? 'Customer')}"></label>` +
+    `<label>What is booked<select name="designBooked"><option value="">A new record type, named below</option>${designOptions(
+      offers.bookable.map((p) => [p.target, p.label]),
+      values.designBooked,
+    )}</select></label>` +
+    `<label>Name of what is booked<input name="designBookedLabel" maxlength="80" value="${escapeHtml(values.designBookedLabel ?? '')}"></label>` +
+    '<button type="submit">Preview booking record</button></form>'
+  );
+}
+
+function priceRuleForm(
+  base: string,
+  rule: PriceRuleTarget,
+  values: DesignValues,
+): string {
+  // Start and end are chosen by what their labels say, never by order;
+  // when no label says it, the person chooses.
+  const byLabel = (words: RegExp) => {
+    const found = rule.dateTimes.filter((c) => words.test(c.label));
+    return found.length === 1 ? found[0]!.id : undefined;
+  };
+  const pick = (
+    label: string,
+    name: string,
+    choices: readonly { readonly id: string; readonly label: string }[],
+    selected = choices.length === 1 ? choices[0]!.id : undefined,
+  ) =>
+    `<label>${label}<select name="${name}" required><option value="">Choose a field</option>${designOptions(
+      choices.map((c) => [c.id, c.label]),
+      values[name] ?? selected,
+    )}</select></label>`;
+  return (
+    (rule.rules.length
+      ? `<p>Price rules it has already: <strong>${escapeHtml(rule.rules.join(', '))}</strong>. All of them go onto one invoice.</p>`
+      : '') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="priceRule"><input type="hidden" name="designRecord" value="${escapeHtml(rule.record)}">` +
+    `<label>Price rule name<input name="previewLabel" maxlength="23" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
+    `<label>The price is<select name="designUnit">${designOptions(
+      PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
+      values.designUnit ?? 'day',
+    )}</select></label>` +
+    `<label>Price currency<select name="designCurrency">${designOptions(
+      PRICE_CURRENCIES.map((code) => [code, code]),
+      values.designCurrency,
+    )}</select></label>` +
+    `<label>Which time counts<select name="designSource"><option value="">The agreed time, start to end</option>${designOptions(
+      rule.slots.map((slot) => [
+        slot.id,
+        `The actual time, hand-over to return of ${slot.label}`,
+      ]),
+      values.designSource,
+    )}</select></label>` +
+    (rule.slots.length
+      ? `<label>If it comes back early (actual time only)<select name="designEarly">${designOptions(
+          EARLY_RETURNS.map((key) => [key, EARLY_RETURN_WORDS[key]]),
+          values.designEarly,
+        )}</select></label>`
+      : '<input type="hidden" name="designEarly" value="actualEnd">') +
+    `<label>When it is billed<select name="designSchedule">${designOptions(
+      PRICE_SCHEDULES.map((key) => [key, PRICE_SCHEDULE_WORDS[key]]),
+      values.designSchedule,
+    )}</select></label>` +
+    pick('Who pays', 'designCustomer', rule.customers) +
+    pick('Record currency', 'designCurrencyField', rule.currencies) +
+    pick(
+      'Agreed start',
+      'designStart',
+      rule.dateTimes,
+      byLabel(/\b(?:starts?|begins?)\b/iu),
+    ) +
+    pick(
+      'Agreed end',
+      'designEnd',
+      rule.dateTimes,
+      byLabel(/\b(?:ends?|until)\b/iu),
+    ) +
+    `<label>Time zone<input name="designZone" maxlength="100" required placeholder="America/Edmonton" value="${escapeHtml(values.designZone ?? '')}"></label>` +
+    `<label>Invoice to use<select name="designInvoice">${rule.rules.length && rule.invoices.length ? '' : '<option value="">A new invoice, named below</option>'}${designOptions(
+      rule.invoices.map((i) => [
+        invoiceKey(i),
+        i.roleId
+          ? `${i.label}, posted as ${postingRoleLabel(i.roleId)}`
+          : i.label,
+      ]),
+      values.designInvoice,
+    )}</select></label>` +
+    `<label>New invoice name<input name="designInvoiceLabel" maxlength="80" value="${escapeHtml(values.designInvoiceLabel ?? '')}"></label>` +
+    `<label>New invoice number prefix<input name="designInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(values.designInvoicePrefix ?? '')}"></label>` +
+    '<p>This sets no amount. Publish the price on one of the records after this is live.</p>' +
+    '<button type="submit">Preview price rule</button></form>'
+  );
+}
+
+/** The folded sections on a plain Builder page. */
+function designForms(base: string, design: StaffDesignScreen): string {
+  const section = (title: string, content: string) =>
+    `<details class="draft-more"><summary>${escapeHtml(title)}</summary>${content}</details>`;
+  return (
+    (design.offers.parties.length
+      ? section(
+          'New record with a booked period',
+          bookedRecordForm(base, design.offers, {}),
+        )
+      : '') +
+    design.offers.rules
+      .map((rule) =>
+        section(`Price rule for ${rule.label}`, priceRuleForm(base, rule, {})),
+      )
+      .join('')
+  );
+}
+
+function renderDesignSlot(
+  slot: string,
+  base: string,
+  design: StaffDesignScreen,
+  reviewToken?: string,
+): string | undefined {
+  const { request, offers, sentences } = design;
+  if (!request) return undefined;
+  const controls = staffDesignControls(request);
+  const name = request.kind === 'priceRule' ? request.name : request.label;
+  const title =
+    request.kind === 'priceRule' ? 'Price rule' : 'Record with a booked period';
+  const terms = sentences
+    ? sentences.map((line) => `<p>${escapeHtml(line)}</p>`).join('')
+    : '';
+  const hidden = controls
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const decision = (
+    control: string,
+    token: string,
+    words: string,
+    button: string,
+  ) =>
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">${hidden}<input type="hidden" name="${control}" value="${escapeHtml(token)}"><p>${words} <strong>${escapeHtml(name)}</strong>.</p>${terms}<button type="submit">${button}</button></form>`;
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>${title}</h2>${terms}</section>`
+        : '';
+    case 'properties': {
+      const values: DesignValues = Object.fromEntries(controls);
+      const rule =
+        request.kind === 'priceRule'
+          ? offers.rules.find((r) => r.record === request.record)
+          : undefined;
+      return (
+        '<aside class="panel">' +
+        (design.refusal
+          ? `<p role="alert" data-design-refusal>${escapeHtml(design.refusal)}</p>`
+          : '') +
+        `<h2>${title}</h2>` +
+        (request.kind === 'bookedRecord'
+          ? bookedRecordForm(base, offers, values)
+          : rule
+            ? priceRuleForm(base, rule, values)
+            : '') +
+        (design.offer && terms
+          ? decision(
+              'previewSave',
+              design.offer,
+              'Save the preview for',
+              'Save draft',
+            )
+          : '') +
+        (reviewToken && terms
+          ? decision(
+              'previewReview',
+              reviewToken,
+              'Ask for a review of',
+              'Send for review',
+            )
+          : '') +
+        '</aside>'
+      );
+    }
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 // BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
@@ -2079,6 +2339,17 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       )
       .join('') +
     '</select></label>' +
+    // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
+    (refund.heldTargets?.length
+      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
+        refund.heldTargets
+          .map(
+            ({ target, label }) =>
+              `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
     `<label>Refund application record name<input name="previewRefundApplication" maxlength="80" required value="${escapeHtml(request?.applicationLabel ?? '')}"></label>` +
@@ -2089,6 +2360,14 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.heldFor !== undefined)
+    return (
+      `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
+      `<p>Each hold takes its whole amount from one posted credit through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that credit has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>To return the money or use it on an invoice, release the applied amount on the credit, then void the hold. The books show the money as owed back until the hold is voided, and the credit cannot be used before that.</p>' +
+      '<p>The company needs one account for other current liabilities, or a choice in its account map. An account set aside for another company is never picked by itself.</p>' +
+      '<p>This draft does not hold or move any money.</p>'
+    );
   return (
     `<p>Issuing a refund in <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> debits receivables and credits cash. Each refund names the <strong>${escapeHtml(terms.customerLabel)}</strong> on the credit it repays.</p>` +
     `<p>Apply a <strong>${escapeHtml(terms.creditLabel)}</strong> credit to a refund separately using <strong>${escapeHtml(terms.applicationLabel)}</strong>. The company, customer and currency must match.</p>` +
@@ -2105,12 +2384,17 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const heldFor =
+    request.heldFor === undefined
+      ? ''
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
     `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
     `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
-    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">`;
+    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+    heldFor;
   switch (slot) {
     case 'selection':
       return refund.terms
@@ -2130,6 +2414,7 @@ function renderRefundSlot(
             `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
             `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
             `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+            heldFor +
             `<input type="hidden" name="previewSave" value="${escapeHtml(refund.offer)}">` +
             `<p>Save the preview for the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Save draft</button></form>`
           : '') +
@@ -2296,6 +2581,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     referenceChoices = [],
     chargeChoices,
     charge,
+    bookingOffered,
+    booking,
     chainChoices = [],
     chain,
     payableChoices = [],
@@ -2305,6 +2592,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt,
     stockAvailable,
     stockCostAvailable,
+    recordCostAvailable,
     plans = [],
     fieldType = 'text',
     invalid,
@@ -2317,6 +2605,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    design,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2372,6 +2661,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     chain && progressTarget && !invalid
       ? `<p>For each <strong>${escapeHtml(progressTarget.sourceLabel)}</strong> line, subtract quantities confirmed in <strong>${name}</strong> from those confirmed in <strong>${escapeHtml(progressTarget.label)}</strong>.</p>` +
         `<p>Staff can confirm up to the remaining quantity in <strong>${nextName}</strong>. Both new record types use the original line and its unit. They track quantities only and do not change stock, money or the plan.</p>`
+      : '';
+  const booked = {
+    record: escapeHtml(booking?.record ?? ''),
+    item: escapeHtml(booking?.itemLink ?? 'Stock item'),
+    home: escapeHtml(booking?.homeLink ?? 'Kept at'),
+    out: escapeHtml(booking?.outLink ?? 'Out at'),
+  };
+  const bookingTerms =
+    booking && !invalid
+      ? `<p>Create <strong>${booked.record}</strong>, each with a Name and three required links: <strong>${booked.item}</strong> to the item it is in stock, <strong>${booked.home}</strong> to where it sits when it is available, and <strong>${booked.out}</strong> to where it is when it is out.</p>` +
+        `<p>Create <strong>${name}</strong>, each with a Name. One books one <strong>${booked.record}</strong> for chosen hours: Hold, Confirm, Cancel, Hand over and Return.</p>` +
+        `<p>Hand over moves one of its item in stock from <strong>${booked.home}</strong> to <strong>${booked.out}</strong>, and Return moves it back to where it left from. The confirmation shows the item and both places. Moving this stock is its own permission. The value of stock does not change and nothing is posted to the books.</p>`
       : '';
   const { deliveries, accounts } = staffChargeOptions(
     chargeChoices,
@@ -2465,14 +2766,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
-  const standalone = charge || chain || payable || receipt;
+  const standalone = charge || booking || chain || payable || receipt;
   const standaloneTerms = charge
     ? chargeTerms
-    : chain
-      ? chainTerms
-      : payable
-        ? payableTerms
-        : receiptTerms;
+    : booking
+      ? bookingTerms
+      : chain
+        ? chainTerms
+        : payable
+          ? payableTerms
+          : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2535,7 +2838,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     : planning
       ? `Each <strong>${referenceName}</strong> line counts its ${combined ? 'remaining' : 'full'} <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. ` +
         (combined
-          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
+          ? `Confirm a separate slip to take stock from <strong>${target}</strong>. ${document?.openApproval ? 'The slip can be prepared only while this record is Open.' : 'The slip can be prepared in any state.'} ${combinedEffect} A confirmed issue reduces the commitment. A confirmed full return restores demand only while the record is Open. Neither action changes the record’s status. Close or cancel the record to remove any remaining demand.`
           : 'Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.')
       : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
         'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
@@ -2546,8 +2849,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
+  const paidWith = invoice?.receipt;
   const invoiceTerms = invoice
-    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+      (paidWith
+        ? `<p>Record a customer’s payment in <strong>${escapeHtml(paidWith.label)}</strong> with number prefix <strong>${escapeHtml(paidWith.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${invoiceName}</strong> in a separate step using <strong>${escapeHtml(paidWith.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
+        : '')
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
@@ -2580,6 +2887,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       stockLimitTerms +
       progressTerms
     : '';
+  // OWNER-REPAIR-1: what each ticked box adds, in the reviewer's words.
+  const openApproval = document?.openApproval === true;
+  const recordCost = document?.recordCost === true;
+  const timeEntries = document?.timeEntries === true;
+  const optionTerms =
+    (openApproval
+      ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''} The approval does not hold back billing: lines can be billed before the record is Open.</p>`
+      : '') +
+    (recordCost
+      ? `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`
+      : '') +
+    (timeEntries
+      ? `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${name}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`
+      : '');
+  const documentTerms = stockSummary + optionTerms;
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -2600,6 +2922,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : undefined,
     );
     if (roleSlot !== undefined) return roleSlot;
+  }
+  if (design?.request) {
+    const designSlot = renderDesignSlot(
+      context.slot.slot,
+      base,
+      design,
+      outcome === 'saved' || outcome === 'reused'
+        ? reviewOffer?.token
+        : undefined,
+    );
+    if (designSlot !== undefined) return designSlot;
   }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
@@ -2630,6 +2963,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           !entry.waiting &&
           !entry.staging &&
           !entry.request &&
+          !entry.requestsUnread &&
           !entry.ownApproval,
       );
       // SOLE-OWNER-APPROVAL-1 (ruling 5): changes nobody else checked, for
@@ -2671,12 +3005,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // This page was read before the change was sent: the list waits for
       // the new request and fills itself in (ruling 6).
       const justSent = outcome === 'submitted';
+      // GO-LIVE-WAIT-1: the list could not be read. It says so and asks
+      // again; the script keeps the lines a person already sees.
+      const unread = activationGiveUps.find((entry) => entry.requestsUnread);
       const requests =
-        requested.length || justSent
+        requested.length || justSent || unread
           ? // BATCH-250B (review R8): the section is not itself a live
             // region; the script announces one short sentence per change in
             // its own status line, and replaces only the list, keeping focus.
-            `<section class="panel" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
+            `<section class="panel" data-review-requests${unread ? ' data-review-requests-unread' : ''}${requestsWait || justSent || unread ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}${unread ? `<p data-review-requests-stale role="status">${escapeHtml(unread.reason)} This list tries again by itself.</p>` : ''}<ul>` +
             requested
               .map(
                 (entry) =>
@@ -2744,8 +3081,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           // BATCH-250C (round 2, D2): the same change on the same
           // application is never reviewed twice, so say what works.
-          (stopped.some((entry) => entry.change === 'an upgrade')
-            ? '<p>Upgrade: fix the cause, then have it approved again on Decisions.</p>'
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && !entry.closed,
+          )
+            ? `<p>${escapeHtml(UPGRADE_AGAIN)}</p>`
+            : '') +
+          // STORAGE-ON-1 (N5): one the worker closed is off Decisions for
+          // good; the installation drafts it again when it starts.
+          (stopped.some(
+            (entry) => entry.change === 'an upgrade' && entry.closed,
+          )
+            ? `<p>${escapeHtml(UPGRADE_CLOSED)}</p>`
             : '') +
           (stopped.some((entry) => entry.change !== 'an upgrade')
             ? `<p>${escapeHtml(REDRAFT_NOT_LIVE)}</p>`
@@ -2778,7 +3124,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -2827,6 +3173,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               stockLimitTerms +
               progressTerms
             : '') +
+          optionTerms +
           '</section>'
         );
       return (
@@ -2888,6 +3235,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : chargeLimit) +
             '<button type="submit">Preview charge draft</button></form>'
           : '';
+      const bookingForm = bookingOffered
+        ? `<form method="post">${previewBase}` +
+          '<p>For things you hand over and take back that are also in stock. Two new record types: one that is booked by name, and one that books it. Handing it over moves its stock to where it is when it is out, and taking it back moves it home again.</p>' +
+          `<label>Record type that is booked<input name="previewBooked" maxlength="80" required value="${booked.record}"></label>` +
+          `<label>Record type that books it<input name="previewLabel" maxlength="80" required value="${booking ? name : ''}"></label>` +
+          `<label>Link to its item in stock<input name="previewBookedItem" maxlength="80" required value="${booked.item}"></label>` +
+          `<label>Link to where it sits when it is available<input name="previewBookedHome" maxlength="80" required value="${booked.home}"></label>` +
+          `<label>Link to where it is when it is out<input name="previewBookedOut" maxlength="80" required value="${booked.out}"></label>` +
+          '<button type="submit">Preview booking</button></form>'
+        : '';
       const chainForm = chainChoices.length
         ? `<form method="post">${previewBase}` +
           '<p>Choose a progress record. Staff can give back quantities and use the balance in a later step. Neither action moves stock or money.</p>' +
@@ -2974,6 +3331,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Line field type<select name="previewType">${options(STAFF_LINE_VALUE_TYPES)}</select></label><p>A decimal is required on each line. Other line field types here are optional.</p>` +
         lineColumnControls(columns) +
         referenceControls('line', referenceChoices, reference) +
+        `<label><input type="checkbox" name="previewTimeEntries" value="yes"${timeEntries ? ' checked' : ''}> People clock in and out on each record</label>` +
         (stockAvailable && reference && !invalid
           ? (stockCostAvailable || plans.length
               ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take stock · Quantity only</option>` +
@@ -3030,7 +3388,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   .join('') +
                 '</select></label>' +
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
-                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
+                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+                '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+                `<label>Payment record name<input name="previewInvoiceReceipt" maxlength="80" value="${escapeHtml(paidWith?.label ?? '')}"></label>` +
+                `<label>Payment number prefix<input name="previewInvoiceReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(paidWith?.prefix ?? '')}"></label>` +
+                `<label>Payment application record name<input name="previewInvoiceApplication" maxlength="80" value="${escapeHtml(paidWith?.applicationLabel ?? '')}"></label></details>`
               : '') +
             (unitsOffered
               ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
@@ -3042,6 +3404,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>` +
                 `<label><input type="checkbox" name="previewProgressBaseUnit" value="yes"${progressBaseUnit ? ' checked' : ''}> Require a positive quantity in the linked item’s base unit</label><p>Name a progress record above to use this check.</p>` +
                 `<label>Unit rate field on progress entries (optional)<input name="previewProgressRate" maxlength="80" value="${progressRateName}"></label><p>Name a progress record above to add a rate. Staff enter a currency on that record and a unit rate on every entry.</p>`
+              : '') +
+            (planning
+              ? `<label><input type="checkbox" name="previewOpenApproval" value="yes"${openApproval ? ' checked' : ''}> Opening a record needs an approval</label>`
+              : '') +
+            (valuedPlan && recordCostAvailable
+              ? `<label><input type="checkbox" name="previewRecordCost" value="yes"${recordCost ? ' checked' : ''}> Record the cost of taken stock on each record</label>`
               : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
@@ -3063,6 +3431,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<input type="hidden" name="chargeProduct" value="${escapeHtml(charge.product)}">`
               : '')
           : '') +
+        (booking
+          ? `<input type="hidden" name="previewBooked" value="${booked.record}"><input type="hidden" name="previewBookedItem" value="${booked.item}"><input type="hidden" name="previewBookedHome" value="${booked.home}"><input type="hidden" name="previewBookedOut" value="${booked.out}">`
+          : '') +
         (chain
           ? `<input type="hidden" name="previewChainTarget" value="${escapeHtml(chain.target)}"><input type="hidden" name="previewChainNext" value="${nextName}">`
           : '') +
@@ -3075,11 +3446,23 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (invoice
           ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
           : '') +
+        (paidWith
+          ? `<input type="hidden" name="previewInvoiceReceipt" value="${escapeHtml(paidWith.label)}"><input type="hidden" name="previewInvoiceReceiptPrefix" value="${escapeHtml(paidWith.prefix)}"><input type="hidden" name="previewInvoiceApplication" value="${escapeHtml(paidWith.applicationLabel)}">`
+          : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`
           : '') +
         (enteredUnits && unitsOffered
           ? '<input type="hidden" name="previewEnteredUnits" value="yes">'
+          : '') +
+        (openApproval
+          ? '<input type="hidden" name="previewOpenApproval" value="yes">'
+          : '') +
+        (recordCost
+          ? '<input type="hidden" name="previewRecordCost" value="yes">'
+          : '') +
+        (timeEntries
+          ? '<input type="hidden" name="previewTimeEntries" value="yes">'
           : '') +
         (progressName && progressBaseUnit
           ? '<input type="hidden" name="previewProgressBaseUnit" value="yes">'
@@ -3115,29 +3498,31 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
       const summary = charge
         ? `the charge draft <strong>${name}</strong>`
-        : chain
-          ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
-          : payable
-            ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
-            : receipt
-              ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
-              : document
-                ? `<strong>${name}</strong> linked to ${target}` +
-                  (headerReference
-                    ? ` and a required ${headerName} link to ${headerType} on each record`
-                    : '') +
-                  (money
-                    ? ' and a required Currency field for all money amounts'
-                    : '') +
-                  ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-                  (requiredFields.length
-                    ? ' plus required fields ' +
-                      requiredFields.map((column) => column.name).join(', ')
-                    : '') +
-                  (reference
-                    ? ` and a required ${referenceName} link to ${referenceType} on each line`
-                    : '')
-                : `<strong>${name}</strong> (${typeName})`;
+        : booking
+          ? `<strong>${booked.record}</strong> and <strong>${name}</strong>`
+          : chain
+            ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
+            : payable
+              ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
+              : receipt
+                ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                : document
+                  ? `<strong>${name}</strong> linked to ${target}` +
+                    (headerReference
+                      ? ` and a required ${headerName} link to ${headerType} on each record`
+                      : '') +
+                    (money
+                      ? ' and a required Currency field for all money amounts'
+                      : '') +
+                    ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                    (requiredFields.length
+                      ? ' plus required fields ' +
+                        requiredFields.map((column) => column.name).join(', ')
+                      : '') +
+                    (reference
+                      ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                      : '')
+                  : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
         (invalid
@@ -3145,28 +3530,32 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? charge.prefix
               ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
               : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
-            : chain
-              ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
-              : payable
-                ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
-                : receipt
-                  ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
-                  : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+            : booking
+              ? '<p role="alert">Choose two different, unused record type names and three different link names.</p>'
+              : chain
+                ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+                : payable
+                  ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+                  : receipt
+                    ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                    : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
         (charge
           ? '<h2>New charge draft</h2>' + chargeForm
-          : chain
-            ? '<h2>Follow-up quantities</h2>' + chainForm
-            : payable
-              ? '<h2>New supplier bills and payments</h2>' + payableForm
-              : receipt
-                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
-                : document
-                  ? '<h2>New record with lines</h2>' + documentForm
-                  : fieldForm) +
+          : booking
+            ? '<h2>Bookings that move stock</h2>' + bookingForm
+            : chain
+              ? '<h2>Follow-up quantities</h2>' + chainForm
+              : payable
+                ? '<h2>New supplier bills and payments</h2>' + payableForm
+                : receipt
+                  ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                  : document
+                    ? '<h2>New record with lines</h2>' + documentForm
+                    : fieldForm) +
         (!standalone && !document && !label
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
@@ -3178,9 +3567,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`
               : '') +
+            (bookingForm
+              ? `<details class="draft-more"><summary>Bookings that move stock</summary>${bookingForm}</details>`
+              : '') +
             (chainForm
               ? `<details class="draft-more"><summary>Follow-up quantities</summary>${chainForm}</details>`
               : '') +
+            (design ? designForms(base, design) : '') +
             (refund?.choices.length
               ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
@@ -3189,12 +3582,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
         (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}${standaloneTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document || standalone
@@ -3219,7 +3612,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               (reference
                 ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
                 : '') +
-              stockSummary +
+              documentTerms +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields
@@ -7326,6 +7719,13 @@ function renderPivotTable(
  */
 const REDRAFT_NOT_LIVE =
   'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
+// STORAGE-ON-1 (review note 2): storage an approval finished belongs to it.
+const UPGRADE_AGAIN =
+  'Upgrade: fix the cause, then have it approved again on Decisions. If that is refused because its storage was already finished, approving it once more does not help: send another change, and once that is live the upgrade is closed and this page says how to prepare it again.';
+
+const UPGRADE_CLOSED =
+  'Upgrade: the application changed since this upgrade was prepared, so it cannot be approved any more. Ask whoever runs this installation to start the new version again: it is then prepared for the application as it is now and appears on Decisions.';
 
 const REVIEW_REQUEST_WAITS = Object.freeze({
   REQUESTED:

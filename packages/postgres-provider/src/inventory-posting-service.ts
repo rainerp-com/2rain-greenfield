@@ -1795,12 +1795,18 @@ export class PostgresInventoryPostingService {
           ? { confirmedLineSetDigest }
           : {}),
       };
-      const recordedAt = canonicalInstant(
-        this.recordedAtAuthority.currentInstant(),
-        'recordedAt authority',
-      );
-      // UNIT-STOCK-1: a hand-over with no stated time moves its stock when it
-      // is recorded, sampled here under the locks.
+      // UNIT-STOCK-2: with no stated time, a hand-over's stock moves at the
+      // booking event's own instant, never at a second clock's: near midnight
+      // two clocks could name two business days.
+      const recordedAt =
+        booking &&
+        isUnitTransfer(posting) &&
+        posting.unit.subject.effectiveAt === null
+          ? await bookedInstant(client, booking.domainEventId)
+          : canonicalInstant(
+              this.recordedAtAuthority.currentInstant(),
+              'recordedAt authority',
+            );
       if (isUnitTransfer(posting) && posting.unit.subject.effectiveAt === null)
         posting = {
           ...posting,
@@ -2736,6 +2742,24 @@ async function applyUnitBooking(
   const { refused, ...result } = rows[0]!.result;
   if (refused) throw new CustodyBookingRefused(refused);
   return result;
+}
+
+/**
+ * The instant the booking engine just recorded, from its event in this same
+ * transaction, cut to the millisecond stock keeps. `booking_stock_matches`
+ * (0224) compares the two again at commit.
+ */
+async function bookedInstant(
+  client: PoolClient,
+  domainEventId: string,
+): Promise<string> {
+  const { rows } = await client.query<{ at: string | null }>(
+    `SELECT to_char(date_trunc('milliseconds',(payload#>>'{effectiveAt,value}')::timestamptz) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+       FROM platform.trust_domain_events WHERE domain_event_id=$1`,
+    [domainEventId],
+  );
+  return rows[0]?.at ?? unavailable();
 }
 
 /** A named booking refusal raised by the engine or its deferred pairing. */
@@ -11594,6 +11618,8 @@ function baseUnitImmutableDetails(
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'billClaim.liveSettlement':
     'Void the bills linked to this receipt before reversing it.',
+  'stockAccounting.beforeBooks':
+    "Choose a time on or after the day this company's books start.",
   'stockAccounting.beforeFunding':
     'Choose a stock posting date on or after the release of the earlier stock journal.',
   'stockAccounting.receiptInUse':

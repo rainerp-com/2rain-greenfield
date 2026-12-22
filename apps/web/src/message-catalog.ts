@@ -587,6 +587,17 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Relation choices unavailable',
     subject: 'relationId',
   },
+  // GO-LIVE-WAIT-1: shown only when a go-live is the real cause; every other
+  // failure or refusal keeps its own sentence.
+  APP_BEING_UPDATED: {
+    consequence: 'blocking',
+    detail: 'A change is going live, so this page could not be shown.',
+    nextAction:
+      'If you were saving something, check the page before you do it again.',
+    placements: ['page'],
+    sentence: 'This app is being updated, try again in a moment',
+    subject: null,
+  },
   REQUEST_RUNTIME_VIEW_UNAVAILABLE: {
     consequence: 'blocking',
     detail: 'Your app could not be opened just now.',

@@ -63,8 +63,13 @@ const unicodeCaseFoldFunctionName = 'nsm_unicode_case_fold_v1';
 const searchKeyFunctionName = SEARCH_KEY_FUNCTION_NAME;
 /** Pooled rows (all tenants) above which a key rebuild is refused. Slice 0 M5c: about 10,000 rows at 2,000 ms with the fast path. */
 const SEARCH_KEY_REBUILD_ROW_CEILING = 10_000;
-/** A rebuild waits at most this long for ACCESS EXCLUSIVE, then fails the attempt (retryable) instead of queueing every reader behind it. */
-const SEARCH_KEY_REBUILD_LOCK_TIMEOUT = '5s';
+/**
+ * A preparation and a search-key rebuild wait at most this long for any table
+ * lock, then end with 55P03, which every caller reads as "try again later". The
+ * preparation holds the one storage lock of all companies meanwhile, so it may
+ * not wait without limit behind somebody's long read or open save.
+ */
+const TABLE_LOCK_TIMEOUT = '5s';
 const postedStockBalanceFunctionName = 'nsm_posted_stock_balance_v1';
 const allowedTypes = [
   /^boolean$/,
@@ -167,6 +172,8 @@ export interface ModuleStorageMaterializerFaultHooks {
     readonly rowsApplied: number;
   }) => Promise<void> | void;
   readonly afterClaimCommitted?: () => Promise<void> | void;
+  /** after each step of an attempt is committed: the storage lock is free */
+  readonly afterStepCommitted?: () => Promise<void> | void;
 }
 
 interface ArtifactRow {
@@ -239,17 +246,40 @@ interface CatalogVerification {
   drift: readonly string[];
 }
 
-interface AllowedMissingCatalogObjects {
-  readonly columns: ReadonlySet<string>;
-  readonly indexes: ReadonlySet<string>;
-  /**
-   * A pending search-key rebuild leaves the column in place with the last
-   * applied expression until the approved attempt runs it (design 3.6): the
-   * catalog pins that expression, so an altered key is accepted only if it
-   * equals what the previous release built.
-   */
-  readonly previousSearchKeys?: ReadonlyMap<string, ReadonlySet<string>>;
+/**
+ * STORAGE-ON-1 (BATCH-250C review N1): a live root and what its own plan has
+ * not applied yet. A prepared review is a root before its go-live runs its
+ * checks, foreign keys, indexes, folded columns and search-key rebuild; until
+ * then those are optional for every company's check, not only while that one
+ * change is being prepared.
+ */
+interface AccountedRoot {
+  readonly pending: PendingRootObjects;
+  readonly target: StorageTargetPayloadV1;
 }
+
+interface PendingRootObjects {
+  /** physical names of the choice checks whose options this root's own
+   *  go-live has not added; the check itself may be there already, from
+   *  another company's design with fewer options */
+  readonly choiceOptions: ReadonlySet<string>;
+  /** `table.column` of each folded column */
+  readonly columns: ReadonlySet<string>;
+  /** physical names of checks and foreign keys */
+  readonly constraints: ReadonlySet<string>;
+  /** `table.index` */
+  readonly indexes: ReadonlySet<string>;
+  /** `table.column` of each search key a rebuild will grow */
+  readonly searchKeys: ReadonlySet<string>;
+}
+
+const NOTHING_PENDING: PendingRootObjects = Object.freeze({
+  choiceOptions: new Set<string>(),
+  columns: new Set<string>(),
+  constraints: new Set<string>(),
+  indexes: new Set<string>(),
+  searchKeys: new Set<string>(),
+});
 
 type StorageEntityTarget = StorageTargetPayloadV1['entities'][number];
 type StorageDateTimeCaptureCheck = NonNullable<
@@ -305,6 +335,10 @@ export class PostgresModuleStorageMaterializer {
     try {
       await assertMaterializerSession(client);
       await beginLocked(client);
+      // STORAGE-ON-1 (step 4): every lock this preparation takes.
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        TABLE_LOCK_TIMEOUT,
+      ]);
       await setMaterializerScope(client, command.context);
       const authority = await loadPreparationAuthority(client, command);
       if (!authority.authorized || authority.denied || authority.paused) {
@@ -457,9 +491,8 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         command.context,
       );
-      // A pending key rebuild leaves the column as the live set built it: the
-      // union over every live root before this target joins (design 3.6).
-      const liveBeforeTarget = mergeExpectedTables(accountedBeforeTarget);
+      // The live set must agree with itself before this target joins it.
+      mergeExpectedTables(accountedBeforeTarget);
       await persistRootMembership(
         client,
         command,
@@ -469,24 +502,17 @@ export class PostgresModuleStorageMaterializer {
       );
       const verification = await verifyCatalogOnClient(
         client,
-        await loadAccountedLiveTargets(client, command.context, [
-          source.target,
-          target.target,
+        await loadAccountedRoots(client, command.context, [
+          { pending: NOTHING_PENDING, target: source.target },
+          {
+            pending: await pendingRootObjects(
+              client,
+              command.targetReleaseId,
+              target,
+            ),
+            target: target.target,
+          },
         ]),
-        new Map(
-          remaining
-            .filter(
-              (element) =>
-                element.classification.preparationValidity === 'inAttemptOnly',
-            )
-            .map((element) => [element.physicalObjectName, element.elementId]),
-        ),
-        allowedMissingDeferredOnlineObjects(
-          target.target,
-          remaining,
-          liveBeforeTarget,
-          retired.targets,
-        ),
         retired,
       );
       const collisions = verification.drift.filter((entry) =>
@@ -496,6 +522,23 @@ export class PostgresModuleStorageMaterializer {
         throw failure(
           'INERT_STORAGE_CONFLICT',
           `a change that never went live already stored this name with another shape; give the new field or record type another label (${collisions.join('; ')})`,
+        );
+      }
+      const taken = rulesOnlyThisDesignNames(
+        verification.drift,
+        retired,
+        accountedBeforeTarget,
+      );
+      if (
+        taken.length > 0 &&
+        verification.drift.every(
+          (entry) =>
+            taken.includes(entry) || / objects may be left by /u.test(entry),
+        )
+      ) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a change that failed during its go-live left its own rules on this field's column, and this design declares others; give the field another label (${verification.drift.join('; ')})`,
         );
       }
       const stuck = [...inertPreparation.notConverged].filter(([table]) =>
@@ -615,7 +658,7 @@ export class PostgresModuleStorageMaterializer {
       if (generation.state === 'READY_TO_SWAP') {
         throw failure(
           'ATTEMPT_READY_EVIDENCE_MISSING',
-          'ready generation is missing its completed claim and receipt',
+          "this change's storage was already finished under an earlier approval, and only that approval can still make it live: approving it again does not help. Send another change; once that is live, this one is closed and can be prepared again",
         );
       }
       await assertApprovedAttempt(client, command, generation.preparation_id);
@@ -665,9 +708,6 @@ export class PostgresModuleStorageMaterializer {
       await client.query('COMMIT');
       await this.faultHooks.afterClaimCommitted?.();
 
-      // The live set does not change inside the attempt: the union every
-      // search-key rebuild builds is loaded once, on the first one.
-      let liveTables: Map<string, StorageEntityTarget> | undefined;
       for (const element of transition.elements.filter((candidate) =>
         executesInApprovedAttempt(candidate),
       )) {
@@ -701,8 +741,10 @@ export class PostgresModuleStorageMaterializer {
             if (searchKey) {
               // The key column is shared by every tenant on the table, so it
               // is built from the union over every live root, never from the
-              // activating tenant's layout alone.
-              liveTables ??= mergeExpectedTables(
+              // activating tenant's layout alone. Loaded again for each key:
+              // the storage lock is free between two steps, so another company
+              // may have gone live with a field this key must find.
+              const liveTables = mergeExpectedTables(
                 await loadAccountedLiveTargets(client, command.context, [
                   source.target,
                   target.target,
@@ -719,6 +761,16 @@ export class PostgresModuleStorageMaterializer {
                 target.target,
                 element,
                 this.policy.dateTimeWindowRowCeiling,
+                element.kind === 'addNotValidConstraint'
+                  ? {
+                      ...NO_INERT_PREPARATION,
+                      abandonedEnumOptions: await neverLiveEnumOptions(
+                        client,
+                        command.context,
+                        generation,
+                      ),
+                    }
+                  : undefined,
               );
             }
           }
@@ -731,6 +783,7 @@ export class PostgresModuleStorageMaterializer {
           );
         }
         await client.query('COMMIT');
+        await this.faultHooks.afterStepCommitted?.();
       }
 
       await beginLocked(client);
@@ -738,12 +791,12 @@ export class PostgresModuleStorageMaterializer {
       await assertApprovedAttempt(client, command, generation.preparation_id);
       const verification = await verifyCatalogOnClient(
         client,
-        await loadAccountedLiveTargets(client, command.context, [
-          source.target,
-          target.target,
+        // The release going live is complete by now: nothing of its own is
+        // optional, whatever its step rows say.
+        await loadAccountedRoots(client, command.context, [
+          { pending: NOTHING_PENDING, target: source.target },
+          { pending: NOTHING_PENDING, target: target.target },
         ]),
-        undefined,
-        undefined,
         await loadRetiredStorage(
           client,
           command.context,
@@ -837,24 +890,10 @@ export class PostgresModuleStorageMaterializer {
       await client.query('BEGIN');
       await setMaterializerScope(client, context);
       const roots = await loadLiveRoots(client, context);
-      const targets = await Promise.all(
-        roots.map(
-          async (releaseId) =>
-            (
-              await loadVerifiedReleaseStorage(
-                client,
-                context.tenantId,
-                context.environmentId,
-                releaseId,
-              )
-            ).target,
-        ),
-      );
+      const accounted = await accountedRootsOf(client, context, roots);
       const result = await verifyCatalogOnClient(
         client,
-        await loadAccountedLiveTargets(client, context, targets),
-        undefined,
-        undefined,
+        await loadAccountedRoots(client, context, accounted),
         await loadRetiredStorage(client, context, new Set(roots)),
       );
       if (result.drift.length > 0) {
@@ -1700,6 +1739,17 @@ async function applyDdlElement(
         }
         const located = locateCheckConstraint(target, element);
         await ensureEnumCheckConstraint(client, located.entity, located.check);
+        // STORAGE-ON-1: another company's design with fewer of these options
+        // may have gone live between this change's review and its go-live. Its
+        // check is then on the shared table already, and only widened.
+        await widenNarrowerEnumCheck(
+          client,
+          located.entity,
+          located.check,
+          inert.abandonedEnumOptions.get(
+            `${located.entity.physicalTableName}.${located.check.physicalName}`,
+          ),
+        );
       }
       return;
     case 'widenEnumDomain':
@@ -1977,13 +2027,8 @@ async function convergeInertTable(
 ): Promise<void> {
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   // Review F1: emptiness is read again under a table lock that no writer can
-  // pass, before any ALTER. BATCH-250C (J1): bounded by the same lock timeout
-  // as the search-key rebuild, set here (nothing earlier sets one), so a busy
-  // table ends this preparation (55P03, a worker WAIT) instead of holding the
-  // one storage lock for every company without limit.
-  await client.query("SELECT set_config('lock_timeout', $1, true)", [
-    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
-  ]);
+  // pass, before any ALTER. BATCH-250C (J1): its wait is bounded by the lock
+  // timeout the preparation set at its start (STORAGE-ON-1).
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   if (!(await heapNeverHeldRow(client, entity.physicalTableName))) {
     throw failure(
@@ -3286,6 +3331,66 @@ async function ensureEnumCheckConstraint(
   );
 }
 
+/** Widens a stored choice check that lacks one of these options, keeping what
+ *  it admits. One with an option neither this design nor a plan that
+ *  never went live (`abandoned`) names is left to the catalog check. */
+async function widenNarrowerEnumCheck(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  check: StorageEntityTarget['checkConstraints'][number],
+  abandoned: ReadonlySet<string> = new Set(),
+): Promise<void> {
+  const stored = await client.query<{ definition: string }>(
+    `SELECT pg_get_expr(constraint_record.conbin, constraint_record.conrelid, true) AS definition
+       FROM pg_constraint AS constraint_record
+      WHERE constraint_record.conrelid = $1::regclass
+        AND constraint_record.conname = $2
+        AND constraint_record.contype = 'c'`,
+    [
+      `north_star_module.${quoted(entity.physicalTableName)}`,
+      check.physicalName,
+    ],
+  );
+  const options = enumOptionLiterals(stored.rows[0]?.definition ?? '');
+  if (
+    options.length === 0 ||
+    check.enumOptionIds.every((option) => options.includes(option)) ||
+    !options.every(
+      (option) => check.enumOptionIds.includes(option) || abandoned.has(option),
+    )
+  )
+    return;
+  await widenEnumDomainCheck(client, entity, check, abandoned);
+}
+
+/**
+ * Per choice check, the options plans that never went live name: a go-live
+ * keeps them when it widens the shared check, as a preparation does, and they
+ * are the ones the final catalog check accepts beside the live designs'.
+ */
+async function neverLiveEnumOptions(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  generation: GenerationRow,
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const retired = await loadRetiredStorage(
+    client,
+    context,
+    new Set([generation.source_release_id, generation.target_release_id]),
+  );
+  return abandonedEnumOptionsOf([
+    ...retired.targets,
+    ...(retired.inFlight ?? []),
+  ]);
+}
+
+/** The option IDs a stored choice check names. */
+function enumOptionLiterals(definition: string): string[] {
+  return [...definition.matchAll(/'((?:[^']|'')*)'::text/gu)].map((match) =>
+    match[1]!.replaceAll("''", "'"),
+  );
+}
+
 /**
  * Replace the enum-domain CHECK with a superset of itself, in ONE statement.
  *
@@ -3362,9 +3467,7 @@ async function widenEnumDomainCheck(
     );
   }
   const liveDefinition = normalizeSqlExpressionRequired(current.definition);
-  const liveOptionIds = [
-    ...current.definition.matchAll(/'((?:[^']|'')*)'::text/gu),
-  ].map((match) => match[1]!.replaceAll("''", "'"));
+  const liveOptionIds = enumOptionLiterals(current.definition);
   const roundTrip = normalizeSqlExpressionRequired(
     enumCheckExpression(entity, { ...check, enumOptionIds: liveOptionIds }),
   );
@@ -3575,14 +3678,11 @@ function requiredStorageColumn(
 
 async function verifyCatalogOnClient(
   client: PoolClient,
-  targets: readonly StorageTargetPayloadV1[],
-  pendingConstraintElements: ReadonlyMap<string, string> = new Map(),
-  allowedMissing: AllowedMissingCatalogObjects = {
-    columns: new Set(),
-    indexes: new Set(),
-  },
+  roots: readonly AccountedRoot[],
   retired: RetiredStorage = { drift: [], settled: [], targets: [] },
 ): Promise<CatalogVerification> {
+  const targets = roots.map((root) => root.target);
+  const optional = optionalCatalogObjects(roots);
   const expectedTables = mergeExpectedTables(targets);
   const expectedRelations = mergeExpectedRelations(targets);
   const drift: string[] = [...retired.drift];
@@ -3595,7 +3695,10 @@ async function verifyCatalogOnClient(
     retired.settled,
     retired.inFlightTables,
     retired.failedAttemptObjects,
+    retired.inFlight,
   );
+  // Every readable plan that never went live, a failed go-live's included.
+  const neverLive = [...retired.targets, ...(retired.inFlight ?? [])];
 
   const registry = await loadObjectOwnershipRegistry(client);
   for (const object of registry) {
@@ -3812,12 +3915,8 @@ async function verifyCatalogOnClient(
       tableName: column.table_name,
     })),
     (value) => `${value.tableName}.${value.name}`,
-    allowedMissing.columns,
-    (key, actual) =>
-      actual.defaultExpression !== null &&
-      allowedMissing.previousSearchKeys
-        ?.get(key)
-        ?.has(actual.defaultExpression) === true,
+    optional.columns,
+    searchKeyAcceptance(roots, neverLive, expectedColumns),
     inert.get('managed column'),
   );
 
@@ -3879,29 +3978,9 @@ async function verifyCatalogOnClient(
         AND constraint_record.conparentid = 0
       ORDER BY source.relname, constraint_record.conname`,
   );
-  const effectivePendingConstraintNames = new Set(
-    pendingConstraintElements.keys(),
-  );
-  if (effectivePendingConstraintNames.size > 0) {
-    const appliedConstraints = await client.query<{
-      physical_object_name: string;
-    }>(
-      `SELECT DISTINCT element.physical_object_name
-         FROM north_star_internal.module_storage_elements AS element
-         JOIN north_star_internal.module_storage_element_applications AS application
-           ON application.element_id = element.element_id
-        WHERE element.element_id = ANY($1::text[])
-          AND application.application_state = 'APPLIED'`,
-      [[...pendingConstraintElements.values()]],
-    );
-    for (const applied of appliedConstraints.rows) {
-      effectivePendingConstraintNames.delete(applied.physical_object_name);
-    }
-  }
   const expectedConstraints = buildExpectedConstraints(
     expectedTables,
     expectedRelations,
-    effectivePendingConstraintNames,
   );
   // A multi-column dateTime capture check lists its columns by attribute
   // number, which depends on the order they were added; it is compared as a
@@ -3909,7 +3988,7 @@ async function verifyCatalogOnClient(
   const captureCheckNames = new Set(
     [
       ...expectedTables.values(),
-      ...retired.targets.flatMap((target) => target.entities),
+      ...neverLive.flatMap((target) => target.entities),
     ].flatMap((entity) =>
       (entity.dateTimeCaptureChecks ?? []).map(
         (check) => `${entity.physicalTableName}.${check.physicalName}`,
@@ -3943,7 +4022,7 @@ async function verifyCatalogOnClient(
   // change's widening is never undone). Accepted only when every expected
   // option is present, every extra one is named by a retired plan, and the
   // definition is exactly the one this materializer renders for that union.
-  const abandonedOptions = abandonedEnumOptionsOf(retired.targets);
+  const abandonedOptions = abandonedEnumOptionsOf(neverLive);
   const expectedConstraintByKey = new Map(
     expectedConstraints.map((value) => [
       `${value.tableName}.${value.name}`,
@@ -3960,7 +4039,8 @@ async function verifyCatalogOnClient(
     key: string,
     actual: (typeof actualConstraints)[number],
   ): boolean => {
-    const abandoned = abandonedOptions.get(key);
+    const abandoned = abandonedOptions.get(key) ?? new Set<string>();
+    const least = optional.enumOptions.get(key) ?? [];
     const expected = expectedConstraintByKey.get(key);
     const entity = expectedTables.get(actual.tableName);
     const check = entity?.checkConstraints?.find(
@@ -3969,13 +4049,11 @@ async function verifyCatalogOnClient(
         candidate.checkKind === 'enumDomain',
     );
     const raw = rawConstraintDefinition.get(key);
-    if (!abandoned || !expected || !entity || !check || !raw) return false;
-    const options = new Set(
-      [...raw.matchAll(/'((?:[^']|'')*)'::text/gu)].map((match) =>
-        match[1]!.replaceAll("''", "'"),
-      ),
-    );
-    if (!check.enumOptionIds.every((option) => options.has(option)))
+    if (!expected || !entity || !check || !raw) return false;
+    const options = new Set(enumOptionLiterals(raw));
+    // STORAGE-ON-1: an option only a root that has not run its go-live adds
+    // may still be missing; every option an applied root declares may not.
+    if (!least.some((ids) => ids.every((option) => options.has(option))))
       return false;
     if (
       ![...options].every(
@@ -4003,7 +4081,7 @@ async function verifyCatalogOnClient(
     expectedConstraints,
     actualConstraints,
     (value) => `${value.tableName}.${value.name}`,
-    undefined,
+    optional.constraints,
     acceptsAbandonedOptions,
     inert.get('managed constraint'),
   );
@@ -4077,7 +4155,7 @@ async function verifyCatalogOnClient(
     buildExpectedIndexes(expectedTables),
     actualIndexes,
     (value) => `${value.tableName}.${value.name}`,
-    allowedMissing.indexes,
+    optional.indexes,
     undefined,
     inert.get('managed index'),
   );
@@ -4485,6 +4563,14 @@ async function verifyCatalogOnClient(
  *   another shape), the accounted root wins; the plan explains only names no
  *   accounted root claims, and a collision is reported as its own drift.
  *
+ * STORAGE-ON-1: a plan that did enter an attempt and never switched (failed, or
+ * still able to try again) explains, the same way, the plain and generated
+ * columns it added, its indexes that are not unique (`plainIndexes`) and those
+ * of its rules that stand only on columns no live design names
+ * (`rulesOnUnnamedColumns`). Its rules on live columns and the
+ * columns its backfill wrote stay unaccounted and refuse, by name. It is never
+ * acted on.
+ *
  * Nothing that no stored plan explains is accepted; the surplus check is not
  * turned off, and nothing is matched by name pattern.
  */
@@ -4518,7 +4604,9 @@ interface RetiredStorage {
    * never went live (and is no root) applied inside an attempt other than a
    * generated column, and of every column its backfill wrote. No retired plan
    * explains one of these, whichever release names it: a plan that never
-   * entered go-live cannot have added it, so its leftover stays unaccounted.
+   * entered go-live cannot have added it. STORAGE-ON-1: the failed release's
+   * own plan does, for a rule on columns no live design names and for an
+   * index that is not unique.
    */
   readonly failedAttemptObjects?: ReadonlySet<string>;
   /** Fix round 2 (review D5): this company's columns among them that hold
@@ -4977,15 +5065,16 @@ function assertNoFailedBackfillReused(
   if (reused.length > 0)
     throw failure(
       'INERT_STORAGE_CONFLICT',
-      `a change that failed during its go-live already wrote its default value into this field's records; give the field another label (${reused.join(', ')})`,
+      `a change that failed during its go-live already wrote its default value into this field's records. Another label does not help: until an operator has cleared that column, no storage change of any kind can be prepared (${reused.join(', ')})`,
     );
 }
 
 /**
  * BATCH-250C (review J3): every company's never-live generation that is not
  * a root and is IN_ATTEMPT, RECONCILING or READY_TO_SWAP. A failed upgrade's
- * target can be approved again and resume the same generation
- * (`loadGeneration` admits these states), so its tables must not be
+ * target can be approved again and resume the same generation (one that is
+ * READY_TO_SWAP only under the approval that finished it), so its tables must
+ * not be
  * converged over by a third design. Another company's generation is never
  * named; only its tables are used.
  */
@@ -5077,7 +5166,7 @@ async function collectInFlight(
       recordedRoot,
     );
     if (storage.manifestRoot === recordedRoot) {
-      inFlight.push(storage.target);
+      if (!inFlight.includes(storage.target)) inFlight.push(storage.target);
       for (const entity of storage.target.entities)
         inFlightTables.add(entity.physicalTableName);
       return true;
@@ -5263,7 +5352,7 @@ function expectedCatalogCollections(
     ],
     [
       'managed constraint',
-      keyed(buildExpectedConstraints(tables, relations, new Set()), tableKey),
+      keyed(buildExpectedConstraints(tables, relations), tableKey),
     ],
     ['managed index', keyed(buildExpectedIndexes(tables), tableKey)],
     ['managed policy', keyed(buildExpectedPolicies(tables), tableKey)],
@@ -5310,11 +5399,15 @@ function buildInertCatalog(
   settled: readonly StorageTargetPayloadV1[] = [],
   inFlightTables: ReadonlySet<string> = new Set(),
   failedAttemptObjects: ReadonlySet<string> = new Set(),
+  leftBehind: readonly StorageTargetPayloadV1[] = [],
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
-  if (retired.length === 0) return new Map();
+  if (retired.length === 0 && leftBehind.length === 0) return new Map();
   const live = expectedCatalogCollections(accountedTables, accountedRelations);
+  const liveColumns = live.get('managed column') ?? new Map<string, string>();
+  /** the current plan's own leftovers that can refuse no live write */
+  let harmless: ReadonlySet<string> = new Set();
   const add = (
     into: Map<string, Map<string, Set<string>>>,
     label: string,
@@ -5323,10 +5416,12 @@ function buildInertCatalog(
   ) => {
     // Fix round 2 (review D1): what a failed go-live left is explained by no
     // retired plan. A name an accounted root claims is compared with that root
-    // as before.
+    // as before. STORAGE-ON-1: the failed go-live's own plan explains it while
+    // no live design names a column it is on.
     if (
       into === accepted &&
       failedAttemptObjects.has(lastSegment(key)) &&
+      !harmless.has(key) &&
       !live.get(label)?.has(key)
     )
       return;
@@ -5336,7 +5431,14 @@ function buildInertCatalog(
     byKey.set(key, shapes);
     shapes.add(shape);
   };
-  for (const target of retired) {
+  const refusedPlans = new Set(retired);
+  for (const target of [...retired, ...leftBehind]) {
+    harmless = refusedPlans.has(target)
+      ? new Set()
+      : new Set([
+          ...rulesOnUnnamedColumns(target, liveColumns),
+          ...plainIndexes(target),
+        ]);
     // Merged table by table, as live roots merge; a table the plan gives a
     // shape that conflicts with an accounted root keeps the accounted shape.
     const tables = new Map(accountedTables);
@@ -5377,9 +5479,12 @@ function buildInertCatalog(
       }
     } catch (error) {
       if (!isLiveSetShapeConflict(error)) throw error;
-      drift.push(
-        `retired storage plan cannot be accounted: ${(error as Error).message}`,
-      );
+      // A failed go-live's plan that cannot be placed explains nothing: what it
+      // left stays unaccounted and is named.
+      if (refusedPlans.has(target))
+        drift.push(
+          `retired storage plan cannot be accounted: ${(error as Error).message}`,
+        );
       continue;
     }
     if (conflicted.size === 0) continue;
@@ -5431,6 +5536,109 @@ function buildInertCatalog(
       },
     ]),
   );
+}
+
+/**
+ * STORAGE-ON-1: the checks, foreign keys and indexes of a plan (`table.name`)
+ * that refuse no live write because of a column no live design names. Every
+ * live write leaves such a column empty, and each kind listed here admits an
+ * empty value: a choice check and a capture check compare it, a foreign key
+ * with an empty column is not followed, a unique index never finds two rows
+ * equal when one of its columns is empty (so one such column is enough: a field
+ * unique within its parent also stands on the live parent link). Any other kind
+ * is not listed. A folded column counts as the column it is made from.
+ */
+function rulesOnUnnamedColumns(
+  plan: StorageTargetPayloadV1,
+  liveColumns: { has(key: string): boolean },
+): Set<string> {
+  const result = new Set<string>();
+  const tables = new Map(plan.entities.map((item) => [item.entityId, item]));
+  for (const entity of plan.entities) {
+    const table = entity.physicalTableName;
+    const source = new Map(
+      (entity.foldedColumns ?? []).map((column) => [
+        column.physicalName,
+        column.sourceColumn,
+      ]),
+    );
+    const own = new Set(entity.columns.map((column) => column.physicalName));
+    for (const relation of plan.relations)
+      if (relation.sourceEntityId === entity.entityId)
+        own.add(relation.relationColumn.physicalName);
+    /** a field's column no live design names: every live write leaves it empty */
+    const unnamed = (name: string) =>
+      [source.get(name) ?? name].every(
+        (column) => own.has(column) && !liveColumns.has(`${table}.${column}`),
+      );
+    for (const check of entity.checkConstraints ?? [])
+      if (
+        check.checkKind === 'enumDomain' &&
+        unnamed(
+          requiredStorageColumn(entity, check.canonicalFieldId).physicalName,
+        )
+      )
+        result.add(`${table}.${check.physicalName}`);
+    for (const check of entity.dateTimeCaptureChecks ?? [])
+      if (dateTimeCaptureColumns(check).every(unnamed))
+        result.add(`${table}.${check.physicalName}`);
+    for (const index of entity.indexes)
+      if (index.columnNames.some(unnamed))
+        result.add(`${table}.${index.physicalName}`);
+  }
+  for (const relation of plan.relations) {
+    const entity = tables.get(relation.sourceEntityId);
+    const column = relation.relationColumn.physicalName;
+    if (!entity || !relation.foreignKey.sourceColumns.includes(column))
+      continue;
+    const table = entity.physicalTableName;
+    if (!liveColumns.has(`${table}.${column}`))
+      result.add(`${table}.${relation.foreignKey.physicalName}`);
+  }
+  return result;
+}
+
+/**
+ * The indexes of a plan (`table.name`) that enforce nothing: a date-time
+ * field's window, a report's, a search's. They refuse no write on any column,
+ * so a failed go-live may leave one over a live column too (its shape is still
+ * compared). A date-time or report index always ends in the record ID.
+ */
+function plainIndexes(plan: StorageTargetPayloadV1): string[] {
+  return plan.entities.flatMap((entity) =>
+    entity.indexes
+      .filter((index) => !isUniqueStorageIndex(index))
+      .map((index) => `${entity.physicalTableName}.${index.physicalName}`),
+  );
+}
+
+/** The drift entries of a preparation that are a failed go-live's rules on a
+ *  column only this design names: the design declares other rules for it. */
+function rulesOnlyThisDesignNames(
+  drift: readonly string[],
+  retired: RetiredStorage,
+  liveBefore: readonly StorageTargetPayloadV1[],
+): string[] {
+  const failed = retired.failedAttemptObjects ?? new Set<string>();
+  if (failed.size === 0) return [];
+  const liveColumns = new Set(
+    buildExpectedColumns(
+      mergeExpectedTables(liveBefore),
+      mergeExpectedRelations(liveBefore),
+    ).map((column) => `${column.tableName}.${column.name}`),
+  );
+  const rules = new Set(
+    (retired.inFlight ?? []).flatMap((plan) => [
+      ...rulesOnUnnamedColumns(plan, liveColumns),
+    ]),
+  );
+  return drift.filter((entry) => {
+    const key =
+      /^(?:surplus|altered) managed (?:constraint|index) ([^\s:]+)/u.exec(
+        entry,
+      )?.[1];
+    return key !== undefined && failed.has(lastSegment(key)) && rules.has(key);
+  });
 }
 
 type StorageRelationTarget = StorageTargetPayloadV1['relations'][number];
@@ -6158,7 +6366,6 @@ function buildExpectedColumns(
 function buildExpectedConstraints(
   tables: ReadonlyMap<string, StorageEntityTarget>,
   relations: ReadonlyMap<string, StorageRelationTarget>,
-  pendingConstraintNames: ReadonlySet<string>,
 ): ExpectedConstraintShape[] {
   const entityById = new Map(
     [...tables.values()].map((entity) => [entity.entityId, entity]),
@@ -6413,13 +6620,11 @@ function buildExpectedConstraints(
       });
     }
   }
-  return result
-    .filter((constraint) => !pendingConstraintNames.has(constraint.name))
-    .toSorted((left, right) =>
-      `${left.tableName}.${left.name}`.localeCompare(
-        `${right.tableName}.${right.name}`,
-      ),
-    );
+  return result.toSorted((left, right) =>
+    `${left.tableName}.${left.name}`.localeCompare(
+      `${right.tableName}.${right.name}`,
+    ),
+  );
 }
 
 function buildExpectedIndexes(
@@ -7322,6 +7527,20 @@ async function loadAccountedLiveTargets(
   restoreContext: TrustedRequestContext,
   initial: readonly StorageTargetPayloadV1[],
 ): Promise<StorageTargetPayloadV1[]> {
+  const roots = await loadAccountedRoots(
+    client,
+    restoreContext,
+    initial.map((target) => ({ pending: NOTHING_PENDING, target })),
+  );
+  return roots.map((root) => root.target);
+}
+
+/** Every company's live roots, each with what its plan has not applied. */
+async function loadAccountedRoots(
+  client: PoolClient,
+  restoreContext: TrustedRequestContext,
+  initial: readonly AccountedRoot[],
+): Promise<AccountedRoot[]> {
   const scopes = await client.query<{
     environment_id: string;
     tenant_id: string;
@@ -7329,36 +7548,320 @@ async function loadAccountedLiveTargets(
     `SELECT DISTINCT tenant_id, environment_id
        FROM north_star_internal.module_storage_generations`,
   );
-  const targets = [...initial];
+  const accounted = [...initial];
   try {
     for (const scope of scopes.rows) {
-      await client.query(
-        `SELECT set_config('north_star.tenant_id', $1, true),
-                set_config('north_star.environment_id', $2, true)`,
-        [scope.tenant_id, scope.environment_id],
+      const context = {
+        environmentId: scope.environment_id,
+        tenantId: scope.tenant_id,
+      };
+      await setMaterializerScope(client, context);
+      accounted.push(
+        ...(await accountedRootsOf(
+          client,
+          context,
+          await loadLiveRoots(client, context),
+        )),
       );
-      const roots = await client.query<{ release_id: string }>(
-        `SELECT release_id
-           FROM north_star_internal.module_storage_read_kernel_live_roots($1, $2)`,
-        [scope.tenant_id, scope.environment_id],
-      );
-      for (const root of roots.rows) {
-        targets.push(
-          (
-            await loadVerifiedReleaseStorage(
-              client,
-              scope.tenant_id,
-              scope.environment_id,
-              root.release_id,
-            )
-          ).target,
-        );
-      }
     }
   } finally {
     await setMaterializerScope(client, restoreContext);
   }
-  return targets;
+  return accounted;
+}
+
+type StorageScope = Pick<TrustedRequestContext, 'environmentId' | 'tenantId'>;
+
+/** The given roots of the company whose scope is set. */
+async function accountedRootsOf(
+  client: PoolClient,
+  scope: StorageScope,
+  releaseIds: readonly string[],
+): Promise<AccountedRoot[]> {
+  // A release that is or ever was live ran its whole plan: nothing of it is
+  // optional.
+  const live = new Set(
+    (
+      await client.query<{ release_id: string }>(
+        `SELECT release_id
+           FROM north_star_internal.module_storage_read_active_release_pointer($1, $2)
+         UNION
+         SELECT release_id
+           FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+        [scope.tenantId, scope.environmentId],
+      )
+    ).rows.map((row) => row.release_id),
+  );
+  const accounted: AccountedRoot[] = [];
+  for (const releaseId of releaseIds) {
+    const storage = await loadVerifiedReleaseStorage(
+      client,
+      scope.tenantId,
+      scope.environmentId,
+      releaseId,
+    );
+    accounted.push({
+      pending: live.has(releaseId)
+        ? NOTHING_PENDING
+        : await pendingRootObjects(client, releaseId, storage),
+      target: storage.target,
+    });
+  }
+  return accounted;
+}
+
+/**
+ * What a root's own plan leaves to its go-live and has not applied, read from
+ * the step rows (each written in the transaction of its DDL). An object any
+ * release's step applied is never pending: nothing drops one, so one that is
+ * gone is drift. The search key and a choice check's options are the
+ * exception: another release's step builds the same object from its own design,
+ * so only this root's own unexpired go-live shows that this root's segments and
+ * options are in it.
+ */
+async function pendingRootObjects(
+  client: PoolClient,
+  releaseId: string,
+  storage: VerifiedReleaseStorage,
+): Promise<PendingRootObjects> {
+  const later = (storage.transition?.elements ?? []).filter((element) =>
+    executesInApprovedAttempt(element),
+  );
+  if (later.length === 0) return NOTHING_PENDING;
+  const applied = await client.query<{ element_id: string; own: boolean }>(
+    `SELECT step.element_id,
+            bool_or(generation.target_release_id = $2
+              AND generation.state <> 'EXPIRED') AS own
+       FROM north_star_internal.module_storage_element_applications AS step
+       JOIN north_star_internal.module_storage_generations AS generation
+         ON generation.tenant_id = step.tenant_id
+        AND generation.environment_id = step.environment_id
+        AND generation.generation_id = step.generation_id
+      WHERE step.element_id = ANY($1::text[])
+        AND step.application_state = 'APPLIED'
+      GROUP BY step.element_id`,
+    [later.map((element) => element.elementId), releaseId],
+  );
+  const own = new Map(applied.rows.map((row) => [row.element_id, row.own]));
+  const { target } = storage;
+  const choiceOptions = new Set<string>();
+  const columns = new Set<string>();
+  const constraints = new Set<string>();
+  const indexes = new Set<string>();
+  const searchKeys = new Set<string>();
+  for (const element of later) {
+    const searchKey =
+      element.kind === 'addColumn' ? locateSearchKey(target, element) : null;
+    if (searchKey) {
+      if (own.get(element.elementId) !== true)
+        searchKeys.add(
+          `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`,
+        );
+      continue;
+    }
+    if (
+      element.kind === 'addNotValidConstraint' &&
+      own.get(element.elementId) !== true
+    )
+      choiceOptions.add(element.physicalObjectName);
+    if (own.has(element.elementId)) continue;
+    if (element.classification.preparationValidity === 'inAttemptOnly') {
+      constraints.add(element.physicalObjectName);
+      continue;
+    }
+    if (element.kind === 'addColumn') {
+      const folded = locateFoldedColumn(target, element);
+      if (!folded) {
+        throw failure(
+          'DEFERRED_ONLINE_KIND_UNSUPPORTED',
+          `deferred addColumn ${element.elementId} is not a generated fold`,
+        );
+      }
+      columns.add(
+        `${folded.entity.physicalTableName}.${folded.column.physicalName}`,
+      );
+      continue;
+    }
+    if (element.kind === 'createIndex') {
+      const located = locateIndex(target, element);
+      indexes.add(
+        `${located.entity.physicalTableName}.${located.index.physicalName}`,
+      );
+      continue;
+    }
+    throw failure(
+      'DEFERRED_ONLINE_KIND_UNSUPPORTED',
+      `${element.kind} cannot execute in the locking DDL family`,
+    );
+  }
+  return { choiceOptions, columns, constraints, indexes, searchKeys };
+}
+
+interface OptionalCatalogObjects {
+  readonly columns: ReadonlySet<string>;
+  /** `table.constraint` */
+  readonly constraints: ReadonlySet<string>;
+  /**
+   * Per choice check (`table.check`), the option lists one of which must all
+   * be admitted: the union the applied roots declare, or, while no applied
+   * root declares the check, each pending root's own list.
+   */
+  readonly enumOptions: ReadonlyMap<string, readonly (readonly string[])[]>;
+  readonly indexes: ReadonlySet<string>;
+}
+
+/** What may be missing: what some root leaves pending and no root that has
+ *  applied it (or never had to) declares. One that is there is compared. */
+function optionalCatalogObjects(
+  roots: readonly AccountedRoot[],
+): OptionalCatalogObjects {
+  const pendingColumns = new Set<string>();
+  const pendingConstraints = new Set<string>();
+  const pendingIndexes = new Set<string>();
+  const declared = new Set<string>();
+  const appliedOptions = new Map<string, Set<string>>();
+  const pendingOptions = new Map<string, (readonly string[])[]>();
+  const sort = (isPending: boolean, into: Set<string>, key: string) => {
+    if (isPending) into.add(key);
+    else declared.add(key);
+  };
+  for (const { pending, target } of roots) {
+    const tables = new Map(
+      target.entities.map((entity) => [
+        entity.entityId,
+        entity.physicalTableName,
+      ]),
+    );
+    for (const entity of target.entities) {
+      const table = entity.physicalTableName;
+      for (const check of [
+        ...(entity.abiFunctionChecks ?? []),
+        ...(entity.checkConstraints ?? []),
+        ...(entity.dateTimeCaptureChecks ?? []),
+      ])
+        sort(
+          pending.constraints.has(check.physicalName),
+          pendingConstraints,
+          `${table}.${check.physicalName}`,
+        );
+      for (const check of entity.checkConstraints ?? []) {
+        if (check.checkKind !== 'enumDomain') continue;
+        const key = `${table}.${check.physicalName}`;
+        if (pending.choiceOptions.has(check.physicalName)) {
+          pendingOptions.set(key, [
+            ...(pendingOptions.get(key) ?? []),
+            check.enumOptionIds,
+          ]);
+          continue;
+        }
+        const options = appliedOptions.get(key) ?? new Set<string>();
+        for (const option of check.enumOptionIds) options.add(option);
+        appliedOptions.set(key, options);
+      }
+      for (const index of entity.indexes) {
+        const key = `${table}.${index.physicalName}`;
+        sort(pending.indexes.has(key), pendingIndexes, key);
+      }
+      for (const column of entity.foldedColumns ?? []) {
+        const key = `${table}.${column.physicalName}`;
+        sort(pending.columns.has(key), pendingColumns, key);
+      }
+      if (entity.searchKey) {
+        const key = `${table}.${entity.searchKey.physicalName}`;
+        sort(pending.searchKeys.has(key), pendingColumns, key);
+      }
+    }
+    for (const relation of target.relations) {
+      const name = relation.foreignKey.physicalName;
+      const table = tables.get(relation.sourceEntityId);
+      if (table !== undefined)
+        sort(
+          pending.constraints.has(name),
+          pendingConstraints,
+          `${table}.${name}`,
+        );
+    }
+  }
+  const undeclared = (keys: ReadonlySet<string>) =>
+    new Set([...keys].filter((key) => !declared.has(key)));
+  const enumOptions = new Map<string, readonly (readonly string[])[]>(
+    pendingOptions,
+  );
+  for (const [key, options] of appliedOptions)
+    enumOptions.set(key, [[...options]]);
+  return {
+    columns: undeclared(pendingColumns),
+    constraints: undeclared(pendingConstraints),
+    enumOptions,
+    indexes: undeclared(pendingIndexes),
+  };
+}
+
+/**
+ * A search key is accepted when it is exactly the expression this
+ * materializer builds from every segment an applied root needs plus segments
+ * another accounted or never-live plan names: a rebuild takes the roots of its
+ * moment, some of which were later refused, and some of today's came after it.
+ * A segment no plan names, or a missing segment a live design searches by, is
+ * still drift.
+ */
+function searchKeyAcceptance(
+  roots: readonly AccountedRoot[],
+  neverLive: readonly StorageTargetPayloadV1[],
+  expected: readonly ExpectedColumnShape[],
+): (key: string, actual: ExpectedColumnShape) => boolean {
+  type SearchKey = NonNullable<StorageEntityTarget['searchKey']>;
+  type Segment = SearchKey['segments'][number];
+  const needed = new Map<string, Map<string, Segment>>();
+  const allowed = new Map<string, Map<string, Segment>>();
+  const collect = (
+    into: Map<string, Map<string, Segment>>,
+    key: string,
+    searchKey: SearchKey,
+  ) => {
+    const segments = into.get(key) ?? new Map<string, Segment>();
+    for (const segment of searchKey.segments)
+      segments.set(segment.sourceColumn, segment);
+    into.set(key, segments);
+  };
+  for (const [target, pending] of [
+    ...roots.map((root) => [root.target, root.pending] as const),
+    ...neverLive.map((plan) => [plan, null] as const),
+  ]) {
+    for (const entity of target.entities) {
+      if (!entity.searchKey) continue;
+      const key = `${entity.physicalTableName}.${entity.searchKey.physicalName}`;
+      collect(
+        pending !== null && !pending.searchKeys.has(key) ? needed : allowed,
+        key,
+        entity.searchKey,
+      );
+    }
+  }
+  const expectedByKey = new Map(
+    expected.map((column) => [`${column.tableName}.${column.name}`, column]),
+  );
+  return (key, actual) => {
+    const shape = expectedByKey.get(key);
+    const built = actual.defaultExpression;
+    if (!shape || built === null || !(needed.has(key) || allowed.has(key)))
+      return false;
+    const segments = new Map(
+      [...(allowed.get(key) ?? [])].filter(([column]) =>
+        built.includes(column),
+      ),
+    );
+    for (const [column, segment] of needed.get(key) ?? [])
+      segments.set(column, segment);
+    return (
+      canonicalize({
+        ...shape,
+        defaultExpression: normalizeSearchKeyDeparse(
+          searchKeyExpressionSql([...segments.values()], quoted),
+        ),
+      }) === canonicalize(actual)
+    );
+  };
 }
 
 export function mergeExpectedTables(
@@ -7894,7 +8397,7 @@ async function reconcileReferenceCounts(
 
 async function loadLiveRoots(
   client: PoolClient,
-  context: TrustedRequestContext,
+  context: StorageScope,
 ): Promise<string[]> {
   const result = await client.query<{ release_id: string }>(
     `SELECT release_id
@@ -7987,7 +8490,7 @@ async function loadPreparationAuthority(
 
 async function setMaterializerScope(
   client: PoolClient,
-  context: TrustedRequestContext,
+  context: StorageScope,
 ): Promise<void> {
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),
@@ -8367,7 +8870,7 @@ async function rebuildSearchKey(
   const table = `north_star_module.${quoted(entity.physicalTableName)}`;
   const expression = searchKeyColumnSql(key);
   await client.query("SELECT set_config('lock_timeout', $1, true)", [
-    SEARCH_KEY_REBUILD_LOCK_TIMEOUT,
+    TABLE_LOCK_TIMEOUT,
   ]);
   await client.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
   const current = await client.query<{ expression: string | null }>(
@@ -8502,80 +9005,6 @@ function executesInApprovedAttempt(element: StorageTransitionElement): boolean {
     element.classification.preparationValidity === 'inAttemptOnly' ||
     element.classification.preparationValidity === 'deferredOnlineFamily'
   );
-}
-
-function allowedMissingDeferredOnlineObjects(
-  target: StorageTargetPayloadV1,
-  elements: readonly StorageTransitionElement[],
-  liveBeforeTarget: ReadonlyMap<string, StorageEntityTarget> = new Map(),
-  retired: readonly StorageTargetPayloadV1[] = [],
-): AllowedMissingCatalogObjects {
-  const previousSearchKeys = new Map<string, Set<string>>();
-  const columns = new Set<string>();
-  const indexes = new Set<string>();
-  for (const element of elements) {
-    if (element.classification.preparationValidity !== 'deferredOnlineFamily') {
-      continue;
-    }
-    if (element.kind === 'addColumn') {
-      const searchKey = locateSearchKey(target, element);
-      if (searchKey) {
-        const name = `${searchKey.entity.physicalTableName}.${searchKey.key.physicalName}`;
-        columns.add(name);
-        const table = searchKey.entity.physicalTableName;
-        const live = liveBeforeTarget.get(table);
-        const built = new Set<string>();
-        if (live?.searchKey)
-          built.add(
-            normalizeSearchKeyDeparse(searchKeyColumnSql(live.searchKey)),
-          );
-        // STORAGE-RETIRE-1: a retired plan that created or rebuilt this
-        // table's key last left it as the union with that plan's segments.
-        for (const plan of retired) {
-          const entity = plan.entities.find(
-            (candidate) => candidate.physicalTableName === table,
-          );
-          if (!entity) continue;
-          let merged: StorageEntityTarget;
-          try {
-            merged = live ? mergeCompatibleEntity(live, entity) : entity;
-          } catch (error) {
-            if (!isLiveSetShapeConflict(error)) throw error;
-            continue;
-          }
-          if (merged.searchKey)
-            built.add(
-              normalizeSearchKeyDeparse(searchKeyColumnSql(merged.searchKey)),
-            );
-        }
-        if (built.size > 0) previousSearchKeys.set(name, built);
-        continue;
-      }
-      const folded = locateFoldedColumn(target, element);
-      if (!folded) {
-        throw failure(
-          'DEFERRED_ONLINE_KIND_UNSUPPORTED',
-          `deferred addColumn ${element.elementId} is not a generated fold`,
-        );
-      }
-      columns.add(
-        `${folded.entity.physicalTableName}.${folded.column.physicalName}`,
-      );
-      continue;
-    }
-    if (element.kind === 'createIndex') {
-      const located = locateIndex(target, element);
-      indexes.add(
-        `${located.entity.physicalTableName}.${located.index.physicalName}`,
-      );
-      continue;
-    }
-    throw failure(
-      'DEFERRED_ONLINE_KIND_UNSUPPORTED',
-      `${element.kind} cannot execute in the locking DDL family`,
-    );
-  }
-  return { columns, indexes, previousSearchKeys };
 }
 
 /**

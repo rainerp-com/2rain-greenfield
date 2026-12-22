@@ -29,7 +29,12 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  type SemanticOperationGateway,
+  type UnitStockPreview,
+  type UnitStockRecord,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   bookingVerb,
@@ -253,7 +258,18 @@ async function resourceTitle(
   isText: (fieldId: string) => boolean,
 ): Promise<string | null> {
   const get = resourceGet(view, binding);
-  if (!get) return null;
+  return get ? recordTitle(view, get, resourceId, scope, invoke, isText) : null;
+}
+
+/** A record's title under the person's own read: its name, else its first text. */
+async function recordTitle(
+  view: RequestRuntimeView,
+  get: NonNullable<ReturnType<typeof registeredSemanticQueryFromPinnedView>>,
+  resourceId: string,
+  scope: string | null,
+  invoke: Invoke,
+  isText: (fieldId: string) => boolean,
+): Promise<string | null> {
   const result = await invoke(view, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
     queryId: get.queryId,
@@ -393,6 +409,89 @@ export function bookingReview(
             : booking.state,
     deadline: booking.state === 'hold' ? booking.deadline : null,
   };
+}
+
+/**
+ * UNIT-STOCK-2: what each step of a Task moves in stock, read when the person
+ * reviews it: the item and both places by name, under their own reads, and the
+ * three records the confirmed input carries. Another item or place at the
+ * confirmation is refused. A name the person may not see is a refusal, so
+ * nobody confirms a movement they cannot read.
+ */
+export interface StockReview {
+  readonly lines: readonly string[];
+  /** By step: added to that step's arguments when it is confirmed. */
+  readonly arguments: Readonly<Record<string, UnitStockPreview['arguments']>>;
+}
+export async function stockReview(
+  view: RequestRuntimeView,
+  action: Action,
+  bookings: LiveBookings | undefined,
+  recordId: string,
+  scope: string | null,
+  gateways: {
+    readonly operationGateway: Pick<
+      SemanticOperationGateway,
+      'previewUnitStock'
+    >;
+    readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
+  },
+  isText: (fieldId: string) => boolean,
+): Promise<StockReview | { readonly refusal: string } | null> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const lines: string[] = [];
+  const args: Record<string, UnitStockPreview['arguments']> = {};
+  for (const step of action.steps) {
+    const booking = (
+      catalog.find((op) => op.operationId === step.operation.targetId) as
+        | { booking?: { slotId?: string; stock?: { operationId: string } } }
+        | undefined
+    )?.booking;
+    if (!booking?.stock || !booking.slotId || !scope) continue;
+    const moved = await gateways.operationGateway.previewUnitStock(
+      view as never,
+      step.operation.targetId,
+      recordId,
+      String(bookingValue(bookings, booking.slotId, 'bookingId')),
+      scope,
+    );
+    if (!moved) {
+      lines.push(
+        'This moves no stock: the unit went out before its role moved stock.',
+      );
+      continue;
+    }
+    const name = async (of: UnitStockRecord) => {
+      const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+      return get
+        ? await recordTitle(
+            view,
+            get,
+            of.recordId,
+            scope,
+            gateways.queryGateway.invoke.bind(gateways.queryGateway),
+            isText,
+          ).catch(() => null)
+        : null;
+    };
+    const [item, from, to] = [
+      await name(moved.item),
+      await name(moved.from),
+      await name(moved.to),
+    ];
+    if (!item || !from || !to)
+      return {
+        refusal:
+          'You cannot see the item or the places this moves stock between, so it cannot be confirmed here. Ask whoever manages roles.',
+      };
+    lines.push(
+      `Stock: ${moved.quantity} ${moved.unit} of ${item} moves from ${from} to ${to}.`,
+    );
+    args[step.stepId] = moved.arguments;
+  }
+  return lines.length ? { lines, arguments: args } : null;
 }
 
 /** The page's booking notices: an unreadable read's sentence, and each role

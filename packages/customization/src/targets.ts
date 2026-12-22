@@ -50,6 +50,10 @@ import {
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
 import {
+  slotStockTargets,
+  type SlotStockTarget,
+} from './booking-slot-stock.js';
+import {
   bookingSlotTasksTargets,
   type BookingSlotTasksTarget,
 } from './booking-slot-tasks-draft.js';
@@ -196,6 +200,8 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
+  readonly bookingSlotStock?: readonly SlotStockTarget[];
   /**
    * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
    * record: their moves and their links to record types with stages.
@@ -218,6 +224,11 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** DEPOSIT-HOLD-1: the record types money can be held for. */
+  readonly heldMoneyTargets?: readonly {
+    readonly target: string;
+    readonly label: string;
+  }[];
   /**
    * BUILDER-SUPPLIER-SELECTION-1: supplier record types the signed-in author
    * may link a bill and payment to, recomputed by the drafter from the live
@@ -484,6 +495,33 @@ export interface MetricListTarget {
 }
 
 type Json = Record<string, unknown>;
+
+/** The manual journals whose lines can still name a record (X21). */
+export function journalCostObjectTargets(definition: {
+  readonly operations?: readonly Json[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
+}): { readonly operationId: string; readonly label: string }[] {
+  return (definition.operations ?? []).flatMap((op) => {
+    const binding = op.documentPosting as Json | undefined;
+    const header = binding?.header as Json | undefined;
+    if (
+      op.lifecycle === 'retired' ||
+      binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
+      binding.bindingVersion !== DOCUMENT_POSTING_BINDING_VERSION ||
+      !header
+    )
+      return [];
+    const entity = (definition.entities ?? []).find(
+      (candidate) => candidate.entityId === header.entity,
+    );
+    return [
+      {
+        operationId: String(op.operationId),
+        label: String(entity?.label ?? header.entity),
+      },
+    ];
+  });
+}
 
 export function customizationTargets(definition: {
   readonly customerLinks?:
@@ -1442,24 +1480,7 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
-  const journalCostObjectTargets = (definition.operations ?? []).flatMap(
-    (op) => {
-      const binding = op.documentPosting as Json | undefined;
-      const header = binding?.header as Json | undefined;
-      return op.lifecycle !== 'retired' &&
-        binding?.engine === LEDGER_GENERAL_LEDGER_CAPABILITY &&
-        binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION &&
-        header
-        ? [
-            {
-              operationId: String(op.operationId),
-              label:
-                entityLabel.get(String(header.entity)) ?? String(header.entity),
-            },
-          ]
-        : [];
-    },
-  );
+  const journalTargets = journalCostObjectTargets(definition);
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -1535,7 +1556,9 @@ export function customizationTargets(definition: {
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
     ...(postingRuleForms.length ? { postingRuleForms } : {}),
-    ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
+    ...(journalTargets.length
+      ? { journalCostObjectTargets: journalTargets }
+      : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
@@ -1768,6 +1791,7 @@ function formOffers(definition: unknown): {
   collect?: readonly CollectTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  bookingSlotStock?: readonly SlotStockTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
   // Customize still opens; the failure is logged, never silent, and the
@@ -1820,11 +1844,17 @@ function formOffers(definition: unknown): {
     () => bookingSlotTasksTargets(definition),
     [],
   );
+  const bookingSlotStock = safe(
+    'booking role stock',
+    () => slotStockTargets(definition),
+    [],
+  );
   return {
     ...(lineBilling.length ? { lineBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
+    ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),

@@ -35,6 +35,7 @@ import {
 import assert from 'node:assert/strict';
 import { CanonicalModelError } from '@north-star/canonical-model';
 import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
@@ -3801,6 +3802,219 @@ test('the merged command bar renders both halves on the same two transition form
     (form) => /<button type="submit"[^>]*>([^<]+)<\/button>/.exec(form)?.[1],
   );
   assert.deepEqual(labels, ['Release', 'Cancel']);
+});
+
+/**
+ * OWNER-REPAIR-1: a move that needs an approval, pressed on the record page.
+ * Without one the page offers to ask; while one waits it says so; with one it
+ * is the ordinary confirmation. A request or an approval of an earlier version
+ * never blocks or misdescribes asking again. Asking submits exactly this move
+ * of this version and invokes no operation.
+ */
+test('a move that needs an approval is asked for, waited for, and never run without it', async () => {
+  const namespace = FIXTURE_IDS.namespace;
+  const definition = JSON.parse(
+    JSON.stringify(twoTransitionPackage())
+      .replaceAll('"v5"', '"v6"')
+      .replaceAll(
+        /northstar\.normalization\/v\d/gu,
+        'northstar.normalization/v6',
+      ),
+  ) as Record<string, unknown>;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: 'v6',
+    targetId,
+  });
+  const [machine] = definition.stateMachines as Record<string, unknown>[];
+  const [release] = machine!.transitions as Record<string, unknown>[];
+  const approve = `${namespace}:permission.master_approve_release`;
+  (definition.permissions as unknown[]).push({
+    action: 'transition',
+    kind: 'permissionDefinition',
+    label: 'Approve release',
+    permissionId: approve,
+    resource: reference('entityReference', FIXTURE_IDS.entityIds.parent),
+    schemaVersion: 'v6',
+  });
+  release!.approval = {
+    decider: reference('permissionReference', approve),
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+  };
+  for (const operation of definition.operations as Record<string, unknown>[])
+    if (String(operation.operationId).endsWith('master_release'))
+      operation.confirmation = 'humanRequired';
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compileFixture(definition), policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const record: SemanticRecordDto = {
+    archived: false,
+    entityId: FIXTURE_IDS.entityIds.parent,
+    recordId: randomUUID(),
+    revision: 3,
+    values: {},
+  };
+  let invoked = 0;
+  const submitted: unknown[][] = [];
+  // Oldest first, as the engine lists them. `live` is a request for exactly
+  // this version of the record, whoever made it: the engine keeps only one.
+  let history: { status: string; decisionReason?: string }[] = [];
+  let live = false;
+  const operationMediation = new SemanticOperationMediationAuthority();
+  const gateways = {
+    queryGateway: fixedQueryGateway('exact', [record]),
+    operationMediation,
+    operationGateway: new SemanticOperationGateway(
+      policy,
+      {
+        async execute() {
+          invoked++;
+          throw Object.assign(new Error('needs an approval'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+          });
+        },
+        async recordNonAccepted() {},
+      },
+      operationMediation,
+    ),
+    recordApprovals: {
+      submit: async (...args: unknown[]) => {
+        submitted.push(args.slice(1));
+        if (live)
+          throw Object.assign(new Error('already asked'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+          });
+        return randomUUID();
+      },
+      history: async () =>
+        history.map((request) => ({
+          operationId: `${namespace}:operation.master_release`,
+          decisionReason: null,
+          ...request,
+        })),
+      worklist: async () => [],
+      decide: async () => 'notDecidable',
+    },
+  } as unknown as SurfaceRuntimeGateways;
+  const url = `/?surface=${encodeURIComponent(`${namespace}:surface.master_record`)}&record=${record.recordId}`;
+  const press = (more: Record<string, string> = {}) =>
+    submitSurfaceRuntimeIntent(
+      view,
+      url,
+      {
+        operationId: `${namespace}:operation.master_release`,
+        recordId: record.recordId,
+        expectedRevision: '3',
+        idempotencyKey: randomUUID(),
+        ...more,
+      },
+      gateways,
+    );
+  const step = (html: string) => /data-move-approval="(\w+)"/u.exec(html)?.[1];
+
+  const none = await press();
+  assert.deepEqual([none.statusCode, step(none.html)], [200, 'ask']);
+  assert.match(none.html, />Ask for approval</u);
+  assert.equal(submitted.length, 0, 'pressing the move asked by itself');
+
+  const asked = await press({ askApproval: 'yes' });
+  assert.deepEqual([asked.statusCode, step(asked.html)], [200, 'asked']);
+  assert.deepEqual(submitted, [
+    [
+      `${namespace}:operation.master_release`,
+      { expectedRevision: 3, recordId: record.recordId },
+      null,
+    ],
+  ]);
+
+  for (const [had, shown] of [
+    ['PENDING', 'waiting'],
+    // A declined or used approval is no approval: ask again.
+    ['DECLINED', 'ask'],
+    ['CONSUMED', 'ask'],
+  ] as const) {
+    history = [{ status: had }];
+    assert.equal(step((await press()).html), shown, had);
+  }
+  // Review N9: the person who asked reads that it was declined, and why.
+  history = [{ status: 'DECLINED', decisionReason: 'Price <not> agreed' }];
+  assert.match(
+    (await press()).html,
+    /The last request was declined: Price &lt;not&gt; agreed/u,
+  );
+
+  history = [{ status: 'APPROVED' }];
+  const confirm = await press();
+  assert.equal(step(confirm.html), undefined);
+  assert.equal(invoked, 0, 'the move ran before it was confirmed');
+  // The record changed since: the engine refuses, and the page says why.
+  const stale = await press({
+    confirmationGrant: hiddenValue(confirm.html, 'confirmationGrant'),
+  });
+  assert.deepEqual(
+    [stale.statusCode, step(stale.html), invoked],
+    [409, 'unusable', 1],
+  );
+  assert.match(stale.html, />Ask for approval</u);
+
+  // Review N2: a waiting request may be for an earlier version of the record,
+  // so the page that says one waits also lets the person ask again.
+  history = [{ status: 'PENDING' }];
+  const waiting = await press();
+  assert.equal(step(waiting.html), 'waiting');
+  assert.match(
+    waiting.html,
+    />Ask again</u,
+    'a request for an older version blocks asking again',
+  );
+  submitted.splice(0);
+  assert.equal(step((await press({ askApproval: 'yes' })).html), 'asked');
+  assert.equal(submitted.length, 1);
+
+  // Review N3: an old approval nobody used never hides the newer request.
+  history = [{ status: 'APPROVED' }, { status: 'PENDING' }];
+  assert.equal(
+    step((await press()).html),
+    'waiting',
+    'an old approval misdescribes the request that waits',
+  );
+  // The newer approval is used, whatever was left waiting before it.
+  history = [{ status: 'PENDING' }, { status: 'APPROVED' }];
+  assert.equal(step((await press()).html), undefined);
+
+  // Review N4: a colleague is shown no request of another person. Asking for
+  // the version already asked for goes on to the confirmation, which the
+  // engine lets through only with an approval; asking itself runs nothing.
+  history = [];
+  live = true;
+  const before = invoked;
+  const colleague = await press({ askApproval: 'yes' });
+  assert.equal(
+    colleague.statusCode,
+    200,
+    'a colleague cannot go on with an approval someone else asked for',
+  );
+  assert.match(colleague.html, /data-confirmation-step="preview"/u);
+  assert.doesNotMatch(colleague.html, /name="askApproval"/u);
+  assert.equal(invoked, before, 'asking ran the move');
+  const refused = await press({
+    confirmationGrant: hiddenValue(colleague.html, 'confirmationGrant'),
+  });
+  assert.deepEqual([refused.statusCode, step(refused.html)], [409, 'unusable']);
+  assert.match(refused.html, /may still be waiting for a decision/u);
+
+  // A move with no approval declared is untouched.
+  const cancel = await press({
+    operationId: `${namespace}:operation.master_cancel`,
+  });
+  assert.equal(step(cancel.html), undefined);
 });
 
 /** `ordinaryModuleV1` restamped at v5, carrying a two-transition machine. */
@@ -12166,9 +12380,13 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
           [id('field', 'sales_order_line_ordered_quantity')]: ordered,
           [id('field', 'sales_order_line_unit_id')]: 'EA',
           ...Object.fromEntries(
-            ['unit_price', 'list_price', 'discount_percent', 'tax_code_id'].map(
-              (name) => [id('field', `sales_order_line_${name}`), null],
-            ),
+            [
+              'unit_price',
+              'list_price',
+              'price_list_id',
+              'discount_percent',
+              'tax_code_id',
+            ].map((name) => [id('field', `sales_order_line_${name}`), null]),
           ),
           [id('relation', 'sales_order_line_order')]: order,
         },
@@ -12296,6 +12514,23 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
     ),
   );
   assert.match(confirmed.html, /aria-label="Next action: Invoice"/u);
+  // OWNER-REPAIR-1 (review N1): Invoice names no line, but it bills them all.
+  // While the lines cannot be read it is refused, not confirmed blind.
+  const invoice = () =>
+    submitSurfaceRuntimeIntent(
+      f.view,
+      path(released.order),
+      { compositionAction: id('action', 'invoice_shipped') },
+      gateways,
+    );
+  assert.match((await invoice()).html, /name="taskToken"/u);
+  f.deniedReads.add(id('permission', 'sales_order_line_read'));
+  assert.doesNotMatch(
+    (await invoice()).html,
+    /name="taskToken"/u,
+    'Invoice was offered while the order lines could not be read',
+  );
+  f.deniedReads.delete(id('permission', 'sales_order_line_read'));
   // A cancelled order stopped at every step, with nothing next -- even with
   // figures that would otherwise offer a step.
   const cancelled = seedOrder('cancelled');
@@ -12664,7 +12899,9 @@ test('inventory valuation executes declared scoped dependencies, pages history a
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
   const query = registeredSemanticQueryFromPinnedView(
     f.view,
@@ -15788,7 +16025,7 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
     undefined,
     undefined,
     {
-      'northstar.inventory:capability.valuation': inventoryValuationReadModel,
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
       'northstar.sales:capability.commercial':
         commercialReadModelWithInventoryCost,
     },
@@ -15840,6 +16077,37 @@ test('VALUATION: shipment and invoice costs follow declared line references; pol
   );
 });
 
+/** A database that answers only the Inventory value page's cost read. */
+function storedCostPool(reads: unknown[][], book: unknown): Pool {
+  let current = 'north_star_runtime';
+  const client = {
+    query(query: string | { text: string }, values: unknown[] = []) {
+      const text = typeof query === 'string' ? query : query.text;
+      if (text.includes('inventory_value_costs')) {
+        reads.push(values);
+        return Promise.resolve({ rows: [{ book }] });
+      }
+      const switched = /^(SET LOCAL ROLE (\w+)|RESET ROLE); /u.exec(text);
+      if (switched) current = switched[2] ?? 'north_star_runtime';
+      const facts = {
+        rows: [
+          {
+            role: current,
+            current_role: current,
+            can_login: true,
+            session_role: 'north_star_runtime',
+            superuser: false,
+            bypass_rls: false,
+          },
+        ],
+      };
+      return Promise.resolve(switched ? [{ rows: [] }, facts] : facts);
+    },
+    release() {},
+  };
+  return { connect: () => Promise.resolve(client) } as unknown as Pool;
+}
+
 test('VALUATION: landed bill charges follow authorized bill/receipt/order lineage and refuse denied bill reads', async () => {
   const f = await orderEntryWitness();
   const ns = f.ns;
@@ -15890,7 +16158,7 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     },
     { receipt, order_line: ordered },
   );
-  seed('inventory_movement', {
+  const received = seed('inventory_movement', {
     item_id: f.item,
     unit_id: 'EA',
     quantity_delta: '10',
@@ -15951,14 +16219,16 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     undefined,
     undefined,
     undefined,
-    { 'northstar.inventory:capability.valuation': inventoryValuationReadModel },
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(),
+    },
   );
-  const read = async (local: string, recordId: string) => {
+  const read = async (local: string, recordId: string, through = gateway) => {
     const query = registeredSemanticQueryFromPinnedView(
       f.view,
       `${ns}:query.${local}`,
     )!;
-    return gateway.invoke(f.view, {
+    return through.invoke(f.view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
       arguments: {
@@ -15976,6 +16246,69 @@ test('VALUATION: landed bill charges follow authorized bill/receipt/order lineag
     row.values[`${ns}:metric.landed_cost_coverage`],
     'Operational estimate · Allocated by actual receipt value',
   );
+  // OWNER-DISTRIBUTION-1: with stock accounting the receipt keeps the cost it
+  // was posted with. An unrelated owner-built document makes the page read it.
+  const stock = seed('inventory_movement', {
+    item_id: randomUUID(),
+    unit_id: 'EA',
+    quantity_delta: '1',
+    effective_at: '2026-09-30T10:00:02.000Z',
+    recorded_at: '2026-09-30T10:00:02.000Z',
+    source_type: 'documentStock',
+    source_id: randomUUID(),
+    source_line: randomUUID(),
+    posting_role: `${ns}:option.inventory_posting_role_receive`,
+    reversal_of_movement_id: null,
+  });
+  const costReads: unknown[][] = [];
+  const posted = new SemanticQueryGateway(
+    f.policy,
+    executor,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      'northstar.inventory:capability.valuation': inventoryValuationReadModel(
+        storedCostPool(costReads, {
+          facts: {
+            [received]: {
+              disposition: 'complete',
+              coverageReason: null,
+              unvaluedQuantityDelta: { n: '0', d: '1' },
+              components: [
+                {
+                  currency: 'CAD',
+                  minorScale: 2,
+                  minorDelta: '5000',
+                  coveredQuantityDelta: { n: '10', d: '1' },
+                  unitCost: { n: '5', d: '1' },
+                  valueDelta: { n: '50', d: '1' },
+                },
+              ],
+            },
+            [stock]: null,
+          },
+          withheld: [],
+          minorUnits: { CAD: 2 },
+        }),
+      ),
+    },
+  );
+  const booked = (await read('inventory_value_get', f.item, posted)).records[0]!
+    .values;
+  assert.deepEqual(
+    ['inventory_value', 'average_cost', 'landed_cost_coverage'].map(
+      (metric) => booked[`${ns}:metric.${metric}`],
+    ),
+    [
+      'CAD 50.00',
+      'CAD 5',
+      'Operational estimate · Freight and other bill charges are not included: the receipts have a posted cost',
+    ],
+    'the page says charges are in a value that does not hold them',
+  );
+  assert.deepEqual(costReads, [[scope, f.view.release.releaseId]]);
   const sale = seed('sales_order', { currency: 'CAD' });
   const sold = seed(
     'sales_order_line',

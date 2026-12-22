@@ -225,6 +225,32 @@ export function openItemPostingReaderFloors(
   return otherFloor > 0 ? [otherFloor] : [];
 }
 
+/**
+ * DEPOSIT-HOLD-1: the counter of money held for a record (owed back, never
+ * income). Which account carries it is each company's account map.
+ */
+export const HELD_MONEY_ROLE =
+  'northstar.ledger:role.other_current_liability' as const;
+
+/** The one link that names the record money is held for: the hold type's own
+ * "Held for". Any other link the owner adds to the type says nothing here. */
+export const heldForRelationId = (holdEntityId: string) =>
+  holdEntityId.replace(':entity.', ':relation.') + '_held_for';
+
+/** DEPOSIT-HOLD-1: a target issue whose only counter is held money. */
+export function holdsMoney(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issueApply/v2' }
+  >,
+): boolean {
+  const role = binding.issue.item.posting?.counterRole;
+  return (
+    role?.allowedRoleIds.length === 1 &&
+    role.allowedRoleIds[0] === HELD_MONEY_ROLE
+  );
+}
+
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
 // subledger-owned roles have no counter-leg authority.
 const counterRoles = new Set(

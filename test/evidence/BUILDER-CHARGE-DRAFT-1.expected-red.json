@@ -60,8 +60,8 @@
       "name": "builder-charge-exclusive",
       "claim": "Do not combine a charge with another design.",
       "file": "apps/web/src/app-server.ts",
-      "original": "[charge, chain, receipt, payable].filter(Boolean).length > 1",
-      "replacement": "[chain, receipt, payable].filter(Boolean).length > 1",
+      "original": "[charge, booking, chain, receipt, payable].filter(Boolean).length > 1",
+      "replacement": "[booking, chain, receipt, payable].filter(Boolean).length > 1",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "signed-in Builder admits receipts and payables only as separate complete proposals"

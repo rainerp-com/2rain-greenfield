@@ -256,9 +256,20 @@ export function unitStockRelease(
  * `after` is the release that follows:
  * the same application with the unit's role no longer linked to stock.
  */
-export function costedUnitStock() {
-  const definition = (linked: boolean) => {
+export function costedUnitStock(books?: (app: Authored) => Authored) {
+  const definition = (linked: boolean, places = false) => {
     const app = unitStockDefinition(linked, true, true);
+    // UNIT-STOCK-2: the supplied receipt also books its cost, as a company in
+    // stock accounting needs (`withReceiptBooks`, given by the caller: its
+    // file starts databases and this one is also read by a unit test);
+    // `places` swaps the unit's two locations.
+    if (books) app.operations = books(app).operations;
+    if (places) {
+      const { roles } = app.operations.find(
+        (o: Authored) => o.operationId === MOVE,
+      ).documentPosting;
+      [roles.location, roles.outLocation] = [roles.outLocation, roles.location];
+    }
     const take = addValuedIssue(app);
     const back = addFullReturn(
       { app, block: take.block, operation: take.operation },
@@ -271,5 +282,6 @@ export function costedUnitStock() {
   const { app, take, back } = definition(true);
   const release = unitStockRelease(app);
   const after = () => unitStockRelease(definition(false).app, release);
-  return { release, after, take, back };
+  const swapped = () => unitStockRelease(definition(true, true).app, release);
+  return { release, after, swapped, take, back };
 }

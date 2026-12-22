@@ -491,17 +491,11 @@ async function main() {
     check(rateKey);
     // STAFF-DRAFTS-1: Customize drafting on this process's own runtime login
     // (no installer login); submitting asks the staff worker for a review.
-    // STAFF_ERP_DRAFTING=off leaves the draft screens out. STAFF-APPROVAL-
-    // MERGE-1 (orchestrator ruling 4): the default, no-storage, sends roles
-    // and changes without storage for review but not changes that add
-    // storage, until packet STORAGE-RETIRE-1 lands (on: everything).
-    const draftingSetting = process.env.STAFF_ERP_DRAFTING ?? 'no-storage';
-    check(
-      draftingSetting === 'on' ||
-        draftingSetting === 'no-storage' ||
-        draftingSetting === 'off',
+    const { openStaffDraftingService, staffDraftingSetting } =
+      await import('./staff-drafting.js');
+    const draftingSetting = staffDraftingSetting(
+      process.env.STAFF_ERP_DRAFTING,
     );
-    const { openStaffDraftingService } = await import('./staff-drafting.js');
     const { readStaffRelease } = await import('./staff-publisher.js');
     const drafts =
       draftingSetting !== 'off'

@@ -127,9 +127,12 @@ test('a field staged for a change that never went live blocks no other storage c
       [],
     );
 
-    // 6. Rule 2: a target that any generation took into an attempt may have
-    //    been live. Its retired siblings are never read as inert either, so
-    //    its objects stay unaccounted.
+    // 6. Rule 2, restated by STORAGE-ON-1: a target a generation took into an
+    //    attempt and that the activation history never saw live stops nobody
+    //    with the plain column it added (before: refused for every company
+    //    until an operator acted). One that was ever live is still never read
+    //    as inert, whatever its generation says
+    //    (module-storage-revise-after-refusal, "swapped away from").
     const sibling = randomUUID();
     await harness.admin.query(
       `INSERT INTO north_star_internal.module_storage_generations (
@@ -150,10 +153,10 @@ test('a field staged for a change that never went live blocks no other storage c
         WHERE generation_id = $1`,
       [amountGeneration, sibling, randomUUID()],
     );
-    assert.match(
+    assert.equal(
       await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
-      new RegExp(`surplus managed column [a-z0-9_]+\\.${amountColumn}`, 'u'),
-      'rule 2: a target a sibling took into an attempt stays unaccounted',
+      'ACCEPTED',
+      'rule 2: a plain column of a go-live that never switched stops everybody',
     );
     await expire(harness, sibling);
     assert.deepEqual(

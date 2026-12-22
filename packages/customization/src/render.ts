@@ -580,6 +580,7 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -2997,6 +2998,51 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
 
 const quoteProgress = (label: string) =>
   '“' + label.replace(/[“”]/gu, '$&$&') + '”';
+
+/** UNIT-STOCK-2: a booking role that starts, stops or changes moving stock. */
+function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
+  const links = (def: DiffDefinition) =>
+    new Map(
+      (def.operations ?? []).flatMap((o) => {
+        const block = o.documentPosting as Json | undefined;
+        return o.lifecycle !== 'retired' && block?.effect === 'transfer'
+          ? [[String(o.operationId), block] as const]
+          : [];
+      }),
+    );
+  const [before, after] = [links(from), links(to)];
+  const said = (def: DiffDefinition, block: Json) => {
+    const label = relationLabels(def);
+    const roles = block.roles as Record<string, string>;
+    const role = String(
+      def.operations?.find((o) => o.operationId === (block.custody as Json).out)
+        ?.label,
+    );
+    const unit = String(
+      def.entities.find((e) => e.entityId === (block.header as Json).entity)
+        ?.label,
+    );
+    return { role, unit, link: (key: string) => `“${label(roles[key]!)}”` };
+  };
+  const out: string[] = [];
+  for (const [id, block] of after) {
+    const old = before.get(id);
+    if (old && JSON.stringify(old.roles) === JSON.stringify(block.roles))
+      continue;
+    const s = said(to, block);
+    out.push(
+      `${old ? 'Changes what' : 'From now on,'} “${s.role}” ${old ? 'moves in stock: it' : 'also'} moves one of the ${s.unit}'s ${s.link('item')} from ${s.link('location')} to ${s.link('outLocation')}, and its return moves it back to where it left from. A person confirms the item and both places, and needs the permission to move this stock too. The value of stock does not change. ${old ? `This cannot go live while such a ${s.unit} is handed over under the old setting.` : `A ${s.unit} already handed over when this goes live is not moved: stock keeps counting it where it was, and its return moves no stock.`}`,
+    );
+  }
+  for (const [id, block] of before)
+    if (!after.has(id)) {
+      const s = said(from, block);
+      out.push(
+        `“${s.role}” and its return no longer move stock. This cannot go live while a ${s.unit} is handed over: return it first.`,
+      );
+    }
+  return out;
+}
 
 function lineStockSentences(
   from: DiffDefinition,
