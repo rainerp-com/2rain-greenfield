@@ -1,114 +1,91 @@
-Verdict: REVISE
-6de53f8976cc95c24f795f2c40623f230c0dc44e
+Verdict: ACCEPT
+45e4ef55eef2501354481e00142f8dfa0bd228d4
 
-Read: 817c849c7..6de53f897, by reading only. Nothing was run. The diff holds no migration.
+Round 2. Read: 6de53f897..45e4ef55e (3 commits, 14 files) and the code it relies on, by reading only. Nothing was run.
+Also compared with origin/packet/BATCH-252 at 331600a0f, which already contains this tip.
 
 ## Blocking defects
 
-### B1 (money, medium to high). The same money can be held twice, or held after it was paid back
+None.
 
-- Where: `apps/web/src/surface-contract.ts:765-778` (the packet newly offers Release on a hold's application;
-  for a refund that stays closed), `apps/web/src/surface-runtime.ts:6835` (`held: state !== item.states.void`)
-  and `:6788` (the sentence). Release is `#unapply` in `open-item-capability-executor.ts:2639`. It writes no
-  journal and leaves the hold Open; only a later, separate Void reverses the entry.
-- Nothing ties a new use of the receipt to that open hold. The target-issue checks (`:1840-1910`, and
-  `open_item_target_hold` in migration 0183) read only the receipt's balance, which Release has restored.
-- Scenario 1, held twice. One receipt of CAD 300.
-  1. Hold HM-1 for CAD 300. Liability 300.
-  2. Release it on the receipt. Receipt balance 300, HM-1 Open, liability still 300.
-  3. Do not void. Issue HM-2 for CAD 300 from the same receipt. Every check passes.
-  - Books: liability 600 for 300 received, and receivables 300 too high.
-  - The record page says "CAD 600.00 still held for this record and owed back".
-- Scenario 2, paid back but still held. Steps 1 and 2, then refund CAD 300 in cash from the receipt.
-  - Books: cash -300, liability still 300, HM-1 an open receivable of 300.
-  - The record page says "CAD 300.00 still held ... and owed back. Release it from the receipt", which is false.
-  - Open items count every open receivable debit (`packages/postgres-provider/src/open-item-detail.ts:119-135`,
-    `summarizeOpenItems` in `packages/canonical-model/src/open-item-detail.ts`), so where that account page or a
-    statement covers this type, the customer is shown owing 300 they do not owe.
-- No refusal and no warning at the second use. The row text "Released, not voided yet" is the only sign, and the
-  total above it contradicts it. The record lists the two-step gap as a follow-up, but says only that "the books
-  still show the liability"; it does not say the money can be used again in the gap. Claim 4 ("the sum still
-  held ... equals the liability account") holds because both are wrong together.
-- Fix expected: make release and void one confirmed operation for a hold. If that needs a new binding, then until
-  it exists refuse any new use (hold, refund, apply) of a receipt while a hold it funded is Open and unfunded,
-  under the receipt's lock. Separately, count only the funded part as held on the record page, and show a released,
-  unvoided hold as its own line ("released, void it to correct the books"), not in the total. The page change
-  alone is not enough: the ledger would still be wrong.
-- Test that would catch it: in `staff-held-money.test.ts`, after `b.release(...)` and before `b.voidHold(...)`,
-  try a second hold of 300 and a refund of 300 from the same receipt. Expect a refusal, liability 30000 and one
-  live hold. The test today always voids straight after the release.
-  `customer-credit-hold.test.ts` (`row(open, '300.05')` expects `held: true`) fixes the wrong total in place.
+## The two round 1 defects
 
-### B2 (figure shown, medium, narrower). A second link on the hold type counts the same hold again
+- B1 (the same money held twice, or paid back while held): closed at the cause on every path the signed-in product offers (R1 below).
+  - `#refuseUnvoidedHold` (`open-item-capability-executor.ts:1230`) refuses a credit while a hold it funded has a released
+    line and is Open or Partially settled. It sits in `#apply` (`:2432`), after the item rows are locked. A second hold,
+    a refund and an invoice payment all go through `#apply`; release takes the same locks, so it cannot slip between.
+  - The review step (`:1658`) refuses the same thing before the person confirms.
+  - Scenario 1 now: receipt 300, hold, release, second hold of 300. Refused; liability stays 300. Scenario 2, refund of
+    300 in the gap: refused. After the void the receipt is free again.
+  - No lock-out: the hold's void needs only Open and nothing applied, and is dated today or later.
+  - The hold type has no retire action, and a type's posting cannot be declared a second time, so the check cannot be edited away.
+  - The page counts only the funded part as held; released money is its own line, outside the total. A voided hold has
+    balance zero and shows as given back in full. The held and released sums together equal the liability.
+- B2 (one hold counted once per link): closed. Only `heldForRelationId(hold)` counts, once per hold type, and the
+  Customize checker uses the same function.
+- The new tests fail without the fix, by reading: the PostgreSQL test expects all three refusals between release and void
+  and a liability of 30000 after them; the unit test adds "Related order" and expects one entry.
 
-- Where: `apps/web/src/surface-contract.ts:790-799`. Every link of the hold's create except the customer one is
-  taken as "held for", as long as it points to the page's record type. The "Held for" link itself is never checked,
-  although `checkCustomerCreditRefund` identifies it by ID.
-- Scenario: the owner later adds an optional link "Related order" to Held money (`addLink` allows optional links on
-  a type the owner built). HM-1 for CAD 300 names Order 1 in both links. `heldMoneyDetails` reads the list once per
-  link and adds both: "CAD 600.00 still held for this record". If "Related order" names Order 2, Order 2 also says
-  CAD 300 is held for it, though the hold is for Order 1. The books hold 300.
-- Fix expected: use only the relation the design declares as "Held for", derived the way the checker does, and
-  never count one hold ID twice.
-- Test: add that optional link to the unit fixture, bind the order page and expect exactly one `heldMoney` entry;
-  one hold naming the order twice shows 300.00.
+## Migration 0219_open_item_plan_intercompany.sql, line by line
 
-## Answers to the row's questions
-
-- Held twice: yes, B1. A plain repeat of the same issue, release or void is safe by the code and is tested.
-- Wrong customer: the money must be the hold's own customer's (review `:1615`, execution `:1897`). The record it
-  is held for may belong to someone else, see N1. Wrong company: the application path is company-locked.
-- Counted as income: no path found. The only counter admitted is `other_current_liability`, alone, on an untaxed
-  document with no lines. Release and void write no income leg.
-- Voided while funded: refused by state, by applied amount and by the live ledger sum. A void is dated today or
-  later, so a hold taken in a closed month can still be ended.
-- Reserved rulings: none taken on tax, the variance role or currency. See N2 for the choice of role.
-- Customize path: preview, save, review and approval are kept; staff review rebuilds the whole change and compares
-  it. The AI drafter uses the same builder and the author's own readable lists. No grant or permission is added.
+- It renames `open_item_post_role_plan` to `open_item_post_account_plan` and puts a new function under the old name. The
+  old body is not retyped: I compared the two snapshots and only the name differs, so every earlier rule stays
+  (closed books, forward date, stock-line expense, line roles, tax allocation, scale, one-account rule).
+- The only caller is `open_item_post_counter_plan` (0188), PL/pgSQL, which looks the name up at run time, so it reaches the
+  new function on both of its branches. Nothing later on this branch or on BATCH-252 (0219 to 0225) replaces either one.
+- The plan is returned unchanged, digest included. Preview and posting both run it, so an account set aside between the
+  two is refused at posting. A void does not run it, so an already posted document can still be voided.
+- The refusal fires only when a leg's account is one of this company's designated accounts and the account map does not
+  name that account for the same role, qualifier and currency (or any currency). Tenant, environment and company are
+  bound on both tables. The error text has the form the account guidance page already reads.
+- Row security on the designation table is set the same way as on the account map the old body already reads.
+- Rights: not SECURITY DEFINER, `search_path` fixed, EXECUTE revoked from PUBLIC and both runtime roles on both
+  functions; the snapshot shows only the owner. No table, grant or lock is added.
+- The other places that pick an account by themselves (carry-in 0155, recognition 0198) use control, equity or income
+  roles, which cannot be designated; posting rules (0210) use the account map only. So the coverage claimed is right.
+- Number: 0219 is taken on BATCH-252 by `0219_staff_settle_failed_go_live.sql`. BATCH-252 already carries this file as
+  `0226_open_item_plan_intercompany.sql`, byte for byte the same, last in order, and its control entry points at 0226.
 
 ## Non-blocking notes
 
-- N1. A hold for customer A can name customer B's record, with no refusal. B's page then says money is held for the
-  record without naming A. Disclosed in the record. Show the customer on each row, and warn when they differ.
-- N2. ADR-0093 has a ratified control role for this, `customer_deposits` (lines 98 and 103), which manual journals
-  cannot touch. The packet uses `other_current_liability`, which they can. Disclosed; the owner should confirm it.
-- N3. With one active `other_current_liability` account the poster picks it by itself (`open_item_post_role_plan`),
-  even if it is a designated intercompany due-to account (0185). Deposits would then show as an intercompany
-  difference. The issue review shows the account name, so it is visible, but the setup text should say so.
-- N4. Someone who may read the record but not the holds sees "could not be shown" on every such record page.
-- N5. Closing or cancelling a record with held money is not refused; the page only warns. Disclosed.
-- N6. `refundTerms` for a hold does not say the liability stays on the books until the void. Add it with B1.
-- N7. AI guidance contains the word "deposit" as an explanation. It names no industry; acceptable.
+- R1 (low, not reachable by clicking today). The check knows only the application type of the hold's own issue. If the
+  hold type had a second application type from another posted credit, that credit could settle a released hold, be
+  released again and then be refunded, with 300 still booked as held. `applyDeclareOpenItemApplication`
+  (`open-item-role.ts:426`) and the binder admit such a type; its "every application is a target issue" rule is read only
+  when the posting is declared. The signed-in path stops it: review admits only change sets it can rebuild
+  (`customization-service.ts`, `KIND_NOT_ADMITTED`; also on BATCH-252), and the receipt form never lists a hold as
+  something to pay (`staffSettlementTargets` skips `issueApply/v2`). Only an operator's own release could do it.
+  Follow-up before any wider change set is admitted: loop over every `openItem.apply/v1` whose target is a hold type.
+- R2. The receipt itself can be voided between release and void. The liability and an open 300 on the customer then stay
+  until the hold is voided. Disclosed; refusing it with the same sentence would be better.
+- R3. The migration changes all open-item postings, not only holds: a company whose only "other current" account is an
+  intercompany one now gets a refusal instead of a wrong posting. Right by N3, and worth a line in the release notes.
+- R4. The record says "All seven controls ran red"; there are now eleven, and its last commit says the PostgreSQL runs are
+  in progress. Its record-claim still names head cbf7705b6 and leaves out the migration, the snapshot and the executor.
+- R5. On the payment page the new refusal shows only after Confirm; the preview still opens. Nothing is written.
+- R6. The setup text and the record send the person to "a choice in its account map". I found the engine operation for that
+  (`ledger_map_put`) but no page under `apps/web` that offers it. A company whose only liability account is set aside, or
+  that has two, is refused by name and cannot fix the map by clicking. Name it as an operator step, or queue the page.
+- N1, N2, N4 and N5 of round 1 stand as disclosed. N2 (which liability role) is recorded as the owner's ruling; I did not
+  see that ruling. N3 and N6 are done.
 
-## Controls that are not genuine, or prove less than they claim
+## Controls
 
-- All seven `original` texts occur exactly once. The 209 control entries in `test/evidence` that point at files this
-  packet changed (its own seven included) each still match exactly once at the tip.
-- `held-more-than-received` and `held-from-another-customer` remove only the check in the review step (`:1633` and
-  `:1615`). The checks that protect the money at confirmation (`:1910`, `:1897`, `#apply` `:2401-2413`, and
-  `open_item_target_hold` for the amount) stay in place, so the claims "No more is held" and "is never held" are
-  not what goes red. Their tests call only `review`. Reword the claims, or confirm after the balance has moved.
-- `record-counts-live-holds-only` is genuine for a voided hold, but its test also requires the B1 total.
-- `held-money-is-not-income`, `hold-needs-received-money`, `hold-draws-on-posted-credit` and
-  `funded-hold-not-voided` do remove what they name, by reading.
+- All eleven `original` texts occur exactly once. So do all 164 entries in `test/evidence` that point at the files this fix
+  changed, and the same 165 on BATCH-252.
+- `released-hold-not-held-twice`, `released-hold-not-applied`, `one-hold-counted-once` and `intercompany-account-not-picked`
+  each remove the protection they name, and the test then goes red with the named message.
+- `record-counts-live-holds-only` now guards the right total. The two over-wide claims of round 1 are reworded truthfully.
+- `released-hold-not-applied` claims every use but its test proves the invoice; the same line serves the others.
 
 ## Join notes
 
-- Trial merges of the tip with each other row (at its branch tip today): `package.json` and
-  `test/helpers/reachability-producers.ts` conflict with all but OWNER-DISTRIBUTION-1, which merges cleanly.
-  UNIT-STOCK-2 also conflicts in `.github/workflows/ci.yml`. Regenerate these; do not hand-merge.
-- These merge without a conflict but are edited by several rows, so read them after the join: `surface-runtime.ts`,
-  `component-registry.ts`, `app-server.ts` (the count of allowed form fields), `ai-draft-kinds.ts`, `ai-draft.ts`,
-  `targets.ts`, `staff-field-preview.ts`.
-- GO-LIVE-WAIT-1 also edits `staff-refund-draft.ts` and `staff-refund-screen.ts`: its "not sent" result must reach
-  a hold's save as it does a refund's.
-- No migration number or reader rung is taken. The new PostgreSQL file is on shard 27, estimate 260 s.
+- The executor, `surface-contract.ts`, `open-item.ts`, `customer-credit-refund.ts` and the unit test on BATCH-252 are
+  identical to this tip. The PostgreSQL test differs only in its shard line (27 to 195).
+- `CLASSIFIED` in `expected-red-live-target.test.ts` goes up by one here; the batch needs its own count.
 
 ## Not verified
 
-- Nothing was executed: no test, control, typecheck or browser page. B1 and B2 come from reading the code; the B1
-  test above would settle it in one run.
-- The packet's reported PostgreSQL and control results, and hosted CI for this SHA.
-- Whether an account page or statement can be published over a hold type today (the binder needs every receivable
-  type in its source lists). B1's ledger and record-page figures do not depend on it.
-- That a "Held for" link refuses another company's record at the database. I relied on the general link rule.
+- Nothing was executed: no test, control, typecheck, migration or browser page. The three new PostgreSQL controls and the
+  longer `staff-held-money` test need a green run (the batch's full CI) before the merge; I saw no result for them.
+- That no existing test posts to a designated account without the account map; CI will show it as a named refusal.
