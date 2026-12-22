@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  bookingNotices,
   periodCompared,
   recordPeriod,
 } from '../../apps/web/src/booking-task.js';
@@ -114,6 +115,104 @@ test('the hours a record says are its own two dates, never a guess', () => {
   );
 });
 
+test('dates that became empty, half empty, turned round or unreadable are said, on the page and in the review', () => {
+  const zone = 'America/Edmonton';
+  const [start, end] = ['2026-06-10T15:00:00.000Z', '2026-06-15T15:00:00.000Z'];
+  const slotId = 'n.a:slot.x';
+  const notices = (s: unknown, e: unknown, state = 'confirmed') =>
+    bookingNotices(
+      {
+        projections: {
+          operation: {
+            payload: {
+              kind: 'operationCatalogPayload',
+              operations: [],
+              schemaVersion:
+                'northstar.operation-catalog-payload/v0-provisional',
+            },
+          },
+        },
+      } as never,
+      {
+        actions: [
+          {
+            steps: [],
+            inputs: [{ periodFrom: { start: 's', end: 'e' } }],
+            conditions: [
+              { value: { source: 'booking', slotId, field: 'state' } },
+            ],
+          },
+        ],
+        children: [],
+      } as never,
+      {
+        status: 'ready',
+        zone,
+        slots: new Map([[slotId, { slotId, state, agreed: { start, end } }]]),
+      } as never,
+      'order',
+      (id) => {
+        const stored = id === 's' ? s : e;
+        if (stored instanceof Error) throw stored;
+        return stored;
+      },
+    ).map((notice) => notice.sentence);
+  const chosen = JSON.stringify({
+    kind: 'time',
+    start: '2026-06-10T09:00',
+    end: '2026-06-15T09:00',
+  });
+  const cases: [name: string, s: unknown, e: unknown, said: string][] = [
+    ['no end', start, null, 'has no end (its start is 2026-06-10 09:00)'],
+    ['no start', '', end, 'has no start (its end is 2026-06-15 09:00)'],
+    ['no dates', null, undefined, 'has no start and no end'],
+    [
+      'an end before the start',
+      '2026-06-20T15:00:00Z',
+      end,
+      'ends before it starts: 2026-06-20 09:00 to 2026-06-15 09:00',
+    ],
+    [
+      'an end at the start',
+      start,
+      start,
+      'starts and ends at the same time: 2026-06-10 09:00 to 2026-06-10 09:00',
+    ],
+    [
+      'dates that are not shown',
+      new Error('withheld'),
+      end,
+      'has dates that cannot be read here',
+    ],
+  ];
+  assert.deepEqual(notices(start, end), []);
+  for (const [name, s, e, said] of cases) {
+    assert.deepEqual(
+      notices(s, e),
+      [
+        `This role is booked for 2026-06-10 09:00 to 2026-06-15 09:00, but this order ${said}. The booking was not moved. To book other hours, correct the dates of this order, cancel the booking and hold again.`,
+      ],
+      `the page is silent about ${name}`,
+    );
+    assert.equal(
+      periodCompared(
+        { start: 's', end: 'e' },
+        (id) => {
+          const stored = id === 's' ? s : e;
+          if (stored instanceof Error) throw stored;
+          return stored;
+        },
+        chosen,
+        zone,
+        'order',
+      ),
+      `This order ${said}. You chose 2026-06-10 09:00 to 2026-06-15 09:00. The order's own dates are not changed.`,
+      `the review is silent about ${name}`,
+    );
+  }
+  assert.match(notices(start, null, 'inUse')[0]!, /handed over already/u);
+});
+
 test('who still holds, or booked, is named only as far as it may be seen', () => {
   assert.equal(stillHeldBy(['Job B']), 'Job B still holds it');
   assert.equal(
@@ -175,6 +274,21 @@ test('the dates a role books for are set, replaced and taken off through Customi
     draftSlotPeriod([target], { action: 'takePeriod', slotId, start, end }),
   );
   assert.equal(again.status, 'refused');
+});
+
+test('a warning that waits for a signature is refused: it lets the move go ahead', () => {
+  const outcome = apply({
+    kind: 'guardMove',
+    entity: `${NS}:entity.${TYPES.job}`,
+    action: 'Close',
+    requires: { kind: 'signed', field: `${NS}:document_field.any` },
+    otherwise: 'warn',
+  });
+  assert.equal(outcome.status, 'refused');
+  assert.match(
+    (outcome as { message: string }).message,
+    /^A warning cannot wait for a signature\./u,
+  );
 });
 
 test('a rule on an action warns or refuses, and is not put on the move that does what it asks', () => {

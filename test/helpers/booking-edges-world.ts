@@ -23,7 +23,11 @@ import type {
   RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+} from '../../packages/customization/src/apply.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import {
   loadSurfaceComposition,
   renderCompositionActions,
@@ -37,6 +41,7 @@ import { composeThreeInOne, TYPES } from './three-in-one-setup.js';
 
 export const STATE = (type: string) =>
   `${NS}:derived_state_field.machine.${type}`;
+const unitState = (local: string) => `${NS}:state.${TYPES.unit}_${local}`;
 export const op = (local: string) => `${NS}:operation.${local}`;
 
 export interface Reviewed {
@@ -45,11 +50,71 @@ export interface Reviewed {
   readonly grant?: string;
 }
 
-/** The configured company as the next release of the demo deployment. */
-export function edgesRelease() {
-  const authored = structuredClone(composeThreeInOne().authored);
+/** The configured company as the next release of the demo deployment; `more`
+ * are changes made through Customize after the company's own. */
+export function edgesRelease(
+  more: readonly CustomizationPatch[] = [],
+  /** Another stage list for the units that cannot be booked. */
+  blocked?: readonly string[],
+) {
+  const { base, authored: own, changes } = composeThreeInOne();
+  const applied = more.length
+    ? applyCustomizationPatches(base, [
+        ...changes.map((change) => change.patch),
+        ...more,
+      ])
+    : null;
+  if (applied && applied.status !== 'applied')
+    throw new Error(JSON.stringify(applied));
+  const authored = JSON.parse(
+    JSON.stringify(applied ? applied.authored : own),
+    (key, value: unknown) =>
+      blocked &&
+      key === 'values' &&
+      JSON.stringify(value) === JSON.stringify([unitState('in_repair')])
+        ? blocked.map(unitState)
+        : value,
+  ) as typeof own;
+  // Installed as the application's own release, as the company itself is.
+  authored.package = base.package;
   // The demo deployment has no staff roles, so any holder of the right to
   // approve decides here; the journeys keep the named role.
+  // The unit's page also offers its repair as a Task, as a page with a popup
+  // or its own buttons does: a second route to the same move.
+  const unitPage = (
+    authored.surfaces as {
+      surfaceId: string;
+      composition?: { actions: unknown[] };
+    }[]
+  ).find((s) => s.surfaceId === `${NS}:surface.${TYPES.unit}_detail`);
+  unitPage!.composition!.actions.push({
+    actionId: `${NS}:action.${TYPES.unit}_repair_task`,
+    label: 'Repair task',
+    description: 'Send this unit to repair.',
+    conditions: [],
+    inputs: [],
+    orderKey: 90,
+    steps: [
+      {
+        stepId: `${NS}:step.${TYPES.unit}_repair_task`,
+        operation: {
+          kind: 'operationReference',
+          schemaVersion: 'v6',
+          targetId: op(`${TYPES.unit}_action_send_to_repair`),
+        },
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'record', field: 'revision' },
+          },
+        ],
+      },
+    ],
+  });
   for (const machine of authored.stateMachines as {
     transitions: { approval?: { approver?: unknown } }[];
   }[])
@@ -61,8 +126,8 @@ export function edgesRelease() {
   );
 }
 
-export async function edgesWorld(name: string) {
-  const { world } = await visitWorld(name, edgesRelease());
+export async function edgesWorld(name: string, release = edgesRelease()) {
+  const { world } = await visitWorld(name, release);
   return { world, ...edgesOver(world) };
 }
 
@@ -205,7 +270,12 @@ export function edgesOver(world: World) {
             ...(fleetUnit ? { fleet_unit: fleetUnit } : {}),
           },
         ),
-      rental: (name: string, starts: string, ends: string) =>
+      rental: (
+        name: string,
+        starts: string,
+        ends: string,
+        links: Record<string, string> = {},
+      ) =>
         world.create(
           TYPES.rental,
           {
@@ -217,7 +287,7 @@ export function edgesOver(world: World) {
             },
             ends_at: { schemaVersion: DATE_TIME_VALUE_VERSION, civil: ends },
           },
-          { customer: customer.recordId },
+          { customer: customer.recordId, ...links },
         ),
     };
   };
@@ -270,8 +340,9 @@ export function edgesOver(world: World) {
     name: string,
     starts: string,
     ends: string,
+    links?: Record<string, string>,
   ) => {
-    const rental = await make.rental(name, starts, ends);
+    const rental = await make.rental(name, starts, ends, links);
     await approve(world, op(`${TYPES.rental}_action_agree`), rental);
     await move(TYPES.rental, rental.recordId, 'agree');
     return rental.recordId;

@@ -10,7 +10,14 @@ import test, { after } from 'node:test';
 
 import { validationRefusalForOperation } from '../../apps/web/src/validation-refusal.js';
 import { NS } from '../agent/agent-world.js';
-import { edgesWorld, op } from '../helpers/booking-edges-world.js';
+import { edgesWorld, op, pageOf } from '../helpers/booking-edges-world.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import {
+  OperationsAgentSession,
+  type PlanForApproval,
+} from '../../packages/operations-agent/src/index.js';
+import { recordApprovalWarnings } from '../../apps/web/src/surface-runtime.js';
+import { COMPANY } from '../agent/agent-world.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-moves'));
@@ -78,6 +85,147 @@ test('sending a booked unit to repair says who waits, on the unit and through th
   assert.deepEqual(await warnings(w.TYPES.job, job, 'take_unit_in'), [waits]);
   await w.move(w.TYPES.unit, unit, 'send_to_repair');
   assert.equal(await w.state(w.TYPES.unit, unit), 'in_repair');
+});
+
+test('the assistant says the warning before the yes, keeps it in the receipt, and stops at one nobody read', async () => {
+  const w = await shared();
+  const make = await w.setting('M5');
+  const [starts, ends] = [at(5), at(7)];
+  const booked = async (code: string) => {
+    const unit = (await make.unit(`Loader ${code}`)).recordId;
+    const rental = await w.agreedRental(make, `Rental ${code}`, starts, ends);
+    const book = () => w.book(rental, unit, starts, ends);
+    return { unit, book };
+  };
+  const waits = (code: string) =>
+    `Loader ${code} is booked: Rental orders Rental ${code}, confirmed, ${starts.replace('T', ' ')} to ${ends.replace('T', ' ')}.`;
+  const shown: PlanForApproval[] = [];
+  const plan = async (
+    unit: string,
+    before: () => Promise<unknown> = () => Promise.resolve(),
+    runsEverything = false,
+  ) => {
+    const assistant = new OperationsAgentSession({
+      immediateEdits: firstPartyImmediateEdits(),
+      runtime: w.world.runtime,
+      personHeaders: { cookie: 'northstar-demo-actor=manager' },
+      companyId: COMPANY,
+      autoApproveReversible: true,
+      ...(runsEverything
+        ? {
+            aiEmployee: {
+              approvedArgument: 'approved',
+              confirmation: () =>
+                Promise.resolve(new Proxy({}, { get: () => 'run' }) as never),
+            },
+          }
+        : {}),
+      approve: async (one) => {
+        shown.push(one);
+        await before();
+        return true;
+      },
+    });
+    await assistant.call('erp_query', {
+      queryId: `${NS}:query.${w.TYPES.unit}_get`,
+      arguments: { recordId: unit },
+    });
+    const planned = await assistant.call('erp_plan', {
+      intents: [
+        {
+          operationId: op(`${w.TYPES.unit}_action_send_to_repair`),
+          target: unit,
+        },
+      ],
+    });
+    assert.equal(planned.isError, false, JSON.stringify(planned.content));
+    return async () =>
+      (
+        await assistant.call('erp_execute', {
+          planId: (planned.content as { planId: string }).planId,
+          executionIdempotencyKey: 'once',
+        })
+      ).content as {
+        outcome: string;
+        steps: { outcome: string; warnings?: string[]; error?: string }[];
+      };
+  };
+  const first = await booked('M5a');
+  await first.book();
+  // Also where the owner lets an AI employee act without asking.
+  const run = await plan(first.unit, undefined, true);
+  assert.equal(shown.length, 1, 'a warned move ran without asking a person');
+  assert.equal(
+    shown[0]!.reasons?.[0],
+    waits('M5a'),
+    'the assistant asked for a yes without the owner’s warning',
+  );
+  assert.deepEqual(shown[0]!.steps[0]!.warnings, [waits('M5a')]);
+  const done = await run();
+  assert.equal(done.steps[0]!.outcome, 'succeeded', JSON.stringify(done));
+  assert.deepEqual(
+    done.steps[0]!.warnings,
+    [waits('M5a')],
+    'the receipt lost the warning',
+  );
+  assert.equal(await w.state(w.TYPES.unit, first.unit), 'in_repair');
+  // Booked between the plan and the yes: nobody has read that.
+  const second = await booked('M5b');
+  const late = await plan(second.unit, second.book);
+  assert.equal(shown[1]!.steps[0]!.warnings, undefined);
+  const stopped = await late();
+  assert.equal(
+    await w.state(w.TYPES.unit, second.unit),
+    'available',
+    'the unit left on a yes given before the warning existed',
+  );
+  assert.equal(stopped.steps[0]!.outcome, 'not-run', JSON.stringify(stopped));
+  assert.ok(stopped.steps[0]!.error!.startsWith(waits('M5b')));
+});
+
+test('a Task and the person asked to approve read the same warning', async () => {
+  const w = await shared();
+  const make = await w.setting('M6');
+  const unit = (await make.unit('Loader M6')).recordId;
+  const [starts, ends] = [at(5), at(7)];
+  const page = pageOf(w.world, w.TYPES.unit, unit);
+  await page.post('repair_task');
+  const free = await page.post('repair_task', { taskStage: 'prepare' });
+  assert.match(free, /data-task-prepared/u, free);
+  assert.doesNotMatch(free, /data-move-warning/u);
+  const rental = await w.agreedRental(make, 'Rental M6', starts, ends);
+  await w.book(rental, unit, starts, ends);
+  const again = pageOf(w.world, w.TYPES.unit, unit);
+  await again.post('repair_task');
+  const review = await again.post('repair_task', { taskStage: 'prepare' });
+  const waits = `Loader M6 is booked: Rental orders Rental M6, confirmed, ${starts.replace('T', ' ')} to ${ends.replace('T', ' ')}.`;
+  assert.ok(
+    review.includes(`data-move-warning>${waits} You can still confirm.</p>`),
+    `the Task asked for a yes without the warning: ${review}`,
+  );
+  const request = {
+    approvalId: 'one',
+    kind: 'move',
+    status: 'PENDING',
+    recordId: unit,
+    recordType: `${NS}:entity.${w.TYPES.unit}`,
+    companyId: COMPANY,
+    operationId: op(`${w.TYPES.unit}_action_send_to_repair`),
+    requestedBy: 'x',
+    input: null,
+    decidedBy: null,
+    decisionReason: null,
+  } as const;
+  const asked = await w.world.runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      recordApprovalWarnings(
+        view,
+        [request, { ...request, approvalId: 'two', valuesHidden: true }],
+        w.world.runtime.operationGateway,
+      ),
+  );
+  assert.deepEqual([...asked], [['one', waits]]);
 });
 
 test('who booked it is named only to a person who may read that record', async () => {
