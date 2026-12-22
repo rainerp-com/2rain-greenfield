@@ -6737,8 +6737,9 @@ function paymentPath(
 
 /**
  * DEPOSIT-HOLD-1: the money held for this record, read from the holds that
- * link to it under this person's own access. Issued holds that are not void
- * are what the liability account carries, so the sum here is the books'.
+ * link to it under this person's own access. Money released from a hold that
+ * is not voided is no longer held but still booked, so it is its own line and
+ * never in the total; the two together are what the liability account carries.
  * Nothing is shown in part: an unreadable list says so.
  */
 async function heldMoneyDetails(
@@ -6772,26 +6773,38 @@ async function heldMoneyDetails(
   if (!shown)
     return '<p role="status">Money held for this record could not be shown. Check the held money list before you close it.</p>';
   if (!shown.length) return '';
-  const totals = new Map<string, bigint>();
-  for (const row of shown)
-    if (row.held)
-      totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.units);
   const money = (currency: string, units: bigint) =>
     `${currency} ${String(units / 100n)}.${String(units % 100n).padStart(2, '0')}`;
+  const total = (
+    counts: (
+      row: NonNullable<ReturnType<typeof heldMoneyRows>>[number],
+    ) => boolean,
+  ) => {
+    const totals = new Map<string, bigint>();
+    for (const row of shown)
+      if (counts(row))
+        totals.set(row.currency, (totals.get(row.currency) ?? 0n) + row.units);
+    return [...totals]
+      .map(([currency, units]) => escapeHtml(money(currency, units)))
+      .join(' and ');
+  };
+  const held = total((row) => row.held);
+  const unvoided = total((row) => !row.funded);
   return (
     '<section class="panel" aria-label="Held money"><h2>Held money</h2>' +
-    (totals.size
-      ? `<p><strong>${[...totals]
-          .map(([currency, units]) => escapeHtml(money(currency, units)))
-          .join(
-            ' and ',
-          )} still held for this record and owed back.</strong> Release it from the receipt and void the hold before you close or cancel this record.</p>`
-      : '<p>Nothing is held for this record now.</p>') +
+    (held
+      ? `<p><strong>${held} still held for this record and owed back.</strong> Release it from the receipt and void the hold before you close or cancel this record.</p>`
+      : unvoided
+        ? ''
+        : '<p>Nothing is held for this record now.</p>') +
+    (unvoided
+      ? `<p><strong>${unvoided} was released but is still booked as held.</strong> Void the hold to correct the books. Until then the receipt cannot be used.</p>`
+      : '') +
     '<table><thead><tr><th scope="col">Hold</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead><tbody>' +
     shown
       .map(
         (row) =>
-          `<tr><td>${escapeHtml(row.number)}</td><td>${escapeHtml(money(row.currency, row.units))}</td><td>${row.held ? (row.funded ? 'Held' : 'Released, not voided yet') : 'Given back to the customer’s credit'}</td></tr>`,
+          `<tr><td>${escapeHtml(row.number)}</td><td>${escapeHtml(money(row.currency, row.units))}</td><td>${row.held ? 'Held' : row.funded ? 'Given back to the customer’s credit' : 'Released, not voided yet'}</td></tr>`,
       )
       .join('') +
     '</tbody></table></section>'
@@ -6828,13 +6841,28 @@ export function heldMoneyRows(
     )
       return null;
     try {
-      rows.push({
-        number,
-        currency,
-        units: openItemUnits(total, item.scale),
-        held: state !== item.states.void,
-        funded: openItemUnits(balance, item.scale) === 0n,
-      });
+      const units = openItemUnits(total, item.scale);
+      const released = openItemUnits(balance, item.scale);
+      if (released > units) return null;
+      const live = state !== item.states.void;
+      // A hold is held as far as its credit still funds it. The rest was
+      // released and stays booked as held until the hold is voided.
+      if (!live || released < units)
+        rows.push({
+          number,
+          currency,
+          units: units - released,
+          held: live,
+          funded: true,
+        });
+      if (live && released > 0n)
+        rows.push({
+          number,
+          currency,
+          units: released,
+          held: false,
+          funded: false,
+        });
     } catch {
       return null;
     }
@@ -7205,6 +7233,13 @@ async function submitPayment(
     // suggest another preview (and new line ID) for an unknown outcome.
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
+    // DEPOSIT-HOLD-1: a refusal in words rolled back, and says what to do.
+    const plainSentence = plainRefusalSentence(error);
+    if (plainSentence)
+      return {
+        statusCode: 422,
+        html: `<main role="alert" data-plain-refusal><h1>Payment not applied</h1><p>${escapeHtml(plainSentence)}</p></main>`,
+      };
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
 }

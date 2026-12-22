@@ -324,6 +324,52 @@ export async function heldMoneyBench(
         arguments: { lines: [{ applicationId: randomUUID(), target, amount }] },
       }),
     );
+  /** Fixture state: an account set aside as due to a second company (0185),
+   * and then chosen for its kind in this company's account map. */
+  const setAside = async (code: string) => {
+    const [tenant, environment, company] = scope;
+    const {
+      rows: [account],
+    } = await f.pool.query<{ id: string; kind: string }>(
+      `SELECT account_id AS id, kind_role_id AS kind FROM platform.ledger_accounts
+        WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,$4)`,
+      [tenant, environment, company, code],
+    );
+    assert.ok(account, 'no account ' + code);
+    const second = randomUUID();
+    const dueFrom = randomUUID();
+    await f.pool.query(
+      'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+      [tenant, environment, second],
+    );
+    await f.pool.query(
+      `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label)
+       VALUES ($1,$2,$3,$4,'1290','northstar.ledger:role.other_current_asset','Due from the other company')`,
+      [tenant, environment, company, dueFrom],
+    );
+    await f.pool.query(
+      `INSERT INTO platform.ledger_intercompany_accounts(tenant_id,environment_id,company_id,
+         counterparty_company_id,due_from_account_id,due_to_account_id,designated_by,invocation_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,gen_random_uuid())`,
+      [
+        tenant,
+        environment,
+        company,
+        second,
+        dueFrom,
+        account.id,
+        session.actor.principalId,
+      ],
+    );
+    return {
+      choose: () =>
+        f.pool.query(
+          `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [tenant, environment, company, account.kind, account.id],
+        ),
+    };
+  };
   const page = async (type: string, id: string, show?: string) => {
     const shown = await session.visit(
       '/?' +
@@ -355,5 +401,6 @@ export async function heldMoneyBench(
     release,
     voidHold,
     apply,
+    setAside,
   };
 }
