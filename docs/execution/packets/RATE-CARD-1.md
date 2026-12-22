@@ -13,7 +13,7 @@ Branch `packet/RATE-CARD-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older
 ## Claims
 1. A rule with several time prices is one plan with one slot for each. It states no combination, which is the engine's cheapest. A rule with one price keeps the bytes it had. The staff worker rebuilds the rule whole; the AI drafter drafts the same bytes.
 2. Every price is typed, checked, stored and shown together. A missing one is refused by name ("Enter the price per week"). A price that can never be the one charged (a week above seven days, a day above a week) is a warning on the review, worked out by the engine, never a refusal.
-3. The reason is read from the engine's winning blocks in a replay of the very quote (its digest is compared). "Cheaper than" is the same cover run without the longest rate used, not a multiplication of ours.
+3. The reason is the engine's own: the quote hands over its winning blocks (`timeWindows`, outside its digest), and "cheaper than" is the same cover run without the longest rate used. Only a rule of several plain rates has it: a rule with one rate, a cap, a minimum or a discount keeps its quote's bytes.
 4. A bill that falls says so: "3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00. The monthly rate took over: 800.00 is billed already, so this bill is 200.00 instead of 400.00."
 5. The reason is written on the invoice line when it is drafted, in the first plain text field of its lines ("Item" on an invoice made by these forms), and stays after issue. The record page explains the part not billed yet.
 6. Different prices: one customer's own set of four is proved through PostgreSQL (three weeks 700.00; another customer still 1,000.00). Price lists use the same table and form; not run with several rates.
@@ -43,14 +43,19 @@ A live release keeps a rule's slots sorted by ID, so the price form listed day, 
 - Once everything is billed the record page shows no reason; the invoice line does. A rule bound earlier, or with one price, writes no reason.
 
 ## Join notes
-- **BILLING-FOLLOWUPS-1** (1e39e8bd5): its guard is not touched. Merged in a scratch tree, with its migration renumbered 0231: types clean, `rate-card` 11/11 and `billing-price-kind-replaced` 3/3. One conflict by hand, `charge-so-far.ts` `untilNothingIsDue`: keep its typed `drafting` and this packet's `reasons`. The rest is `package.json` and the producers list: regenerate.
+- **BILLING-FOLLOWUPS-1** (c00840d14): its guard is not touched. Merged in a scratch tree, with its migration renumbered 0231: types clean, `rate-card` 11/11 and `billing-price-kind-replaced` 3/3. One conflict by hand, `charge-so-far.ts` `untilNothingIsDue`: keep its typed `drafting` and this packet's `reasons`. The rest is generated (`ci.yml`, `package.json`, `run-matrix.sh`, the producers list).
 - `wordsFieldId` is part of the plan's pricing identity on purpose: 0084 strips only `drafts.lines`, and stripping more needs a migration. The field is chosen with the rule, before any price exists.
 
 ## Controls (`test/evidence/RATE-CARD-1.expected-red.json`; 5/5 red and restored in the sandbox)
 `rc1-longer-rate-not-used`, `rc1-week-after-month-price`, `rc1-reason-names-other-rate`, `rc1-price-of-set-replaced`, `rc1-price-of-set-hidden`. Also run again, 6/6, because their code moved: RENTAL-FORMS-1's `rf1-price-unit-shown`, `rf1-price-cents-shown`, `rf1-fee-per-unit-said`, `rf1-other-terms-hidden`, `rf1-unbuilt-change-admitted`, `rf1-existing-invoice-change-admitted`.
 
 ## Gates
-Neighbouring suites still running; results follow.
+- On the final code (5327fd762), 0 failed: PostgreSQL `rate-card` 11/11 (new, 118 MB), `owner-clicks-rate-card` 1/1 (new, clicked), `rate-price-form` 9, `billing-drafts` 8, `billing-binding-possession` 16, `charge-so-far` 8, `-possession` 6, `-periods` 3; integration 472; the 114 unit cases of these areas; typecheck; eslint and prettier on touched files; `regen-shared --check`; shard packing; `expected-red validate` (5085 entries).
+- On eb1c16c98, before the reasons moved into the quote, 0 failed: `owner-clicks-rental` 1, `customer-price-form` 15, `billing-many-bindings` 12, `billing-binding-button` 5, `-interval` 4, `-rollback` 10, `billing-terms-compiler` 14, `rental-invoice-journey` 5, `booking-times` 5, `charge-so-far-at-end` 3, `staff-field-preview` 5. Not run again.
+- All unit, compiler and architecture files ran once on eb1c16c98. Real failures, fixed and their files run again: domain imports in shared code, a language decision, the shard budget. The compile budget failed on a busy machine and passes alone (7/7). Six architecture cases still fail: three container guards, the matrix lock, two lease cases. They need real Docker; PRICE-FORMS-2 lists the same kinds on an untouched base. I did not run them on this base.
+
+## Not verified
+Full CI. A price list with several rates. Several rates billed every 28 days or monthly (the form offers it; only the end and every 7 days were run).
 
 ## Decisions
 - The first price stays a list; the others are ticks, so the form for one price is as it was.

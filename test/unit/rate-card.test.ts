@@ -166,6 +166,14 @@ test('the engine charges the cheapest combination and the words name its rates',
     long.words,
     '1 month: monthly rate 1,000.00, cheaper than 4 x 400.00 + 2 x 100.00; then 8 days: weekly rate 400.00 + daily rate 100.00, cheaper than 8 x 100.00.',
   );
+  // Five months and a week from 1 April: the earlier months are summed, so the reason
+  // fits its line.
+  const months = charge(160 * DAY, '500000');
+  assert.equal(months.total, '540000');
+  assert.equal(
+    months.words,
+    '4 earlier months: 4,000.00; then 1 month: monthly rate 1,000.00, cheaper than 4 x 400.00 + 3 x 100.00; then 1 week: weekly rate 400.00, cheaper than 7 x 100.00. 5,000.00 of it is billed already.',
+  );
 });
 
 test('three weeks billed every seven days: 400, 400, then only what is left of the month price', () => {
