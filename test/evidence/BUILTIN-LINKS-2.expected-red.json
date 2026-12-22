@@ -135,8 +135,8 @@
       "name": "bl2-revoked-grant-read",
       "claim": "Wider grant (review, owner ruling 3): without the linked record type's read grant the party rule's linked read is never authorized, so the write is refused (operand unreadable) rather than answered. The decision is removed where it is made; dropping only the A5 check at the read site does not go red, because the selection loop below it skips the same unauthorized path.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        if (\n          decision.decision === 'ALLOW' &&\n          decision.policyVersion === request.policyVersion\n        )\n          authorized.add(queryId);\n",
-      "replacement": "        if (decision.policyVersion === request.policyVersion)\n          authorized.add(queryId);\n",
+      "original": "        if (\n          decision.decision === 'ALLOW' &&\n          current(decision.policyVersion)\n        )\n          authorized.add(queryId);\n",
+      "replacement": "        if (current(decision.policyVersion))\n          authorized.add(queryId);\n",
       "kills": [
         {
           "file": "test/postgres/builtin-links-2.test.ts",
