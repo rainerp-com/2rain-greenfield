@@ -19,6 +19,10 @@ import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-ro
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
+import {
+  formFillEndpoint,
+  type FormFillServices,
+} from './form-fill-services.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
@@ -75,6 +79,8 @@ export async function createPilotApplication(options: {
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
   receiptRootKids?: readonly string[];
   scanner?: { socketPath: string; policyRevision: string };
+  /** FILL-FROM-FILE-2: absent (every deployment today), no form draws the button. */
+  formFill?: FormFillServices;
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
@@ -269,6 +275,14 @@ export async function createPilotApplication(options: {
       undefined,
       {
         ...(documents ? { documents } : {}),
+        ...(options.formFill
+          ? {
+              formFill: formFillEndpoint(
+                { entry, operationGateway, queryGateway },
+                options.formFill,
+              ),
+            }
+          : {}),
         staffTransport: erpTransport(
           r,
           pool,

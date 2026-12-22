@@ -70,6 +70,8 @@ import {
   isQuietFigure,
   logicalSuffix,
   showAllFields,
+  fillableFieldIds,
+  renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
@@ -4056,7 +4058,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -4933,6 +4935,8 @@ interface RenderedFormFields {
   readonly legend: string;
   /** The error summary, present only after a refused save. */
   readonly summary: string;
+  /** FILL-FROM-FILE-2: the inputs marked `data-fillable`, in form order. */
+  readonly fillable: readonly string[];
 }
 
 function renderFormFields(
@@ -4941,6 +4945,14 @@ function renderFormFields(
   record: SemanticRecordDto | null,
 ): RenderedFormFields {
   const { surface } = context;
+  // FILL-FROM-FILE-2: the same function the fill route admits by.
+  const fillableIds = fillableFieldIds(
+    context.view,
+    surface,
+    operation,
+    record ? 'edit' : 'create',
+  );
+  const fillable = new Set(fillableIds);
   const fieldsById = new Map(
     (surface.fields ?? []).map((field) => [field.fieldId, field]),
   );
@@ -5094,7 +5106,7 @@ function renderFormFields(
         inline === null
           ? ''
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
-      const html = `<div class="form-field" id="${domId}"><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -5133,6 +5145,7 @@ function renderFormFields(
         .join(''),
       legend,
       summary,
+      fillable: fillableIds,
     };
   const showMore = [...invalid].some(
     (fieldId) => presentation.get(fieldId)?.disclosure === 'more',
@@ -5143,6 +5156,7 @@ function renderFormFields(
       : first,
     legend,
     summary,
+    fillable: fillableIds,
   };
 }
 

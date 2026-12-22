@@ -22,6 +22,7 @@
     "./verification-leftovers": "./src/verification-leftovers.ts",
     "./change-title": "./src/change-title.ts",
     "./document-pdf-worker": "./src/document-pdf-worker.mjs",
+    "./document-sheet-worker": "./src/document-sheet-worker.mjs",
     "./inventory-posting-capability-executor": "./src/inventory-posting-capability-executor.ts",
     "./fulfillment-capability-executor": "./src/fulfillment-capability-executor.ts",
     "./fulfillment-projections": "./src/fulfillment-projections.ts",

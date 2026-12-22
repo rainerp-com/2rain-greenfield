@@ -1,5 +1,19 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  FORM_FILL_UNAVAILABLE,
+  formFillOffered,
+  type FillMode,
+  type FormFillTargetResolver,
+} from './form-fill.js';
+import {
+  FileReadRefusal,
+  isFillableKind,
+  isNeverFilled,
+  type FillField,
+  type FillableFieldKind,
+} from '../../../packages/runtime/src/file-read.js';
+import { dateTimeBindings } from './date-time-field.js';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
 import {
   BOOKING_LIMITED_COMMANDS,
@@ -25,6 +39,7 @@ import {
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
+  type RegisteredOperationInputContract,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -40,6 +55,9 @@ import type {
 import {
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
+  type CompiledSurfaceOperationBinding,
+  formFieldIds,
+  readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
 } from './surface-contract.js';
@@ -6200,3 +6218,253 @@ export function recordApprovalForm(
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
 }
+// ---------------------------------------------------------------------------
+// FILL-FROM-FILE-2: the form's fillable set, its button and the fill route's
+// target. One `fillableFieldIds` marks the inputs and builds the reader's
+// schema, so the page and the route cannot disagree.
+
+/**
+ * THE fillable set of a record form: the inputs the form draws, the operation
+ * accepts from a person and nothing else writes. Never bank or terms fields.
+ */
+export function fillableFieldIds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operation: CompiledSurfaceOperationBinding,
+  mode: FillMode,
+): string[] {
+  const contract = fillInputContract(view, operation.operationId);
+  if (!contract || operation.inputFields === null) return [];
+  // With a stored layout the form draws only the fields it places.
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  const placed = layout
+    ? new Set(layout.sections.flatMap((s) => s.fields.map((f) => f.id)))
+    : null;
+  const rendered = new Map(
+    operation.inputFields.map((field) => [field.fieldId, field]),
+  );
+  const writable = new Set(contract.writableFieldIds);
+  // Fields a write assigns, derives or resolves itself are never an input.
+  const owned = new Set<string>([
+    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+    ...(operation.derivedFields ?? []).map((field) => field.fieldId),
+    ...(mode === 'edit'
+      ? [
+          ...(contract.createOnlyFieldIds ?? []),
+          ...(operation.createOnlyFieldIds ?? []),
+        ]
+      : []),
+  ]);
+  const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  const labels = fillFormLabels(surface, mode);
+  return formFieldIds(surface).filter((fieldId) => {
+    const field = rendered.get(fieldId);
+    return (
+      field !== undefined &&
+      writable.has(fieldId) &&
+      !owned.has(fieldId) &&
+      !dateTimes.has(fieldId) &&
+      (placed === null || placed.has(fieldId)) &&
+      !isNeverFilled(fieldId, labels.get(fieldId)) &&
+      isFillableKind(field.kind)
+    );
+  });
+}
+
+function fillInputContract(
+  view: RequestRuntimeView,
+  operationId: string,
+): RegisteredOperationInputContract | null {
+  const definition = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  return definition?.lifecycle === 'active'
+    ? (definition.inputContract ?? null)
+    : null;
+}
+
+/** The fields as the reader is told about them: labels, types, options. */
+function describeFillFields(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operationId: string,
+  mode: FillMode,
+  ids: readonly string[],
+): FillField[] {
+  const contract = fillInputContract(view, operationId);
+  const byId = new Map(contract?.fields.map((f) => [f.fieldId, f]));
+  const declared = new Map(
+    (surface.form?.fields ?? []).map((f) => [String(f.fieldId), f]),
+  );
+  const labels = fillFormLabels(surface, mode);
+  const shown = new Map(
+    (surface.fields ?? []).map((f) => [f.fieldId, f as FillShownField]),
+  );
+  return ids.flatMap((fieldId) => {
+    const field = byId.get(fieldId);
+    if (!field || !isFillableKind(field.fieldKind)) return [];
+    const help = (declared.get(fieldId) as { help?: unknown } | undefined)
+      ?.help;
+    return [
+      {
+        fieldId,
+        label: labels.get(fieldId) ?? fillHumanName(fieldId),
+        help: typeof help === 'string' && help.trim() ? help : null,
+        kind: field.fieldKind as FillableFieldKind,
+        maximumLength: field.bounds.maximumLength,
+        precision: field.bounds.precision,
+        scale: field.bounds.scale,
+        // The words the form offers; its reader maps them back to the option.
+        options: field.enumOptionIds.map((id) => ({
+          id,
+          label:
+            shown
+              .get(fieldId)
+              ?.options?.find((option) => option.optionId === id)?.label ??
+            fillHumanName(id),
+        })),
+        allowedTexts: field.allowedTexts ?? null,
+      },
+    ];
+  });
+}
+
+interface FillShownField {
+  readonly options?: readonly {
+    readonly optionId: string;
+    readonly label: string;
+  }[];
+}
+
+const fillHumanName = (id: string) => {
+  const local = id.split(':').pop()?.split('.').pop() ?? id;
+  const words = local.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function fillFormLabels(surface: CompiledSurfaceDefinition, mode: FillMode) {
+  const labels = new Map<string, string>();
+  for (const field of surface.form?.fields ?? [])
+    if (field.label) labels.set(String(field.fieldId), String(field.label));
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  for (const section of layout?.sections ?? [])
+    for (const field of section.fields) labels.set(field.id, field.label.text);
+  return labels;
+}
+
+/** The button, drawn only where the fill route serves this request. */
+export function renderFillButton(target: {
+  readonly surfaceId: string;
+  readonly operationId: string;
+  readonly mode: FillMode;
+  readonly recordId: string | null;
+  readonly fieldIds: readonly string[];
+}): string {
+  if (!formFillOffered() || target.fieldIds.length === 0) return '';
+  const attributes = [
+    ['data-form-fill', ''],
+    ['data-fill-surface', target.surfaceId],
+    ['data-fill-operation', target.operationId],
+    ['data-fill-mode', target.mode],
+    ['data-fill-record', target.recordId ?? ''],
+  ]
+    .map(([name, value]) => ` ${name}="${h(value!)}"`)
+    .join('');
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you press Save.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+}
+
+/**
+ * Resolves the browser's claim (surface, operation, mode, record, page)
+ * against the pinned release, as this person, in the page's own company.
+ * Every refusal happens here, before any file is read.
+ */
+export const resolveFormFillTarget: FormFillTargetResolver = async (
+  options,
+  view,
+  claim,
+) => {
+  const refuse = (): never => {
+    throw new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
+  };
+  const str = (key: string) => claim.get(key) ?? '';
+  const mode = str('mode');
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (s) => s.surfaceId === str('surface') && s.lifecycle === 'active',
+  );
+  if (!surface || (mode !== 'create' && mode !== 'edit')) return refuse();
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.dataSourceQueryId,
+  );
+  const operation = readCompiledSurfaceDataBinding(
+    view,
+    surface,
+  ).operations.find(
+    (candidate) =>
+      candidate.operationId === str('operation') &&
+      candidate.intent === (mode === 'edit' ? 'update' : 'create'),
+  );
+  if (!query || !operation) return refuse();
+  // The company is the page's, proved through the person's workspace entry;
+  // one the request merely names is never used.
+  let scope: string | null = null;
+  if (query.legalEntityScope) {
+    const search = str('page');
+    const company = await options.company(view, {
+      surfaceId: surface.surfaceId,
+      search: search.length <= 2000 ? search : '',
+    });
+    scope = company?.companyId ?? null;
+    if (scope === null) return refuse();
+  }
+  if (mode === 'edit') {
+    // The record is read as this person, and its update still applies to it.
+    const recordId = str('record');
+    if (!/^[0-9a-f-]{36}$/u.test(recordId)) return refuse();
+    const result = await options.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: surface.dataSourceQueryId,
+        arguments: {
+          recordId,
+          includeArchived: false,
+          ...(query.legalEntityScope
+            ? { [query.legalEntityScope.operand.parameterId]: scope }
+            : {}),
+        },
+      })
+      .catch(() => null);
+    const record =
+      result?.outcome === 'exact' && result.records.length === 1
+        ? result.records[0]
+        : undefined;
+    if (
+      !record ||
+      evaluateRegisteredOperationPrecondition(
+        operation.precondition,
+        record.values,
+      ).outcome !== 'holds'
+    )
+      return refuse();
+  }
+  const eligible = await options.operationGateway
+    .previewTaskEligibility(view, [operation.operationId], scope)
+    .catch(() => 'ineligible');
+  if (eligible !== 'eligible')
+    throw new FileReadRefusal(
+      403,
+      'You cannot save this form, so it cannot be filled.',
+    );
+  return {
+    formName: surface.label,
+    fields: describeFillFields(
+      view,
+      surface,
+      operation.operationId,
+      mode,
+      fillableFieldIds(view, surface, operation, mode),
+    ),
+  };
+};

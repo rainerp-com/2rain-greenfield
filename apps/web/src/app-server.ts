@@ -9,6 +9,12 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
+  createFormFillRoute,
+  withFormFillOffer,
+  type FormFillEndpoint,
+  type FormFillEndpointOptions,
+} from './form-fill.js';
+import {
   type MapFrameDocument,
   type mapDisplayOrigins,
 } from './map-display-origins.js';
@@ -96,6 +102,7 @@ import {
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
   taskRecoveryNotice,
+  resolveFormFillTarget,
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
 } from './surface-runtime.js';
@@ -135,6 +142,8 @@ export interface SurfaceRuntimeServerOptions {
   ) => Promise<{ csrf: string; identityOrigin: string } | null>;
   /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
   readonly assistant?: AssistantMount;
+  /** FILL-FROM-FILE-2: absent, no form draws the button. */
+  readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
   readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
@@ -282,6 +291,11 @@ export function createSurfaceRuntimeServer(
     }
     htmlEncodings.set(response, acceptedEncoding(request));
     const handle = async () => {
+      const fill = gateways ? options.formFill : undefined;
+      const fills = (url: URL) =>
+        fill && url.pathname === '/' && url.searchParams.has('formFill')
+          ? fill
+          : undefined;
       if (options.staffTransport) {
         try {
           const transport = await options.staffTransport(request, response);
@@ -294,8 +308,7 @@ export function createSurfaceRuntimeServer(
           if ([...url.searchParams.keys()].some(forbidden)) throw new Error();
           if (
             request.method === 'POST' &&
-            documents &&
-            url.pathname === '/documents'
+            ((documents && url.pathname === '/documents') || fills(url))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
@@ -331,23 +344,36 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
-      return handleRequest(
-        entry,
-        gateways,
-        request,
-        response,
-        demoActors,
-        customize,
-        options.readSnapshot,
-        gateways ? options.assistant : undefined,
-        documents,
-        options.workflowApprovals,
-        options.selectedDemoActor,
-        origins,
-        frames,
-        options.roleGuide,
-        tourMemory,
-      );
+      const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const reading = fills(url);
+      if (reading)
+        return reading.handle(
+          request,
+          response,
+          url,
+          sameOriginRequest(request),
+        );
+      const page = () =>
+        handleRequest(
+          entry,
+          gateways,
+          request,
+          response,
+          demoActors,
+          customize,
+          options.readSnapshot,
+          gateways ? options.assistant : undefined,
+          documents,
+          options.workflowApprovals,
+          options.selectedDemoActor,
+          origins,
+          frames,
+          options.roleGuide,
+          tourMemory,
+        );
+      // FILL-FROM-FILE-2: forms draw the button only when this request is
+      // served beside the composed fill route.
+      return fill ? withFormFillOffer(page) : page();
     };
     const probe = options.requestWork;
     void (probe
@@ -2065,4 +2091,20 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export type { FormFillEndpoint } from './form-fill.js';
+
+/** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
+export function createFormFillEndpoint(
+  options: Omit<FormFillEndpointOptions, 'company'>,
+): FormFillEndpoint {
+  return createFormFillRoute(
+    {
+      ...options,
+      company: (view, page) =>
+        assistantCompany(view, options.queryGateway, page),
+    },
+    resolveFormFillTarget,
+  );
+}
