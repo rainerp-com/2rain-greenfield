@@ -66,6 +66,7 @@ const suiteDefinitions = [
       'test/unit/billing-followups.test.ts',
       'test/unit/billing-many-bindings.test.ts',
       'test/unit/booked-record-draft.test.ts',
+      'test/unit/booked-stock.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui-states.test.ts',
       'test/unit/booking-slot-ui.test.ts',

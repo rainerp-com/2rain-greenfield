@@ -3287,7 +3287,12 @@ export class PostgresModuleRuntimeInterpreter
                 error.message,
                 request.definition.operationId,
               )
-          : error;
+          : // BOOKED-STOCK-1: a declared refusal the database makes at commit.
+            (registeredProviderFailure(
+              error,
+              request.definition.effect.entity.targetId,
+              this.#providerErrorMappings,
+            ) ?? error);
       });
     return Object.freeze({
       kind: 'semanticOperationResult',

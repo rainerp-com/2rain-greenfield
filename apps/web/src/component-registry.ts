@@ -9,7 +9,9 @@ import type {
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
 import type { LineStockFigures } from '../../../packages/canonical-model/src/line-stock.js';
+import { bookedStockWords } from './booked-stock.js';
 import { linePositionWords } from './line-position.js';
 import {
   invoicedWords,
@@ -437,6 +439,8 @@ export type SurfaceDataRenderState =
       readonly raisedFrom?: RaisedFromRecords;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
+      /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
+      readonly bookedStock?: BookedStock;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -1428,7 +1432,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ? (record, title) => selectionCell(formId, record, recordLabel, title)
           : null,
         state: data.declaredList.state,
-      })}`,
+      })}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
     );
   }
@@ -5241,6 +5245,21 @@ export function renderRecordProfitability(
   );
 }
 
+/** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
+export function renderBookedStock(stock: BookedStock | undefined): string {
+  const words = bookedStockWords(stock);
+  if (!words) return '';
+  const table = words.rows.length
+    ? `<div class="data-table-wrap"><table><thead><tr>${words.columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${words.rows
+        .map(
+          ([item, ...cells]) =>
+            `<tr><th scope="row">${escapeHtml(item)}</th>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : '';
+  return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
+}
+
 /** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
 export function renderLinePosition(
   positions: readonly LineStockFigures[] | undefined,
@@ -5298,6 +5317,7 @@ function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
       ? renderRaisedFrom(context) +
+        renderBookedStock(context.data.bookedStock) +
         renderLinePosition(context.data.linePosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

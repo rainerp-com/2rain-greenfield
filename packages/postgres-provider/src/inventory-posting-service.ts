@@ -36,6 +36,7 @@ import {
   type CustodyPhase,
   type CustodySubject,
 } from './document-stock-custody.js';
+import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
 import { recordCreations } from './record-creation-occurrences.js';
@@ -11752,6 +11753,8 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
+  const booked = bookedStockRefusal(error);
+  if (booked) return booked;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

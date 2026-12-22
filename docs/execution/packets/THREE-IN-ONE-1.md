@@ -42,7 +42,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | N6 Deposit held, used, given back | works | one press releases, voids and applies; the rest is one refund (CREDIT-PART-1) | |
 | N7 Unit in repair, one job | works | still in the pick list, refused at Confirm | leave blocked units out of the list |
 | N8 Unit in repair, **two jobs** | **gap** (`-one-unit`) | job B's "Take unit in" is accepted as "already In repair"; job A returns the unit, and it is booked while job B still says "Unit in repair". By reading, "Back in service" on the unit does the same. A job's plain Open and Close never block its unit | BOOKING-EDGES-1: each record keeps its own hold |
-| N9 **A booked unit looks like free stock** | **gap** (`-one-unit`) | on hand 1, owed 0; a sales order shipped it, and the hand-over then said "not enough" | stock issue and "available" read the bookings |
+| N9 A booked unit is not free stock | works (BOOKED-STOCK-1) | on hand stays 1 and "Held by bookings" says who holds it; a sales order cannot ship it, and the hand-over works (`-one-unit`) | |
 | N10 Several units, or a replacement | workaround | one hand-over per order: "Start a new Rental orders for the next rental" | several hand-overs on one record |
 | N11 Hand-over typed in after the booked time ended | gap | "This booking changed since you opened it", each time (seen) | record a late hand-over, or say what is wrong |
 | N12 Stock recorded more than 7 days late | gap | refused with a code instead of words; no screen changes the 7 days | a sentence, and a company setting |
