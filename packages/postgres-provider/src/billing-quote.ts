@@ -594,7 +594,7 @@ export interface BillingUseFence {
   readonly recordId: string;
   readonly cursor: string;
 }
-interface ReviewSide {
+export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
