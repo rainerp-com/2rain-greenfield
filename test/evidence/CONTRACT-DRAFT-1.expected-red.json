@@ -136,6 +136,11 @@
           "file": "test/unit/contract-draft.test.ts",
           "name": "what the customer signs as is chosen, told and read back",
           "expected": "signs as words nobody chose"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "and signs as “Customer”. not in"
         }
       ]
     },
