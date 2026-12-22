@@ -21,6 +21,7 @@ import {
   distinctStaffReferences,
   type ChargeSourceValues,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { savedChargeDifferences } from './saved-charge-differences.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
@@ -305,6 +306,8 @@ export interface StaffInvoiceChoice {
   readonly label: string;
   readonly amountLabel: string;
   readonly prefix: string;
+  /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
+  readonly receipt?: StaffInvoiceReceipt;
 }
 
 export type SurfaceDataRenderState =
@@ -2549,8 +2552,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoiceName = escapeHtml(invoice?.label ?? '');
   const invoiceAmount = escapeHtml(invoice?.amountLabel ?? '');
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
+  const paidWith = invoice?.receipt;
   const invoiceTerms = invoice
-    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>`
+    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+      (paidWith
+        ? `<p>Record a customer’s payment in <strong>${escapeHtml(paidWith.label)}</strong> with number prefix <strong>${escapeHtml(paidWith.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${invoiceName}</strong> in a separate step using <strong>${escapeHtml(paidWith.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
+        : '')
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
@@ -3038,7 +3045,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   .join('') +
                 '</select></label>' +
                 `<label>Invoice number prefix<input name="previewInvoicePrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${invoicePrefix}"></label>` +
-                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p></details>'
+                '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+                '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+                `<label>Payment record name<input name="previewInvoiceReceipt" maxlength="80" value="${escapeHtml(paidWith?.label ?? '')}"></label>` +
+                `<label>Payment number prefix<input name="previewInvoiceReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(paidWith?.prefix ?? '')}"></label>` +
+                `<label>Payment application record name<input name="previewInvoiceApplication" maxlength="80" value="${escapeHtml(paidWith?.applicationLabel ?? '')}"></label></details>`
               : '') +
             (unitsOffered
               ? `<label><input type="checkbox" name="previewEnteredUnits" value="yes"${enteredUnits ? ' checked' : ''}> Lines can be entered in any unit (for example buy by the case, stock each)</label>`
@@ -3088,6 +3099,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (invoice
           ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
+          : '') +
+        (paidWith
+          ? `<input type="hidden" name="previewInvoiceReceipt" value="${escapeHtml(paidWith.label)}"><input type="hidden" name="previewInvoiceReceiptPrefix" value="${escapeHtml(paidWith.prefix)}"><input type="hidden" name="previewInvoiceApplication" value="${escapeHtml(paidWith.applicationLabel)}">`
           : '') +
         (stockLimitName
           ? `<input type="hidden" name="previewStockLimit" value="${stockLimitName}">`

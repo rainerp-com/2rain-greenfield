@@ -533,6 +533,54 @@ export function ownerClicks(
     },
 
     /**
+     * OWNER-REPAIR-1: a task that opens in a window over the page (a record
+     * page's own button, such as Add role): press it, fill the window's
+     * fields by their labels, press `submit` in the window, and wait until
+     * the window is gone and the page says "<name>: done". The page's
+     * script answers in place, so no page load is waited for.
+     */
+    async taskWindow(
+      name: string,
+      values: Readonly<Record<string, string>>,
+      submit = name,
+    ) {
+      note('task window ' + name);
+      await settled();
+      const opener = await one(
+        main
+          .locator('button, a')
+          .filter({ visible: true, hasText: exactly(name) }),
+        '"' + name + '"',
+      );
+      await opener.click();
+      const open = page.locator('dialog[open]');
+      await until(
+        async () => (await open.count()) === 1 && inflight.size === 0,
+        'the window of ' + name + ' did not open',
+      );
+      for (const [label, value] of Object.entries(values))
+        await api.fill(label, value, open);
+      await (
+        await one(
+          open
+            .locator('button')
+            .filter({ visible: true, hasText: exactly(submit) }),
+          '"' + submit + '" in the window of ' + name,
+        )
+      ).click();
+      await until(
+        async () =>
+          (await open.count()) === 0 &&
+          inflight.size === 0 &&
+          loads >= pending() &&
+          text(await main.innerText()).includes(name + ': done'),
+        name + ' did not finish',
+      );
+      note('  shows ' + (await heading()));
+      return text(await main.innerText());
+    },
+
+    /**
      * OWNER-JOURNEYS-5: the form a person recognises by its submit button
      * (`button`), to find a field among several forms with the same labels.
      */

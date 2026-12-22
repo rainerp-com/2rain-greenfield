@@ -7,6 +7,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -538,6 +539,7 @@ export function staffFieldPreview(
           readonly label: string;
           readonly amountLabel: string;
           readonly prefix: string;
+          readonly receipt?: StaffInvoiceReceipt;
         };
         readonly linesLabel: string;
         readonly valueLabel: string;

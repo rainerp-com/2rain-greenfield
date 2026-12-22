@@ -6,6 +6,7 @@ import {
   isStaffStockReceipt,
   type StaffLineColumn,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
@@ -1571,6 +1572,9 @@ const lineControlNames = [
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrefix',
+  'previewInvoiceReceipt',
+  'previewInvoiceReceiptPrefix',
+  'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
   'previewApplication',
@@ -1817,10 +1821,26 @@ function previewColumns(
   const fields = { columns, pairs, ...links, invoice: undefined };
   if (label === undefined && amountLabel === undefined && prefix === undefined)
     return { ...fields, invoiceFields: 0 };
-  // A browser posts the three unused controls even when changing the plan.
+  // OWNER-REPAIR-1: the payment applied to the invoice, all three or none.
+  const receipt = {
+    label: form.previewInvoiceReceipt?.trim(),
+    prefix: form.previewInvoiceReceiptPrefix,
+    applicationLabel: form.previewInvoiceApplication?.trim(),
+  };
+  const sent = Object.values(receipt).filter((v) => v !== undefined).length;
+  if (sent !== 0 && sent !== 3) return null;
+  const paid = Object.values(receipt).some((value) => value);
+  if (sent && !paid && !previewOnly) return null;
+  // A browser posts the unused controls even when changing the plan.
   // A signed decision must omit the entire group or name the exact choice.
-  if (previewOnly && label === '' && amountLabel === '' && prefix === '')
-    return { ...fields, invoiceFields: 3 };
+  if (
+    previewOnly &&
+    label === '' &&
+    amountLabel === '' &&
+    prefix === '' &&
+    !paid
+  )
+    return { ...fields, invoiceFields: 3 + sent };
   const matches = columns.filter((column) => column.label === amountLabel);
   if (
     !label ||
@@ -1832,13 +1852,25 @@ function previewColumns(
       form.previewStock !== 'demandAndTakeWithCost') ||
     !amountLabel ||
     matches.length !== 1 ||
-    matches[0]?.format !== 'money'
+    matches[0]?.format !== 'money' ||
+    (paid &&
+      (!receipt.label ||
+        receipt.label.length > 80 ||
+        !receipt.applicationLabel ||
+        receipt.applicationLabel.length > 80 ||
+        !receipt.prefix ||
+        !/^[A-Z][A-Z0-9]{0,7}$/u.test(receipt.prefix)))
   )
     return null;
   return {
     ...fields,
-    invoiceFields: 3,
-    invoice: { label, amountLabel, prefix },
+    invoiceFields: 3 + sent,
+    invoice: {
+      label,
+      amountLabel,
+      prefix,
+      ...(paid && { receipt: receipt as StaffInvoiceReceipt }),
+    },
   };
 }
 

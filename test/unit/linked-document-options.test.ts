@@ -18,6 +18,7 @@ import {
   staffRoleChoices,
   compileCustomizationCandidate,
   draftLinkedDocument,
+  draftSettlement,
   linkedDocumentStock,
   matchesLinkedDocument,
   parseCustomizationPatch,
@@ -87,6 +88,26 @@ const compiled = (chain: readonly unknown[]) =>
       wallClockLimitMilliseconds: 120_000,
     },
   });
+const PAID = {
+  label: 'Customer bill',
+  amountLabel: 'Charge',
+  prefix: 'CB',
+  receipt: {
+    label: 'Customer receipt',
+    prefix: 'RC',
+    applicationLabel: 'Payment allocation',
+  },
+} as const;
+/** Not drafted at all, or drafted and refused when applied. */
+const isRefused = (change: unknown) => {
+  if (!change) return true;
+  const result = parseCustomizationPatch(change);
+  return (
+    result.status !== 'parsed' ||
+    applyCustomizationPatches(base, [result.patch], undefined, true).status !==
+      'applied'
+  );
+};
 const kindsOf = (change: { patches: Row[] } | null) =>
   change?.patches.map((member) => member.kind);
 /** What the drafting service stores: recorded, then pinned to the release. */
@@ -144,6 +165,8 @@ test('every box alone and all together compile and are rebuilt by the reviewerâ€
     ALL,
     { ...ALL, stockLimitLabel: 'Batch size' },
     { ...ALL, invoice: undefined },
+    { invoice: PAID },
+    { ...ALL, invoice: PAID },
   ] as const) {
     const change = draft(boxes);
     assert.ok(change, JSON.stringify(boxes));
@@ -191,6 +214,41 @@ test('the replay refuses a stored change that says less or other than its boxes'
       matchesLinkedDocument(parent, JSON.parse(JSON.stringify(tampered))),
       false,
       what + ' was rebuilt as reviewed',
+    );
+});
+
+test('the payment comes with the invoice exactly as a later payment design adds it', () => {
+  const plain = draft({ invoice: { ...PAID, receipt: undefined } });
+  const together = draft({ invoice: PAID });
+  assert.ok(plain && together);
+  const withInvoice = applyCustomizationPatches(
+    base,
+    [preparePatchForRecording(parsed(plain))],
+    undefined,
+    true,
+  );
+  assert.equal(withInvoice.status, 'applied');
+  const later = draftSettlement(
+    (withInvoice as unknown as { authored: Row }).authored,
+    PAID.receipt.label,
+    {
+      target: ns + 'entity.custom_customer_bill',
+      applicationLabel: PAID.receipt.applicationLabel,
+      prefix: PAID.receipt.prefix,
+    },
+  );
+  assert.deepEqual(together.patches, [...plain.patches, ...later!.patches]);
+  for (const receipt of [
+    // The invoice's own prefix, its own name, one name for both records.
+    { ...PAID.receipt, prefix: 'CB' },
+    { ...PAID.receipt, label: 'Customer bill' },
+    { ...PAID.receipt, applicationLabel: 'Customer receipt' },
+    { ...PAID.receipt, label: '' },
+    { ...PAID.receipt, extra: true },
+  ])
+    assert.ok(
+      isRefused(draft({ invoice: { ...PAID, receipt } })),
+      JSON.stringify(receipt) + ' was accepted',
     );
 });
 

@@ -29,6 +29,7 @@ const WITHHELD = [
   'STAFF_COMPILED_APPLICATION_FILE',
   'STAFF_AUTHORED_APPLICATION_FILE',
   'CONTACT_ORIGIN',
+  'STAFF_TRUSTED_INGRESS_ADDRESSES',
 ];
 
 export async function startDeployedStaffProcess(input: {
@@ -38,6 +39,12 @@ export async function startDeployedStaffProcess(input: {
   readonly address: string;
   readonly ca: Buffer;
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * OWNER-REPAIR-1: forward as the documented ingress does (docs/operations/
+   * staff-signin.md): X-Real-IP is overwritten with the address the browser
+   * connected from, and the process is told this listener is its ingress.
+   */
+  readonly clientAddresses?: boolean;
 }): Promise<DeployedStaffProcess> {
   const inherited = { ...process.env };
   for (const name of WITHHELD) delete inherited[name];
@@ -48,6 +55,9 @@ export async function startDeployedStaffProcess(input: {
       env: {
         ...inherited,
         ...input.env,
+        ...(input.clientAddresses && {
+          STAFF_TRUSTED_INGRESS_ADDRESSES: '127.0.0.1',
+        }),
         STAFF_BIND_ADDRESS: input.address,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -118,7 +128,9 @@ export async function startDeployedStaffProcess(input: {
         agent,
         method: req.method,
         path: req.url,
-        headers: req.headers,
+        headers: input.clientAddresses
+          ? { ...req.headers, 'x-real-ip': req.socket.remoteAddress ?? '' }
+          : req.headers,
       },
       (answer) => {
         // Raw headers keep every Set-Cookie line as the process wrote it.

@@ -21,6 +21,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import {
   catalogDefinition,
@@ -337,14 +338,58 @@ export function draftLinkedDocument(
   // add a surface the original approval never showed.
   showReturns = true,
 ): unknown {
-  const change = linkedDocumentChange(
+  const { receipt, ...invoice } = document.invoice ?? {};
+  let change = linkedDocumentChange(
     authored,
     target,
     label,
     fieldType,
-    document,
+    document.invoice
+      ? {
+          ...document,
+          invoice: invoice as NonNullable<LinkedDocumentChoice['invoice']>,
+        }
+      : document,
     showReturns,
   );
+  if (change && receipt !== undefined) {
+    // OWNER-REPAIR-1: the payment applied to this invoice, in the same review:
+    // the members "New customer receipt" drafts once the invoice exists.
+    const parsed = parseCustomizationPatch(change);
+    const model =
+      parsed.status === 'parsed'
+        ? applyCustomizationPatches(
+            authored as Record<string, unknown>,
+            [preparePatchForRecording(parsed.patch)],
+            undefined,
+            true,
+          )
+        : undefined;
+    if (model?.status !== 'applied' || !receipt) return null;
+    const settlement = draftSettlement(
+      model.authored,
+      receipt.label,
+      {
+        target: recordTypeEntityId(
+          (authored as V6AuthoredApplicationPackage).package.namespace,
+          document.invoice!.label.trim(),
+        ),
+        applicationLabel: receipt.applicationLabel,
+        prefix: receipt.prefix,
+      },
+      'receivable',
+    );
+    if (
+      !settlement ||
+      Object.keys(receipt).length !== 3 ||
+      receipt.prefix === document.invoice!.prefix
+    )
+      return null;
+    change = {
+      ...change,
+      patches: [...change.patches, ...settlement.patches],
+    };
+  }
   if (!change || document.timeEntries === undefined) return change;
   if (document.timeEntries !== true) return null;
   // OWNER-REPAIR-1: the time block goes on the new record type, after every
@@ -396,6 +441,8 @@ export interface LinkedDocumentChoice {
     readonly label: string;
     readonly amountLabel: string;
     readonly prefix: string;
+    /** OWNER-REPAIR-1: the customer payment applied to this invoice. */
+    readonly receipt?: StaffInvoiceReceipt;
   };
   /**
    * OWNER-REPAIR-1: opening the record needs an approval; stock can then
@@ -2026,6 +2073,23 @@ function supplierTermsFromChange(
   return { label: header.label, ...choice };
 }
 
+/** The payment's three words, read from its members (compared whole later). */
+function receiptChoice(
+  members: Extract<CustomizationPatch, { kind: 'changeSet' }>['patches'],
+): StaffInvoiceReceipt | undefined {
+  const [receipt, application] = members.filter(
+    (member) => member.kind === 'addRecordType',
+  );
+  const item = members.find((member) => member.kind === 'declareOpenItem');
+  return receipt && application && item
+    ? {
+        label: receipt.label,
+        prefix: item.numbering.prefix,
+        applicationLabel: application.label,
+      }
+    : undefined;
+}
+
 /** The members a ticked box adds to a new record with lines. */
 const LINKED_DOCUMENT_OPTIONS: ReadonlySet<string> = new Set([
   'requireApproval',
@@ -2249,9 +2313,9 @@ export function matchesLinkedDocument(
     if (!format) return false;
     columns.push({ label: field.label, format });
   }
-  let invoice;
+  let invoice: LinkedDocumentChoice['invoice'];
   if (combined && headerReference && members.length > 8) {
-    const [bill, , , , item, , generation] = members.slice(8);
+    const [bill, , , , item, , generation, ...payment] = members.slice(8);
     if (
       bill?.kind !== 'addRecordType' ||
       item?.kind !== 'declareOpenItem' ||
@@ -2265,11 +2329,13 @@ export function matchesLinkedDocument(
       (c) =>
         c.format === 'money' && lineAmountId(link.entity, c.label) === amount,
     );
-    if (!column) return false;
+    const paid = receiptChoice(payment);
+    if (!column || (payment.length > 0 && !paid)) return false;
     invoice = {
       label: bill.label,
       amountLabel: column.label,
       prefix: item.numbering.prefix,
+      ...(paid && { receipt: paid }),
     };
   }
   const draft = draftLinkedDocument(
