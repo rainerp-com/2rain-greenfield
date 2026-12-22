@@ -5,7 +5,6 @@ import {
   BEFORE,
   clickBlindCount,
   countMovements,
-  countTask,
   openCount,
   ship,
   stockRows,
