@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "unit-stock-neutral-decision",
-      "claim": "A hand-over in a company with stock accounting is decided once, as neutral. Written as a zero-value decision instead, it does not commit: the outcome is part of what the database asks of every movement.",
+      "claim": "A hand-over in a company with stock accounting never commits undecided. With no outcome written at all, the database refuses the movement at commit.",
       "file": "db/migrations/0224_unit_stock_books.sql",
-      "original": "VALUES(t,e,c,tx,'neutralTransfer');",
-      "replacement": "VALUES(t,e,c,tx,'zeroValue');",
+      "original": "INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition)\n      VALUES(t,e,c,tx,'neutralTransfer');",
+      "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/unit-stock-books.test.ts"],
         "namePattern": "^(?:received\\ at\\ two\\ costs\\,\\ handed\\ over\\,\\ issued\\,\\ returned\\,\\ issued\\ again\\:\\ the\\ hand\\-over\\ and\\ the\\ return\\ change\\ no\\ value\\ and\\ no\\ ledger\\ line\\,\\ and\\ every\\ issue\\ costs\\ the\\ same\\ as\\ without\\ them)$"
@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/unit-stock-books.test.ts",
           "name": "received at two costs, handed over, issued, returned, issued again: the hand-over and the return change no value and no ledger line, and every issue costs the same as without them",
-          "expected": "stockAccounting|stock_accounting|SEMANTIC_OPERATION|INVENTORY_"
+          "expected": "INVENTORY_STOCK_ACCOUNTING_INCOMPLETE|incomplete stock accounting evidence"
         }
       ]
     },
@@ -150,8 +150,8 @@
       "name": "unit-stock-release-said-first",
       "claim": "Customize says it before anyone approves, with the way out. Without the first check the change is approved and refused only later.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "if (Number(stranded.rows[0]!.units) > 0)",
-      "replacement": "if (Number(stranded.rows[0]!.units) < 0)",
+      "original": "if (Number(rows[0]!.units) > 0)",
+      "replacement": "if (Number(rows[0]!.units) < 0)",
       "test": {
         "files": ["test/postgres/unit-stock-publish.test.ts"],
         "namePattern": "^(?:a\\ booking\\ that\\ moves\\ stock\\ goes\\ live\\ through\\ Customize\\;\\ the\\ change\\ that\\ would\\ strand\\ a\\ unit\\ waits\\ for\\ it\\,\\ in\\ words)$"
@@ -197,6 +197,78 @@
           "file": "test/unit/unit-stock-customize.test.ts",
           "name": "changing the links, removing them and making them again",
           "expected": "COMPILER_STORAGE_RETYPE_UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-instant-compared",
+      "claim": "The database itself compares the instant of the stock with the booking's. Without the comparison a transfer at another instant is taken for the booking's.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at))",
+      "replacement": "bool_and(m.effective_at IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/unit-stock-books.test.ts"],
+        "namePattern": "^(?:with\\ no\\ stated\\ time\\ the\\ booking\\ and\\ its\\ stock\\ carry\\ one\\ instant)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-books.test.ts",
+          "name": "with no stated time the booking and its stock carry one instant",
+          "expected": "another instant was taken"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-before-books",
+      "claim": "No unit moves in the books on a day before they start, as no location transfer does. Without the check the hand-over is written there.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "bool_and(north_star_internal.ledger_business_day(c,m.effective_at)>=l.books_start)",
+      "replacement": "bool_and(l.books_start IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/unit-stock-books.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ dated\\ before\\ the\\ books\\ start\\ is\\ refused\\,\\ as\\ a\\ location\\ transfer\\ is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-books.test.ts",
+          "name": "a hand-over dated before the books start is refused, as a location transfer is",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-stale-review",
+      "claim": "A person is told that a press moves no stock only when that is so. Without the refusal, a booking that is no longer live reads as one that moves none.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "return found?.inUse ? null : refused();",
+      "replacement": "return null;",
+      "test": {
+        "files": ["test/postgres/unit-stock-books.test.ts"],
+        "namePattern": "^(?:a\\ review\\ of\\ a\\ booking\\ that\\ is\\ no\\ longer\\ live\\ is\\ refused\\,\\ and\\ never\\ says\\ that\\ it\\ moves\\ no\\ stock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-books.test.ts",
+          "name": "a review of a booking that is no longer live is refused, and never says that it moves no stock",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-rollback-waits",
+      "claim": "Going back to a release without the link waits for the unit too. Without the check in the pointer write, the rollback strands it.",
+      "file": "db/migrations/0224_unit_stock_books.sql",
+      "original": "IF units>0 THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/unit-stock-publish.test.ts"],
+        "namePattern": "^(?:a\\ booking\\ that\\ moves\\ stock\\ goes\\ live\\ through\\ Customize\\;\\ the\\ change\\ that\\ would\\ strand\\ a\\ unit\\ waits\\ for\\ it\\,\\ in\\ words)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-publish.test.ts",
+          "name": "a booking that moves stock goes live through Customize; the change that would strand a unit waits for it, in words",
+          "expected": "Missing expected rejection"
         }
       ]
     }

@@ -55,6 +55,11 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
         USING(tenant_id,environment_id,company_id,movement_id)
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx))
       THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+    -- As a legacy location transfer (0164): not before the company's books start.
+    IF (SELECT bool_and(north_star_internal.ledger_business_day(c,m.effective_at)>=l.books_start)
+        FROM platform.inventory_movement_facts m JOIN platform.ledger_companies l USING(tenant_id,environment_id,company_id)
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) IS NOT TRUE
+      THEN RAISE EXCEPTION 'stockAccounting.beforeBooks'; END IF;
     INSERT INTO platform.stock_accounting_obligations(tenant_id,environment_id,company_id,transaction_id,document_grant,document_xact)
       VALUES(t,e,c,tx,a.grant_id,pg_current_xact_id());
     INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition)

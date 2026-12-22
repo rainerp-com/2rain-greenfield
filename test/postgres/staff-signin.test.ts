@@ -22,6 +22,7 @@ import {
 } from '../../apps/api/src/staff-protocol.js';
 import {
   staffRequestEntry,
+  withinHeldStaffSession,
   withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -168,6 +169,19 @@ test('staff sessions derive one live scoped principal at entry and again at the 
           .rows[0].label,
         p,
       );
+      // RENTAL-FORMS-1: a read nested in the transaction that holds this
+      // session takes no second lock (it would wait for ever), and is still
+      // checked against the session as it is now.
+      const nested = () =>
+        withinHeldStaffSession(context, () =>
+          withTrustedRequestTransaction(runtime, context, (c) =>
+            c.query('SELECT 1'),
+          ),
+        );
+      await withTrustedRequestTransaction(runtime, context, async (c) => {
+        await c.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
+        await nested();
+      });
       // Shared clock boundaries are established in the database, without sleeps.
       await pool.query(
         "UPDATE platform.staff_sessions SET authenticated_at=now()-interval '1 hour',last_activity=now()-interval '30 minutes',absolute_deadline=now()+interval '11 hours'-interval '1 second'",
@@ -176,6 +190,11 @@ test('staff sessions derive one live scoped principal at entry and again at the 
         write(),
         /session expired/,
         'an idle session reached the write',
+      );
+      await assert.rejects(
+        nested(),
+        /session expired/,
+        'an expired session was read inside a held one',
       );
       await assert.rejects(session().enter({}), /staff session required/);
       await pool.query(
@@ -227,6 +246,11 @@ test('staff sessions derive one live scoped principal at entry and again at the 
         write(),
         /session expired/,
         'a revoked session reached the write',
+      );
+      await assert.rejects(
+        nested(),
+        /session expired/,
+        'a revoked session was read inside a held one',
       );
       assert.equal(
         (await pool.query('SELECT FROM platform.tenant_fixture_records'))

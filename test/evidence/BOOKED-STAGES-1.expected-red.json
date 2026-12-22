@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BOOKED-STAGES-1",
+  "entries": [
+    {
+      "name": "bs1-quote-not-booked",
+      "claim": "A record that is only a quote or approved cannot hold the unit (silent harm: a unit promised and taken from others with no agreement).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    ...limit,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "Hold on a Quote is refused",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bs1-booking-given-back",
+      "claim": "A record is not closed or cancelled while its booking is live (silent harm: a closed record whose unit is still out, with nobody looking for it).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "        release: true,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/booked-stages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booked-stages.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bs1-whole-change-compared",
+      "claim": "The staff worker admits only the stages, approval, limit, stock and amounts the form drafts, compared whole (silent harm: a release activated that should be refused, such as a way from Quote to Contracted without the approval).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "      return isDeepStrictEqual(expected, patch);",
+      "replacement": "      return isDeepStrictEqual(\n        expected.patches.map((m) => m.kind),\n        (patch as typeof expected).patches.map((m) => m.kind),\n      );",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bs1-no-stages-unasked",
+      "claim": "A design without the new boxes is the change RENTAL-FORMS-1 drafted, byte for byte (silent harm: a saved design no longer admitted, or stages nobody chose).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    ...(choice.stages ? stageMembers(before, entity, label, slot) : []),",
+      "replacement": "    ...stageMembers(before, entity, label, slot),",
+      "test": {
+        "files": ["test/unit/booked-record-draft.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booked-record-draft.test.ts",
+          "name": "x",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}
