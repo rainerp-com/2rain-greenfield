@@ -94,9 +94,9 @@
     },
     {
       "name": "storage-change-prepared-without-storage",
-      "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role whose release has no module storage uses the no-storage preparation.",
+      "claim": "Review fix S1: the service prepares a storage-bearing staff change with its storage; only a composed role or (OWNER-PRINT-1) a document design whose release has no module storage uses the no-storage preparation.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (withoutStorage && record.kind !== 'saveStaffRole')\n        return 'KIND_NOT_ADMITTED';\n",
+      "original": "      const withoutStorage = storageElements(candidate.compiled).length === 0;\n      if (\n        withoutStorage &&\n        record.kind !== 'saveStaffRole' &&\n        record.kind !== 'addDocumentTemplateRevision'\n      )\n        return 'KIND_NOT_ADMITTED';\n",
       "replacement": "      const withoutStorage = true;\n",
       "test": {
         "files": ["test/postgres/staff-published-assignment-part-3.test.ts"],
