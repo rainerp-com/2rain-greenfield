@@ -257,11 +257,6 @@ test('a box that is already there cannot be added twice', () => {
   );
   assert.equal(once.status, 'applied');
   const { authored } = once as unknown as { authored: Row };
-  const offers = recordAdditionOffers(authored, JOBS)!;
-  assert.deepEqual(
-    [offers.timeEntries.state, offers.recordCost.state, offers.invoice.state],
-    ['present', 'present', 'present'],
-  );
   const other = {
     invoice: { ...INVOICE, label: 'Second bill', prefix: 'SB' },
   };
@@ -276,6 +271,11 @@ test('a box that is already there cannot be added twice', () => {
       null,
       'added twice: ' + JSON.stringify(again),
     );
+  const offers = recordAdditionOffers(authored, JOBS)!;
+  assert.deepEqual(
+    [offers.timeEntries.state, offers.recordCost.state, offers.invoice.state],
+    ['present', 'present', 'present'],
+  );
 });
 
 test('a choice that does not fit is refused, never dropped', () => {

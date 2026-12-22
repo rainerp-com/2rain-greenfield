@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BUILDER-EXISTING-1",
+  "entries": [
+    {
+      "name": "additions-replay-compares-whole",
+      "file": "packages/customization/src/record-additions.ts",
+      "claim": "An addition to an existing record type is reviewable only when it is exactly what its boxes rebuild (a release activated that should be refused): were the replay to stop comparing the stored change, one that carries a member more, or collects costs elsewhere, passes as reviewed.",
+      "original": "  return same ? { entityId, additions } : undefined;",
+      "replacement": "  return expected ? { entityId, additions } : undefined;",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "the replay rebuilds every choice, and a design of its boxes only",
+          "expected": "was rebuilt as reviewed"
+        }
+      ]
+    },
+    {
+      "name": "additions-billing-once",
+      "file": "packages/customization/src/record-additions.ts",
+      "claim": "A record type whose lines are billed already is never given a second button that bills them again (a repeated posting): were an existing billing button not looked for, a second invoice for the same lines is drafted.",
+      "original": "      ['bill', 'collect'].includes(",
+      "replacement": "      ['none'].includes(",
+      "test": {
+        "files": ["test/unit/record-additions.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-additions.test.ts",
+          "name": "a box that is already there cannot be added twice",
+          "expected": "added twice"
+        }
+      ]
+    },
+    {
+      "name": "additions-token-binds-choices",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "claim": "What is saved and sent for review is what the author was shown: were the token not bound to the drafted change, the token of a two-box preview saves a one-box change.",
+      "original": "            target.previewBase,\n            parsed.patch,\n",
+      "replacement": "            target.previewBase,\n",
+      "test": {
+        "files": ["test/postgres/staff-record-additions.test.ts"],
+        "namePattern": "an assistant"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-record-additions.test.ts",
+          "name": "an assistant’s additions to a record type in use open in the form, and go live only as previewed",
+          "expected": "a token saved other choices than those previewed"
+        }
+      ]
+    },
+    {
+      "name": "additions-existing-records-unchanged",
+      "file": "test/postgres/owner-clicks-add-boxes.test.ts",
+      "claim": "A go-live that changes what an existing record had stored is caught: were one line amount of a job other after the additions went live, the clicked journey fails on the comparison of every stored value.",
+      "original": "        assert.deepEqual(\n          await storedJobs(f),\n          before,\n",
+      "replacement": "        await f.pool.query(\n          `UPDATE north_star_module.${physicalNameFor('table', 'northstar.app:entity.custom_jobs_lines')}\n              SET ${physicalNameFor('column', 'northstar.app:field.custom_jobs_lines_charge')}=${physicalNameFor('column', 'northstar.app:field.custom_jobs_lines_charge')}+1`,\n        );\n        assert.deepEqual(\n          await storedJobs(f),\n          before,\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-add-boxes.test.ts"],
+        "namePattern": "an owner adds clocked time"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-add-boxes.test.ts",
+          "name": "an owner adds clocked time, stock cost and an invoice to a record type already in use",
+          "expected": "going live changed what an existing record had stored"
+        }
+      ]
+    }
+  ]
+}
