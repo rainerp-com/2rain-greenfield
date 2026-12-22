@@ -444,6 +444,7 @@ for (const direction of ['receivable', 'payable'] as const)
                 assert.match(
                   list.html,
                   /this total equals the ledger’s \w+ account, 680\.00/u,
+                  'the page total is not the control account',
                 );
                 assert.match(list.html, /31–60 days late/u);
                 assert.match(list.html, new RegExp(`party=${aspen}`, 'u'));

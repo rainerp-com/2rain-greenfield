@@ -66,6 +66,11 @@
           "file": "test/postgres/open-accounts.test.ts",
           "name": "each currency stands alone and equals its control account",
           "expected": "two currencies were added together"
+        },
+        {
+          "file": "test/postgres/open-accounts.test.ts",
+          "name": "the pages show it and the statement prints",
+          "expected": "the page total is not the control account"
         }
       ]
     },
