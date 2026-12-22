@@ -4575,10 +4575,10 @@ export class PostgresCustomizationService {
         const authored = canonicalAuthoredProjection(parentDefinition);
         if (
           !matchesCustomerCreditRefund(authored, stored) &&
-          !matchesLinkedDocument(authored, stored) &&
           // RENTAL-FORMS-1: the booked record and price rule forms.
           !matchesBookedRecord(authored, stored) &&
-          !matchesPriceRule(authored, stored)
+          !matchesPriceRule(authored, stored) &&
+          !matchesLinkedDocument(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
       } else {
