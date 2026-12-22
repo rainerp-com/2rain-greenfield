@@ -40,6 +40,8 @@ KNOWN TRAPS
 - STARTER-INSTALL-1: every Builder choice another piece adds must use `asked`, and must join the list in app-server.ts that a starter request may not carry.
 - BILLING-FOLLOWUPS-1 beside 251's own refusal: keep both checks; never bring back the `unknown.length` check inside `review`; each of the two controls needs a case only its own check catches.
 - BILL-TAKEN-1 carries an older copy of the stock cost function without the unit custody rule: 252's text wins.
+- RUNNING-CHARGE-2: only its tip that has merged BATCH-251L itself (its fix round); then check that `reviewChargeBinding` holds the guard `unaccountedLines` / `versionUnknown` and that `b251l-dropped-component-refused` goes red on the joined tree. Migration 0222 and rung 144 need new numbers.
+- OWNER-DEPOSIT-1: only after a round-2 ACCEPT; in test/helpers/owner-clicks-designs.ts keep the batch's `saveAndSend`; shard 189 is taken.
 - Migrations: 252 uses numbers up to 0226. Renumber with the script, re-point every control, claim, comment, doc and test. A migration that REPLACES a function starts from the function's last definition in the joined order. A migration of batch 251 or 252 keeps its bytes.
 - Shards, reader rungs, CLASSIFIED, expectedTableCount, tenant manifest, release lineage, learn-tour button counts: recount with the scripts after the LAST merge, never by hand.
 - Clicked journeys were each written against their own base: every one must pass on the joined tree with STAFF_ERP_DRAFTING unset.
