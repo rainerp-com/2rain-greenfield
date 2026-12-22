@@ -53,13 +53,13 @@ Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-25
 
 ## Gates
 
-Sandbox: PostgreSQL 16, Node 22.22.2, Chromium already on the machine; code at `e35d9ef4a`.
+Sandbox: PostgreSQL 16, Node 22.22.2, Chromium already on the machine; run again after the review, code at `88d4e39d3`.
 
-- PostgreSQL: `contract-sign-browser` 1/1 (129 s); files that share the edited helpers: `owner-clicks-second-approver` 1/1, `owner-clicks-purchase` 1/1 (410 s), `staff-signin` 10/10.
-- Controls: both killed as declared and restored green, each in its own worktree. `expected-red validate` OK.
+- PostgreSQL: `contract-sign-browser` 1/1 (147 s, peak data directory 319 MB; `LINEAGE_INSTALL_VOLUME` is used); files sharing the edited helper: `owner-clicks-second-approver` 1/1, `owner-clicks-purchase` 1/1, `owner-clicks-sale` 1/1. `staff-signin` 10/10 before the review, not run again.
+- Controls: all four red as declared and restored green, each in its own worktree. `expected-red validate` OK.
 - Unit (from-blank-debts, signature-receipt, contract-signing-http, staff-services): 52/52. `tsc` 0 errors; ESLint and Prettier clean on touched files; `regen-shared --check` current.
-- Architecture (hygiene, expected-red target, reachability, lock, egress): 70/73. The 3 reds are lock tests that also fail on the untouched base here ("matrix lock and legacy-process waits", two "cannot record its lease").
-- Not run: full CI, hosted runners, `owner-clicks-sale`, the from-blank journeys and other files on the staff fixture. The peak database size was not measured; the fixture's `LINEAGE_INSTALL_VOLUME` preset is used.
+- Architecture (hygiene, expected-red target, reachability, lock, egress): 70/73. The 3 reds are lock tests that fail the same way on the untouched base here ("matrix lock and legacy-process waits", two "cannot record its lease").
+- Not run: full CI, hosted runners, the from-blank journeys and other files on the staff fixture.
 
 ## Test it yourself
 
@@ -68,11 +68,12 @@ Sandbox: PostgreSQL 16, Node 22.22.2, Chromium already on the machine; code at `
 
 ## Filed
 
+- The passkey checks at customer enrollment and sign-in (`contact-identity.ts`) have no named control for the signature either; not looked into here.
 - Voiding a signature, recovering a contact and rotating the sealer's key are not driven in a browser here.
 - After Generate PDF the record offers the signature request only once the page is loaded again.
 - The sealer is not in the `staff services` list (design O3); it is started on its own, as `receipt-keys.md` says.
 - P6 can reuse `customer-signing-services.ts`, `customer-signer.ts` and the `signing` option as they are; `contract-design.ts` goes when P3 lands.
 
 ```record-claim
-{"schemaVersion": "northstar.record-claim/v1", "packet": "SIGN-HOSTED-PROOF-1", "base": "cacd284d75e0714d6a2b90c84a9d6dff62f288b3", "head": "e35d9ef4a9ae51cce83bc029ad10bdee8490ba91", "changedPaths": [".github/workflows/ci.yml", "package.json", "scripts/run-matrix.sh", "test/evidence/SIGN-HOSTED-PROOF-1.expected-red.json", "test/helpers/contract-design.ts", "test/helpers/customer-signer.ts", "test/helpers/customer-signing-services.ts", "test/helpers/from-blank-debts.ts", "test/helpers/owner-clicks.ts", "test/helpers/staff-browser-fixture.ts", "test/helpers/staff-deployed-processes.ts", "test/postgres/contract-sign-browser.test.ts"], "symbols": []}
+{"schemaVersion": "northstar.record-claim/v1", "packet": "SIGN-HOSTED-PROOF-1", "base": "cacd284d75e0714d6a2b90c84a9d6dff62f288b3", "head": "88d4e39d31ba8b33b5ba3f9fe0810ce2f20fc3d6", "changedPaths": [".github/workflows/ci.yml", "package.json", "scripts/run-matrix.sh", "test/evidence/SIGN-HOSTED-PROOF-1.expected-red.json", "test/helpers/contract-design.ts", "test/helpers/customer-signer.ts", "test/helpers/customer-signing-services.ts", "test/helpers/from-blank-debts.ts", "test/helpers/owner-clicks-journey.ts", "test/helpers/owner-clicks.ts", "test/helpers/staff-browser-fixture.ts", "test/helpers/staff-deployed-processes.ts", "test/postgres/contract-sign-browser.test.ts"], "symbols": []}
 ```
