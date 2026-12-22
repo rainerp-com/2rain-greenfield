@@ -51,7 +51,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
         ['Inventory policy', 'Stocked'],
       ] as const)
         await o.fill(label, value);
-      await o.press('Save');
+      await o.refused(() => o.press('Save'));
       assert.match(
         await o.text(),
         /"SKU" already has this value on another record, which may be archived\. Enter a different one\./u,
@@ -88,7 +88,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       const third = await service('Service 3');
       await o.visit(third);
       await o.press('Close');
-      await o.press('Confirm Close');
+      await o.refused(() => o.press('Confirm Close'));
       assert.match(
         await o.text(),
         /Close is not possible now\. Fleet units Loader 1 is In repair, not Available\./u,
@@ -114,7 +114,7 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       await o.sidebar('Fleet units');
       await o.open(UNIT);
       await o.press('Back in service');
-      await o.press('Confirm Back in service');
+      await o.refused(() => o.press('Confirm Back in service'));
       assert.match(
         await o.text(),
         /Loader 1 stays as it is: Jobs Service 2 still holds it\./u,

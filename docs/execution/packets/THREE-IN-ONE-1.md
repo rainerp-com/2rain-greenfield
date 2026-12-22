@@ -33,15 +33,15 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | R5 Cost of a rental or of a unit | blocked | no cost panel: one record type per company can collect cost, and Jobs has it | cost objects of more than one type |
 | N1 Quote approved by a named role | works | the approver reads price and dates, but the customer is "not shown to you" | as R1 |
 | N2 Customer signs | not here | a person presses Agree | SIGNED-MOVE-1, CONTRACT-DRAFT-1 (place marked) |
-| N3 Book the unit | workaround | start and end are typed again; nothing compares them with the order's | take the hours from the order's own dates |
+| N3 Book the unit | works | the hours come from the order; other hours, and a later change of the dates, are compared on the page | BOOKING-EDGES-1 (`three-in-one-service`) |
 | N4 Unit is stock; out, back | works | the review names the item and both places | |
-| N5 Bill the time out and a fee | works | right amount, but the line's "From" is the agreed start, not the hand-over (seen: "20 Dec to 22 Dec", one day charged) | show the hand-over time; BOOKED-STAGES-1 for stages |
+| N5 Bill the time out and a fee | works | the review says when it was out, beside the agreed time; the invoice line itself does not say it yet | the period on the invoice line, after RATE-CARD-1; BOOKED-STAGES-1 for stages |
 | N6 Deposit held, used, given back | works | release, void, apply, refund: several steps | one step that releases and voids |
-| N7 Repair between rentals | works | a unit in repair is still in the pick list and refused at Confirm | leave blocked units out of the list |
-| N8 Forgetting "Take unit in" | gap | plain Open and Close on a job leave its unit bookable; "Send to repair" does not say a customer is waiting | a move refused or warned by a linked record's state |
+| N7 Repair between rentals | works | the list says which units are not free and why; two jobs on one unit: it waits for both | BOOKING-EDGES-1 |
+| N8 Forgetting "Take unit in" | works | a job does not close while its unit is in repair; "Send to repair" says a customer waits; a job never marked as taking the unit in still leaves it bookable | BOOKING-EDGES-1; the owner chooses refuse or warn |
 | N9 The fleet's wear | blocked | a loader stays at CAD 5,000 in Inventory | depreciation (groundwork only); accounting choice, yours |
-| C1 Role screen | gap | three boxes read "Rental orders read (Rental orders)" | name the price rule on its two reads |
-| C2 A used SKU | gap | "a reason this application cannot yet present in plain language" | a sentence for a duplicate code |
+| C1 Role screen | works | no two boxes read the same | BOOKING-EDGES-1 (unit test of the configuration) |
+| C2 A used SKU | works | a sentence that names the field | BOOKING-EDGES-1 |
 
 Not run here: supplier bill and payment (configured; run by STARTER-INSTALL-1).
 
