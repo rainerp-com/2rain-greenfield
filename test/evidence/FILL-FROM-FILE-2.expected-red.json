@@ -275,8 +275,8 @@
       "name": "fill-thousands-separator",
       "claim": "\"1,200\" is never read as 1.2 or 1200 unless its column proves which.",
       "file": "packages/runtime/src/file-table.mjs",
-      "original": "numeric.some((v) => EURO_PROOF.test(v))",
-      "replacement": "numeric.some((v) => v.includes(','))",
+      "original": "      styles.get(c) === 'comma' &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/form-fill-sheet.test.ts"],
         "namePattern": "^(a thousands separator is never read as a decimal point)$"
@@ -401,7 +401,7 @@
       "name": "fill-dotted-thousand",
       "claim": "\"1.200\" is never read as 1.2 in a file that writes, or may write, decimal commas.",
       "file": "packages/runtime/src/file-table.mjs",
-      "original": "ambiguous.has(c) || (dotted.has(c) && value.includes('.')),",
+      "original": "ambiguous.has(c) || (dotted.has(c) && readsTwoWays(value)),",
       "replacement": "ambiguous.has(c),",
       "test": {
         "files": ["test/unit/form-fill-sheet.test.ts"],
@@ -419,8 +419,8 @@
       "name": "fill-marks-survive-refusal",
       "claim": "A refused save keeps the marks: a guessed value never comes back looking typed.",
       "file": "apps/web/src/surface-client.ts",
-      "original": "    if (kept && kept.key === key) {",
-      "replacement": "    if (kept && kept.key === key && false) {",
+      "original": "    if (kept && kept.key === key && refused) {",
+      "replacement": "    if (kept && kept.key === key && refused && false) {",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -453,6 +453,304 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "a field that picks another record is not offered to a file",
           "expected": "a file could choose another record"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-currency-named",
+      "claim": "A spreadsheet amount whose heading, row, column, title or format names another currency says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "      ...spoken.flatMap((heard) => currencyNotes(field, heard.currencies)),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(an amount in another currency than the field’s is never shown as certain|a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "an amount in another currency than the field’s is never shown as certain",
+          "expected": "an amount in another currency was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "an Excel currency format was thrown away"
+        }
+      ]
+    },
+    {
+      "name": "fill-excel-format-kept",
+      "claim": "The parser keeps what an Excel number format writes beside the digits.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "        ...(style?.words && { format: style.words }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "an Excel currency format was thrown away"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-unit-named",
+      "claim": "A figure whose heading names another unit says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  const labels = shape.list ? [...headings, ...beside] : headings;",
+      "replacement": "  const labels: string[] = [];",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(another unit or a scale is never shown as certain)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "another unit or a scale is never shown as certain",
+          "expected": "a figure in another unit was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-scale-named",
+      "claim": "A figure the file counts in thousands says \"Check this\" and names it.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "      ...spoken.flatMap(scaleNotes),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(another unit or a scale is never shown as certain|a currency, unit or scale in an Excel number format is kept and named)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "another unit or a scale is never shown as certain",
+          "expected": "a figure in thousands was shown as certain"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a currency, unit or scale in an Excel number format is kept and named",
+          "expected": "a figure in thousands was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-one-of-several-rows",
+      "claim": "A number that could be another row’s says \"Check this\" and names its row.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "      ...(shape.records.length > 1\n",
+      "replacement": "      ...(shape.records.length > 1_000\n",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a number that could come from another row names its row)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a number that could come from another row names its row",
+          "expected": "one of several rows was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-total-row-named",
+      "claim": "A value of a total row says that the row is a total.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  return row?.cells.some((cell) => TOTAL",
+      "replacement": "  return row?.cells.every((cell) => TOTAL",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a number that could come from another row names its row)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a number that could come from another row names its row",
+          "expected": "a total was shown as a record"
+        }
+      ]
+    },
+    {
+      "name": "fill-other-row-named",
+      "claim": "A value from another row than the rest of the form says \"Check this\", whatever its kind.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "    if (!tied && same(place, main!)) return [];",
+      "replacement": "    if (tied || !same(place, main!) || true) return [];",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a value from another row than the rest of the form is named, whatever its kind)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a value from another row than the rest of the form is named, whatever its kind",
+          "expected": "a value from another row was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-dot-both-readings",
+      "claim": "\"1.200\" names both readings unless numbers of its own column prove one.",
+      "file": "packages/runtime/src/file-cell.ts",
+      "original": "  if (both[0] === both[1]) return null;",
+      "replacement": "  if (both[0] !== both[1] || true) return null;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"],
+        "namePattern": "^(a dotted thousand names both readings unless its own column proves one)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a dotted thousand names both readings unless its own column proves one",
+          "expected": "an ambiguous 1.200 was read as 1.2"
+        }
+      ]
+    },
+    {
+      "name": "fill-denied-choice",
+      "claim": "\"Not urgent\" or an unticked \"[ ] Survey\" is never shown as certain.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "  if (named.length === 1 && DENIED.test(rest)) return check();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two printed words, a denial or an empty box prove nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two printed words, a denial or an empty box prove nothing",
+          "expected": "a denied or unanswered choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-both-words-printed",
+      "claim": "\"Paid: Yes | No\" is a form nobody filled in and proves neither.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "(?:^|[:=?]\\s*)(yes",
+      "replacement": "(?:^|[:=?|]\\s*)(yes",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(two printed words, a denial or an empty box prove nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "two printed words, a denial or an empty box prove nothing",
+          "expected": "a denied or unanswered choice was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-part-of-word",
+      "claim": "Part of a word is never certain text.",
+      "file": "packages/runtime/src/file-quote.ts",
+      "original": "      !edge(wanted.at(-1)!, words[end] ?? '') &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(part of a word or number is not certain text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "part of a word or number is not certain text",
+          "expected": "part of a word was shown as certain"
+        }
+      ]
+    },
+    {
+      "name": "fill-quote-other-currency",
+      "claim": "A number read by eye names another currency, unit or scale quoted beside it.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "isNumberKind(field) ? quoteNotes(field, snippet) : []",
+      "replacement": "[]",
+      "test": {
+        "files": ["test/unit/form-fill.test.ts"],
+        "namePattern": "^(a number read by eye names the other currency, unit or scale beside it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill.test.ts",
+          "name": "a number read by eye names the other currency, unit or scale beside it",
+          "expected": "the other currency was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-shared-sign-no-guess",
+      "claim": "The shared currency reader answers \"$\" as the sign, never as one country’s dollar.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "add(SIGNS.get(sign.toUpperCase()) ?? sign)",
+      "replacement": "add(SIGNS.get(sign.toUpperCase()) ?? 'USD')",
+      "test": {
+        "files": ["test/unit/file-words.test.ts"],
+        "namePattern": "^(one reader says which currency a text names)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-words.test.ts",
+          "name": "one reader says which currency a text names",
+          "expected": "a sign several currencies share was guessed"
+        }
+      ]
+    },
+    {
+      "name": "fill-shared-number-reader",
+      "claim": "The shared number reader never settles \"1.200\" on its own.",
+      "file": "packages/runtime/src/file-words.mjs",
+      "original": "    comma: COMMA.test(spaced)",
+      "replacement": "    comma: COMMA.test(spaced) && !DOT.test(spaced)",
+      "test": {
+        "files": ["test/unit/file-words.test.ts"],
+        "namePattern": "^(one reader says how a number is written, and \"1\\.200\" stays open)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-words.test.ts",
+          "name": "one reader says how a number is written, and \"1.200\" stays open",
+          "expected": "an open number was settled by a guess"
+        }
+      ]
+    },
+    {
+      "name": "fill-form-currency-told",
+      "claim": "The fill knows the currency the form draws beside the box.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "            ? logical.currency.currencyCode\n",
+      "replacement": "            ? null\n",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a spreadsheet’s figures are compared with the currency and unit of the form",
+          "expected": "another currency or unit than the form’s was not named"
+        }
+      ]
+    },
+    {
+      "name": "fill-saved-edit-is-saved",
+      "claim": "An edit that was saved carries no marks and is not called unsaved.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "kept.key === key && refused) {",
+      "replacement": "kept.key === key) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit that was saved carries no marks and is not called unsaved",
+          "expected": "a saved edit was called unsaved"
         }
       ]
     }

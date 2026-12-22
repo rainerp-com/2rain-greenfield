@@ -36,7 +36,11 @@ test('one reader says which currency a text names', () => {
     ['Cadillac', []],
     ['', []],
   ] as const)
-    assert.deepEqual(currenciesNamed(text), named, text);
+    assert.deepEqual(
+      currenciesNamed(text),
+      named,
+      `a sign several currencies share was guessed, or a name was missed (${text})`,
+    );
 });
 
 test('one reader says how a number is written, and "1.200" stays open', () => {
@@ -55,7 +59,11 @@ test('one reader says how a number is written, and "1.200" stays open', () => {
     ['(1.200)', '-1.200', '-1200'],
     ['500-', '-500', '-500'],
   ] as const)
-    assert.deepEqual(numberReadings(text), { dot, comma }, text);
+    assert.deepEqual(
+      numberReadings(text),
+      { dot, comma },
+      `an open number was settled by a guess (${text})`,
+    );
   for (const text of ['', 'INV-204', '03.04.2026', 'v2.1', '15%', '1,2,3'])
     assert.equal(numberReadings(text), null, text);
 });

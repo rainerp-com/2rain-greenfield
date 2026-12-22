@@ -315,9 +315,11 @@ test('a number read by eye names the other currency, unit or scale beside it', (
       [FILE],
       JSON.stringify({ fields: [said({ key: 'f1', value, snippet })] }),
     ).fields[0]?.notes;
-  assert.deepEqual(notes({ currency: 'CAD' }, '100.00', 'Fee USD 100.00'), [
-    'the file says USD, this field is in CAD',
-  ]);
+  assert.deepEqual(
+    notes({ currency: 'CAD' }, '100.00', 'Fee USD 100.00'),
+    ['the file says USD, this field is in CAD'],
+    'the other currency was not named',
+  );
   assert.deepEqual(notes({ unit: 'kg' }, '100', 'Weight 100 lb'), [
     'the file says lb, this field is in kg',
   ]);
