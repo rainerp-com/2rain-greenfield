@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 
 import { companyToday } from './owner-clicks-journey.js';
 import type { OwnerClicks } from './owner-clicks.js';
+import { issue, ownList } from './three-in-one.js';
 
 export const BANK = '1010 Bank';
 export const CASH_ON_HAND = '1000 Cash on hand';
@@ -56,8 +57,8 @@ export async function depositPage(o: OwnerClicks, page: Page) {
   };
 }
 
-/** Tick, choose the account, type the slip's total, review and confirm. */
-export async function depositPayments(
+/** Tick, choose the account, type the slip's total and review. */
+export async function reviewDepositOf(
   o: OwnerClicks,
   payments: readonly string[],
   total: string,
@@ -67,7 +68,16 @@ export async function depositPayments(
   await o.fill('Bank account code', BANK);
   await o.fill('Deposit total you expect', total);
   await o.press('Review Deposit receipts');
-  const reviewed = await o.reviewed();
+  return o.reviewed();
+}
+
+/** The same, confirmed. */
+export async function depositPayments(
+  o: OwnerClicks,
+  payments: readonly string[],
+  total: string,
+) {
+  const reviewed = await reviewDepositOf(o, payments, total);
   await o.press('Confirm Deposit receipts');
   assert.match(await o.text(), /Deposit receipts: done/u);
   return reviewed;
@@ -112,4 +122,18 @@ export async function applyMore(
   await o.press('Review payment');
   await o.press('Confirm payment application');
   assert.ok((await o.text()).includes(`Applied ${appliedInAll} CAD`));
+}
+
+/** A one-line customer invoice for Customer A, issued. */
+export async function invoice(o: OwnerClicks, name: string, amount: string) {
+  await ownList(o, 'Customer invoices');
+  await o.press('New');
+  await o.fill('Name', name);
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Customer', 'Customer', 'Customer A');
+  await o.fill('Line 1 item', 'Service');
+  await o.fill('Line 1 amount', amount);
+  await o.press('Save draft');
+  await issue(o);
 }
