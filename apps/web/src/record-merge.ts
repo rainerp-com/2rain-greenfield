@@ -17,6 +17,8 @@ export interface RecordMergeStanding {
     (MergeSide & { readonly at: string; readonly stockMoved: boolean }) | null;
   readonly from: readonly (MergeSide & { readonly at: string })[];
   readonly mayMerge: boolean;
+  /** Records with almost the same code; this record's own group first. */
+  readonly alike: readonly (readonly MergeSide[])[];
 }
 export interface MergeBlockerGroup {
   readonly typeLabel: string;

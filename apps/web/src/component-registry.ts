@@ -8057,8 +8057,38 @@ export function recordMergeBody(
     ? `<ul data-merge-choices>${found.map((one) => `<li><a href="${escapeHtml(recordMergeHref({ ...ask, keepId: one.recordId }))}">${escapeHtml(one.name)}</a>${one.detail ? ` <span>${escapeHtml(one.detail)}</span>` : ''}</li>`).join('')}</ul>`
     : `<p>No other record matches.</p>`;
   return page(
-    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${from}`,
+    `<p>${self} is the duplicate. Which record should stay?</p><form method="get" action="/"><input type="hidden" name="merge" value="${escapeHtml(ask.duplicateId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><label>Search by name or code <input type="search" name="find" maxlength="64" value="${escapeHtml(ask.search)}"></label> <button type="submit" class="secondary-action">Search</button></form>${results}${mergeAlikeHtml(ask, standing.alike)}${from}`,
   );
+}
+
+/** Probable duplicates: codes equal but for capitals, spaces, punctuation. */
+function mergeAlikeHtml(
+  ask: RecordMergeAsk,
+  groups: RecordMergeStanding['alike'],
+): string {
+  if (!groups.length) return '';
+  const own = groups.find((group) =>
+    group.some((one) => one.recordId === ask.duplicateId),
+  );
+  const others = groups.filter((group) => group !== own);
+  const pick = (duplicateId: string, keep: MergeSide) =>
+    `<a href="${escapeHtml(recordMergeHref({ entityId: ask.entityId, duplicateId, keepId: keep.recordId }))}">${escapeHtml(keep.label)}</a>`;
+  return [
+    own
+      ? `<h2>Almost the same code</h2><ul data-merge-alike>${own
+          .filter((one) => one.recordId !== ask.duplicateId)
+          .map((one) => `<li>${pick(ask.duplicateId, one)}</li>`)
+          .join('')}</ul>`
+      : '',
+    others.length
+      ? `<h2>Other probable duplicates</h2><p>Their codes differ only by capitals, spaces or punctuation. Choose the one that should stay. At most ten groups are shown.</p><ul data-merge-probable>${others
+          .map(
+            (group) =>
+              `<li>${group.map((one, at) => pick(group[at === 0 ? 1 : 0]!.recordId, one)).join(' or ')}</li>`,
+          )
+          .join('')}</ul>`
+      : '',
+  ].join('');
 }
 
 export function groupedReportHtml(

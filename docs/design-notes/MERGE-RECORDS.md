@@ -63,7 +63,7 @@ Words: **D** is the duplicate (goes away), **K** is the record that stays.
 ## Slices
 1a. Any record without stock: page, preview, confirm, search, undo by restore.
 1b. Parts with free stock.
-2. Probable duplicates (codes equal but for case, spaces, punctuation). Only when 1 is green.
+2. Probable duplicates (codes equal but for case, spaces, punctuation), listed on the merge page; at most ten groups of five.
 
 ## Follow-ups, listed not built
 - Moving open business (re-pointing order lines, price rows, a preferred supplier) from the merge page.

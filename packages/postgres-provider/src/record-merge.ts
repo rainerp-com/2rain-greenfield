@@ -28,7 +28,12 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { UNOPENABLE_RECORD, readRecordLabels } from './record-labels.js';
+import {
+  UNOPENABLE_RECORD,
+  readRecordLabels,
+  recordLabelFields,
+} from './record-labels.js';
+import { readAlikeGroups } from './record-merge-alike.js';
 import {
   openReferences,
   type MergeRelease,
@@ -113,6 +118,8 @@ export interface RecordMergeStanding {
   /** The duplicates merged into this record, newest first. */
   readonly from: readonly (MergeSide & { readonly at: string })[];
   readonly mayMerge: boolean;
+  /** Records with almost the same code; this record's own group first. */
+  readonly alike: readonly (readonly MergeSide[])[];
 }
 
 export type RecordMergeAnswer =
@@ -507,6 +514,31 @@ export function createRecordMergeGateway(options: {
       company,
     )) === 'eligible';
 
+  /** Probable duplicates, only the ones this person can open. */
+  const alikeOf = async (
+    view: RequestRuntimeView,
+    entity: MergeEntity,
+    recordId: string,
+    company: string | null,
+  ): Promise<readonly (readonly MergeSide[])[]> => {
+    const fields = recordLabelFields(view, entity.entityId);
+    const fieldId = fields.code ?? fields.title;
+    if (!fieldId) return [];
+    const groups = await read(view, (client) =>
+      withModuleRuntimeRole(client, () =>
+        readAlikeGroups(client, entity, fieldId, recordId),
+      ),
+    );
+    const names = await labels(view, entity.entityId, groups.flat(), company);
+    return groups
+      .map((ids) =>
+        ids
+          .map((id) => ({ recordId: id, label: names.get(id)! }))
+          .filter((side) => side.label !== UNOPENABLE_RECORD),
+      )
+      .filter((group) => group.length > 1);
+  };
+
   const preview = async (
     view: RequestRuntimeView,
     pair: MergePair,
@@ -802,6 +834,7 @@ export function createRecordMergeGateway(options: {
       );
       // The person cannot open this record: nothing is said about it.
       if (names.get(recordId) === UNOPENABLE_RECORD) return null;
+      const may = !side.archived && (await mayMerge(view, type, side.company));
       return {
         typeLabel: type.label,
         company: side.company,
@@ -821,7 +854,10 @@ export function createRecordMergeGateway(options: {
           label: names.get(m.source)!,
           at: m.at,
         })),
-        mayMerge: !side.archived && (await mayMerge(view, type, side.company)),
+        mayMerge: may,
+        alike: may
+          ? await alikeOf(view, type.entity, recordId, side.company)
+          : [],
       };
     },
     preview,

@@ -409,6 +409,48 @@ test('a person who may not archive or edit the type cannot merge', async () => {
   assert.equal((await preview(pair)).kind, 'preview');
 });
 
+test('codes that differ only by capitals, spaces or punctuation are listed as probable duplicates', async () => {
+  const one = await newItem('ZQ-70 A', 'Alike one');
+  const two = await newItem('zq70.a', 'Alike two');
+  const third = await newItem('ZR/80', 'Pair one');
+  const fourth = await newItem('ZR 80', 'Pair two');
+  const other = await newItem('ZQ-70 B', 'Not alike');
+  const gone = await newItem('ZQ 70A', 'Alike but archived');
+  await f.invoke('item_archive', { recordId: gone, expectedRevision: 1 });
+
+  const standing = await as((view) => merges().standing(view, ITEM, one));
+  const groups = standing!.alike.map((group) => group.map((x) => x.recordId));
+  assert.deepEqual(groups[0], [one, two]);
+  assert.deepEqual(
+    groups.find((group) => group.includes(third)),
+    [third, fourth].sort(),
+  );
+  assert.ok(!groups.flat().includes(other), 'another code was listed');
+  assert.ok(!groups.flat().includes(gone), 'an archived record was listed');
+
+  const url = `/?merge=${one}&type=${encodeURIComponent(ITEM)}`;
+  const choose = await page(url);
+  assert.match(choose.text, /Almost the same code/u);
+  assert.match(choose.text, /Other probable duplicates/u);
+  const alike = /<ul data-merge-alike>(.*?)<\/ul>/su.exec(choose.html)![1]!;
+  assert.match(alike, new RegExp(`merge=${one}[^"]*keep=${two}`, 'u'));
+  // Nothing is merged or written by looking; the pair opens the same preview.
+  const pair = { entityId: ITEM, duplicateId: one, keepId: two };
+  assert.equal((await merge(pair)).kind, 'merged');
+  const after = await as((view) => merges().standing(view, ITEM, two));
+  assert.ok(
+    !after!.alike.some((group) => group.some((x) => x.recordId === two)),
+  );
+
+  await f.measure('deny', undefined, undefined, 'item_archive');
+  try {
+    const denied = await as((view) => merges().standing(view, ITEM, third));
+    assert.deepEqual([denied!.mayMerge, denied!.alike], [false, []]);
+  } finally {
+    await f.measure('allow', undefined, undefined, 'item_archive');
+  }
+});
+
 test('an ordinary archive keeps its own rule', async () => {
   // The fixture's item has posted stock movements: only a merge may leave
   // history behind on an archived record.
