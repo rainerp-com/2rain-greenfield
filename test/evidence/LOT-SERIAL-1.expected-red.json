@@ -222,8 +222,8 @@
       "name": "history-mode-mismatch-posts",
       "claim": "If an item's mode ever disagrees with its stock history (a mode written past the write path), the kernel must post nothing. Deleting its fail-closed check lets an unnumbered movement post for an item whose stock carries numbers.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (mode === 'none' ? row.numbered : row.unnumbered)",
-      "replacement": "    if (mode === 'none' ? row.numbered && !row.numbered : row.unnumbered && !row.unnumbered)",
+      "original": "    if (row.numbered !== null && row.numbered !== (mode !== 'none'))",
+      "replacement": "    if (row.numbered === ('never' as unknown))",
       "test": {
         "files": ["test/postgres/stock-tracking.test.ts"],
         "namePattern": "LOT-SERIAL-1 tracked stock"

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "LOT-SERIAL-2",
+  "entries": [
+    {
+      "name": "tracking-switch-by-a-colleague",
+      "claim": "The switch is permanent and is the owner seat's alone. Without the seat check a colleague whose role holds every permission turns it on.",
+      "file": "db/migrations/0237_stock_tracking_switch.sql",
+      "original": "     OR NOT platform.stock_tracking_owner() THEN",
+      "replacement": "     OR scope_company IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tracking-switch-for-a-stranger-company",
+      "claim": "The switch names an active company of this environment. Without the check it is opened for an unknown company, and every shared item can then take a tracking mode.",
+      "file": "db/migrations/0237_stock_tracking_switch.sql",
+      "original": "  IF NOT north_star_internal.tax_company_live(scope_company, false) THEN",
+      "replacement": "  IF scope_company IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 door, items: no item takes a tracking mode until the owner turns tracking on",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tracking-batch-to-unit-after-stock",
+      "claim": "Only the item write path can refuse By batch to By unit: every movement already has a number, so the kernel sees nothing. If the two modes read as one, a lot of ten becomes one serial on hand ten times.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "            meaning: modeOf,",
+      "replacement": "            meaning: (value) => modeOf(value) !== 'none',",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 mode fixed: Tracking cannot change once the item has stock history",
+          "expected": "By batch with stock to unit was not refused"
+        }
+      ]
+    },
+    {
+      "name": "tracking-empty-is-a-change",
+      "claim": "Empty and Not tracked are one mode. Compared as raw values, every edit of a stocked older item whose form sends the default choice is refused.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "            meaning: modeOf,",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 mode fixed: Tracking cannot change once the item has stock history",
+          "expected": "Tracking cannot change once the item"
+        }
+      ]
+    },
+    {
+      "name": "tracking-hold-not-history",
+      "claim": "A live hold names its item as text, so only its own lookup finds it. Without it an item turns to serials under a hold that names none.",
+      "file": "packages/postgres-provider/src/inventory-write-invariants.ts",
+      "original": "            ...(hold && holdItem",
+      "replacement": "            ...(hold && holdItem && fieldId === ''",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-1 mode fixed: Tracking cannot change once the item has stock history",
+          "expected": "Not tracked with a hold to By unit was not refused"
+        }
+      ]
+    },
+    {
+      "name": "reconcile-ignores-number",
+      "claim": "A movement under another number than its document line is another stock. Without the comparison the reconciliation reports nothing.",
+      "file": "packages/postgres-provider/src/inventory-reconciliation-service.ts",
+      "original": "      if ((movement.trackingNumber ?? '') !== declaredNumber) {",
+      "replacement": "      if (movement.trackingNumber === '\\u0000never') {",
+      "test": {
+        "files": ["test/postgres/stock-tracking.test.ts"],
+        "namePattern": "LOT-SERIAL-1 tracked stock"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-tracking.test.ts",
+          "name": "LOT-SERIAL-2 reconciliation: a movement under another number than its line is found",
+          "expected": "a line whose number is not its movement was not found"
+        }
+      ]
+    },
+    {
+      "name": "unassigned-character-dropped",
+      "claim": "A character this Unicode version does not know must refuse the number. Dropped instead, the permanent key depends on the version that wrote it, and two numbers become one stock.",
+      "file": "packages/domain/src/inventory/contracts.ts",
+      "original": "  if (/\\p{Cn}/u.test(entered)) return '';",
+      "replacement": "  entered = entered.replaceAll(/\\p{Cn}/gu, '');",
+      "test": {
+        "files": ["test/unit/stock-tracking-binding.test.ts"],
+        "namePattern": "one canonical form"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-tracking-binding.test.ts",
+          "name": "LOT-SERIAL-1: one canonical form per tracking number",
+          "expected": "S-001"
+        }
+      ]
+    }
+  ]
+}
