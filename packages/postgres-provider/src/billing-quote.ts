@@ -36,7 +36,11 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
+import {
+  withIssuedStart,
+  withWayToEdit,
+} from '../../canonical-model/src/billing-refusals.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -463,20 +467,23 @@ async function reviewService(
         // Fix round 3 (confirm2 nit): the quote names the start the issued
         // charges were worked out from, as Generate does, read only when a
         // refusal would name a start.
-        if (
+        const known =
           issuedFrom !== undefined ||
           !(error instanceof BillingReviewRefusal) ||
           error.code !== 'billing.possessionBeforeStart'
-        )
-          throw error;
-        throw withIssuedStart(
-          error,
-          await issuedStartOf(pool, view, [
-            company,
-            row.entityId,
-            row.recordId,
-            p.id,
-          ]),
+            ? error
+            : withIssuedStart(
+                error,
+                await issuedStartOf(pool, view, [
+                  company,
+                  row.entityId,
+                  row.recordId,
+                  p.id,
+                ]),
+              );
+        // BOOKED-STAGES-1: a record its stage locks is first taken back.
+        throw withWayToEdit(known, () =>
+          wayToEdit(view, row.entityId, row.values),
         );
       });
       return {

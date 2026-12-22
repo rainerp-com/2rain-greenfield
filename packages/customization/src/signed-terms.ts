@@ -171,6 +171,33 @@ function stateLabels(
     .map((state) => String(state.label));
 }
 
+/** The stages a record can be edited in, by name; empty when in every one. */
+export function editableStageLabels(
+  source: SignedTermsSource,
+  entityId: string,
+): readonly string[] {
+  const limit = editLimitOf(updateOf(source, entityId)?.precondition);
+  return limit.kind === 'none'
+    ? []
+    : stateLabels(source, entityId, limit.states ?? []);
+}
+
+/** The actions that take a locked record back to a stage where it can be
+ * edited, each with the stage it leaves; empty when there is none. */
+function waysBack(source: SignedTermsSource, entityId: string): string {
+  const machine = machineOf(source, entityId);
+  const locked = lockedStatesOf(machine);
+  const editable = new Set(editableStageLabels(source, entityId));
+  const name = (state: string) => stateLabels(source, entityId, [state])[0]!;
+  const moves = rows(machine?.transitions as unknown[]).filter(
+    (t) =>
+      locked.includes(ref(t.fromState)) && editable.has(name(ref(t.toState))),
+  );
+  return moves.length
+    ? ` To edit it again a person takes it back: ${moves.map((t) => `“${String(t.label)}” from “${name(ref(t.fromState))}” to “${name(ref(t.toState))}”`).join(', ')}.`
+    : '';
+}
+
 const lockedWords = (type: string, states: readonly string[]) =>
   `${type} can no longer be edited while it is ${quoted(states)}. That includes records already there. In its other stages, editing stays as it is.`;
 const freedWords = (type: string, states: readonly string[]) =>
@@ -312,9 +339,10 @@ export function editLimitChanges(
     return [
       ...(locked.length
         ? [
-            before
+            (before
               ? lockedWords(type, stateLabels(to, entityId, locked))
-              : `${type} cannot be edited while it is ${quoted(stateLabels(to, entityId, locked))}.`,
+              : `${type} cannot be edited while it is ${quoted(stateLabels(to, entityId, locked))}.`) +
+              waysBack(to, entityId),
           ]
         : []),
       ...(freed.length

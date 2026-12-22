@@ -68,6 +68,37 @@ export function issuedChargesUnmatched(zone: string, issuedFrom?: string) {
   );
 }
 
+const quotedNames = (names: readonly string[]) =>
+  names.map((name) => `“${name}”`).join(' or ');
+
+/**
+ * BOOKED-STAGES-1: the refusals above say to change the record's start or end.
+ * A record in a stage where it cannot be edited needs an action first, so it
+ * is named (`way`, null when the record can be edited as it stands).
+ */
+export function withWayToEdit(
+  error: unknown,
+  way: () => readonly string[] | null,
+) {
+  if (
+    !(error instanceof BillingReviewRefusal) ||
+    !/[Cc]hange (?:its|this)|Put back/u.test(error.sentence ?? '')
+  )
+    return error;
+  const names = way();
+  if (names === null) return error;
+  return new BillingReviewRefusal(
+    error.code,
+    error.message,
+    `${error.sentence} ${
+      names.length
+        ? `It cannot be edited in its present stage: press ${quotedNames(names)} first.`
+        : 'It cannot be edited in its present stage, and no action takes it back to one where it can.'
+    }`,
+    error.facts,
+  );
+}
+
 /** Generate (fix round 2 R3): a refusal raised where the issued start was
  * not known (the quote read), said again with it. Others pass unchanged. */
 export function withIssuedStart(error: unknown, issuedFrom?: string) {

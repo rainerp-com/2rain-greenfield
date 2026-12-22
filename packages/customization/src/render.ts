@@ -2774,16 +2774,16 @@ function moveMeaningSentences(
   return lines;
 }
 
-/**
- * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
- * put on, taken off, or given another approver, decider right, set of states
- * or requester rule is a sentence the design's reviewer reads.
- */
 /** What naming a staff role as the approver means; the booked record's form
  * (BOOKED-STAGES-1) tells its author the same words the approver reads. */
 export const NAMED_APPROVER_WAITS =
   "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
 
+/**
+ * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
+ * put on, taken off, or given another approver, decider right, set of states
+ * or requester rule is a sentence the design's reviewer reads.
+ */
 export function approvalSentences(
   from: DiffDefinition,
   to: DiffDefinition,

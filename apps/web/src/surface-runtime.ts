@@ -4755,17 +4755,34 @@ async function submitSurfaceRuntimeIntentInContext(
   }
   // OWNER-DEPOSIT-1: a move of a record that still holds money says so,
   // on this page's confirmation, a capability's own review and the board's.
-  const heldWarning = () =>
+  // BOOKED-STAGES-1: a move that ends the record says what it has not billed.
+  const heldWarning = async () => {
+    const company = legalEntitySelectionForSurface(
+      binding,
+      new URL(requestUrl, 'http://surface-runtime.local'),
+    )[0];
+    const [money, time] = await Promise.all([
+      heldMoneyOfMove(company),
+      moveUnbilledWarning(
+        view,
+        gateways,
+        binding,
+        submission.recordId,
+        Number(submission.expectedRevision),
+        company,
+        submission.operationId,
+      ),
+    ]);
+    return [money, time].filter(Boolean).join(' ') || undefined;
+  };
+  const heldMoneyOfMove = (company: string | undefined) =>
     moveHeldMoneyWarning(
       view,
       gateways,
       binding,
       selection.surfaces,
       submission.recordId,
-      legalEntitySelectionForSurface(
-        binding,
-        new URL(requestUrl, 'http://surface-runtime.local'),
-      )[0],
+      company,
     );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
@@ -7948,6 +7965,59 @@ async function moveHeldMoneyWarning(
         )
       : undefined,
   );
+}
+
+/**
+ * BOOKED-STAGES-1: what a person reads when they confirm a move after which no
+ * action leaves (Close, Cancel) of a record with time or fees not billed yet.
+ * The figure is the record page's own "Not yet billed", under this person's
+ * access; without that access nothing is said. It warns and never refuses.
+ */
+async function moveUnbilledWarning(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  recordId: string | undefined,
+  revision: number,
+  company: string | undefined,
+  operationId: string | undefined,
+): Promise<string | undefined> {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).filter((o) => o.lifecycle === 'active');
+  const effect = catalog.find((o) => o.operationId === operationId)?.effect;
+  const entity = binding.query.sourceEntityId;
+  if (
+    effect?.kind !== 'transitionStateEffect' ||
+    effect.entity.targetId !== entity ||
+    catalog.some(
+      (o) =>
+        o.effect.kind === 'transitionStateEffect' &&
+        o.effect.entity.targetId === entity &&
+        o.effect.fromStateId === effect.toStateId,
+    )
+  )
+    return undefined;
+  const quoteQueryId = gateways.chargesSoFar?.quoteFor(view, entity);
+  if (!quoteQueryId || !recordId || !company || !Number.isInteger(revision))
+    return undefined;
+  const read = await gateways
+    .chargesSoFar!.read(view, {
+      quoteQueryId,
+      records: [{ recordId, revision }],
+      company,
+    })
+    .catch(() => null);
+  if (!read)
+    return 'Whether everything is billed could not be shown. Check the charges before you go on.';
+  const charge = read.status === 'read' ? read.cells[recordId] : undefined;
+  if (!charge) return undefined;
+  if (charge.status === 'refused')
+    return `What is not billed yet could not be worked out: ${charge.reason} You can still confirm.`;
+  return /^0(?:\.0+)?$/u.test(charge.unbilled) ||
+    charge.unbilled.startsWith('-')
+    ? undefined
+    : `Not billed yet: ${charge.currency} ${charge.unbilled} before tax. Generate charges first, or after this. You can still confirm.`;
 }
 
 /** DEPOSIT-HOLD-1: issued holds only; null when any figure is missing. */

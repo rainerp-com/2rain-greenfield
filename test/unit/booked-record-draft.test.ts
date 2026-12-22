@@ -205,7 +205,7 @@ test('the preview says what is charged, for which time and when, and that it set
   assert.match(words, /one CAD price per day on each of the Service visits/u);
   assert.match(words, /each hand-over to its return of Rooms/u);
   assert.match(words, /charge only until it is returned/u);
-  assert.match(words, /This sets no price\./u);
+  assert.match(words, /This sets no price\. .* on one of the records\.$/u);
   assert.match(
     priceRuleSentences(first.authored, rule({ early: 'agreedEnd' })).join('\n'),
     /charge until the agreed end/u,
@@ -441,6 +441,19 @@ test('one design carries stock, stages, an approval, the booking limit and amoun
     /can be edited only while it is a Quote\. .* press Revise/u,
   );
   assert.doesNotMatch(words, /can still be edited/u);
+  assert.match(
+    words,
+    /To change a contracted one, press Change the contract: .* refused while Rooms is held, confirmed or out\./u,
+  );
+  assert.match(
+    words,
+    /while time is not billed yet or a deposit is still held/u,
+  );
+  // A price is published only where the record can be edited.
+  assert.match(
+    priceRuleSentences(staged.authored, rule()).join('\n'),
+    /publish the price on one of the records that is still “Quote”; in its other stages no price can be published from it\./u,
+  );
   assert.match(words, /Hand over moves one from the first place/u);
   assert.match(words, /Agreed price, Fee, Deposit/u);
   assert.doesNotMatch(words, /does not move stock/u);
@@ -697,7 +710,7 @@ test('a contract joins the same change: the customer signs it, and Contract wait
   // The approver reads the same from the compiled change.
   const told = editLimitChanges(base as never, agreement.authored as never);
   assert.deepEqual(told, [
-    'Service visits cannot be edited while it is “Approved”, “Contracted”, “Closed” or “Cancelled”.',
+    'Service visits cannot be edited while it is “Approved”, “Contracted”, “Closed” or “Cancelled”. To edit it again a person takes it back: “Revise” from “Approved” to “Quote”, “Change the contract” from “Contracted” to “Quote”.',
     'The document for “Customer signature” can be made and sent only while Service visits is “Approved”.',
   ]);
 });

@@ -25,6 +25,7 @@ import {
   type ContractChoice,
 } from './contract-draft.js';
 import { stateFieldOf } from './guard-move.js';
+import { editableStageLabels } from './signed-terms.js';
 import { draftMoveApproval } from './move-approval-draft.js';
 import { NAMED_APPROVER_WAITS } from './render.js';
 import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
@@ -101,6 +102,8 @@ export const BOOKED_STAGES = Object.freeze({
   /** The action that makes the agreement, and the one stage that books. */
   contract: 'Contract',
   booking: 'Contracted',
+  /** The way back of a contracted record whose dates or terms change. */
+  change: 'Change the contract',
   states: [
     { label: 'Quote' },
     { label: 'Approved', role: 'inProgress', locked: true },
@@ -112,6 +115,8 @@ export const BOOKED_STAGES = Object.freeze({
     { label: 'Approve', from: 'Quote', to: 'Approved' },
     { label: 'Revise', from: 'Approved', to: 'Quote' },
     { label: 'Contract', from: 'Approved', to: 'Contracted' },
+    // Refused while the unit is held, confirmed or out (the booking limit).
+    { label: 'Change the contract', from: 'Contracted', to: 'Quote' },
     { label: 'Close', from: 'Contracted', to: 'Closed' },
     { label: 'Cancel quote', from: 'Quote', to: 'Cancelled', cancels: true },
     {
@@ -1014,6 +1019,8 @@ export function bookedRecordSentences(
           `Each of the ${label} starts as a Quote. ${approvalWords(authored, choice.approval)} Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
           `The fields of ${label} can be edited only while it is a Quote. To change an approved one, press Revise: it is a Quote again, the approval no longer counts, and it has to be approved again.`,
+          `To change a contracted one, press ${BOOKED_STAGES.change}: it is a Quote again and has to be approved${choice.contract ? ' and signed' : ''} again. That is refused while ${booked} is held, confirmed or out. If the hours really used differ from the record’s own dates, change the record this way once ${booked} is back; only then can those hours be billed.`,
+          `One can be closed while time is not billed yet or a deposit is still held for it. The confirmation says so; it does not refuse.`,
           ...(choice.contract
             ? [
                 `${choice.contract.title.trim()} can be made and sent only while the record is Approved. After Revise, one that was sent can no longer be signed, and one that was signed no longer counts: void that signature before you ask again.`,
@@ -1066,8 +1073,17 @@ export function priceRuleSentences(
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,
     `A person presses Generate charges on the record. That drafts every price rule of ${record} onto one ${invoice}, and never the same time or fee twice. Issuing the invoice is a separate step.`,
-    'This sets no price. After it is live, publish the price on one of the records.',
+    `This sets no price. After it is live, publish the price on one of the records${priceStages(authored, choice.record)}.`,
   ];
+}
+
+/** A price is published from a record that can still be edited: the price's
+ * own action keeps the record's edit limit. Said only when there is one. */
+function priceStages(authored: unknown, record: string): string {
+  const stages = editableStageLabels(authored as never, record);
+  return stages.length
+    ? ` that is still “${stages.join('” or “')}”; in its other stages no price can be published from it`
+    : '';
 }
 
 const everyEntity = (authored: unknown) =>

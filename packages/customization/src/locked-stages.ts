@@ -3,7 +3,7 @@ import { slug } from './apply/shared.js';
 /** The words of the setting, wherever a form lists stages. */
 export const LOCKED_STAGE_LABEL = 'Records cannot be edited here';
 export const LOCKED_STAGE_HINT =
-  'In such a stage nobody can change the record or its lines: not on the page, not by import, not through the assistant. Its actions still work. To correct one, a person first uses an action that takes it back to a stage where it can be edited.';
+  'In such a stage nobody can edit the record or its lines: not on the page, not by import, not through the assistant. Its actions still work, and an approval that asks for values on an action still writes those values. To correct one, a person first uses an action that takes it back to a stage where it can be edited.';
 
 interface Stage {
   readonly label: string;
