@@ -5,7 +5,7 @@ CI tier: pending
 Lane 2026-12-22, `packet/CONTRACT-DRAFT-1`, with `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3 and `packet/SIGNED-MOVE-1` 9a8c86da4 (accepted) merged. Design: RENTAL-JOURNEY-1, P3. No permission, role, grant or change kind of its own.
 Migration: `0232_receipt_names_chosen_fields` (reserved: 0238; the loader refuses a gap, so it follows SIGNED-MOVE-1's 0231 here). The integrator renames it; one control names it (`contract-receipt-names-record`). It replaces `signature_sign_body` whole; a later migration that restates it must keep the `signature_title_disclosed` check.
 
-**BOOKED-STAGES-1 carries this code and must merge this tip.** `ContractChoice` has two new required members, so its old tests do not compile without it. `claude/wip-BOOKED-STAGES-1-contract` holds the merge of round 1 only; it needs this tip too (nothing was pushed there in this round).
+**BOOKED-STAGES-1 carries this code and must merge this tip.** `ContractChoice` has two new required members, so its old tests do not compile without it. `claude/wip-BOOKED-STAGES-1-contract` holds the merge of round 1 only; it needs this tip too, and its `test/unit/booked-record-draft.test.ts:598` pins the sentence "can be edited only in the first stage", which is now "Once ... is done, ... can no longer be edited" (nothing was pushed there in this round).
 
 ## What it does
 - `packages/customization/src/contract-draft.ts` drafts four ordinary members (template, signature slot, sign link, guard) with the record type, in one change set. `apps/web/src/staff-contract-fields.ts` is the form fragment. Any record type with stages and a customer link can use them.
