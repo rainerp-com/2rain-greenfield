@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "DISCOVERY-FLOW-2",
+  "entries": [
+    {
+      "name": "discovery-lost-drafter-coverage",
+      "claim": "A walkthrough step whose kind leaves the drafter registry never passes.",
+      "file": "test/helpers/discovery-step.ts",
+      "original": "assert.ok(registered, `${step.id}: lost drafter coverage of ${kind}`);",
+      "replacement": "assert.ok(true, `${step.id}: lost drafter coverage of ${kind}`);",
+      "test": {
+        "files": ["test/unit/discovery-step.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/discovery-step.test.ts",
+          "name": "a kind that used to draft and stops drafting still fails",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}
