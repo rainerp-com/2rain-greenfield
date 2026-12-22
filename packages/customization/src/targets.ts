@@ -238,6 +238,18 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
   }[];
+  /**
+   * AI-NEW-RECORD-1: the record type "New record with lines" was opened on and
+   * the record types the signed-in author may link to, filled only by
+   * `proposeLinkedDocument`; never taken from the caller.
+   */
+  readonly linkedDocuments?: {
+    readonly parent: { readonly target: string; readonly label: string };
+    readonly links: readonly {
+      readonly target: string;
+      readonly label: string;
+    }[];
+  };
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */

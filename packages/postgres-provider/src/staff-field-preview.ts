@@ -43,6 +43,8 @@ import {
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
+  proposeLinkedDocument,
+  type DraftingModel,
   recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
@@ -485,6 +487,14 @@ export function staffReviewWithdraw(
   };
 }
 
+/**
+ * AI-NEW-RECORD-1: what the assistant answers a signed-in author. A proposal
+ * is only the choices of the form "New record with lines"; it carries no
+ * change, token or draft, so it cannot be saved without the form's Preview.
+ */
+export type StaffDocumentProposal =
+  Awaited<ReturnType<typeof proposeLinkedDocument>> | { status: 'unavailable' };
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -503,6 +513,12 @@ export function staffFieldPreview(
      */
     readonly requests?: PostgresCustomizationService['staffReviewRequestLines'];
   },
+  /**
+   * AI-NEW-RECORD-1: the drafting model, when the deployment has one. It reads
+   * the person's sentence and the names of the record types they may link to;
+   * never a record.
+   */
+  assistant?: () => Promise<DraftingModel>,
 ) {
   return async (
     view: RequestRuntimeView,
@@ -700,7 +716,31 @@ export function staffFieldPreview(
         ...(receiptChoices.length && { receiptChoices }),
       };
       if (target.label === undefined) {
-        const ready = { status: 'ready' as const, entityLabel, ...choices };
+        const ready = {
+          status: 'ready' as const,
+          entityLabel,
+          ...choices,
+          // Called after the page's reads are finished: no database work, and
+          // no snapshot held while the model answers. The page then runs the
+          // ordinary preview on the answer, with this person's live reads.
+          ...(assistant && {
+            async propose(request: string): Promise<StaffDocumentProposal> {
+              try {
+                return await proposeLinkedDocument(await assistant(), request, {
+                  definition: definition as unknown as Readonly<
+                    Record<string, unknown>
+                  >,
+                  parent: { target: entity.entityId, label: entityLabel },
+                  readable: referenceChoices,
+                });
+              } catch {
+                // The provider's own error may quote its request: not shown.
+                process.stderr.write('STAFF_ASSISTANT_UNAVAILABLE\n');
+                return { status: 'unavailable' };
+              }
+            },
+          }),
+        };
         if (
           !source.saved.length ||
           (await queries.previewEligibility(view, target.queryId, null)) !==

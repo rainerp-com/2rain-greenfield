@@ -321,6 +321,13 @@ export type SurfaceDataRenderState =
       readonly chargeSources?: ChargeSourceValues;
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        /** AI-NEW-RECORD-1: present where the assistant can be asked. */
+        readonly assistant?: {
+          readonly request?: string;
+          /** The form below holds its choices; nobody has previewed them. */
+          readonly proposed?: true;
+          readonly refusal?: 'unsupported' | 'invalid' | 'unavailable';
+        };
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
         readonly recordCostAvailable?: true;
@@ -2323,6 +2330,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    assistant,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2783,6 +2791,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : { code: 'FIELD_DRAFT_REUSED' };
         return `${notices}<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>${withheld}`;
       }
+      if (assistant?.proposed)
+        return `${notices}<section class="panel" role="status" data-assistant-proposal><h2>The assistant filled in the form</h2><p>Nothing is saved. Check each choice, change what you want, then press Preview record. You can save only what you have previewed yourself.</p></section>`;
       return (
         notices +
         '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
@@ -3073,6 +3083,27 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
+      // AI-NEW-RECORD-1: one sentence in, the form above filled in. Offered on
+      // a plain open and beside its own answer.
+      const assistantForm = assistant
+        ? `<details class="draft-more" data-assistant${assistant.request === undefined ? '' : ' open'}><summary>Describe a new record with lines</summary>` +
+          (assistant.refusal
+            ? `<p role="alert">${
+                {
+                  unsupported:
+                    'The assistant cannot fill in this form for that request. Nothing was saved. Describe one new record type with lines, or use the forms here.',
+                  invalid:
+                    'The assistant did not find choices this form accepts. Nothing was saved. Say it another way, or fill in the form yourself.',
+                  unavailable:
+                    'The assistant is not available right now. Nothing was saved. You can fill in the form yourself.',
+                }[assistant.refusal]
+              }</p>`
+            : '') +
+          `<form method="post">${previewBase}` +
+          `<label>What should the record keep track of?<textarea name="previewAsk" maxlength="2000" rows="5" required>${escapeHtml(assistant.request ?? '')}</textarea></label>` +
+          '<p>The assistant fills in the form for you to check, change and preview. It reads this text and the names of the record types you can link to, not your records. It saves nothing.</p>' +
+          `<button type="submit">${assistant.request === undefined ? 'Fill in the form' : 'Fill in the form again'}</button></form></details>`
+        : '';
       const reviewedType =
         (charge
           ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
@@ -3204,6 +3235,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 : document
                   ? '<h2>New record with lines</h2>' + documentForm
                   : fieldForm) +
+        assistantForm +
         (!standalone && !document && !label
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm

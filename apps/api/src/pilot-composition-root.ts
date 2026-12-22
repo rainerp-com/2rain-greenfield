@@ -70,6 +70,11 @@ export async function createPilotApplication(options: {
    * administration credentials; submitting asks the staff worker for a review.
    */
   drafting?: StaffDrafting;
+  /**
+   * AI-NEW-RECORD-1: the model behind "Describe a new record with lines" on
+   * the signed-in Builder. Absent (the default), the Builder does not offer it.
+   */
+  assistantModel?: Parameters<typeof staffFieldPreview>[3];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -207,6 +212,8 @@ export async function createPilotApplication(options: {
                 requests: options.drafting.staffReviewRequestLines,
               }
             : undefined,
+          // Offered only where the form it fills in can be saved.
+          options.drafting && options.assistantModel,
         ),
         // BUILDER-REFUND-SCREEN-1: the customer credit refund draft, only
         // where the staff draft writer is composed. Its token label differs.

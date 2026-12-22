@@ -97,6 +97,7 @@ import {
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
   taskRecoveryNotice,
+  type ProposedDocument,
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
 } from './surface-runtime.js';
@@ -482,6 +483,82 @@ async function handleRequest(
           await withdraw(view, patch),
           SURFACE_STYLESHEET.href,
         ),
+      )
+      .catch(() =>
+        renderApplicationDiagnostic(403, {
+          code: 'OPERATION_PERMISSION_DENIED',
+        }),
+      );
+    writeHtml(response, result);
+    return;
+  }
+  // AI-NEW-RECORD-1: "Describe it" on the Builder. The assistant's choices are
+  // rendered as the form filled in, by the ordinary preview below in a snapshot
+  // of its own, never as something that can be saved.
+  if (form && Object.hasOwn(form, 'previewAsk')) {
+    const words = form.previewAsk?.trim() ?? '';
+    const base = form.previewBase ?? '';
+    if (
+      !gateways?.fieldPreview ||
+      !readSnapshot ||
+      url.pathname !== '/' ||
+      request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
+      !sameOriginRequest(request) ||
+      Object.keys(form).length !== 2 ||
+      !words ||
+      words.length > ASSISTANT_REQUEST_LIMIT ||
+      !/^[a-f0-9]{64}$/u.test(base) ||
+      !url.searchParams.get('surface') ||
+      [...url.searchParams.keys()].some(
+        (key) => url.searchParams.getAll(key).length !== 1,
+      )
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const page = (
+      reads: Pick<
+        NonNullable<Parameters<typeof renderSurfaceRuntimeWithData>[4]>,
+        'ask' | 'preview'
+      >,
+      retry: boolean,
+    ) =>
+      readSnapshot(
+        (finishReads) =>
+          entry.run({ headers: request.headers }, (view) =>
+            renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+              finishReads,
+              ...reads,
+            }),
+          ),
+        { retry },
+      );
+    let choices: ProposedDocument | undefined;
+    const result = await page(
+      {
+        ask: {
+          base,
+          request: words,
+          proposed: (proposal) => {
+            choices = proposal;
+          },
+        },
+      },
+      // The model is asked once.
+      false,
+    )
+      .then((answered) =>
+        choices
+          ? page(
+              { preview: { base, ...choices, proposed: { request: words } } },
+              true,
+            )
+          : answered,
       )
       .catch(() =>
         renderApplicationDiagnostic(403, {
@@ -1538,6 +1615,8 @@ function sameOriginRequest(request: IncomingMessage): boolean {
   }
 }
 
+/** AI-NEW-RECORD-1: the longest request the Builder's assistant reads. */
+const ASSISTANT_REQUEST_LIMIT = 2000;
 const lineColumnSlots = [1, 2, 3] as const;
 const payableControls = [
   'previewPayableTarget',
@@ -1970,6 +2049,7 @@ async function readFormSubmission(
         ![
           '_csrf',
           'previewBase',
+          'previewAsk',
           'previewLabel',
           'previewType',
           ...lineControlNames,
