@@ -58,8 +58,9 @@ test('the three configurations compose into one application, with nothing refuse
     [
       [40, 86],
       [123, 265],
+      // SUPPLIER-RETURN-1 ships one more, Return to supplier (194, 481 before).
       // FIXED-ASSETS-WIRING-1 ships four fixed-asset Tasks in the base (190, 477 before).
-      [194, 481],
+      [195, 482],
     ],
   );
 });

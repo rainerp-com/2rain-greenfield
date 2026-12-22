@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "packet": "SUPPLIER-RETURN-1",
+  "entries": [
+    {
+      "name": "supplier-return-billed-floor-dropped",
+      "claim": "Goods the supplier has already billed never go back without a credit: without the floor, one of seven billed units leaves and the bill is paid in full.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "      if (result < billed)",
+      "replacement": "      if (result < 0n)",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "receive 10, return 3, bill 7",
+          "expected": "billed goods were sent back"
+        },
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a bill and a return cannot take the same goods",
+          "expected": "a bill and a return both took the same goods"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-line-floor-dropped",
+      "claim": "One receipt line never gives back more than it brought in: without the check, five units leave against a line that received four.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      attempted <= 0n ||\n      attempted > remaining ||",
+      "replacement": "      attempted <= 0n ||",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "never more than the receipt line holds or is on hand",
+          "expected": "one receipt line gave back more than it brought in"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-own-cost",
+      "claim": "Goods leave at the cost their receipt line froze: without the check, a return of goods received at 8.00 can state 5.00.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      returning &&\n      ['cost_status', 'unit_cost', 'currency'].some((name) => {",
+      "replacement": "      returning &&\n      ['cost_status', 'currency'].some((name) => {",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return leaves at the cost of its own receipt line",
+          "expected": "a return stated a cost of its own"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-by-receive-right",
+      "claim": "The right to receive never sends goods back: without the check, the ordinary receipt post books a supplier return.",
+      "file": "packages/postgres-provider/src/receiving-capability-executor.ts",
+      "original": "            if ((kind === 'supplierReturn') !== (action === 'return'))",
+      "replacement": "            if (kind !== 'supplierReturn' && action === 'return')",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "only a named grant sends goods back",
+          "expected": "the right to receive sent goods back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-implied-by-all",
+      "claim": "No role holds the right by default: were the capability not explicit-only, a role with every permission could send goods back.",
+      "file": "packages/postgres-provider/src/receiving-capability-executor.ts",
+      "original": "  explicitRoleOnly: true,",
+      "replacement": "  explicitRoleOnly: false,",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "only a named grant sends goods back",
+          "expected": "a role with every ordinary permission sent goods back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-grant-row-implied",
+      "claim": "A published role with every permission does not receive the right: were the stored row not explicit-only, Admin would hold it.",
+      "file": "db/migrations/0232_supplier_return_grant.sql",
+      "original": "'northstar.app:entity.goods_receipt',true);",
+      "replacement": "'northstar.app:entity.goods_receipt',false);",
+      "test": {
+        "files": ["test/postgres/staff-owner-seat-boundaries.test.ts"],
+        "namePattern": "the engine grants table mirrors every executor factory"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-owner-seat-boundaries.test.ts",
+          "name": "the engine grants table mirrors every executor factory and read registration",
+          "expected": "'northstar.app:entity.goods_receipt'"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-rebuild-leg-dropped",
+      "claim": "A rebuild counts goods sent back: without its return leg, the rebuilt received quantity is 10 where 7 are left.",
+      "file": "packages/postgres-provider/src/received-quantity-projection.ts",
+      "original": "THEN $7::text ELSE $5 END",
+      "replacement": "THEN $7::text||'x' ELSE $5 END",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "the received figure rebuilds and reconciles with returns in it",
+          "expected": "Rebuilt received projection failed independent verification"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-last-cent",
+      "claim": "Goods that all went back leave no value behind: were each part rounded alone, 3 at 3.3333 sent back one at a time would leave 0.01 on 0 units, and 5 at 4 beside them would read 20.01.",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "original": "          before && original\n",
+      "replacement": "          before && original && !original\n",
+      "test": {
+        "files": ["test/postgres/supplier-return-cents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return-cents.test.ts",
+          "name": "SUPPLIER-RETURN-1: with stored costs, goods sent back one at a time leave no cent behind",
+          "expected": "a cent stayed on goods that all went back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-last-cent-unit",
+      "claim": "The parts of one receipt line sent back add up to its cents, corrections included.",
+      "file": "packages/postgres-provider/src/inventory-valuation.ts",
+      "original": "                neg(before.pools.get(currency)?.value ?? zero),",
+      "replacement": "                neg(zero),",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "SUPPLIER-RETURN-1: parts sent back add up to the cent, whatever else is on hand",
+          "expected": "a cent was left on goods that all went back"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-counted-as-goods-in",
+      "claim": "A return's line is written as a minus, so no list, report or assistant total counts it as goods in: written as typed, 10 in and 3 back would add up to 13.",
+      "file": "packages/postgres-provider/src/supplier-return-review.ts",
+      "original": "{ [input]: `-${quantity}` }",
+      "replacement": "{ [input]: quantity }",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return is a minus wherever receipt lines are listed or added up",
+          "expected": "a return was added up as goods in"
+        },
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "the reviewed return was not posted"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-unstated-untold",
+      "claim": "A person is told before confirming that a return leaves a product without a value, with both figures.",
+      "file": "packages/postgres-provider/src/supplier-return-review.ts",
+      "original": "        ...(said ? { notice: said } : {}),",
+      "replacement": "        ...(said ? {} : {}),",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "the return hid that the value will be unstated"
+        }
+      ]
+    },
+    {
+      "name": "supplier-return-draft-unstated-untold",
+      "claim": "The same is said when a drafted return is posted from its own page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          : await operationNotice(operation.operationId),",
+      "replacement": "          : void operationNotice,",
+      "test": {
+        "files": ["test/postgres/supplier-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a return that leaves the value unstated says so first, with both figures",
+          "expected": "the drafted return hid that the value will be unstated"
+        }
+      ]
+    }
+  ]
+}
