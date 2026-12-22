@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/held-session.test.ts",
           "name": "filling lines whose rule reads a linked record",
-          "expected": "MODULE_VALIDATION_OPERAND_UNREADABLE"
+          "expected": "The line is over its header."
         }
       ]
     },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/held-session.test.ts",
           "name": "a quantity entered in a unit",
-          "expected": "UNIT_CONVERSION_UNAVAILABLE"
+          "expected": "Unavailable"
         }
       ]
     },
@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/held-session.test.ts",
           "name": "a rule that reads a total",
-          "expected": "MODULE_VALIDATION_OPERAND_UNREADABLE"
+          "expected": "The hour limit is below the hours already worked this week."
         }
       ]
     },
