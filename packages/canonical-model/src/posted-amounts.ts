@@ -377,6 +377,8 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   lineParentRelationId: 'frozen',
   originalLineRelationId: 'frozen',
   lineEntityId: 'structural',
+  // SUPPLIER-CREDIT-1: the action that sent the credited goods back.
+  operationId: 'structural',
   live: 'structural',
   // Its tax block.
   taxPointFieldId: 'frozen',

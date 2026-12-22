@@ -174,6 +174,9 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // whose counter account is bank fees, other expense or other income
     // (0199 bank_apply_line_post), never a fixed-asset-role account.
     'bank.postReversal',
+    // SUPPLIER-CREDIT-1: the reason of a credit's claim, never of an entry: the
+    // void's own entry is `openItem.void` below (0240 supplier_credit_void).
+    'credit.void',
     // FIXED-ASSETS-1: the register's own rules, refused by rule id in
     // fixed_asset_entry_stands.
     'fixedAsset.depreciationReversal',
