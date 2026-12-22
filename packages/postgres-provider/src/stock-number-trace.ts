@@ -2,7 +2,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type { Pool, PoolClient } from 'pg';
 
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import {

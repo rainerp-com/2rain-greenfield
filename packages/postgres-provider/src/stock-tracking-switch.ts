@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-import { STOCK_TRACKING_SETTING } from '../../domain/src/inventory/contracts.js';
+import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
 
 /**
  * LOT-SERIAL-1 (ADR-0016 v2, orchestrator ruling d): the company setting

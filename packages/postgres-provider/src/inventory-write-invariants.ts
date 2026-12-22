@@ -1,6 +1,6 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
-import { STOCK_TRACKING_SETTING } from '../../domain/src/inventory/contracts.js';
+import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
 import type {
   HistoryDependentWriteInvariant,
   ModuleWriteInvariantProvider,

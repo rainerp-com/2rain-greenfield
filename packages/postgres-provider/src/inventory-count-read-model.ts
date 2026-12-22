@@ -1,4 +1,4 @@
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { INVENTORY_READ_MODEL_BINDINGS } from '../../domain/src/inventory/workspace.js';
 import {
   registeredSemanticQueryFromPinnedView,

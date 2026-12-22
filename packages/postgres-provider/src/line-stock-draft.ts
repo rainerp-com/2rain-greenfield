@@ -28,7 +28,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   LINE_STOCK_QUANTITIES,

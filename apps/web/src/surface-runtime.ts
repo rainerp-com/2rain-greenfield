@@ -102,6 +102,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -263,11 +264,8 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
-import {
-  renderStockNumberTrace,
-  STOCK_NUMBER_TITLE,
-  stockNumberHref,
-} from './stock-number-page.js';
+import type { StockTrackingSettings } from './stock-tracking-settings.js';
+import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import type {
   GuideDocument,
   GuideStep,
@@ -681,18 +679,6 @@ export interface StockTrackingScreens {
     record: SemanticRecordDto,
   ) => Promise<string | null>;
 }
-export interface StockTrackingSettings {
-  readonly owner: boolean;
-  /** Company record id to the instant it was turned on. */
-  readonly enabledAt: ReadonlyMap<string, string>;
-  readonly refusal: string | null;
-  readonly words: {
-    readonly label: string;
-    readonly confirmation: string;
-    readonly screenText: string;
-  };
-}
-
 export interface SurfaceRuntimeGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;

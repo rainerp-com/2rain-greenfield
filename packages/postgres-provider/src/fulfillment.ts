@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-service.js';

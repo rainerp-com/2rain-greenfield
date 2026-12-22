@@ -64,12 +64,12 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
+import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import {
   canonicalStockTrackingNumber,
-  INVENTORY_CONTRACT_V1,
   STOCK_TRACKING_NUMBER_MAX_LENGTH,
   STOCK_TRACKING_SETTING,
-} from '../../domain/src/inventory/contracts.js';
+} from '../../canonical-model/src/stock-tracking.js';
 import {
   ACTION_INVOCATION_VERSION,
   BUSINESS_CHANGE_DOCUMENT_VERSION,

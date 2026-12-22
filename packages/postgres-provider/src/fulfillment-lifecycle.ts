@@ -906,7 +906,8 @@ async function assertItemLocation(
   // here, where it can still be chosen, and not at the dock.
   const mode = item.rows[0]!.tracking;
   const unit = mode?.endsWith(':option.item_tracking_unit') === true;
-  const followed = unit || mode?.endsWith(':option.item_tracking_batch') === true;
+  const followed =
+    unit || mode?.endsWith(':option.item_tracking_batch') === true;
   const held = heldNumberOf(binding, reservation);
   if (followed && held === null)
     throw fulfillmentError(

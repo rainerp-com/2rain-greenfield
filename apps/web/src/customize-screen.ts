@@ -1,5 +1,5 @@
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
-import type { StockTrackingSettings } from './surface-runtime.js';
+import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
   duplicateKindsSentence,
   duplicateWorkLogKinds,

@@ -6,7 +6,7 @@ import {
 } from '@north-star/runtime';
 import type { Pool, PoolClient } from 'pg';
 
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 
 import {
   aggregateGenerationLockKey,

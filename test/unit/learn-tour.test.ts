@@ -233,7 +233,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    '<button type="submit">': 1,
+    // LOT-SERIAL-2: and Find on "Where did this number go".
+    '<button type="submit">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
     '<button>': 3,

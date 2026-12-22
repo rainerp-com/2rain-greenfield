@@ -9,7 +9,7 @@ import {
   evaluateRegisteredOperationPrecondition,
   type RegisteredCapabilityOperationExecutionRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { canonicalStockTrackingNumber } from '../../domain/src/inventory/contracts.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import {

@@ -113,8 +113,7 @@ import type { LineStockPositionGateway } from './line-position.js';
 import {
   notFree,
   readNumbers,
-  renderNumbers,
-  renderOneNumber,
+  CHOSEN,
   submittedNumbers,
   type StockNumberEntry,
   type StockNumberMode,
@@ -122,6 +121,12 @@ import {
   NUMBERS_WITHHELD,
   type StockNumbersGateway,
 } from './stock-numbers.js';
+import {
+  STOCK_NUMBER_ITEM_PARAMETER,
+  STOCK_NUMBER_PARAMETER,
+  type StockNumberTraceView,
+  type TracedRecord,
+} from './stock-number-page.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -6885,6 +6890,98 @@ export function renderMyTimeEntries(
         ? '<p>You have not recorded any time yet.</p>'
         : '';
   return `${open}${table}${archived}${hidden}${older}</section>`;
+}
+
+/** One number for one line: picked where it is on hand, typed coming in. */
+export function renderOneNumber(
+  name: string,
+  onHand: readonly StockNumberOnHand[] | 'withheld' | null,
+  value: string,
+  attributes: string,
+): string {
+  if (onHand === 'withheld')
+    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
+  if (onHand === null)
+    return `<input name="${h(name)}" value="${h(value)}" autocomplete="off" data-stock-numbers="typed"${attributes}>`;
+  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${onHand.length ? 'Select…' : 'No number is free here'}</option>${onHand.map(({ number, free }) => `<option value="${h(number)}"${number === value ? ' selected' : ''}>${h(number)} (${h(canonicalDecimal(free) ?? free)} free)</option>`).join('')}</select>`;
+}
+
+/** The row's control: nothing for an item that is not followed. */
+export function renderNumbers(options: {
+  readonly key: string;
+  readonly label: string;
+  readonly mode: StockNumberMode;
+  /** Null when the numbers are typed; the place's stock when they are chosen. */
+  readonly onHand: readonly StockNumberOnHand[] | 'withheld' | null;
+  readonly value: string;
+  readonly attributes: string;
+}): string {
+  const { key, label, mode, onHand, value, attributes } = options;
+  if (mode === 'none')
+    return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
+  if (onHand === null)
+    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${mode === 'unit' ? 'One serial to a line' : 'L-17 = 12'}"${attributes}>${h(value)}</textarea>`;
+  if (onHand === 'withheld')
+    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
+  if (!onHand.length)
+    return '<span data-stock-numbers="empty">No number is free here</span>';
+  const chosen = new Map(
+    value
+      .split('\n')
+      .map((line) => /^(.*\S)\s*=\s*(\S+)$/u.exec(line))
+      .flatMap((match) => (match ? [[match[1]!, match[2]!] as const] : [])),
+  );
+  return `<div data-stock-numbers="chosen">${onHand
+    .map(({ number, free }, index) => {
+      const name = `name="${h(key + CHOSEN + number)}"`;
+      const first = index === 0 ? attributes : '';
+      return mode === 'unit'
+        ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
+        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
+    })
+    .join('')}</div>`;
+}
+
+/** LOT-SERIAL-2 part C: every movement of one lot or serial number. */
+export function renderStockNumberTrace(
+  asked: { readonly number: string; readonly itemId: string | null },
+  companies: ReadonlyMap<string, string>,
+  trace: StockNumberTraceView | null,
+  hrefOf: (record: TracedRecord, company: string) => string | null,
+): string {
+  const form = `<form class="panel" method="get" data-stock-number-search>${asked.itemId ? `<input type="hidden" name="${STOCK_NUMBER_ITEM_PARAMETER}" value="${h(asked.itemId)}">` : ''}<label>Lot or serial number <input name="${STOCK_NUMBER_PARAMETER}" value="${h(asked.number)}" maxlength="80" autocomplete="off" required></label> <button type="submit">Find</button></form>`;
+  if (!asked.number) return form;
+  if (trace === null)
+    return `${form}<p class="panel" role="alert">This number could not be read. Try again.</p>`;
+  const name = (record: TracedRecord | null, company: string) => {
+    if (!record) return '';
+    const href = record.open ? hrefOf(record, company) : null;
+    return href
+      ? `<a href="${h(href)}">${h(record.label)}</a>`
+      : h(record.label);
+  };
+  const sections = trace.found
+    .map((one) => {
+      const rows = one.movements
+        .map(
+          (m) =>
+            `<tr><td>${h(m.day)}</td><td>${h(m.what)}</td><td data-cell-kind="number">${h(m.quantity.startsWith('-') ? m.quantity : `+${m.quantity}`)}</td><td>${h(m.place)}</td><td>${name(m.document, one.company)}</td><td>${name(m.about, one.company)}</td><td>${name(m.party, one.company)}</td></tr>`,
+        )
+        .join('');
+      const now = one.onHand.length
+        ? `On hand now: ${one.onHand.map(({ place, quantity }) => `${quantity} at ${place}`).join(', ')}.`
+        : 'None of it is on hand now.';
+      return `<section class="panel" data-stock-number-trace="${h(one.number)}"><h2>${name(one.item, one.company)} · ${h(one.number)}</h2>${companies.size > 1 ? `<p>${h(companies.get(one.company) ?? '')}</p>` : ''}<p data-stock-number-now>${h(trace.more ? 'It has more movements than are listed here, so what is on hand now is not worked out.' : now)}</p><div class="table-scroll"><table><thead><tr><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Quantity</th><th scope="col">Place</th><th scope="col">Document</th><th scope="col">For</th><th scope="col">Supplier or customer</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    })
+    .join('');
+  const withheld = trace.withheld.length
+    ? `<p class="panel" data-stock-number-withheld>${h(`You may not see the stock movements of ${trace.withheld.map((id) => companies.get(id) ?? 'a company').join(', ')}.`)}</p>`
+    : '';
+  const none =
+    trace.found.length || trace.withheld.length === companies.size
+      ? ''
+      : `<p class="panel" data-stock-number-none>${h(`No stock ever moved under ${asked.number}${asked.itemId ? ' for this item' : ''}.`)}</p>`;
+  return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
 }
 
 /** The record page's Time list (§6.3), rendered from the read's rows. */

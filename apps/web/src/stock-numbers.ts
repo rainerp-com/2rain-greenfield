@@ -5,8 +5,6 @@
  * keeps one text, so the page, a retry and the assistant read the same thing,
  * and the row's steps run once for each number.
  */
-import { escapeHtml as h } from './html.js';
-import { canonicalDecimal } from './control-semantics.js';
 import type { StockNumberTraceGateway } from './stock-number-page.js';
 
 export type StockNumberMode = 'none' | 'batch' | 'unit';
@@ -63,6 +61,14 @@ export interface StockNumberEntry {
 
 /** Most numbers one line takes in one Task (its rows run one by one). */
 export const MAXIMUM_NUMBERS_PER_LINE = 100;
+/** A plain decimal without its idle zeros, or null when it is not one. */
+export function plainDecimal(value: string): string | null {
+  const match = /^(\d+)(?:\.(\d+))?$/u.exec(value.trim());
+  if (!match) return null;
+  const whole = match[1]!.replace(/^0+(?=\d)/u, '');
+  const fraction = (match[2] ?? '').replace(/0+$/u, '');
+  return fraction ? `${whole}.${fraction}` : whole;
+}
 const POSITIVE = /^(?!0+(?:\.0+)?$)(?:0|[1-9]\d*)(?:\.\d{1,18})?$/u;
 
 /** The one text of a list of numbers. */
@@ -100,7 +106,7 @@ export function readNumbers(
   const entries: StockNumberEntry[] = [];
   for (const line of lines) {
     const split = /^(.*\S)\s*=\s*(\S+)$/u.exec(line);
-    const amount = split ? canonicalDecimal(split[2]!) : null;
+    const amount = split ? plainDecimal(split[2]!) : null;
     if (mode === 'unit') {
       // "S-1 = 1" is what a chosen serial reads as; any other "=" is a part
       // of the number itself.
@@ -134,14 +140,15 @@ export function readNumbers(
   const total = text18(
     entries.reduce((sum, entry) => sum + scaled18(entry.quantity), 0n),
   );
-  if (total !== canonicalDecimal(quantity))
+  if (total !== plainDecimal(quantity))
     return {
       problem: `The ${what} numbers add up to ${total}, and the quantity is ${quantity}. Make them the same.`,
     };
   return { entries };
 }
 
-const CHOSEN = '~';
+/** Between a row's input name and the chosen number it is for. */
+export const CHOSEN = '~';
 
 /** The row's text as posted: typed, or put together from the chosen numbers. */
 export function submittedNumbers(
@@ -167,7 +174,7 @@ export function notFree(
   onHand: readonly StockNumberOnHand[],
 ): string | null {
   const free = new Map(
-    onHand.map((row) => [row.number, canonicalDecimal(row.free) ?? '0']),
+    onHand.map((row) => [row.number, plainDecimal(row.free) ?? '0']),
   );
   for (const entry of entries) {
     const left = free.get(entry.number);
@@ -188,54 +195,4 @@ function text18(value: bigint): string {
   const digits = value.toString().padStart(19, '0');
   const fraction = digits.slice(-18).replace(/0+$/u, '');
   return digits.slice(0, -18) + (fraction ? `.${fraction}` : '');
-}
-
-/** One number for one line: picked where it is on hand, typed coming in. */
-export function renderOneNumber(
-  name: string,
-  onHand: readonly StockNumberOnHand[] | 'withheld' | null,
-  value: string,
-  attributes: string,
-): string {
-  if (onHand === 'withheld')
-    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
-  if (onHand === null)
-    return `<input name="${h(name)}" value="${h(value)}" autocomplete="off" data-stock-numbers="typed"${attributes}>`;
-  return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${onHand.length ? 'Select…' : 'No number is free here'}</option>${onHand.map(({ number, free }) => `<option value="${h(number)}"${number === value ? ' selected' : ''}>${h(number)} (${h(canonicalDecimal(free) ?? free)} free)</option>`).join('')}</select>`;
-}
-
-/** The row's control: nothing for an item that is not followed. */
-export function renderNumbers(options: {
-  readonly key: string;
-  readonly label: string;
-  readonly mode: StockNumberMode;
-  /** Null when the numbers are typed; the place's stock when they are chosen. */
-  readonly onHand: readonly StockNumberOnHand[] | 'withheld' | null;
-  readonly value: string;
-  readonly attributes: string;
-}): string {
-  const { key, label, mode, onHand, value, attributes } = options;
-  if (mode === 'none')
-    return '<span class="muted" data-stock-numbers="none">Not tracked</span>';
-  if (onHand === null)
-    return `<textarea name="${h(key)}" rows="${mode === 'unit' ? '3' : '2'}" aria-label="${h(label)}" data-stock-numbers="typed" placeholder="${mode === 'unit' ? 'One serial to a line' : 'L-17 = 12'}"${attributes}>${h(value)}</textarea>`;
-  if (onHand === 'withheld')
-    return `<span data-stock-numbers="withheld">${h(NUMBERS_WITHHELD)}</span>`;
-  if (!onHand.length)
-    return '<span data-stock-numbers="empty">No number is free here</span>';
-  const chosen = new Map(
-    value
-      .split('\n')
-      .map((line) => /^(.*\S)\s*=\s*(\S+)$/u.exec(line))
-      .flatMap((match) => (match ? [[match[1]!, match[2]!] as const] : [])),
-  );
-  return `<div data-stock-numbers="chosen">${onHand
-    .map(({ number, free }, index) => {
-      const name = `name="${h(key + CHOSEN + number)}"`;
-      const first = index === 0 ? attributes : '';
-      return mode === 'unit'
-        ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
-        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
-    })
-    .join('')}</div>`;
 }
