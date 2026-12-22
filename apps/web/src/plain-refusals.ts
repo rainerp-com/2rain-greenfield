@@ -29,6 +29,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   period's end and the fixed way to correct it, never a deposit, an asset
  *   or another record.
  *
+ * - OWNER-COUNT-1: a stock refusal whose `details.sentence` the provider set.
+ *   stock-count-route.ts writes it from fixed words and the count's own line
+ *   numbers, never a product, a quantity or an ID; the code and message stay
+ *   as they are for callers.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -53,6 +58,10 @@ export function plainRefusalSentence(error: unknown): string | null {
     typeof error.code !== 'string'
   )
     return null;
+  if (error.name === 'InventoryPostingError' && 'details' in error) {
+    const { sentence } = (error.details ?? {}) as { sentence?: unknown };
+    if (typeof sentence === 'string') return sentence;
+  }
   // A stock posting refusal's message is "CODE: sentence".
   const code = error.code;
   const message = (

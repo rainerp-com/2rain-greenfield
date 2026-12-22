@@ -28,6 +28,27 @@ const ref = (kind: string, targetId: string) => ({
   targetId,
 });
 
+/** The plain reads an item's value is derived from (also a count's). */
+export function itemValueDependencies(namespace: string) {
+  return Object.fromEntries(
+    [
+      'inventory_movement',
+      'goods_receipt',
+      'goods_receipt_line',
+      'vendor_bill',
+      'vendor_bill_line',
+      'purchase_order',
+      'purchase_order_line',
+    ].map((local) => [
+      local,
+      ref(
+        'queryReference',
+        `${namespace}:query.${local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`,
+      ),
+    ]),
+  );
+}
+
 export function valuationQueries(
   namespace: string,
   queries: readonly Record<string, unknown>[],
@@ -71,23 +92,7 @@ export function valuationQueries(
       readModel: {
         capability: ref('capabilityReference', VALUATION_CAPABILITY_ID),
         binding: VALUATION_ITEM_BINDING,
-        queries: Object.fromEntries(
-          [
-            'inventory_movement',
-            'goods_receipt',
-            'goods_receipt_line',
-            'vendor_bill',
-            'vendor_bill_line',
-            'purchase_order',
-            'purchase_order_line',
-          ].map((local) => [
-            local,
-            ref(
-              'queryReference',
-              `${namespace}:query.${local === 'purchase_order_line' ? 'commercial_purchase_lines' : `${local}_list`}`,
-            ),
-          ]),
-        ),
+        queries: itemValueDependencies(namespace),
         resultFields: Object.fromEntries(
           VALUATION_ITEM_OUTPUTS.map((key) => [
             key,

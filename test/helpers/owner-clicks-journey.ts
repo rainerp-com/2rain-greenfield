@@ -230,20 +230,25 @@ export async function clickSupply(
     cost: string;
     /** Received at, typed when reached; noon yesterday when absent. */
     receivedAt?: () => Promise<string>;
+    /** The product and the place, by their names (OWNER-COUNT-1). */
+    product?: string;
+    place?: string;
   },
 ) {
+  const { product = 'Seal kit', place = 'North depot' } = spec;
+  const words = (name: string) => name.split(' ')[0]!;
   await o.sidebar('Source requests');
   await o.press('New');
   await o.fill('Name', spec.request);
   await o.fill('Currency', 'CAD');
-  await o.choose('Location', 'North', 'North depot');
+  await o.choose('Location', words(place), place);
   await o.choose('Supplier', 'Supplier', 'Supplier A');
   await o.fill('Line 1 description', spec.line);
   await o.fill('Line 1 requested', spec.quantity);
   await o.fill('Line 1 unit', 'EA');
   await o.fill('Line 1 unit rate', spec.rate);
   await o.fill('Line 1 amount', spec.amount);
-  await o.choose('Line 1 product', 'Seal', 'Seal kit');
+  await o.choose('Line 1 product', words(product), product);
   await o.press('Save draft');
   assert.equal(await o.heading(), spec.request);
   assert.deepEqual(
@@ -256,7 +261,7 @@ export async function clickSupply(
         'EA',
         spec.rate,
         Number(spec.amount).toFixed(2) + ' CAD',
-        'Seal kit',
+        product,
       ],
     ],
     'the saved request did not show its line',
@@ -279,14 +284,14 @@ export async function clickSupply(
       ? await spec.receivedAt()
       : yesterday.toISOString().slice(0, 10) + 'T12:00',
   );
-  await o.choose('Location', 'North', 'North depot');
+  await o.choose('Location', words(place), place);
   await o.choose('Source', spec.request.split(' ')[0]!, spec.request);
   await o.fill('Line 1 description', spec.line);
   await o.fill('Line 1 arrived', spec.quantity);
   await o.fill('Line 1 unit cost', spec.cost);
   await o.fill('Line 1 unit', 'EA');
-  await o.choose('Line 1 product', 'Seal', 'Seal kit');
-  await o.choose('Line 1 stock location', 'North', 'North depot');
+  await o.choose('Line 1 product', words(product), product);
+  await o.choose('Line 1 stock location', words(place), place);
   await o.choose('Line 1 origin', spec.line.split(' ')[0]!, spec.line);
   await o.press('Save draft');
   assert.equal(await o.heading(), spec.arrival);

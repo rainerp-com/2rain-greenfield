@@ -306,7 +306,7 @@ export function composeServingGateways(
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel(runtimePool),
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
-    [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
+    [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel(runtimePool),
   };
   // Release-scoped state -- the policy bindings of a release's permissions
   // and the capability executors pinned to its id, root and projections --

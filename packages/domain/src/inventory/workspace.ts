@@ -1,3 +1,5 @@
+import { itemValueDependencies } from './valuation.js';
+
 /**
  * Inventory documents shown with their own lines. Line tables stay reachable
  * inside the document they belong to, so ordinary navigation lists documents
@@ -221,6 +223,12 @@ export function inventoryDocumentWorkspace(
                   orderKey: 50,
                   field: id('metric', 'count_variance'),
                 },
+                {
+                  columnId: id('column', 'count_line_value'),
+                  label: 'Value of variance',
+                  orderKey: 55,
+                  field: id('metric', 'count_value'),
+                },
                 column(
                   'count_line',
                   'unit',
@@ -238,7 +246,7 @@ export function inventoryDocumentWorkspace(
             presentation: {
               selection: 'none',
               description:
-                'Expected is what is posted at the location: now while counting, and as of the counted instant once reviewed. Variance is the physical count less expected; a reviewed count posts it.',
+                'Expected is what is posted at the location: now while counting, as of the counted instant once reviewed. Variance is the physical count less expected. Its value uses the average cost on Inventory value and shows from review until posting.',
             },
           },
           // What this count posted: the movements naming it as their source.
@@ -501,7 +509,7 @@ export function inventoryDocumentWorkspace(
           transition(
             'review',
             'Review',
-            'Freezes the ledger quantity and variance for each counted item.',
+            'Compares each physical count with the stock expected here now, and shows the difference. Stock does not change until you post.',
             2,
             [countState('counting')],
           ),
@@ -848,11 +856,12 @@ export const INVENTORY_READ_MODEL_BINDINGS = Object.freeze({
 });
 /** The count line read model's outputs. */
 export const INVENTORY_READ_MODEL_OUTPUTS = Object.freeze({
-  countLine: ['count_book', 'count_variance'],
+  countLine: ['count_book', 'count_variance', 'count_value'],
 } as const);
 
 /**
- * The count line read model's query: a copy of the count line list, so that
+ * OWNER-COUNT-1: the value of a reviewed variance is derived from the reads
+ * Inventory value uses, under their own permissions. The count line read model's query: a copy of the count line list, so that
  * list stays exactly as it is. It reads the count and the posted stock lists,
  * each under current policy and scope.
  */
@@ -894,6 +903,7 @@ export function stockCountWorkspaceQueries(
             'queryReference',
             `${namespace}:query.posted_stock_balance_list`,
           ),
+          ...itemValueDependencies(namespace),
         },
         resultFields: Object.fromEntries(
           INVENTORY_READ_MODEL_OUTPUTS.countLine.map((key) => [

@@ -35,6 +35,7 @@ import {
   replayInventoryValue,
   type CostMovement,
   type FrozenCostBook,
+  type ItemValuation,
   type ReceiptCost,
 } from './inventory-valuation.js';
 import { readFrozenCostBook } from './frozen-cost-book.js';
@@ -365,6 +366,28 @@ async function landedReplay(
     });
   }
   return { ...replay, items };
+}
+
+/**
+ * OWNER-COUNT-1: every item's value in the company, exactly as the Inventory
+ * value page derives it, for another read model that declares the same plain
+ * dependencies (`itemValueDependencies`).
+ */
+export async function inventoryValueByItem(
+  pool: Pool | undefined,
+  context: ModelContext,
+): Promise<ReadonlyMap<string, ItemValuation>> {
+  const reader = valuationReader(context);
+  const input = await valuationHistory(reader);
+  const book = pool
+    ? await readFrozenCostBook(
+        pool,
+        context.view,
+        reader.company,
+        input.history,
+      )
+    : undefined;
+  return (await landedReplay(reader, input, book)).items;
 }
 
 /**

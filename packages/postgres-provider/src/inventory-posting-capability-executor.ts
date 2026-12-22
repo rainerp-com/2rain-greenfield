@@ -49,6 +49,7 @@ import {
   hydrateStockCount,
   stockCountBinding,
   stockCountPostingCommand,
+  stockCountPostRefusal,
   type HydratedStockCount,
   type StockCountBinding,
   type StockCountCommand,
@@ -501,13 +502,17 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     const trust =
       count.command === 'post'
         ? (
-            await this.#posting.postStockCount(
-              request.context,
-              await this.context.actorIssuer.issue(request.context),
-              stockCountPostingCommand(request, input, count.hydrated),
-              request.view.pointer,
-              legacyStockApproval(this.context, request),
-            )
+            await this.#posting
+              .postStockCount(
+                request.context,
+                await this.context.actorIssuer.issue(request.context),
+                stockCountPostingCommand(request, input, count.hydrated),
+                request.view.pointer,
+                legacyStockApproval(this.context, request),
+              )
+              .catch((error: unknown) => {
+                throw stockCountPostRefusal(error);
+              })
           ).trust
         : await executeStockCountChange(
             this.context,

@@ -1,3 +1,4 @@
+import type { Pool } from 'pg';
 import { INVENTORY_READ_MODEL_BINDINGS } from '../../domain/src/inventory/workspace.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -10,6 +11,8 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
+import { varianceValue, type ItemValuation } from './inventory-valuation.js';
+import { inventoryValueByItem } from './inventory-valuation-read-model.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 
 /**
@@ -22,197 +25,227 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
  * stock locks. It answers only for the lines of one count (the executor's
  * echoed parent scope).
  *
+ * OWNER-COUNT-1: while reviewed, each line's variance also has a value: its
+ * share of what Inventory value shows for the product in this company, the
+ * same cents, rounded once. A person who may not read Inventory value, or a
+ * product with no complete value there, gets no figure, never an estimate.
+ *
  * A display, not the rule: a withheld count or stock read states no figure,
  * and nothing here decides what posts.
  */
-export const inventoryCountReadModel: SemanticQueryReadModelExecutor = async ({
-  view,
-  definition,
-  arguments: args,
-  result,
-  gateway,
-}) => {
-  const model = definition.readModel!;
-  if (model.binding !== INVENTORY_READ_MODEL_BINDINGS.countLine)
-    throw new Error('Unknown inventory read-model binding');
-  const ns = definition.sourceEntityId.split(':')[0]!;
-  const scope = definition.legalEntityScope;
-  if (!scope || !args || typeof args !== 'object' || Array.isArray(args))
-    throw new Error('Inventory read model requires explicit scope');
-  const scopeId = (args as Readonly<Record<string, ImmutableJsonValue>>)[
-    scope.operand.parameterId
-  ];
-  if (typeof scopeId !== 'string')
-    throw new Error('Inventory scope is not exact');
-  const field = (name: string) => `${ns}:field.${name}`;
-  const option = (name: string) => `${ns}:option.${name}`;
-  const dependency = (key: string) => {
-    const queryId = model.queries[key]?.targetId;
-    const query = queryId
-      ? registeredSemanticQueryFromPinnedView(view, queryId)
-      : null;
-    if (
-      !query ||
-      query.queryType === 'aggregate' ||
-      query.readModel ||
-      !query.legalEntityScope
-    )
-      throw new Error('Invalid inventory read-model dependency');
-    return query;
-  };
-  const invoke = (
-    key: string,
-    arguments_: Record<string, ImmutableJsonValue>,
-  ) => {
-    const query = dependency(key);
-    return gateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        ...arguments_,
-        [query.legalEntityScope!.operand.parameterId]: scopeId,
-      },
-    });
-  };
-  const list = async (
-    key: string,
-    extra: Readonly<Record<string, ImmutableJsonValue>>,
-  ) => {
-    const records: SemanticRecordDto[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: ReturnType<
-        typeof requireSharedListResult<SemanticRecordDto>
-      > = requireSharedListResult(
-        await invoke(key, {
-          includeArchived: false,
-          list: {
-            relationLabels: [],
-            ...extra,
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            cursor,
-            matchMode: 'substring',
-            pageSize: 100,
-            search: '',
-            sort: [],
-          },
-        }),
-      );
+export const inventoryCountReadModel =
+  (pool?: Pool): SemanticQueryReadModelExecutor =>
+  async (context) => {
+    const { view, definition, arguments: args, result, gateway } = context;
+    const model = definition.readModel!;
+    if (model.binding !== INVENTORY_READ_MODEL_BINDINGS.countLine)
+      throw new Error('Unknown inventory read-model binding');
+    const ns = definition.sourceEntityId.split(':')[0]!;
+    const scope = definition.legalEntityScope;
+    if (!scope || !args || typeof args !== 'object' || Array.isArray(args))
+      throw new Error('Inventory read model requires explicit scope');
+    const scopeId = (args as Readonly<Record<string, ImmutableJsonValue>>)[
+      scope.operand.parameterId
+    ];
+    if (typeof scopeId !== 'string')
+      throw new Error('Inventory scope is not exact');
+    const field = (name: string) => `${ns}:field.${name}`;
+    const option = (name: string) => `${ns}:option.${name}`;
+    const dependency = (key: string) => {
+      const queryId = model.queries[key]?.targetId;
+      const query = queryId
+        ? registeredSemanticQueryFromPinnedView(view, queryId)
+        : null;
       if (
-        extra.fieldFilters &&
-        JSON.stringify(page.listCoverage.fieldFilters) !==
-          JSON.stringify(extra.fieldFilters)
+        !query ||
+        query.queryType === 'aggregate' ||
+        query.readModel ||
+        !query.legalEntityScope
       )
-        throw new Error('Unapplied exact field filters');
-      records.push(...page.records);
-      if (
-        page.listCoverage.hasMore &&
-        (!page.records.length ||
-          cursor === page.listCoverage.nextCursor ||
-          records.length > 5000)
-      )
-        throw new Error('Incomplete inventory read model');
-      cursor = page.listCoverage.nextCursor;
-    } while (cursor !== null);
-    return records;
-  };
-  const parent = result.listCoverage?.parentScope;
-  const countId =
-    parent && parent.relationId === `${ns}:relation.stock_count_line_session`
-      ? parent.recordId
-      : null;
-  let count: SemanticRecordDto | null = null;
-  if (countId && result.records.length) {
-    try {
-      const read = await invoke('count', {
-        recordId: countId,
-        includeArchived: false,
+        throw new Error('Invalid inventory read-model dependency');
+      return query;
+    };
+    const invoke = (
+      key: string,
+      arguments_: Record<string, ImmutableJsonValue>,
+    ) => {
+      const query = dependency(key);
+      return gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          ...arguments_,
+          [query.legalEntityScope!.operand.parameterId]: scopeId,
+        },
       });
-      count =
-        read.outcome === 'exact'
-          ? (read.records.find((record) => record.recordId === countId) ?? null)
-          : null;
-    } catch (error) {
-      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
-    }
-  }
-  const state = count?.values[field('stock_count_state')];
-  const frozen =
-    state === option('stock_count_state_reviewed') ||
-    state === option('stock_count_state_posted');
-  const counting =
-    state === option('stock_count_state_draft') ||
-    state === option('stock_count_state_counting');
-  // A blind count states no expectation until it is reviewed (ruling SC-4).
-  const blind =
-    count?.values[field('stock_count_counting_mode')] ===
-    option('stock_count_counting_mode_blind');
-  // What is posted at the count's location now, by product.
-  let posted: Map<string, bigint> | null = null;
-  const location = count?.values[field('stock_count_location_id')];
-  if (counting && !blind && typeof location === 'string') {
-    try {
-      posted = new Map();
-      for (const balance of await list('stock', {
-        fieldFilters: [
-          {
-            fieldId: field('posted_stock_balance_location_id'),
-            value: location,
-          },
-        ],
-      })) {
-        const item = String(
-          balance.values[field('posted_stock_balance_item_id')],
-        ).toLowerCase();
-        posted.set(
-          item,
-          (posted.get(item) ?? 0n) +
-            scaled(
-              String(
-                balance.values[field('posted_stock_balance_posted_quantity')],
-              ),
-            ),
+    };
+    const list = async (
+      key: string,
+      extra: Readonly<Record<string, ImmutableJsonValue>>,
+    ) => {
+      const records: SemanticRecordDto[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: ReturnType<
+          typeof requireSharedListResult<SemanticRecordDto>
+        > = requireSharedListResult(
+          await invoke(key, {
+            includeArchived: false,
+            list: {
+              relationLabels: [],
+              ...extra,
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor,
+              matchMode: 'substring',
+              pageSize: 100,
+              search: '',
+              sort: [],
+            },
+          }),
         );
+        if (
+          extra.fieldFilters &&
+          JSON.stringify(page.listCoverage.fieldFilters) !==
+            JSON.stringify(extra.fieldFilters)
+        )
+          throw new Error('Unapplied exact field filters');
+        records.push(...page.records);
+        if (
+          page.listCoverage.hasMore &&
+          (!page.records.length ||
+            cursor === page.listCoverage.nextCursor ||
+            records.length > 5000)
+        )
+          throw new Error('Incomplete inventory read model');
+        cursor = page.listCoverage.nextCursor;
+      } while (cursor !== null);
+      return records;
+    };
+    const parent = result.listCoverage?.parentScope;
+    const countId =
+      parent && parent.relationId === `${ns}:relation.stock_count_line_session`
+        ? parent.recordId
+        : null;
+    let count: SemanticRecordDto | null = null;
+    if (countId && result.records.length) {
+      try {
+        const read = await invoke('count', {
+          recordId: countId,
+          includeArchived: false,
+        });
+        count =
+          read.outcome === 'exact'
+            ? (read.records.find((record) => record.recordId === countId) ??
+              null)
+            : null;
+      } catch (error) {
+        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
       }
-    } catch (error) {
-      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
-      posted = null;
     }
-  }
-  const rows: SemanticRecordDto[] = [];
-  for (const row of result.records) {
-    const values: Record<string, ImmutableJsonValue> = { ...row.values };
-    const emit = (key: string, value: string | null) => {
-      const target = model.resultFields[key];
-      if (!target) throw new Error('Read-model output is undeclared');
-      values[target] = value;
-    };
-    const stored = (name: string) => {
-      const value = row.values[field(`stock_count_line_${name}`)];
-      return value === null || value === undefined ? null : String(value);
-    };
-    if (frozen) {
-      emit('count_book', canonical(stored('expected_quantity')));
-      emit('count_variance', canonical(stored('variance_quantity')));
-    } else if (counting && posted) {
-      const item = String(
-        row.values[field('stock_count_line_item_id')],
-      ).toLowerCase();
-      const book = posted.get(item) ?? 0n;
-      const physical = stored('physical_quantity');
-      emit('count_book', decimal(book));
-      emit(
-        'count_variance',
-        physical === null ? null : decimal(scaled(physical) - book),
-      );
-    } else {
-      emit('count_book', null);
-      emit('count_variance', null);
+    const state = count?.values[field('stock_count_state')];
+    const frozen =
+      state === option('stock_count_state_reviewed') ||
+      state === option('stock_count_state_posted');
+    const counting =
+      state === option('stock_count_state_draft') ||
+      state === option('stock_count_state_counting');
+    // A blind count states no expectation until it is reviewed (ruling SC-4).
+    const blind =
+      count?.values[field('stock_count_counting_mode')] ===
+      option('stock_count_counting_mode_blind');
+    // What is posted at the count's location now, by product.
+    let posted: Map<string, bigint> | null = null;
+    const location = count?.values[field('stock_count_location_id')];
+    if (counting && !blind && typeof location === 'string') {
+      try {
+        posted = new Map();
+        for (const balance of await list('stock', {
+          fieldFilters: [
+            {
+              fieldId: field('posted_stock_balance_location_id'),
+              value: location,
+            },
+          ],
+        })) {
+          const item = String(
+            balance.values[field('posted_stock_balance_item_id')],
+          ).toLowerCase();
+          posted.set(
+            item,
+            (posted.get(item) ?? 0n) +
+              scaled(
+                String(
+                  balance.values[field('posted_stock_balance_posted_quantity')],
+                ),
+              ),
+          );
+        }
+      } catch (error) {
+        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+        posted = null;
+      }
     }
-    rows.push({ ...row, values });
-  }
-  return { ...result, records: rows };
-};
+    // OWNER-COUNT-1: what each product is worth here now, only for a review not
+    // yet posted (a posted count's average has moved on). An older release
+    // declares no value output.
+    const valued = model.resultFields.count_value !== undefined;
+    let worth: ReadonlyMap<string, ItemValuation> = new Map();
+    if (valued && state === option('stock_count_state_reviewed')) {
+      try {
+        worth = await inventoryValueByItem(pool, context);
+      } catch (error) {
+        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+      }
+    }
+    const rows: SemanticRecordDto[] = [];
+    for (const row of result.records) {
+      const values: Record<string, ImmutableJsonValue> = { ...row.values };
+      const emit = (key: string, value: string | null) => {
+        const target = model.resultFields[key];
+        if (!target) throw new Error('Read-model output is undeclared');
+        values[target] = value;
+      };
+      const stored = (name: string) => {
+        const value = row.values[field(`stock_count_line_${name}`)];
+        return value === null || value === undefined ? null : String(value);
+      };
+      if (frozen) {
+        emit('count_book', canonical(stored('expected_quantity')));
+        const variance = canonical(stored('variance_quantity'));
+        emit('count_variance', variance);
+        if (valued)
+          emit(
+            'count_value',
+            variance === null
+              ? null
+              : varianceValue(
+                  variance,
+                  worth.get(
+                    String(row.values[field('stock_count_line_item_id')]),
+                  ),
+                ),
+          );
+      } else if (counting && posted) {
+        const item = String(
+          row.values[field('stock_count_line_item_id')],
+        ).toLowerCase();
+        const book = posted.get(item) ?? 0n;
+        const physical = stored('physical_quantity');
+        emit('count_book', decimal(book));
+        if (valued) emit('count_value', null);
+        emit(
+          'count_variance',
+          physical === null ? null : decimal(scaled(physical) - book),
+        );
+      } else {
+        emit('count_book', null);
+        emit('count_variance', null);
+        if (valued) emit('count_value', null);
+      }
+      rows.push({ ...row, values });
+    }
+    return { ...result, records: rows };
+  };
 
 function canonical(value: string | null): string | null {
   return value === null ? null : decimal(scaled(value));

@@ -5190,11 +5190,20 @@ async function submitTaskStage(
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
           : undefined;
+        // OWNER-COUNT-1: a refusal that carries a plain sentence says it
+        // here too. Refused at the first step, nothing was done, so there
+        // is no uncertain outcome to warn of and nothing to retry.
+        const plain = rule ? null : plainRefusalSentence(failure);
+        if (plain && current.next === 0 && typedRefusal(failure))
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(plain)}</p></div>${previewInputs()}${back}`,
+          );
         error =
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
           () =>
-            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule ? `<p>${h(rule.message)}</p>` : messageBody(ref, 'Operation', 'h2')}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
+            `<div role="alert" ${rule ? 'data-form-validation-refusal' : messageAttributes(ref)}>${rule || plain ? `<p>${h(rule?.message ?? plain!)}</p>` : messageBody(ref, 'Operation', 'h2')}</div>${rule && current.next === 0 ? '' : compositionMessage('COMPOSITION_UNCERTAIN', 'alert')}${previewInputs()}${rule ? '' : `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>`}${back}`,
         );
       }
     } finally {

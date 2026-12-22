@@ -875,6 +875,68 @@ async function postAdjustment(
 }
 
 test(
+  'OWNER-COUNT-1: Review refuses a product whose stock moved after it was counted, until it is counted again',
+  { timeout: 300_000 },
+  async () => {
+    await withOrderEntryFixture(async (fixture) => {
+      const read = await storage(fixture);
+      const count = counts(fixture);
+      // Four of the item stand in Vancouver.
+      const move = (quantity: string) =>
+        postAdjustment(fixture, {
+          location: VANCOUVER_WAREHOUSE,
+          quantity,
+          effectiveAt: new Date().toISOString(),
+          reason: 'FOUND',
+          narrative: 'Stock for the count',
+        });
+      await move('4');
+      const created = await count.create(VANCOUVER_WAREHOUSE);
+      const started = await count.command(
+        'start',
+        created.recordId,
+        created.revision,
+      );
+      const line = async () =>
+        (await read.lines(created.recordId)).find(
+          (row) => row.item === fixture.item,
+        )!;
+      // A movement before the entry is no matter: the counter saw it.
+      await move('1');
+      for (const other of await read.lines(created.recordId))
+        if (other.item !== fixture.item) await count.enter(other, '0');
+      // One of the five is missing; then another arrives before Review,
+      // which would read "6 expected" against a count of the shelf before it.
+      await count.enter(await line(), '4');
+      await move('1');
+      const review = () =>
+        count.command('review', created.recordId, started.readBack!.revision);
+      await assert.rejects(
+        review(),
+        (error: unknown) =>
+          refusal('INVENTORY_COUNT_EXPECTED_STALE')(error) &&
+          /^Stock moved here after it was counted: line \d+\. Count again: /u.test(
+            (error as InventoryPostingError).details.sentence ?? '',
+          ),
+        'Review must refuse a count its stock moved past',
+      );
+      assert.equal(
+        (await read.stored(created.recordId))?.state,
+        state('counting'),
+      );
+      await count.enter(await line(), '5');
+      await review();
+      const reviewed = await line();
+      assert.deepEqual(
+        [reviewed.expected, reviewed.counted, reviewed.variance],
+        ['6', '5', '-1'],
+        'the missing one is still a difference after the recount',
+      );
+    });
+  },
+);
+
+test(
   'STOCK-COUNTS: a recount retains physical entries and clears the stored review figures',
   { timeout: 300_000 },
   async () => {
