@@ -156,6 +156,10 @@ import type {
 } from './surface-contract.js';
 import type { StaffRefundScreen } from './staff-refund-screen.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
+import type {
+  StaffApprovalChoice,
+  StaffApprovalScreen,
+} from './staff-approval-screen.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -409,6 +413,7 @@ export type SurfaceDataRenderState =
         readonly reviewWithheld?: string;
         readonly refund?: StaffRefundScreen;
         readonly role?: StaffRoleScreen;
+        readonly approval?: StaffApprovalScreen;
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -2071,6 +2076,124 @@ function referenceControls(
   );
 }
 
+// APPROVAL-FORM-1: the approval of a move (staff-approval-screen.ts).
+const moveValue = ({ entity, action }: StaffApprovalChoice) =>
+  `${entity}|${action}`;
+
+function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  return (
+    hidden('previewBase', base) +
+    hidden('previewLabel', 'Approval of a move') +
+    hidden('previewApprovalMove', moveValue(choice)) +
+    hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
+    hidden('previewApprovalRole', choice.roleKey ?? '') +
+    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '')
+  );
+}
+
+/** The form: which move, whether it needs an approval, who approves. */
+export function approvalForm(
+  base: string,
+  screen: StaffApprovalScreen,
+): string {
+  const filled = screen.request ?? screen.saved;
+  const option = (value: string, label: string, chosen: boolean) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const roleLabel = (key: string) =>
+    screen.roles.find(({ roleKey }) => roleKey === key)?.label ?? key;
+  const now = (
+    approval:
+      | { readonly roleKey?: string; readonly requesterMayDecide: boolean }
+      | undefined,
+  ) =>
+    approval
+      ? ` (approved by ${approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      : '';
+  const refusal = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? `<p role="alert" id="approval-refusal" data-approval-refusal="${field}">${escapeHtml(screen.refusal.message)}</p>`
+      : '';
+  const described = (field: 'move' | 'approver') =>
+    screen.refusal?.field === field
+      ? ' aria-invalid="true" aria-describedby="approval-refusal"'
+      : '';
+  const need = (value: 'yes' | 'no', label: string) =>
+    `<label><input type="radio" name="previewApprovalNeed" value="${value}"${(filled?.required ?? true) === (value === 'yes') ? ' checked' : ''}> ${label}</label>`;
+  return (
+    (screen.saved && !screen.request
+      ? '<p>Your saved approval draft is filled in. Preview it to check it again.</p>'
+      : '') +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    '<input type="hidden" name="previewLabel" value="Approval of a move">' +
+    `<label>Move<select name="previewApprovalMove" required${described('move')}><option value="">Choose a move</option>` +
+    screen.types
+      .map(
+        (type) =>
+          `<optgroup label="${escapeHtml(type.label)}">${type.moves
+            .map((move) => {
+              const value = `${type.entity}|${move.action}`;
+              return option(
+                value,
+                `${type.label}: ${move.action}${now(move.approval)}`,
+                !!filled && moveValue(filled) === value,
+              );
+            })
+            .join('')}</optgroup>`,
+      )
+      .join('') +
+    `</select></label>${refusal('move')}` +
+    `<fieldset><legend>Before the move runs</legend>${need('yes', 'It needs an approval')}${need('no', 'It needs no approval')}</fieldset>` +
+    `<label>Who approves<select name="previewApprovalRole"${described('approver')}>` +
+    option('', 'Anyone who may approve it', filled?.roleKey === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) =>
+        option(roleKey, label, filled?.roleKey === roleKey),
+      )
+      .join('') +
+    `</select></label>${refusal('approver')}` +
+    '<p>To name a staff role, do it in three steps, each made live before the next: put the approval on, add its Approve permission and the permission to read the record to the role, then name the role here.</p>' +
+    `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
+    '<p>On a move that already needs an approval, choose another role to change only who approves. To change anything else, take the approval off first.</p>' +
+    '<button type="submit">Preview approval</button></form>'
+  );
+}
+
+/** One Customize slot while an approval is previewed; undefined: not ours. */
+export function renderApprovalSlot(
+  slot: string,
+  base: string,
+  screen: StaffApprovalScreen,
+): string | undefined {
+  const { request } = screen;
+  if (!request) return undefined;
+  const terms = (screen.sentences ?? [])
+    .map((sentence) => `<p>${escapeHtml(sentence)}</p>`)
+    .join('');
+  switch (slot) {
+    case 'selection':
+      return terms
+        ? `<section class="panel"><h2>Approval of a move</h2>${terms}</section>`
+        : '';
+    case 'properties':
+      return (
+        '<aside class="panel"><h2>Approval of a move</h2>' +
+        approvalForm(base, screen) +
+        (screen.offer && terms
+          ? `<form method="post">${hiddenChoice(base, request)}<input type="hidden" name="previewSave" value="${escapeHtml(screen.offer)}">${terms}<button type="submit">Save draft</button></form>`
+          : '') +
+        '</aside>'
+      );
+    case 'publishDiff':
+      return terms
+        ? `<section class="panel"><h2>Proposed change</h2>${terms}</section>`
+        : '';
+    default:
+      return undefined;
+  }
+}
+
 // BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
@@ -2329,6 +2452,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     refund,
     activationGiveUps = [],
     role,
+    approval,
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
@@ -2631,6 +2755,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         : undefined,
     );
     if (roleSlot !== undefined) return roleSlot;
+  }
+  if (approval?.request) {
+    const approvalSlot = renderApprovalSlot(context.slot.slot, base, approval);
+    if (approvalSlot !== undefined) return approvalSlot;
   }
   if (refund?.request) {
     const refundSlot = renderRefundSlot(
@@ -3241,6 +3369,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (role?.choices.length
               ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              : '') +
+            (approval?.types.length
+              ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)

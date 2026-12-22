@@ -10,6 +10,10 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
+  previewApproval,
+  STAFF_APPROVAL_CONTROLS,
+} from './staff-approval-screen.js';
+import {
   type MapFrameDocument,
   type mapDisplayOrigins,
 } from './map-display-origins.js';
@@ -521,6 +525,7 @@ async function handleRequest(
     const receipt = previewReceipt(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
+    const approval = previewApproval(form);
     const payable = previewPayable(form);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
@@ -575,6 +580,19 @@ async function handleRequest(
       receipt === null ||
       refund === null ||
       role === null ||
+      approval === null ||
+      (approval &&
+        (review !== undefined ||
+          refundReview !== undefined ||
+          roleReview !== undefined ||
+          role ||
+          charge ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          document ||
+          fieldType !== 'text')) ||
       (role && review !== undefined) ||
       (roleReview !== undefined &&
         (!role ||
@@ -668,6 +686,8 @@ async function handleRequest(
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
           (role ? 1 : 0) +
+          STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
+            .length +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
       (document &&
@@ -708,6 +728,7 @@ async function handleRequest(
       }),
       ...(refundReview !== undefined && { review: refundReview }),
       ...(role && { role }),
+      ...(approval && { approval }),
       ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
       fieldType,
@@ -1584,6 +1605,7 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  ...STAFF_APPROVAL_CONTROLS,
 ];
 function previewCharge(form: Readonly<Record<string, string>>) {
   const target = form.chargeTarget;

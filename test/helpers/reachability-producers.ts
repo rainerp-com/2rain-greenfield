@@ -213,6 +213,7 @@ export const reachabilityProducers = [
     'test/unit/labour-cost-routes.test.ts',
     'test/unit/named-approver.test.ts',
     'test/unit/task-sections.test.ts',
+    'test/unit/move-approval-form.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

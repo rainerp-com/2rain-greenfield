@@ -103,7 +103,11 @@ function renameApprover(
   )
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
-      `The staff role ${patch.approver.roleKey} is already the approver.`,
+      `The staff role “${String(
+        list(authored, 'staffRoles').find(
+          (role) => role.roleKey === patch.approver!.roleKey,
+        )?.label ?? patch.approver.roleKey,
+      )}” is already the approver.`,
     );
   approval.approver = approver;
   return null;

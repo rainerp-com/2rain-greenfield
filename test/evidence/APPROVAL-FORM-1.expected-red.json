@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "APPROVAL-FORM-1",
+  "entries": [
+    {
+      "name": "form-role-picked-is-role-stored",
+      "claim": "The approver a person picks by name is the one the change stores (wider or other approval authority): were an option to carry another role's key, the form test fails.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "        option(roleKey, label, filled?.roleKey === roleKey),",
+      "replacement": "        option(screen.roles[0]!.roleKey, label, filled?.roleKey === roleKey),",
+      "test": {
+        "files": ["test/unit/move-approval-form.test.ts"],
+        "namePattern": "the role a person picks by name"
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-approval-form.test.ts",
+          "name": "the role a person picks by name is the role the change stores, on the preview and on the save",
+          "expected": "APPROVAL-FORM-1 role: the change stores another role than the one picked"
+        }
+      ]
+    },
+    {
+      "name": "form-save-keeps-the-role-shown",
+      "claim": "Save draft posts the approver the preview showed: were the save form to drop the role (anyone who may approve then decides), the form test fails.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "    hidden('previewApprovalRole', choice.roleKey ?? '') +",
+      "replacement": "    hidden('previewApprovalRole', '') +",
+      "test": {
+        "files": ["test/unit/move-approval-form.test.ts"],
+        "namePattern": "the role a person picks by name"
+      },
+      "kills": [
+        {
+          "file": "test/unit/move-approval-form.test.ts",
+          "name": "the role a person picks by name is the role the change stores, on the preview and on the save",
+          "expected": "APPROVAL-FORM-1 role: Save draft posts another choice than the one shown"
+        }
+      ]
+    }
+  ]
+}
