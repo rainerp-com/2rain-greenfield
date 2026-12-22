@@ -119,6 +119,16 @@
           "file": "test/unit/contract-draft.test.ts",
           "name": "the customer is shown only the fields the owner chose",
           "expected": "a field nobody chose is shown"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the same contract compiles in one change set with a record that books a period",
+          "expected": "number: null"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "only a contract may go without a number",
+          "expected": "an invoice without a number"
         }
       ]
     },
@@ -141,6 +151,16 @@
           "file": "test/unit/contract-draft.test.ts",
           "name": "the approver’s text names all a contract does",
           "expected": "and signs as “Customer”. not in"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the same contract compiles in one change set with a record that books a period",
+          "expected": "signsAs: 'Customer'"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the choices read back from the change draft the same members again",
+          "expected": "signsAs: 'Customer'"
         }
       ]
     },
