@@ -895,7 +895,7 @@ function draftExecutor(
           (trackingNumber === undefined ? 2 : 3)
       )
         return refuse(
-          'Each quantity needs its line, a lot or serial number where the item has one, and nothing else.',
+          'Each quantity needs its line and nothing else, except the lot or serial number of an item that has one.',
         );
       const earlier = quantities.get(lineId) ?? [];
       const number = trackingNumber ?? null;
