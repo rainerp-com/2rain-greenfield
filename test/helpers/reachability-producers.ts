@@ -233,6 +233,7 @@ export const reachabilityProducers = [
     'test/unit/move-approval-form.test.ts',
     'test/unit/form-fill-customize.test.ts',
     'test/unit/file-words.test.ts',
+    'test/unit/three-in-one-setup.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -333,6 +334,7 @@ export const reachabilityProducers = [
     'test/unit/credit-note-draft.test.ts',
     'test/unit/form-fill-sheet.test.ts',
     'test/unit/form-fill-proof.test.ts',
+    'test/unit/bank-deposit-review.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -1370,6 +1370,8 @@ export function openDocument(
   direction: 'receivable' | 'payable' = 'receivable',
   /** A credit note: lined, against this account instead of cash. */
   creditRole?: string,
+  /** MONEY-TO-BANK-1: received money posts to the bank account itself. */
+  straightToBank = false,
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1384,7 +1386,9 @@ export function openDocument(
       : 'northstar.ledger:role.cash'
     : side === 'debit'
       ? 'northstar.ledger:role.revenue'
-      : 'northstar.ledger:role.undeposited_funds';
+      : straightToBank
+        ? 'northstar.ledger:role.cash'
+        : 'northstar.ledger:role.undeposited_funds';
   const role = creditRole ?? settled;
   return [
     {
@@ -1555,6 +1559,12 @@ interface SettlementChoice {
   readonly prefix: string;
   /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
   readonly creditRole?: string;
+  /**
+   * MONEY-TO-BANK-1: 'bank' for a way of paying that lands in the bank by
+   * itself (a transfer, a card settlement). Absent: the money waits in
+   * undeposited funds until a deposit takes it, as before.
+   */
+  readonly goesTo?: 'bank' | undefined;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1600,6 +1610,14 @@ export function draftSettlement(
   )
     return null;
   const outgoing = target.direction === 'payable';
+  if (
+    receipt.goesTo !== undefined &&
+    // A credit note moves no money, so nothing of it can reach the bank.
+    (outgoing ||
+      creditRole !== undefined ||
+      (receipt.goesTo as string) !== 'bank')
+  )
+    return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
     base.package.namespace,
@@ -1617,6 +1635,7 @@ export function draftSettlement(
         'credit',
         target.direction,
         creditRole,
+        receipt.goesTo === 'bank',
       ),
       ...applicationDocument(
         application,
@@ -2279,9 +2298,10 @@ export function matchesLinkedDocument(
         supplierTermsFromChange(authored, patch, parsed.patch) !== undefined
       );
     }
-    const [item, , application, , invoice] = rest;
+    const [item, posting, application, , invoice] = rest;
     if (
       item?.kind !== 'declareOpenItem' ||
+      posting?.kind !== 'declareOpenItemPosting' ||
       application?.kind !== 'addRecordType' ||
       invoice?.kind !== 'addLink'
     )
@@ -2291,6 +2311,12 @@ export function matchesLinkedDocument(
         target: invoice.target,
         applicationLabel: application.label,
         prefix: item.numbering.prefix,
+        // MONEY-TO-BANK-1: read only to rebuild; the accounts are compared
+        // below. A payment to a supplier posts to cash without this choice.
+        ...(item.direction === 'receivable' &&
+          isDeepStrictEqual(posting.allowedRoleIds, [
+            'northstar.ledger:role.cash',
+          ]) && { goesTo: 'bank' as const }),
       }),
     );
     return (

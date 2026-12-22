@@ -977,6 +977,7 @@ async function handleRequest(
             : 0) +
           (receipt ? 3 : 0) +
           (form.previewCreditRole === undefined ? 0 : 1) +
+          (form.previewReceiptGoesTo === undefined ? 0 : 1) +
           (starter
             ? 1 +
               (starter.second === undefined ? 0 : 1) +
@@ -1983,6 +1984,7 @@ const lineControlNames = [
   'previewInvoiceApplication',
   'previewReceiptTarget',
   'previewReceiptPrefix',
+  'previewReceiptGoesTo',
   'previewApplication',
   'previewCreditRole',
   'previewRefundCredit',
@@ -2246,7 +2248,10 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const prefix = form.previewReceiptPrefix;
   // OWNER-PURCHASE-2: present only on a credit note.
   const creditRole = form.previewCreditRole;
+  // MONEY-TO-BANK-1: empty or absent waits in undeposited funds.
+  const goesTo = form.previewReceiptGoesTo;
   if (
+    goesTo === undefined &&
     target === undefined &&
     applicationLabel === undefined &&
     prefix === undefined &&
@@ -2262,7 +2267,8 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !prefix ||
     !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
     (creditRole !== undefined &&
-      !CanonicalIdSchema.safeParse(creditRole).success)
+      !CanonicalIdSchema.safeParse(creditRole).success) ||
+    (goesTo && goesTo !== 'bank')
   )
     return null;
   return {
@@ -2270,6 +2276,7 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     applicationLabel: applicationLabel.trim(),
     prefix,
     ...(creditRole !== undefined && { creditRole }),
+    ...(goesTo ? { goesTo: 'bank' as const } : {}),
   };
 }
 

@@ -181,6 +181,8 @@ import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
+  CashAccountChoiceNeeded,
+  type CashAccountChoice,
   ReceiptCostRefusal,
   type OperationReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -2670,6 +2672,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.receipt?.prefix !== receipt?.prefix ||
               result.receipt?.applicationLabel !== receipt?.applicationLabel ||
               result.receipt?.creditRole !== receipt?.creditRole ||
+              result.receipt?.goesTo !== receipt?.goesTo ||
               (receipt !== undefined &&
                 (result.receiptAvailable !== true ||
                   fieldType !== 'text' ||
@@ -4945,6 +4948,7 @@ async function submitSurfaceRuntimeIntentInContext(
           submission.recordId ?? '',
           company ?? '',
           application,
+          submission[CASH_ACCOUNT_FIELD] || undefined,
         );
       return renderConfirmationTransition(
         selection.selected,
@@ -4960,6 +4964,10 @@ async function submitSurfaceRuntimeIntentInContext(
           ...(application
             ? { [TARGET_ISSUE_SOURCE_FIELD]: application.source }
             : {}),
+          // So does the picked cash account: a changed review keeps it.
+          ...(submission[CASH_ACCOUNT_FIELD]
+            ? { [CASH_ACCOUNT_FIELD]: submission[CASH_ACCOUNT_FIELD] }
+            : {}),
         },
         grant,
         requestUrl,
@@ -4968,6 +4976,25 @@ async function submitSurfaceRuntimeIntentInContext(
         await heldWarning(),
       );
     } catch (error) {
+      // MONEY-TO-BANK-1: several cash accounts could take this. The person
+      // picks one; the review then names it before anything is posted.
+      if (error instanceof CashAccountChoiceNeeded)
+        return renderCashAccountChoice(
+          selection.selected,
+          operation,
+          {
+            operationId: operation.operationId,
+            recordId: submission.recordId ?? '',
+            idempotencyKey: changed
+              ? randomUUID()
+              : (submission.idempotencyKey ?? randomUUID()),
+            ...(application
+              ? { [TARGET_ISSUE_SOURCE_FIELD]: application.source }
+              : {}),
+          },
+          requestUrl,
+          error.choices,
+        );
       const guidance = issueAccountGuidance(error);
       if (guidance)
         return {
@@ -7223,6 +7250,9 @@ function operationDiagnostic(
 /** OPEN-ITEM-TARGET-CHOICE-1: the posted field naming the chosen credit. */
 const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 
+/** MONEY-TO-BANK-1: the posted field naming the picked cash account. */
+const CASH_ACCOUNT_FIELD = 'cashAccount';
+
 /** Refusals that mean the chosen credit cannot pay the issued record now. */
 const TARGET_ISSUE_SOURCE_REFUSALS: ReadonlySet<string> = new Set([
   'openItem.sourceNotOpen',
@@ -9365,6 +9395,41 @@ export function renderTargetIssueSourceChoice(
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-source"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1>${notice ? `<p role="alert">${escapeHtml(notice)}</p>` : ''}<p>The ${label} you choose pays this in full when you confirm. You review the amounts before anything is posted.</p>${body}${hidden}</main></body></html>`,
     statusCode: options.length ? 200 : 422,
+  });
+}
+
+/**
+ * MONEY-TO-BANK-1: which cash account the money moves through, asked before
+ * the review whenever several could take it. No account is preselected, and
+ * the review that follows names the picked one.
+ */
+export function renderCashAccountChoice(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<
+    CompiledSurfaceDataBinding['operations'][number],
+    'label' | 'operationId'
+  >,
+  kept: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  choices: readonly CashAccountChoice[],
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = `${requestLocation.pathname}${requestLocation.search}`;
+  const preserved = Object.entries(kept)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const radios = choices
+    .map(
+      (choice) =>
+        `<li><label><input type="radio" name="${CASH_ACCOUNT_FIELD}" value="${escapeHtml(choice.accountId)}" required> ${escapeHtml(`${choice.code} ${choice.label}`)}</label></li>`,
+    )
+    .join('');
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>This company has more than one cash account. Choose the one the money goes through. You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: 200,
   });
 }
 

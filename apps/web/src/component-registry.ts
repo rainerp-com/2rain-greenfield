@@ -376,8 +376,10 @@ export interface StaffReceiptChoice {
   readonly prefix: string;
   /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
   readonly creditRole?: string;
+  /** MONEY-TO-BANK-1: received money that needs no deposit. */
+  readonly goesTo?: 'bank';
 }
-export interface StaffPayableChoice extends StaffReceiptChoice {
+export interface StaffPayableChoice extends Omit<StaffReceiptChoice, 'goesTo'> {
   readonly paymentLabel: string;
   readonly paymentPrefix: string;
 }
@@ -3203,7 +3205,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             (invoiceTarget.stock
               ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
               : '')
-          : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+          : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ${receipt.goesTo ? 'Issuing a receipt debits the bank account and credits receivables. This money never waits for a deposit.' : 'Issuing a receipt debits undeposited funds and credits receivables. A bank deposit moves it to the bank.'}</p>` +
             `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
   const selected = chainChoices.filter(
@@ -3891,6 +3893,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '</select></label>' +
           `<label>${hasBills ? 'Number' : 'Receipt number'} prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          (hasInvoices
+            ? `<label>Money received<select name="previewReceiptGoesTo"><option value="">Waits until a person deposits it at the bank</option><option value="bank"${receipt?.goesTo ? ' selected' : ''}>Goes straight to the bank account</option></select></label>`
+            : '') +
           `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
           `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
@@ -4093,7 +4098,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
             : '') +
           (receipt
-            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">` +
+            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}">${receipt.goesTo ? '<input type="hidden" name="previewReceiptGoesTo" value="bank">' : ''}<input type="hidden" name="previewApplication" value="${applicationName}">` +
               (receipt.creditRole !== undefined
                 ? `<input type="hidden" name="previewCreditRole" value="${escapeHtml(receipt.creditRole)}">`
                 : '')

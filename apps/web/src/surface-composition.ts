@@ -3963,6 +3963,7 @@ async function submitTaskStage(
   let displayInputs: Record<string, string> = {};
   let displayChoices: Record<string, SemanticRecordDto[]> = {};
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
+  let displayOffers: TaskInputOffers | null = null;
   let impactRows = '';
   // Presentation is reloaded through governed reads at every response boundary.
   // Never refresh the frozen execution context, step inputs, keys or outcomes.
@@ -4049,6 +4050,13 @@ async function submitTaskStage(
               ?.suggestions(view, session.action, session.data.record.recordId)
               .catch(() => null))) ||
           {};
+        displayOffers =
+          (!preparation &&
+            !session.confirmed &&
+            (await gateways.taskInputReview
+              ?.offers?.(view, session.action, session.data.record.recordId)
+              .catch(() => null))) ||
+          null;
         const defaults = { ...inputs };
         for (const input of session.action.inputs)
           if (!(input.inputId in defaults) && input.type === 'reference')
@@ -4893,7 +4901,7 @@ async function submitTaskStage(
     const collected: Record<string, string> = {};
     for (const input of headerInputs) {
       const presentation = input.presentation;
-      let value = (submission[input.inputId] ?? '').trim();
+      let value = submittedInput(submission, input.inputId);
       if (presentation?.kind === 'derived') {
         // Read on the server from the selected row; the submission is ignored.
         value =
@@ -5896,6 +5904,12 @@ async function submitTaskStage(
               returnsToEntry: true,
             }
           : null;
+      // MONEY-TO-BANK-1: another person banked or undid it first.
+      const depositSentence =
+        current.next === 0 ? depositChangedSentence(failure) : null;
+      const depositChanged = depositSentence
+        ? { sentence: depositSentence, returnsToEntry: true }
+        : null;
       // TAKE-QUANTITY-1: the Take step refused before it wrote anything; its
       // sentence names only lines and slips of this record. Back to the boxes.
       const takeRefused =
@@ -5906,6 +5920,7 @@ async function submitTaskStage(
           : null;
       const refusal =
         reviewChanged ??
+        depositChanged ??
         takeRefused ??
         logRefusal ??
         (code && slot
@@ -5993,6 +6008,9 @@ async function submitTaskStage(
       const required = input.required ? ' required' : '';
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
+      const offeredHere = displayOffers?.inputs[input.inputId];
+      if (offeredHere?.options.length)
+        return `<div class="composition-input">${renderOfferedInput(input, offeredHere, value, invalid, input.required)}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
       if (input.type === 'interval')
         return renderIntervalInput(
           input.inputId,
@@ -6112,7 +6130,7 @@ async function submitTaskStage(
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
         `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
-    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
+    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
 }
 
@@ -6459,7 +6477,64 @@ export function renderTaskJournals(
     .join('');
 }
 
+/**
+ * MONEY-TO-BANK-1: what a Task's own review offers to pick from, read as the
+ * signed-in person. An input with offers is picked, not typed: one of them, or
+ * with `many` any number, joined by commas. The note stands above the form.
+ */
+export interface TaskInputOffers {
+  readonly note: string;
+  readonly inputs: Readonly<
+    Record<
+      string,
+      {
+        readonly many: boolean;
+        /** The list was cut short: a value it lacks may be typed. */
+        readonly typed?: boolean;
+        readonly options: readonly {
+          readonly value: string;
+          readonly label: string;
+        }[];
+      }
+    >
+  >;
+}
+const offerField = (inputId: string, value: string) => `${inputId}@${value}`;
+/** A submitted input: typed, or every offer ticked, still offered or not. */
+export function submittedInput(
+  submission: Readonly<Record<string, string>>,
+  inputId: string,
+): string {
+  if (submission[inputId] !== undefined) return submission[inputId].trim();
+  const prefix = offerField(inputId, '');
+  return Object.keys(submission)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length))
+    .join(', ');
+}
+export function renderOfferedInput(
+  input: { readonly inputId: string; readonly label: string },
+  offered: TaskInputOffers['inputs'][string],
+  value: string,
+  attributes: string,
+  required: boolean,
+): string {
+  if (!offered.many && offered.typed) {
+    const list = `${input.inputId}-offers`;
+    return `<label class="field">${h(input.label)}<input name="${h(input.inputId)}" list="${h(list)}" autocomplete="off" value="${h(value)}"${required ? ' required' : ''}${attributes}></label><datalist id="${h(list)}">${offered.options.map((option) => `<option value="${h(option.value)}">${h(option.label)}</option>`).join('')}</datalist>`;
+  }
+  if (!offered.many)
+    return `<label class="field">${h(input.label)}<select name="${h(input.inputId)}"${required ? ' required' : ''}${attributes}><option value="">Select…</option>${offered.options.map((option) => `<option value="${h(option.value)}"${option.value === value ? ' selected' : ''}>${h(option.label)}</option>`).join('')}</select></label>`;
+  const ticked = new Set(value.split(',').map((one) => one.trim()));
+  return `<fieldset data-task-offers${attributes}><legend>${h(input.label)}</legend><ul class="choice-list">${offered.options.map((option) => `<li><label><input type="checkbox" name="${h(offerField(input.inputId, option.value))}" value="yes"${ticked.has(option.value) ? ' checked' : ''}> ${h(option.label)}</label></li>`).join('')}</ul></fieldset>`;
+}
+
 export interface TaskInputReviewGateway {
+  offers?(
+    view: RequestRuntimeView,
+    action: Action,
+    recordId: string,
+  ): Promise<TaskInputOffers | null>;
   suggestions(
     view: RequestRuntimeView,
     action: Action,
@@ -6517,14 +6592,33 @@ export interface TaskInputReviewGateway {
  */
 const REVIEW_CHANGED =
   /(?:^|\s)(?:bank\.reviewChanged|bank\.outstandingChanged|ledger\.previewChanged)(?::|$|\s)/u;
-export function reviewChangedRefusal(error: unknown): boolean {
+const refusedAs = (error: unknown, codes: RegExp): boolean => {
   for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
     const message = (e as { message?: unknown }).message;
-    if (typeof message === 'string' && REVIEW_CHANGED.test(message))
-      return true;
+    if (typeof message === 'string' && codes.test(message)) return true;
     e = (e as { cause?: unknown }).cause;
   }
   return false;
+};
+export const reviewChangedRefusal = (error: unknown): boolean =>
+  refusedAs(error, REVIEW_CHANGED);
+
+/**
+ * MONEY-TO-BANK-1: what a person reads when somebody else banked the same
+ * payment, or undid the same deposit, between their review and their
+ * confirmation. Two deposits at the same moment end in the once-only index.
+ */
+export function depositChangedSentence(error: unknown): string | null {
+  if (
+    refusedAs(
+      error,
+      /\b(?:bank\.receiptAlreadyDeposited|bank\.notUndepositedReceipt)\b/u,
+    )
+  )
+    return 'A chosen payment no longer waits to be banked: since you reviewed this it was put in another deposit, or voided. This deposit was not posted. Choose again from what still waits.';
+  if (refusedAs(error, /\bbank\.depositVoided\b/u))
+    return 'This deposit was already undone since you reviewed it. It was not undone twice.';
+  return null;
 }
 
 /**

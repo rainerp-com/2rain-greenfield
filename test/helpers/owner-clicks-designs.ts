@@ -417,6 +417,9 @@ export async function clickSettlementDesign(
     readonly prefix: string;
     readonly application: string;
     readonly section: string;
+    /** MONEY-TO-BANK-1: "Money received" when not the default, and what the
+     * preview then says. */
+    readonly received?: { readonly choice: string; readonly says: RegExp };
   },
 ) {
   await openBuilder(o);
@@ -426,7 +429,15 @@ export async function clickSettlementDesign(
   await o.fill(design.targetLabel, design.target, form());
   await o.fill(design.prefixLabel, design.prefix, form());
   await o.fill('Payment application record name', design.application, form());
+  if (design.received)
+    await o.fill('Money received', design.received.choice, form());
   await o.press(design.button);
+  if (design.received)
+    assert.match(
+      await o.text(),
+      design.received.says,
+      design.name + ': the preview does not say where the money goes',
+    );
   return saveAndSend(o, design.name, design.title);
 }
 
