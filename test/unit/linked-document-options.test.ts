@@ -41,7 +41,9 @@ const tip = parseCompiledApplication(
   readCompiledRelease('apps/web/release/app.compiled'),
 ).application;
 
-const choice = (over: Partial<LinkedDocumentChoice> = {}) =>
+/** A choice given as undefined is left out. */
+type Over = { readonly [K in keyof LinkedDocumentChoice]?: unknown };
+const choice = (over: Over = {}) =>
   ({
     linesLabel: 'Work lines',
     valueLabel: 'Quantity',
@@ -57,7 +59,7 @@ const ALL = {
   recordCost: true,
   timeEntries: true,
 } as const;
-const draft = (over: Partial<LinkedDocumentChoice>, on = base, name = 'Jobs') =>
+const draft = (over: Over, on = base, name = 'Jobs') =>
   draftLinkedDocument(
     on,
     ns + 'entity.location',
@@ -106,7 +108,7 @@ const parentOf = () =>
 
 test('no box changes nothing; each box adds only its own members', () => {
   const plain = draft({})!;
-  const added = (over: Partial<LinkedDocumentChoice>) => {
+  const added = (over: Over) => {
     const left = [...kindsOf(plain)!];
     return kindsOf(draft(over))!.filter((kind) => {
       const at = left.indexOf(kind);
@@ -121,7 +123,7 @@ test('no box changes nothing; each box adds only its own members', () => {
     'addTimeEntries',
     'setTimeClockRules',
   ]);
-  const take = (over: Partial<LinkedDocumentChoice>) =>
+  const take = (over: Over) =>
     draft(over)!.patches.find((m) => m.kind === 'declareLineStock')!;
   assert.deepEqual(take({}).take, { when: 'button' });
   // Nothing leaves stock before the approval: Take works only while Open.
@@ -143,7 +145,7 @@ test('every box alone and all together compile and are rebuilt by the reviewerâ€
     { ...ALL, stockLimitLabel: 'Batch size' },
     { ...ALL, invoice: undefined },
   ] as const) {
-    const change = draft(boxes as Partial<LinkedDocumentChoice>);
+    const change = draft(boxes);
     assert.ok(change, JSON.stringify(boxes));
     const saved = stored(change);
     assert.ok(

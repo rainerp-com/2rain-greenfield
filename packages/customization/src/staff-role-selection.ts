@@ -245,8 +245,10 @@ function permissionWords(
   const same = new Map<string, number>();
   for (const [, words] of named) same.set(words, (same.get(words) ?? 0) + 1);
   const buttons = new Map<string, string>(
-    definition.operations.flatMap(({ permission, label }) =>
-      label ? [[permission.targetId, label] as const] : [],
+    definition.operations.flatMap((operation) =>
+      'label' in operation && operation.label
+        ? [[operation.permission.targetId, operation.label] as const]
+        : [],
     ),
   );
   return new Map(
