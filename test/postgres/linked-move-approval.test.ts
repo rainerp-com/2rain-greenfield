@@ -10,6 +10,10 @@ import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -313,4 +317,62 @@ test('A5: the delivery linked to another approved visit after the review -> neit
     'a visit nobody reviewed was moved',
   );
   assert.equal(outcome, refused('stale'));
+});
+
+test('A6: on the delivery page, Complete says the visit needs an approval; approved, the page shows the visit move and one confirmation moves both', async () => {
+  const w = await opened();
+  const visit = await w.visit('A6');
+  const delivery = await w.delivery('D-A6', visit);
+  const url = `/?surface=${encodeURIComponent(`${NS}:surface.custom_delivery_detail`)}&record=${delivery}&${encodeURIComponent(`${NS}:parameter.custom_delivery_get_legal_entity_scope`)}=${COMPANY}`;
+  const gateways = {
+    queryGateway: w.world.runtime.queryGateway,
+    operationGateway: w.world.runtime.operationGateway,
+    operationMediation: w.world.runtime.operationMediation,
+  };
+  const hidden = (html: string): Record<string, string> =>
+    Object.fromEntries(
+      Array.from(
+        html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/gu),
+        (m) => [m[1]!, m[2]!.replaceAll('&quot;', '"')],
+      ),
+    );
+  const press = (fields: Record<string, string>) =>
+    w.world.runtime.entry.run(manager, (view) =>
+      submitSurfaceRuntimeIntent(view, url, fields, gateways),
+    );
+  const pressComplete = async () => {
+    const page = await w.world.runtime.entry.run(manager, (view) =>
+      renderSurfaceRuntimeWithData(view, url, gateways),
+    );
+    const form = Array.from(
+      page.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gu),
+      (m) => m[1]!,
+    ).find((f) => />\s*Complete\s*<\/button>/u.test(f));
+    assert.ok(form, 'the delivery page offers Complete');
+    const fields = hidden(form);
+    const button =
+      /<button[^>]*\bname="([^"]+)"[^>]*\bvalue="([^"]*)"[^>]*>\s*Complete\s*<\/button>/u.exec(
+        form,
+      );
+    if (button) fields[button[1]!] = button[2]!;
+    return press(fields);
+  };
+  const without = await pressComplete();
+  assert.equal(without.statusCode, 422, without.html);
+  assert.match(
+    without.html,
+    /Visit A6 needs an approval before Send out, and none covers it as it is now\./u,
+  );
+  assert.ok(!without.html.includes('name="confirmationGrant"'));
+  await w.approve(visit);
+  const shown = await pressComplete();
+  assert.equal(shown.statusCode, 200, shown.html);
+  assert.match(
+    shown.html,
+    /This will also move Visit A6 from Reserved to Out \(Send out\)/u,
+  );
+  assert.deepEqual(await w.states(delivery, visit), UNMOVED);
+  const done = await press(hidden(shown.html));
+  assert.ok(done.statusCode < 400, done.html);
+  assert.deepEqual(await w.states(delivery, visit), ['completed', OUT]);
 });
