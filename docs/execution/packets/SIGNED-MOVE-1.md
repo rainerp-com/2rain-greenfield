@@ -1,6 +1,6 @@
 # SIGNED-MOVE-1 — a move can wait for the customer's signature
 
-Status: PARTIAL (built; the last gates are still running, see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Lane 2026-12-22, `packet/SIGNED-MOVE-1` from `origin/packet/BATCH-251L` cacd284d7. Design: RENTAL-JOURNEY-1, P4. Tier: Critical (migration, grant SQL, release reading).
 Migration `0223_signed_move_guard` and operation reader rung 144 are provisional. The brief said 0226, but the loader refuses a gap in the numbers, so on this branch it takes the next contiguous one; integration renumbers it.
@@ -46,12 +46,22 @@ Refusal: "Contract waits for the customer's signature on this version." The word
 - No way to remove a rule on an action exists, for this kind or the older one.
 
 ## Controls
-`test/evidence/SIGNED-MOVE-1.expected-red.json` (8): signed-move-void-counts, signed-move-any-revision, signed-move-any-lines, signed-move-any-company, signed-move-changed-terms-hidden, signed-move-terms-unlocked, signed-move-editable-target, signed-move-old-reader.
+`test/evidence/SIGNED-MOVE-1.expected-red.json` (8): signed-move-void-counts, signed-move-any-revision, signed-move-any-lines, signed-move-any-company, signed-move-changed-terms-hidden, signed-move-terms-unlocked, signed-move-editable-target, signed-move-old-reader. Each run red as declared, then restored green.
+Two older controls (SIGN-SLOT-CUSTOMIZE S2 and S3) follow `signature_record_lines` into 0223, text unchanged, both run red and restored: sign-slot-issuer-authority, sign-slot-wrong-signer.
 
 ## Gates
-Running; this section is completed when they finish.
+Sandbox, 2026-12-22, Node 22.22.2, PostgreSQL 16, code head `5749ead77`. No workflow dispatched.
+- PostgreSQL, tests passed/failed: signed-move 9/0 (new), contract-signatures 27/0, guard-move 6/0, x3-guarded-moves 8/0, signature-slot-consent-floor 11/0, signature-slot-rollback 1/0 (steps inside the file; the first two count the whole test too).
+- Unit, all 271 files: 3429 passed, 4 failed. Two (CI shard packing, regenerated lists) were real and are fixed. The other two are `compile-perf-combined`, which timed out while four suites shared the machine; alone it passes (44.6 s cold, 50.0 s on the base). The failing files were run again, not the whole suite.
+- Architecture: 395 passed, 6 failed. The six are the sandbox-only ones other lanes list (3 container guard, 1 lock deadline, 2 lease).
+- Typecheck, eslint, prettier, `regen-shared --check`: clean. Expected-red validate: 4883 entries. Preflight: 17 of 18 steps; lock-observability fails in the sandbox, as other lanes list.
+- Not verified: full CI; browser tests; a real passkey (the database test supplies its result, as the existing signing test does); the rule used from the signed-in staff pages; a peak database size (the test uses the fixture's 2 GB volume). `origin/packet/BATCH-251L` moved after this branch was cut and is not joined here.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/signed-move.test.ts` (10 seconds): the rule, its sentences, the form, the assistant and the refusals.
 2. With PostgreSQL: `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/signed-move.test.ts` (about 4 minutes): Accept is refused, the customer signs, Accept works; then the voided, revised, added-line and other-company cases.
 3. In Customize, on a record type with stages, a document and a signature slot: "Rule on an action: ... waits for “Customer signature”". Choose the action, add, approve, publish. Press the action on a record: refused with the sentence. Generate the PDF, have it signed, press again: done.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"SIGNED-MOVE-1","base":"cacd284d75e0714d6a2b90c84a9d6dff62f288b3","head":"5749ead77da383c0cbd5a9edd43c6a355587fffc","changedPaths":[".github/workflows/ci.yml","apps/web/src/customize-screen.ts","db/migrations/0223_signed_move_guard.sql","db/schema.snapshot.json","docs/execution/packets/SIGNED-MOVE-1.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/formula-validation-bindings.ts","packages/canonical-model/src/formula-validation-projection.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/documents.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/document.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/change-member.ts","packages/customization/src/guard-move.ts","packages/customization/src/patch.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/SIGN-SLOT-CUSTOMIZE-S2.expected-red.json","test/evidence/SIGN-SLOT-CUSTOMIZE-S3.expected-red.json","test/evidence/SIGNED-MOVE-1.expected-red.json","test/helpers/reachability-producers.ts","test/helpers/signed-record.ts","test/postgres/signed-move.test.ts","test/unit/signed-move.test.ts"],"symbols":[]}
+```
