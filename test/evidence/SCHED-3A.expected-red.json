@@ -122,14 +122,13 @@
       "original": "    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/standing-authority-run.test.ts"],
-        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+        "files": ["test/postgres/standing-authority-run.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/standing-authority-run.test.ts",
-          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
-          "expected": "subtest"
+          "name": "no step that needs a person runs: none can be confirmed, and a person’s own token is no use",
+          "expected": "Missing expected exception \\(SemanticOperationConfirmationRequiredError\\)"
         }
       ]
     },
@@ -140,14 +139,28 @@
       "original": "standing.executor === 'robot' ? 'AUTOMATION' : 'AGENT'",
       "replacement": "standing.executor === 'robot' ? 'HUMAN' : 'AGENT'",
       "test": {
-        "files": ["test/postgres/standing-authority-run.test.ts"],
-        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+        "files": ["test/postgres/standing-authority-run.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/standing-authority-run.test.ts",
-          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
-          "expected": "subtest"
+          "name": "it creates a record, recorded as AUTOMATION for its holder",
+          "expected": "standing\\.attribution"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "an operation Ann holds but did not list, and another company, are refused",
+          "expected": "SemanticOperationPolicyDeniedError"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "no step that needs a person runs: none can be confirmed, and a person’s own token is no use",
+          "expected": "SemanticOperationConfirmation"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "a right lost after the request began is refused, never answered from an earlier read",
+          "expected": "standing\\.attribution"
         }
       ]
     },
@@ -248,14 +261,28 @@
       "original": "agent || standing || lockedClient || this.grantCeiling",
       "replacement": "agent || lockedClient || this.grantCeiling",
       "test": {
-        "files": ["test/postgres/standing-authority-run.test.ts"],
-        "namePattern": "^(?:a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person)$"
+        "files": ["test/postgres/standing-authority-run.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/standing-authority-run.test.ts",
-          "name": "a leased occurrence acts through the gateways for its holder, within its list, and never past a step that needs a person",
-          "expected": "subtest"
+          "name": "it creates a record, recorded as AUTOMATION for its holder",
+          "expected": "semantic operation execution failed"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "an operation Ann holds but did not list, and another company, are refused",
+          "expected": "SemanticOperationPolicyDeniedError"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "no step that needs a person runs: none can be confirmed, and a person’s own token is no use",
+          "expected": "SemanticOperationConfirmation"
+        },
+        {
+          "file": "test/postgres/standing-authority-run.test.ts",
+          "name": "a right lost after the request began is refused, never answered from an earlier read",
+          "expected": "semantic operation execution failed"
         }
       ]
     },
