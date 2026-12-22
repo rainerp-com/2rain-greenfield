@@ -453,10 +453,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.guardMoves?.length
       ? [
-          'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
+          'Move rule targets (guardMove): record type, its actions, its links to record types with stages, its signature slots:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles }) =>
-              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
+            ({ entityId, label, moves, linkedLifecycles, signatures }) =>
+              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -1866,6 +1866,32 @@ function guardMoveMember(
 ): unknown {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
+  const message =
+    typeof req.message === 'string' && req.message.trim()
+      ? { message: req.message.trim() }
+      : {};
+  if (req.signature !== undefined) {
+    const signature = target?.signatures?.find(
+      (s) => s.field === req.signature,
+    );
+    if (
+      !target ||
+      !move ||
+      !signature ||
+      req.link !== undefined ||
+      req.states !== undefined
+    )
+      throw new Error(
+        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link or stages.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'signed', field: signature.field },
+      ...message,
+    };
+  }
   const link = target?.linkedLifecycles.find((l) => l.link === req.link);
   const states = Array.isArray(req.states) ? req.states.map(String) : [];
   const labels = states.map(
@@ -1880,9 +1906,7 @@ function guardMoveMember(
     entity: target.entityId,
     action: move.label,
     requires: { kind: 'linkedIn', link: link.link, states: labels },
-    ...(typeof req.message === 'string' && req.message.trim()
-      ? { message: req.message.trim() }
-      : {}),
+    ...message,
   };
 }
 

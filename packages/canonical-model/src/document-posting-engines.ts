@@ -3,6 +3,10 @@ import {
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
 import {
+  SIGNED_MOVE_OPERATION_READER,
+  declaresSignedMove,
+} from './formula-validation-bindings.js';
+import {
   hasStockAccounting,
   STOCK_ACCOUNTING_OPERATION_READER,
 } from './stock-accounting.js';
@@ -320,6 +324,9 @@ export function postingOperationReaderFloors(
   // permission declared given by name only.
   if (declaresPermissionByName(revision))
     declared.push(PERMISSION_BY_NAME_OPERATION_READER);
+  // SIGNED-MOVE-1: a runtime below this rung cannot read a signature as a
+  // move's evidence.
+  if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

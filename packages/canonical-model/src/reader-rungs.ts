@@ -188,7 +188,10 @@ import {
   STOCK_TRANSFER_OPERATION_READER,
   STOCK_PART_RETURN_OPERATION_READER,
 } from './inventory-document-posting.js';
-import { TRANSITION_GUARD_OPERATION_READER } from './formula-validation-bindings.js';
+import {
+  SIGNED_MOVE_OPERATION_READER,
+  TRANSITION_GUARD_OPERATION_READER,
+} from './formula-validation-bindings.js';
 import {
   LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_SURFACE_READER,
@@ -463,6 +466,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   LABOUR_RATE_OPERATION_READER,
   WORK_LOG_OPERATION_READER,
   TRANSITION_GUARD_OPERATION_READER,
+  SIGNED_MOVE_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */

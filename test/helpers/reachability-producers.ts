@@ -226,6 +226,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/document-part-return.test.ts',
     'test/unit/bill-differences.test.ts',
+    'test/unit/signed-move.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

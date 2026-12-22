@@ -95,7 +95,7 @@
     {
       "name": "supplier-return-grant-row-implied",
       "claim": "A published role with every permission does not receive the right: were the stored row not explicit-only, Admin would hold it.",
-      "file": "db/migrations/0232_supplier_return_grant.sql",
+      "file": "db/migrations/0233_supplier_return_grant.sql",
       "original": "'northstar.app:entity.goods_receipt',true);",
       "replacement": "'northstar.app:entity.goods_receipt',false);",
       "test": {

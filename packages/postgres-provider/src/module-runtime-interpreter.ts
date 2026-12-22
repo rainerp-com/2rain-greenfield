@@ -7900,7 +7900,7 @@ async function requireFormulaValidation(
       ).rows[0]?.business_date ??
       null)
     : null;
-  // X3 A9: governed file evidence, read for the stored (locked) record in
+  // X3 A9, SIGNED-MOVE-1: governed file or signature evidence, read for the stored (locked) record in
   // its own company scope; a staged upload or another record's file never
   // counts. Only a guard on a stored row reads it.
   const evidence: Record<string, boolean> = {};
@@ -7913,16 +7913,22 @@ async function requireFormulaValidation(
       : 'shared';
     for (const item of evidenceFields) {
       if (Object.hasOwn(evidence, item.fieldId)) continue;
-      const present = await client.query<{ present: boolean }>(
-        'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
-        [
-          entity.entityId,
-          scope,
-          prior.recordId,
-          item.fieldId,
-          JSON.stringify(item.definition),
-        ],
-      );
+      const present =
+        'kind' in item
+          ? await client.query<{ present: boolean }>(
+              'SELECT north_star_internal.transition_guard_signature($1,$2,$3,$4) AS present',
+              [entity.entityId, scope, prior.recordId, item.fieldId],
+            )
+          : await client.query<{ present: boolean }>(
+              'SELECT north_star_internal.transition_guard_evidence($1,$2,$3,$4,$5::jsonb) AS present',
+              [
+                entity.entityId,
+                scope,
+                prior.recordId,
+                item.fieldId,
+                JSON.stringify(item.definition),
+              ],
+            );
       evidence[item.fieldId] = present.rows[0]?.present === true;
     }
   }
