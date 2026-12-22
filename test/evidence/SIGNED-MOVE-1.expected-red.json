@@ -109,8 +109,28 @@
       "kills": [
         {
           "file": "test/unit/signed-move.test.ts",
-          "name": "x",
-          "expected": "y"
+          "name": "the waiting rule stops edits where its move lands, whichever came first",
+          "expected": "the terms can change after the signed move"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a state added after the signed one is fixed too; one added before it is not",
+          "expected": "a later stage can still be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the compiler allows a slot in a move guard only, and only where the terms are locked",
+          "expected": "must lead to a state where the record can no longer be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "type, stages, document, slot and guard compile in one change set, above every older reader",
+          "expected": "must lead to a state where the record can no longer be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits stop"
         }
       ]
     },
@@ -162,6 +182,31 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "a signature slot alone changes nothing about editing (B1)",
           "expected": "a slot froze the record"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the waiting rule stops edits where its move lands, whichever came first",
+          "expected": "the terms can change after the signed move"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the limit goes when the slot and its rule are retired, and a rule left behind is refused",
+          "expected": "the record stayed frozen"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a state added after the signed one is fixed too; one added before it is not",
+          "expected": "a later stage can still be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits stop"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the drafter and the form choose the listed slot and draft the same member",
+          "expected": "the preview does not say where edits stop"
         }
       ]
     },
@@ -196,6 +241,11 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "the limit goes when the slot and its rule are retired, and a rule left behind is refused",
           "expected": "the record stayed frozen"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits return"
         }
       ]
     },
@@ -212,7 +262,12 @@
         {
           "file": "test/unit/signed-move.test.ts",
           "name": "a state added after the signed one is fixed too; one added before it is not",
-          "expected": "deep"
+          "expected": "a later stage can still be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told of the later stage"
         }
       ]
     },

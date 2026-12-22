@@ -317,6 +317,7 @@ test('a state added after the signed one is fixed too; one added before it is no
   assert.deepEqual(
     editedIn(authored([whole, closing as unknown as CustomizationPatch])),
     states('quote', 'offered', 'checked'),
+    'a later stage can still be edited',
   );
 });
 
@@ -501,6 +502,7 @@ test('the reviewer reads what waits, for whom, and where edits stop', () => {
   assert.match(
     diffText(guarded, [...guarded, closing as unknown as CustomizationPatch]),
     /Order Form can no longer be edited while it is “Closed”\./u,
+    'the approver is not told of the later stage',
   );
   const off = diffText(guarded, [
     ...guarded,
@@ -594,6 +596,7 @@ test('the drafter and the form choose the listed slot and draft the same member'
       ?.find((t) => t.entityId === order)
       ?.moves.find((m) => m.operationId === accept)?.signedTerms,
     STOPS,
+    'the preview does not say where edits stop',
   );
   await renderCustomizeScreen(service, '/?customize', {
     action: 'draft',
