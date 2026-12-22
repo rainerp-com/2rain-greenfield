@@ -113,23 +113,17 @@ export async function receivePart(
   return { record, rows };
 }
 
-export interface ClickedBillLine {
+export interface ClickedBillFigures {
   readonly billed: string;
   readonly price: string;
   readonly amount: string;
-  readonly delivery: string;
 }
 
-/** The figures and the arrival of a bill's one line. */
-export async function fillBillLine(o: OwnerClicks, line: ClickedBillLine) {
+/** The figures of a bill's one line. */
+async function fillFigures(o: OwnerClicks, line: ClickedBillFigures) {
   await o.fill('Line 1 billed', line.billed);
   await o.fill('Line 1 price', line.price);
   await o.fill('Line 1 amount', line.amount);
-  await o.choose(
-    'Line 1 delivery',
-    line.delivery.split(' ')[0]!,
-    line.delivery,
-  );
 }
 
 /** A supplier bill for one arrival, saved as a draft; its page's words. */
@@ -137,7 +131,7 @@ export async function draftBill(
   o: OwnerClicks,
   name: string,
   orderLine: string,
-  line: ClickedBillLine,
+  line: ClickedBillFigures & { readonly delivery: string },
 ) {
   await o.sidebar('Supplier bill');
   await o.press('New');
@@ -149,16 +143,21 @@ export async function draftBill(
   await o.fill('Line 1 unit', 'EA');
   await o.choose('Line 1 request', orderLine.split(' ')[0]!, orderLine);
   await o.choose('Line 1 product', 'Seal', 'Seal kit');
-  await fillBillLine(o, line);
+  await o.choose(
+    'Line 1 delivery',
+    line.delivery.split(' ')[0]!,
+    line.delivery,
+  );
+  await fillFigures(o, line);
   await o.press('Save draft');
   assert.equal(await o.heading(), name);
   return { record: o.record(), page: await o.text() };
 }
 
-/** Correct the open draft on its own page; the page's words after it. */
-export async function correctBill(o: OwnerClicks, line: ClickedBillLine) {
+/** Correct the open draft's figures (its links stay); its page's words. */
+export async function correctBill(o: OwnerClicks, line: ClickedBillFigures) {
   await o.press('Edit');
-  await fillBillLine(o, line);
+  await fillFigures(o, line);
   await o.press('Save draft');
   return o.text();
 }

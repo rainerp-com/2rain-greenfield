@@ -54,7 +54,7 @@ import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // listener's, one for one). 10 ordered, 4 received, the stock page shows the
 // 6 still to come, the rest arrives at another price; the bill for each
 // arrival is read against it before issue (more billed than arrived, another
-// price, an arrival already billed) and corrected on its own page; one bill
+// price, an arrival already billed), corrected or left unissued; one bill
 // is paid in two parts; the supplier's credit is used on the other. At the
 // end stock value, payable and trial balance agree with the stored rows.
 // Goods sent back to a supplier are not clicked: no step does it at the cost
@@ -221,7 +221,6 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
           billed: '4',
           price: '2.5',
           amount: '10',
-          delivery: 'First four',
         });
         assert.match(corrected, /Compare saved prices/u);
         assert.doesNotMatch(corrected, /higher|above|Already billed/u);
@@ -231,30 +230,31 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         ];
         assert.deepEqual(await issueOpen(o), billed('10.00'));
 
-        // The second bill is first pointed at the arrival already billed.
-        const second = await draftBill(o, 'Bill 2', orderLine, {
+        // The same arrival drafted again: its page names the bill that has
+        // it. That draft is left unissued; a saved line's links are fixed.
+        const again = await draftBill(o, 'Bill 1 again', orderLine, {
           billed: '4',
           price: '2.5',
           amount: '10',
           delivery: 'First four',
         });
         assert.match(
-          second.page,
+          again.page,
           /Already billed on SB-000001: 4 EA of this receipt line\. 0 EA left to bill\./u,
           'the same arrival can be billed twice without a word',
         );
-        const moved = await correctBill(o, {
+        const second = await draftBill(o, 'Bill 2', orderLine, {
           billed: '6',
           price: '3.25',
           amount: '19.5',
           delivery: 'Last six',
         });
         assert.match(
-          moved,
+          second.page,
           /The receipt is CAD 0\.75 higher per unit than the original request\./u,
           'the page does not say the goods cost more than was ordered',
         );
-        assert.doesNotMatch(moved, /Already billed|above/u);
+        assert.doesNotMatch(second.page, /Already billed|above/u);
         assert.deepEqual(await issueOpen(o), billed('19.50'));
         clock.mark('two bills');
 
@@ -336,6 +336,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         });
         const documents = [
           await clickedDocument(f, 'custom_supplier_bill', bill.record),
+          await clickedDocument(f, 'custom_supplier_bill', again.record),
           await clickedDocument(f, 'custom_supplier_bill', second.record),
           await clickedDocument(f, 'custom_outgoing_funds', part),
           await clickedDocument(f, 'custom_outgoing_funds', last),
@@ -343,6 +344,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         ];
         assert.deepEqual(documents, [
           { state: 'partially_settled', number: 'SB-000001', balance: '5' },
+          { state: 'draft', number: null, balance: null },
           { state: 'settled', number: 'SB-000002', balance: '0' },
           { state: 'settled', number: 'OUT-000001', balance: '0' },
           { state: 'settled', number: 'OUT-000002', balance: '0' },
