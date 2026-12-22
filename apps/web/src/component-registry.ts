@@ -4946,7 +4946,7 @@ export function formFieldLabels(
   surfaces: readonly CompiledSurfaceDefinition[],
   mode: 'create' | 'edit',
 ): (fieldId: string) => string {
-  const labels = new Map<string, string>();
+  const labels: Map<string, string> = new Map();
   const put = (fieldId: string, label: string | undefined) => {
     if (label && !labels.has(fieldId)) labels.set(fieldId, label);
   };

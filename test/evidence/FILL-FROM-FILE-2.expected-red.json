@@ -17,6 +17,11 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "in the browser the person sees each filled field, checks it and saves",
           "expected": "the page saved without the person"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "the pop-up sent itself"
         }
       ]
     },
@@ -63,6 +68,11 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "a file that gives orders changes only the fields of this form",
           "expected": "the file filled a field this form does not offer"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a form whose owner hid the button shows none and reads nothing",
+          "expected": "a form its owner closed to files was filled"
         }
       ]
     },

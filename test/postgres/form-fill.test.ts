@@ -1,4 +1,4 @@
-// postgres-suite: postgres-140 (estimate 90 s)
+// postgres-suite: postgres-179 (estimate 90 s)
 // FILL-FROM-FILE-2: a signed-in person fills an owner-built record's form from
 // a file. The reader is scripted (no network); it stands in for a model that
 // obeys everything the file says. Every subtest isolates one claim of
@@ -357,16 +357,18 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               if (sent.method() === 'POST' && !sent.url().includes('formFill='))
                 saves.push(sent.url());
             });
+            const answered = tab.waitForResponse(/formFill=read/u);
             await tab.locator('[data-fill-input]').setInputFiles({
               name: 'visit.pdf',
               mimeType: 'application/pdf',
               buffer: textPdf(['Roof check']),
             });
-            const status = tab.locator('[data-fill-status]');
-            await status.filter({ hasText: 'Filled 3 fields' }).waitFor();
+            await answered;
             // Long enough for a save the page would start on its own.
             await tab.waitForTimeout(500);
             assert.deepEqual(saves, [], 'the page saved without the person');
+            const status = tab.locator('[data-fill-status]');
+            await status.filter({ hasText: 'Filled 3 fields' }).waitFor();
             assert.match(
               (await status.textContent())!,
               /Not sure, not filled: Visit date\./u,
@@ -433,11 +435,27 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               value(request, 'Bank account', '999'),
               value(request, 'Name', 'Another name'),
             ];
+            // The pop-up itself asks for its review, as it does while typing;
+            // anything else it sends would be a step the person did not take.
+            const sends: string[] = [];
+            tab.on('request', (sent) => {
+              const body = new URLSearchParams(sent.postData() ?? '');
+              if (
+                sent.method() === 'POST' &&
+                !sent.url().includes('formFill=') &&
+                body.get('taskStage') !== 'prepare'
+              )
+                sends.push(sent.url());
+            });
+            const answered = tab.waitForResponse(/formFill=read/u);
             await dialog.locator('[data-fill-input]').setInputFiles({
               name: 'visit.pdf',
               mimeType: 'application/pdf',
               buffer: textPdf(['Gutter leaks']),
             });
+            await answered;
+            await tab.waitForTimeout(1_000);
+            assert.deepEqual(sends, [], 'the pop-up sent itself');
             await dialog
               .locator('[data-fill-status]')
               .filter({ hasText: 'Filled 1 field' })
@@ -453,7 +471,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               dialog.locator(`[name="${visitField(name)}"]`);
             assert.equal(await input('notes').inputValue(), 'Gutter leaks');
             assert.equal(await input('bank_account').inputValue(), '');
-            await tab.waitForTimeout(1_000);
             assert.equal(await stored(), kept, 'the pop-up saved by itself');
           });
         },
