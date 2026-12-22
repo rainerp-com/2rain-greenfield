@@ -19,18 +19,24 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 
+import type { VouchedName } from './staff-names.js';
+
 const flowCookie = '__Host-erp-flow';
 const loginCookie = '__Host-erp-login';
 export const sessionCookie = '__Host-erp-session';
+// The ERP login may not read the counter, so it can only name the longest wait.
+const WAIT =
+  'Too many sign-in requests came from this network address. Wait up to 15 minutes, then try again.';
 const callbackScript = `const handoff=location.hash.slice(1);history.replaceState(null,'','/auth/callback');
 fetch('/auth/callback',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','x-erp-csrf':document.querySelector('meta[name=csrf]').content},body:JSON.stringify({handoff})})
 .then(res=>{if(!res.ok)throw new Error();location.replace('/');}).catch(()=>{document.body.textContent='Sign-in expired. ';const a=document.createElement('a');a.href='/auth/signin';a.textContent='Sign in again';document.body.append(a);});`;
 
 async function backchannel(
   r: StaffRealm,
-  path: '/exchange' | '/end-session',
+  path: '/exchange' | '/end-session' | '/seal-names',
   body: Record<string, unknown>,
   ca?: Buffer,
+  limit = 1024,
 ): Promise<Record<string, unknown>> {
   const result = await new Promise<string>((resolve, reject) => {
     const req = httpsRequest(
@@ -46,7 +52,7 @@ async function backchannel(
         res.setEncoding('utf8');
         res.on('data', (text: string) => {
           value += text;
-          if (value.length > 1024) res.destroy(new Error('handoff refused'));
+          if (value.length > limit) res.destroy(new Error('handoff refused'));
         });
         res.on('error', reject);
         res.on('end', () =>
@@ -154,16 +160,40 @@ export function erpTransport(
       const bucket = attemptBucket(rateKey, 'erp-login', sourceOf(req));
       const verifier = secret();
       const binding = digest(verifier);
-      const { rows } = await pool.query<{ keep: boolean }>(
-        'SELECT platform.staff_start_login($1,$2,$3,$4,$5) AS keep',
-        [
-          r.tenantId,
-          r.environmentId,
-          binding,
-          handle ? digest(handle) : null,
-          bucket,
-        ],
-      );
+      const started = await pool
+        .query<{ keep: boolean }>(
+          'SELECT platform.staff_start_login($1,$2,$3,$4,$5) AS keep',
+          [
+            r.tenantId,
+            r.environmentId,
+            binding,
+            handle ? digest(handle) : null,
+            bucket,
+          ],
+        )
+        .catch((error: unknown) => {
+          // STAFF-PICKERS-1: with the bucket this function computed, 0049
+          // raises this for the address's own count and nothing else.
+          if (
+            (error as { code?: unknown }).code === 'P0001' &&
+            (error as Error).message === 'staff login unavailable'
+          )
+            return null;
+          throw error;
+        });
+      if (!started) {
+        res.writeHead(403, {
+          'content-type': 'text/html; charset=utf-8',
+          'retry-after': '900',
+        });
+        res.end(
+          '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Staff sign-in</title></head><body><main><h1>Staff sign-in</h1><p role="status">' +
+            WAIT +
+            '</p><a href="/auth/signin">Back to sign-in</a></main></body></html>',
+        );
+        return null;
+      }
+      const { rows } = started;
       const cookies = [
         cookie(loginCookie, verifier, 300),
         cookie(flowCookie, '', 0),
@@ -195,6 +225,22 @@ export function erpTransport(
     // Like sign-in, a native ERP form needs its real Origin. A no-referrer
     // page sends "null" on form POST. Never forward a staff URL off-site.
     if (url.pathname === '/') res.setHeader('referrer-policy', 'same-origin');
-    return { csrf: csrf(handle), identityOrigin: r.identityOrigin };
+    return {
+      csrf: csrf(handle),
+      identityOrigin: r.identityOrigin,
+      // STAFF-PICKERS-1: the identity service vouches for names this page
+      // read under the same session, for that person alone.
+      sealNames: async (names: readonly VouchedName[]) => {
+        const { sealed } = await backchannel(
+          r,
+          '/seal-names',
+          { session: handle, names },
+          ca,
+          262144,
+        );
+        check(Array.isArray(sealed) && sealed.length === names.length);
+        return sealed.map(String);
+      },
+    };
   };
 }

@@ -308,7 +308,7 @@ test(
             async () => {
               assert.match(
                 await outcome(() => w.take(job.recordId)),
-                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u,
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\./u,
               );
               assert.deepEqual(await w.slips(job.recordId), []);
               assert.match(
@@ -399,7 +399,7 @@ test(
                 await outcome(() =>
                   w.world.invoke(PUT_BACK, { recordId: again.id }),
                 ),
-                /LINE_STOCK_DRAFT_REFUSED: Parts can be put back only at a step where they can be taken\./u,
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be put back only while the Repair order is Parts used or Done\./u,
               );
               assert.equal(await w.onHand(), 4);
             },
@@ -452,7 +452,7 @@ test(
               // Requested is not a take step: the hold cannot be used up here.
               assert.match(
                 await outcome(() => w.take(rejected.recordId)),
-                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken from stock only at a later step/u,
+                /LINE_STOCK_DRAFT_REFUSED: Parts can be taken only while the Repair order is Parts used or Done\./u,
               );
               assert.equal(
                 await move(rejected.recordId, 'reject', 2),

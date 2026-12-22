@@ -40,6 +40,8 @@ export interface PayRateRowView {
 /** The runtime's own-clock service as the page uses it (structural). */
 export interface TimeClockPageGateway {
   myOpenEntries(view: never): Promise<TimeClockMineView>;
+  /** The viewer's own latest entries, each as its record's Time list shows it. */
+  myTime?(view: never): Promise<MyTimeView>;
   /** The record's pay rates; null when the viewer may not read them. */
   payRates?(
     view: never,
@@ -70,7 +72,25 @@ export interface TimeEntryRowView {
   readonly startedAt: string;
   readonly endedAt: string | null;
   readonly seconds: number | null;
+  /** What the person typed at clock out (plain text); null when nothing. */
+  readonly note: string | null;
   readonly marks: readonly string[];
+}
+
+/** One row of My time: an entry of the viewer's own, and its record. */
+export interface MyTimeRowView extends TimeEntryRowView {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly companyId: string | null;
+  readonly title: string | null;
+}
+
+export interface MyTimeView {
+  readonly rows: readonly MyTimeRowView[];
+  /** On an archived record the viewer could otherwise read. */
+  readonly archived: number;
+  readonly hidden: number;
+  readonly more: boolean;
 }
 
 /** "08:02" in the zone that dated the entry (UTC when none is known). */

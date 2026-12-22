@@ -309,8 +309,8 @@
       "name": "bb1b2-use-read-from-anchor",
       "claim": "Fix round 2 R2: possession is read with no lower bound, so possession wholly before Starts at is refused by name (silent harm: the earlier possession dropped while a later booking bills).",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
-      "replacement": "      ...provider.window(evidence.anchor, evidence.asOf),",
+      "original": "    ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),",
+      "replacement": "    ...provider.window(evidence.anchor, evidence.asOf),",
       "test": {
         "files": ["test/postgres/billing-binding-possession.test.ts"]
       },

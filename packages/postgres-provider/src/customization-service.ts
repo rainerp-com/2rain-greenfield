@@ -65,6 +65,7 @@ import {
   matchesBookedRecord,
   matchesLinkedDocument,
   matchesPriceRule,
+  savedRecordAdditions,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -4595,6 +4596,8 @@ export class PostgresCustomizationService {
           // RENTAL-FORMS-1: the booked record and price rule forms.
           !matchesBookedRecord(authored, stored) &&
           !matchesPriceRule(authored, stored) &&
+          // BUILDER-EXISTING-1: boxes added to a type that already exists.
+          !savedRecordAdditions(authored, stored) &&
           !matchesLinkedDocument(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';

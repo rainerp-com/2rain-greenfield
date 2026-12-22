@@ -59,11 +59,30 @@ export async function clickOrder(
   await o.press('Confirm Open');
 }
 
-/** Prepare a slip of what the order still needs; what the task answered. */
-export async function prepareSlip(o: OwnerClicks, order: string) {
+/** TAKE-QUANTITY-1: what a person types into the one box of the Take page. */
+export interface TypedTake {
+  /** The box, by its words: the line, its item and what is left. */
+  readonly box: string;
+  /** Too much: the page must refuse it at Review in these words. */
+  readonly refused?: readonly [quantity: string, sentence: RegExp];
+  readonly quantity: string;
+}
+
+/** Prepare a slip of what the order still needs, or of the typed quantity. */
+export async function prepareSlip(
+  o: OwnerClicks,
+  order: string,
+  typed?: TypedTake,
+) {
   await o.sidebar('Dispatch orders');
   await o.open(order);
   await o.press('Take entries from stock');
+  if (typed?.refused) {
+    await o.fill(typed.box, typed.refused[0]);
+    await o.press('Review Take entries from stock');
+    assert.match(await o.text(), typed.refused[1]);
+  }
+  if (typed) await o.fill(typed.box, typed.quantity);
   await o.press('Review Take entries from stock');
   await o.press('Confirm Take entries from stock');
   return o.text();
@@ -74,9 +93,10 @@ export async function shipNext(
   o: OwnerClicks,
   order: string,
   expected: readonly (readonly string[])[],
+  typed?: TypedTake,
 ) {
   assert.match(
-    await prepareSlip(o, order),
+    await prepareSlip(o, order, typed),
     /Take entries from stock: done/u,
     'no slip was prepared for what the order still needs',
   );
@@ -92,6 +112,21 @@ export async function shipNext(
   await o.press('Confirm Take from stock');
   assert.match(await o.text(), /Take from stock complete\./u);
   return slip;
+}
+
+/** LINE-OWED-1: the order page's own row: ordered, taken, back and owed. */
+export async function owedOnOrder(o: OwnerClicks, order: string) {
+  await o.sidebar('Dispatch orders');
+  await o.open(order);
+  const table = await o.table('Entries taken and still owed');
+  assert.deepEqual(table.columns, [
+    'Line',
+    'Ordered',
+    'Taken',
+    'Put back',
+    'Still owed',
+  ]);
+  return table.rows;
 }
 
 /** The minute now, as Received at takes it, once it is after `instant`. */

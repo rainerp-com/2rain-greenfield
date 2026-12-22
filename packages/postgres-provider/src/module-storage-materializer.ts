@@ -888,7 +888,9 @@ export class PostgresModuleStorageMaterializer {
     const client = await this.materializerPool.connect();
     try {
       await assertMaterializerSession(client);
-      await client.query('BEGIN');
+      // Under the storage lock, as every change to the catalog is: otherwise a
+      // preparation committed between two reads here looks like a surplus column.
+      await beginLocked(client);
       await setMaterializerScope(client, context);
       const roots = await loadLiveRoots(client, context);
       const accounted = await accountedRootsOf(client, context, roots);
@@ -1518,7 +1520,7 @@ async function applyDdlElement(
       const located = locateRejectMutationTrigger(target, element);
       await ensureRejectMutationTrigger(
         client,
-        located.tableName,
+        located,
         element.physicalObjectName,
       );
       return;
@@ -1664,19 +1666,21 @@ async function applyDdlElement(
         [source.physicalTableName, relation.foreignKey.physicalName],
       );
       if (exists.rows[0]?.present) return;
-      await client.query(
-        `GRANT REFERENCES ON north_star_module.${quoted(targetEntity.physicalTableName)} TO north_star_module_materializer`,
-      );
-      await client.query(
-        `ALTER TABLE north_star_module.${quoted(source.physicalTableName)}
+      await withMaterializerGrant(
+        client,
+        'REFERENCES',
+        targetEntity.physicalTableName,
+        // The order ALTER TABLE takes them in: the source, then the target.
+        [source.physicalTableName, targetEntity.physicalTableName],
+        () =>
+          client.query(
+            `ALTER TABLE north_star_module.${quoted(source.physicalTableName)}
            ADD CONSTRAINT ${quoted(relation.foreignKey.physicalName)}
            FOREIGN KEY (${relation.foreignKey.sourceColumns.map(quoted).join(', ')})
            REFERENCES north_star_module.${quoted(targetEntity.physicalTableName)}
            (${relation.foreignKey.targetColumns.map(quoted).join(', ')})
            ON DELETE RESTRICT ON UPDATE RESTRICT`,
-      );
-      await client.query(
-        `REVOKE REFERENCES ON north_star_module.${quoted(targetEntity.physicalTableName)} FROM north_star_module_materializer`,
+          ),
       );
       return;
     }
@@ -2104,6 +2108,45 @@ async function convergeInertTable(
   }
 }
 
+/**
+ * STORAGE-DEADLOCK-1: the only way this file lends the storage login a right
+ * on a table that may be live. A GRANT rewrites the table's catalog row but
+ * does not lock the table; the statement that needs the right locks it one
+ * step later. Autovacuum takes the two in the other order (the table, then
+ * its catalog row), so each could wait for the other and PostgreSQL cancelled
+ * the change ("deadlock detected"). Locking first, in the mode the foreign
+ * key or trigger takes anyway, leaves one order.
+ *
+ * `lockFirst` names the tables to lock, in the order the statement takes
+ * them; 'held' says this transaction already holds the table's lock (it
+ * created or altered the table), and the caller says why.
+ * test/architecture/storage-grant-lock-order.test.ts refuses such a GRANT
+ * anywhere else in the provider.
+ */
+async function withMaterializerGrant(
+  client: PoolClient,
+  privilege: 'REFERENCES' | 'TRIGGER',
+  tableName: string,
+  lockFirst: readonly string[] | 'held',
+  run: () => Promise<unknown>,
+): Promise<void> {
+  if (lockFirst !== 'held') {
+    await client.query(
+      `LOCK TABLE ${lockFirst.map((name) => `north_star_module.${quoted(name)}`).join(', ')}
+         IN SHARE ROW EXCLUSIVE MODE`,
+    );
+  }
+  await client.query(
+    `GRANT ${privilege} ON north_star_module.${quoted(tableName)}
+       TO north_star_module_materializer`,
+  );
+  await run();
+  await client.query(
+    `REVOKE ${privilege} ON north_star_module.${quoted(tableName)}
+       FROM north_star_module_materializer`,
+  );
+}
+
 async function createManagedTable(
   client: PoolClient,
   target: StorageTargetPayloadV1,
@@ -2190,24 +2233,24 @@ async function createManagedTable(
   const legalEntityMaster = entity.legalEntity
     ? requiredLegalEntityMaster(target)
     : null;
-  if (legalEntityMaster) {
-    await client.query(
-      `GRANT REFERENCES ON north_star_module.${quoted(legalEntityMaster.physicalTableName)}
-         TO north_star_module_materializer`,
-    );
-  }
-  await client.query(
-    `CREATE TABLE IF NOT EXISTS north_star_module.${quoted(entity.physicalTableName)} (
+  const createTable = () =>
+    client.query(
+      `CREATE TABLE IF NOT EXISTS north_star_module.${quoted(entity.physicalTableName)} (
        ${columns.join(',\n')},
        CONSTRAINT ${quoted(entity.primaryKey.physicalName)} PRIMARY KEY
          (${entity.primaryKey.columns.map(quoted).join(', ')})
     )${entity.factStorage ? ` PARTITION BY HASH (${entity.factStorage.partitioning.keyColumns.map(quoted).join(', ')})` : ''}`,
-  );
-  if (legalEntityMaster) {
-    await client.query(
-      `REVOKE REFERENCES ON north_star_module.${quoted(legalEntityMaster.physicalTableName)}
-         FROM north_star_module_materializer`,
     );
+  if (legalEntityMaster) {
+    await withMaterializerGrant(
+      client,
+      'REFERENCES',
+      legalEntityMaster.physicalTableName,
+      [legalEntityMaster.physicalTableName],
+      createTable,
+    );
+  } else {
+    await createTable();
   }
   if (inert.convergeTables.has(entity.physicalTableName)) {
     await convergeInertTable(client, target, entity);
@@ -2282,16 +2325,22 @@ async function createManagedTable(
     AND environment_id = north_star_internal.trusted_environment_id()`;
   if (entity.confirmedFact) {
     const table = 'north_star_module.' + quoted(entity.physicalTableName);
-    await client.query(
-      `GRANT TRIGGER ON ${table} TO north_star_module_materializer`,
+    await withMaterializerGrant(
+      client,
+      'TRIGGER',
+      entity.physicalTableName,
+      // The ALTER TABLE just above locked it.
+      'held',
+      async () => {
+        for (const trigger of confirmedFactTriggers(entity.physicalTableName)) {
+          const exists = await client.query(
+            'SELECT 1 FROM pg_trigger WHERE tgrelid=$1::regclass AND tgname=$2 AND NOT tgisinternal',
+            [table, trigger.name],
+          );
+          if (!exists.rowCount) await client.query(trigger.definition);
+        }
+      },
     );
-    for (const trigger of confirmedFactTriggers(entity.physicalTableName)) {
-      const exists = await client.query(
-        'SELECT 1 FROM pg_trigger WHERE tgrelid=$1::regclass AND tgname=$2 AND NOT tgisinternal',
-        [table, trigger.name],
-      );
-      if (!exists.rowCount) await client.query(trigger.definition);
-    }
   }
   const policyCommands = entity.confirmedFact
     ? (['SELECT'] as const)
@@ -2438,20 +2487,20 @@ async function ensurePeriodLockProvisioningTrigger(
     [master.physicalTableName, periodLock.provisioningTriggerName],
   );
   if (exists.rows[0]?.present) return;
-  await client.query(
-    `GRANT TRIGGER ON north_star_module.${quoted(master.physicalTableName)}
-       TO north_star_module_materializer`,
-  );
-  await client.query(
-    `CREATE TRIGGER ${quoted(periodLock.provisioningTriggerName)}
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    master.physicalTableName,
+    [master.physicalTableName],
+    async () => {
+      await client.query(
+        `CREATE TRIGGER ${quoted(periodLock.provisioningTriggerName)}
        AFTER INSERT ON north_star_module.${quoted(master.physicalTableName)}
        FOR EACH ROW EXECUTE FUNCTION north_star_internal.provision_inventory_period_lock(
          'north_star_module.${entity.physicalTableName}'
        )`,
-  );
-  await client.query(
-    `REVOKE TRIGGER ON north_star_module.${quoted(master.physicalTableName)}
-       FROM north_star_module_materializer`,
+      );
+    },
   );
 }
 
@@ -2471,19 +2520,22 @@ function locateFactPartition(
 function locateRejectMutationTrigger(
   target: StorageTargetPayloadV1,
   element: StorageTransitionElement,
-): { tableName: string } {
+): { companion: boolean; tableName: string } {
   for (const entity of target.entities) {
     if (
       entity.factStorage?.rejectMutationTriggerName ===
       element.physicalObjectName
     ) {
-      return { tableName: entity.physicalTableName };
+      return { companion: false, tableName: entity.physicalTableName };
     }
     if (
       entity.factStorage?.companion.rejectMutationTriggerName ===
       element.physicalObjectName
     ) {
-      return { tableName: entity.factStorage.companion.physicalTableName };
+      return {
+        companion: true,
+        tableName: entity.factStorage.companion.physicalTableName,
+      };
     }
   }
   throw failure('ELEMENT_TARGET_MISSING', element.elementId);
@@ -2496,12 +2548,14 @@ async function createFactCompanionTable(
   const fact = entity.factStorage;
   if (!fact) throw failure('FACT_STORAGE_TARGET_MISSING', entity.entityId);
   const companion = fact.companion;
-  await client.query(
-    `GRANT REFERENCES ON north_star_module.${quoted(entity.physicalTableName)}
-       TO north_star_module_materializer`,
-  );
-  await client.query(
-    `CREATE TABLE IF NOT EXISTS north_star_module.${quoted(companion.physicalTableName)} (
+  await withMaterializerGrant(
+    client,
+    'REFERENCES',
+    entity.physicalTableName,
+    [entity.physicalTableName],
+    () =>
+      client.query(
+        `CREATE TABLE IF NOT EXISTS north_star_module.${quoted(companion.physicalTableName)} (
        ${companion.columns
          .map(
            (column) =>
@@ -2518,16 +2572,13 @@ async function createFactCompanionTable(
            (${companion.movementForeignKey.targetColumns.map(quoted).join(', ')})
          ON DELETE RESTRICT ON UPDATE RESTRICT
      )`,
+      ),
   );
   await ensureFactReservationTrigger(
     client,
     entity.physicalTableName,
     companion.physicalTableName,
     companion.reservationTriggerName,
-  );
-  await client.query(
-    `REVOKE REFERENCES ON north_star_module.${quoted(entity.physicalTableName)}
-       FROM north_star_module_materializer`,
   );
   await client.query(
     `ALTER TABLE north_star_module.${quoted(companion.physicalTableName)} ENABLE ROW LEVEL SECURITY`,
@@ -2593,24 +2644,24 @@ async function ensureFactReservationTrigger(
     [movementTableName, triggerName],
   );
   if (exists.rows[0]?.present) return;
-  await client.query(
-    `GRANT TRIGGER ON north_star_module.${quoted(movementTableName)}
-       TO north_star_module_materializer`,
-  );
-  await client.query(
-    `CREATE TRIGGER ${quoted(triggerName)}
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    movementTableName,
+    [movementTableName],
+    async () => {
+      await client.query(
+        `CREATE TRIGGER ${quoted(triggerName)}
        AFTER INSERT ON north_star_module.${quoted(movementTableName)}
        FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect(
          'north_star_module.${companionTableName}'
        )`,
-  );
-  await client.query(
-    `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${quoted(movementTableName)}
+      );
+      await client.query(
+        `CREATE CONSTRAINT TRIGGER stock_movement_complete AFTER INSERT ON north_star_module.${quoted(movementTableName)}
        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.stock_movement_complete()`,
-  );
-  await client.query(
-    `REVOKE TRIGGER ON north_star_module.${quoted(movementTableName)}
-       FROM north_star_module_materializer`,
+      );
+    },
   );
 }
 
@@ -3005,20 +3056,20 @@ async function ensurePostedStockBalanceTrigger(
     [projection.movement.physicalTableName, projection.triggerName],
   );
   if (exists.rows[0]?.present) return;
-  await client.query(
-    `GRANT TRIGGER ON north_star_module.${quoted(projection.movement.physicalTableName)}
-       TO north_star_module_materializer`,
-  );
-  await client.query(
-    `CREATE TRIGGER ${quoted(projection.triggerName)}
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    projection.movement.physicalTableName,
+    [projection.movement.physicalTableName],
+    async () => {
+      await client.query(
+        `CREATE TRIGGER ${quoted(projection.triggerName)}
        AFTER INSERT ON north_star_module.${quoted(projection.movement.physicalTableName)}
        FOR EACH ROW EXECUTE FUNCTION north_star_module.${postedStockBalanceFunctionName}(
          ${postedStockBalanceTriggerArguments(projection).map(triggerArgumentLiteral).join(', ')}
        )`,
-  );
-  await client.query(
-    `REVOKE TRIGGER ON north_star_module.${quoted(projection.movement.physicalTableName)}
-       FROM north_star_module_materializer`,
+      );
+    },
   );
 }
 
@@ -3210,7 +3261,7 @@ function triggerArgumentLiteral(value: string): string {
 
 async function ensureRejectMutationTrigger(
   client: PoolClient,
-  tableName: string,
+  { companion, tableName }: { companion: boolean; tableName: string },
   triggerName: string,
 ): Promise<void> {
   const exists = await client.query<{ present: boolean }>(
@@ -3226,18 +3277,21 @@ async function ensureRejectMutationTrigger(
     [tableName, triggerName],
   );
   if (exists.rows[0]?.present) return;
-  await client.query(
-    `GRANT TRIGGER ON north_star_module.${quoted(tableName)}
-       TO north_star_module_materializer`,
-  );
-  await client.query(
-    `CREATE TRIGGER ${quoted(triggerName)}
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    tableName,
+    // The storage login may not lock a companion table (it gave up UPDATE on
+    // it), and need not: one without its trigger was created in this same
+    // transaction, which holds its lock.
+    companion ? 'held' : [tableName],
+    async () => {
+      await client.query(
+        `CREATE TRIGGER ${quoted(triggerName)}
        BEFORE UPDATE OR DELETE ON north_star_module.${quoted(tableName)}
        FOR EACH ROW EXECUTE FUNCTION north_star_internal.reject_inventory_fact_mutation()`,
-  );
-  await client.query(
-    `REVOKE TRIGGER ON north_star_module.${quoted(tableName)}
-       FROM north_star_module_materializer`,
+      );
+    },
   );
 }
 

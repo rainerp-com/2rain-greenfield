@@ -193,7 +193,12 @@ export const INVENTORY_DOCUMENT_V2_ENGINE: DocumentPostingEngine = {
   },
 };
 
-/** UNIT-STOCK-1: the unit's three required links; nothing is on a line. */
+/**
+ * UNIT-STOCK-1: the unit's three links; nothing is on a line. UNIT-LINK-LATER-1:
+ * each must be bound, and may be one a record can leave empty (a type already in
+ * use). The hand-over then refuses the empty one before anything is booked
+ * (`currentUnit`); no other stock engine accepts such a link.
+ */
 export const INVENTORY_STOCK_TRANSFER_ENGINE: DocumentPostingEngine = {
   bindingVersion: STOCK_TRANSFER_BINDING_VERSION,
   capabilityId: roster.capabilityId,
@@ -203,19 +208,19 @@ export const INVENTORY_STOCK_TRANSFER_ENGINE: DocumentPostingEngine = {
       scope: 'header',
       valueClass: 'link',
       targetFamily: 'item',
-      required: true,
+      required: false,
     },
     location: {
       scope: 'header',
       valueClass: 'link',
       targetFamily: 'location',
-      required: true,
+      required: false,
     },
     outLocation: {
       scope: 'header',
       valueClass: 'link',
       targetFamily: 'location',
-      required: true,
+      required: false,
     },
   },
 };

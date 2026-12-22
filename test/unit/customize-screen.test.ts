@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  SPEAKS_FOR_ITSELF,
   patchFromForm,
   renderCustomizeScreen,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
+import {
+  leadWithVerificationSentence,
+  VERIFICATION_REFUSAL_SENTENCES,
+} from '../../packages/postgres-provider/src/verification-leftovers.js';
 import { templatePatchFromForm } from '../../apps/web/src/document-template-form.js';
 import type { DocumentTemplateRevision } from '../../packages/canonical-model/src/document-template-schema.js';
 import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
@@ -398,6 +403,80 @@ test('approve, activate and roll back each act once and say what happened', asyn
     `activate ${patchId}`,
     'rollback',
   ]);
+});
+
+test('a database conflict on Approve or Activate says pressing it again is safe, never the database words', async () => {
+  // STORAGE-DEADLOCK-1: raw, and wrapped by another error.
+  const raw = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  for (const error of [raw, new Error('storage failed', { cause: raw })])
+    for (const [action, label, says] of [
+      ['approve', 'Approve', /Nothing was changed\. Pressing Approve again/u],
+      ['activate', 'Activate', /Pressing Activate again is safe/u],
+    ] as const) {
+      const response = await renderCustomizeScreen(
+        { ...fakeService([]), [action]: () => Promise.reject(error) },
+        'http://local/?customize',
+        {
+          action,
+          patchId,
+          ...(action === 'approve' && { reviewedDigest: 'seen' }),
+        } as never,
+      );
+      assert.equal(response.statusCode, 409);
+      assert.match(response.html, says);
+      assert.doesNotMatch(response.html, /deadlock|storage failed/u);
+      assert.match(
+        response.html,
+        new RegExp(
+          `data-customize-action="${action}".*>${label}</button>`,
+          'u',
+        ),
+      );
+      if (action === 'approve')
+        assert.match(response.html, /name="reviewedDigest" value="seen"/u);
+    }
+  // BATCH-253: an earlier check's test records are named by their refusal,
+  // even when a deadlock is what kept them from being cleared.
+  assert.deepEqual(
+    [...SPEAKS_FOR_ITSELF].sort(),
+    Object.keys(VERIFICATION_REFUSAL_SENTENCES).sort(),
+  );
+  const named = leadWithVerificationSentence(
+    Object.assign(new Error('Customer probe 7: deadlock detected'), {
+      code: 'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+      cause: raw,
+    }),
+  );
+  for (const error of [
+    named,
+    Object.assign(new Error(named.message, { cause: raw }), {
+      cleanupError: { code: 'VERIFICATION_CLEANUP_INCOMPLETE' },
+    }),
+  ]) {
+    const left = await renderCustomizeScreen(
+      { ...fakeService([]), approve: () => Promise.reject(error) },
+      'http://local/?customize',
+      { action: 'approve', patchId } as never,
+    );
+    assert.match(left.html, /left test records behind/u);
+    assert.match(left.html, /Customer probe 7/u);
+    assert.doesNotMatch(left.html, /Pressing Approve again is safe/u);
+  }
+  // A refusal of the change itself still speaks for itself.
+  const refused = await renderCustomizeScreen(
+    {
+      ...fakeService([]),
+      approve: () =>
+        Promise.reject(
+          Object.assign(new Error('Pick another label.'), {
+            code: 'CUSTOMIZE_REFUSED',
+          }),
+        ),
+    },
+    'http://local/?customize',
+    { action: 'approve', patchId } as never,
+  );
+  assert.match(refused.html, /Pick another label\./u);
 });
 
 test('an unsupported request is named and nothing is recorded', async () => {

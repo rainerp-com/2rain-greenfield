@@ -6,8 +6,9 @@
  * each account and the confirmation binds those exact accounts (id, code and
  * name). No database operator. books_configure alone is not enough, an AI
  * employee is refused, the choice is permanent, re-coding an account after
- * the review is refused, and a route stays keyed to the release it was
- * enabled under.
+ * the review is refused. An enabled action stays enabled when an unrelated
+ * design goes live and asks again when its own meaning changes
+ * (STOCK-BOOKS-CARRY-2).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +18,10 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationRequestEnvelope,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
 import { authorisedStockBooksSource } from '../../packages/postgres-provider/src/published-stock-books-choices.js';
 import {
   confirmedAccountToken,
@@ -25,9 +29,14 @@ import {
   namedStockActions,
   type ReviewedSlot,
 } from '../../packages/postgres-provider/src/stock-setup-review.js';
+import { STOCK_ACTION_NOT_ENABLED_SENTENCE } from '../../packages/postgres-provider/src/inventory-posting-error.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { activateMapFixtureChange } from '../helpers/planner-map-fixture.js';
 import { actualReceiptBooks } from '../helpers/actual-receipt-books.js';
+import {
+  SECOND_PRICE,
+  stockIssueApplication,
+} from '../helpers/document-stock-fixture.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { companyRevision } from '../helpers/staff-books-start.js';
 import {
@@ -129,7 +138,17 @@ async function holds(
 }
 
 /** A priced receipt draft of `quantity` at `unitCost` CAD, marked ready. */
-async function pricedReceipt(w: World, quantity: string, unitCost = '4') {
+async function pricedReceipt(
+  w: World,
+  quantity: string,
+  unitCost = '4',
+  /** What the second price says, where the receipt declares one. */
+  otherCost = w.f.storage.entities.some((e) =>
+    e.columns.some((c) => c.canonicalFieldId === SECOND_PRICE),
+  )
+    ? '9'
+    : undefined,
+) {
   const { f, world, ns, field, item, location } = w;
   const id = randomUUID();
   const line = randomUUID();
@@ -156,6 +175,7 @@ async function pricedReceipt(w: World, quantity: string, unitCost = '4') {
       [f.block.roles.quantity]: quantity,
       [f.block.roles.unit]: 'EA',
       ...(f.block.roles.unitCost && { [f.block.roles.unitCost]: unitCost }),
+      ...(otherCost && { [SECOND_PRICE]: otherCost }),
     },
     relations: {
       [f.block.lines.relation]: id,
@@ -950,7 +970,7 @@ test(
         assert.deepEqual(stored, {
           enrolment: { asset: inventory.id, clearing: clearing.id },
           cost: null,
-          routes: [{ release, operation: receive }],
+          routes: [{ release, operation: receive, carried: null }],
         });
         // The retry is a replay: same receipt, nothing new stored.
         const retry = await commands.send(command);
@@ -1009,9 +1029,9 @@ test(
         assert.equal(posted.outcome, 'succeeded');
         await books.check(source, w.item, f.block.header.entity);
 
-        // Publish another design. The route stays keyed to its release:
-        // nothing carries it forward until the permission holder enables
-        // the action again with the same, already fixed, accounts.
+        // Publish an unrelated design. The action means what it meant when the
+        // person confirmed it, so it stays enabled; the row names its parent.
+        const waiting = await pricedReceipt(w, '1');
         const opened = await openCustomizeService({
           compiledApplication: f.application,
           databaseUrl: w.databaseUrl,
@@ -1027,20 +1047,76 @@ test(
         } finally {
           await opened.close();
         }
-        const republished = await activeRelease(pool);
-        assert.notEqual(republished, release, 'no new release was published');
+        const unrelated = await activeRelease(pool);
+        assert.notEqual(unrelated, release, 'no new release was published');
+        const byRelease = (
+          rows: {
+            release: string;
+            operation: string;
+            carried: string | null;
+          }[],
+        ) => rows.sort((a, b) => a.release.localeCompare(b.release));
+        const carried = {
+          ...stored,
+          routes: byRelease([
+            { release, operation: receive, carried: null },
+            { release: unrelated, operation: receive, carried: release },
+          ]),
+        };
         assert.deepEqual(
           await storedStockSetup(pool, realm, COMPANY),
-          stored,
-          'publishing changed the stock setup',
+          carried,
+          'an unrelated design switched the receipt off',
+        );
+        const stillOn = await w.review(waiting.id).then(w.post, String);
+        assert.equal(
+          typeof stillOn === 'string' ? stillOn : stillOn.outcome,
+          'succeeded',
+          'the receipt after an unrelated design was refused',
+        );
+
+        // Publish a design whose receipt values stock from another field.
+        // Nobody confirmed that, so nothing posts until somebody does.
+        const changed = stockIssueApplication(false, true, true, 'receive', {
+          second: 'posts',
+          after: f.application,
+        });
+        const upgraded = {
+          compiledApplication: changed.application,
+          databaseUrl: w.databaseUrl,
+          tenantSlug: w.slug,
+        };
+        // Starting with the new application records it and drafts the upgrade.
+        const boot = await openComposedApplicationRuntime(upgraded);
+        const upgrade = boot.customizationUpgrade;
+        await boot.close();
+        assert.ok(upgrade?.status === 'drafted', JSON.stringify(upgrade));
+        const upgrading = await openCustomizeService(upgraded);
+        try {
+          await upgrading.service.approve(upgrade.upgradeId);
+          await upgrading.service.activate(upgrade.upgradeId);
+        } finally {
+          await upgrading.close();
+        }
+        const republished = await activeRelease(pool);
+        assert.notEqual(republished, unrelated, 'no new release was published');
+        assert.deepEqual(
+          await storedStockSetup(pool, realm, COMPANY),
+          carried,
+          'a changed receipt stayed enabled without a new confirmation',
         );
         const next = await pricedReceipt(w, '1');
         await assert.rejects(
           w.review(next.id),
-          { code: 'INVENTORY_DOCUMENT_UNAVAILABLE' },
-          'the old release’s route carried forward to the new design',
+          {
+            code: 'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+            message:
+              'INVENTORY_STOCK_ACTION_NOT_ENABLED: ' +
+              STOCK_ACTION_NOT_ENABLED_SENTENCE,
+          },
+          'a changed receipt was reviewed on the old release’s route',
         );
-        // The harm case for a second pair: on the new release the action has
+        // The harm case for a second pair: on this release the action has
         // no route yet, so without the wrapper's refusal a confirmation that
         // named another inventory account would enable the action, posting
         // to the stored pair it never named (the apply is called directly;
@@ -1079,10 +1155,10 @@ test(
         assert.equal(reenabled.text, 'succeeded', reenabled.text);
         assert.deepEqual(await storedStockSetup(pool, realm, COMPANY), {
           ...stored,
-          routes: [
-            { release, operation: receive },
-            { release: republished, operation: receive },
-          ].sort((a, b) => a.release.localeCompare(b.release)),
+          routes: byRelease([
+            ...carried.routes,
+            { release: republished, operation: receive, carried: null },
+          ]),
         });
         const nextPosted = await w.post(await w.review(next.id));
         assert.equal(nextPosted.outcome, 'succeeded');
@@ -1090,6 +1166,8 @@ test(
       true,
       'enrol',
       'receive',
+      undefined,
+      { second: 'declared' },
     ),
 );
 
