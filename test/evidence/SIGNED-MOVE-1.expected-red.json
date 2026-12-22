@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "SIGNED-MOVE-1",
+  "entries": [
+    {
+      "name": "signed-move-void-counts",
+      "claim": "A voided signature never lets the move through, whether the void came before the move or beside it.",
+      "file": "db/migrations/0223_signed_move_guard.sql",
+      "original": "\n        AND o.status = 'complete' AND NOT EXISTS (SELECT FROM platform.signature_outcomes v WHERE v.voids = s.outcome_id)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "a voided signature does not count",
+          "expected": "voided"
+        },
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "a void that is not yet committed holds the move, which then refuses",
+          "expected": "void race"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-any-revision",
+      "claim": "A signature counts only for the record as it is stored now: a record revised after signing must be signed again.",
+      "file": "db/migrations/0223_signed_move_guard.sql",
+      "original": "IS DISTINCT FROM (source #>> '{queries,0,rows,0,revision}')::bigint THEN",
+      "replacement": "IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "a record changed after signing must be signed again",
+          "expected": "revised"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-any-lines",
+      "claim": "A printed line added or changed after signing needs a new signature.",
+      "file": "db/migrations/0223_signed_move_guard.sql",
+      "original": "IF live IS DISTINCT FROM (SELECT",
+      "replacement": "IF live IS NULL AND NULL IS DISTINCT FROM (SELECT",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "printed lines count: a line changed or added after signing needs a new signature",
+          "expected": "a line was added after signing"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-any-company",
+      "claim": "The reader answers only for the company of the moved record; another company’s signature never counts.",
+      "file": "db/migrations/0223_signed_move_guard.sql",
+      "original": "AND x.company_id = scope::uuid",
+      "replacement": "AND scope::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "the reader answers for the moved record’s own company, to the module runtime only",
+          "expected": "another company’s signature counted"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-changed-terms-hidden",
+      "claim": "The Signatures section still says the record changed when its terms did; only pure moves are looked past.",
+      "file": "db/migrations/0223_signed_move_guard.sql",
+      "original": "IF moved IS DISTINCT FROM stored - printed THEN RETURN source; END IF;",
+      "replacement": "IF moved IS NULL THEN RETURN source; END IF;",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "a record changed after signing must be signed again",
+          "expected": "changed terms read as unchanged"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-terms-unlocked",
+      "claim": "A signature slot limits the record’s edits to its first state, so signed terms cannot change after the move.",
+      "file": "packages/customization/src/apply/document.ts",
+      "original": "  if (update.precondition === undefined || update.precondition === null)\n    update.precondition",
+      "replacement": "  if (update.precondition === null)\n    update.precondition",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signature slot limits the record’s edits to its first state",
+          "expected": "the terms can change past the first state"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-editable-target",
+      "claim": "A release whose signed move leads to a state where the record can still be edited is refused.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "if (editable === 'every' || editable.has(move.toState.targetId))",
+      "replacement": "if (editable !== 'every' && editable.has(move.toState.targetId))",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the compiler allows a slot in a move guard only, and only where the terms are locked",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-old-reader",
+      "claim": "A release with a move that waits for a signature is refused by a program older than its reader.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);",
+      "replacement": "if (declaresSignedMove(revision)) declared.push(0);",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "type, stages, document, slot and guard compile in one change set, above every older reader",
+          "expected": "an older program would serve a move that waits for a signature"
+        }
+      ]
+    }
+  ]
+}
