@@ -2356,7 +2356,22 @@ function bookedRecordForm(
       ],
       values.designStages ?? '',
     )}</select></label>` +
-    '<p>With stages, a colleague approves the quote, and the booking can be held only once it is contracted.</p>' +
+    '<p>With stages, a quote is approved before it is contracted, and the booking can be held only once it is contracted.</p>' +
+    `<label>Who approves the quote<select name="designApprover">${designOptions(
+      [
+        ['', 'Anyone who may approve it'],
+        ...offers.roles.map((r) => [r.roleKey, r.label] as const),
+      ],
+      values.designApprover ?? '',
+    )}</select></label>` +
+    `<label>May the person who asks also approve it<select name="designAsker">${designOptions(
+      [
+        ['', 'No, somebody else decides'],
+        ['yes', 'Yes, they may decide themself'],
+      ],
+      values.designAsker ?? '',
+    )}</select></label>` +
+    '<p>If you work alone, choose Yes, or name a staff role that nobody holds yet: the owner then decides until somebody else may approve. To let a colleague approve, add the Approve permission to their role after this is live, and give them the role again.</p>' +
     // BOOKED-STAGES-1: amounts a person types; a price rule charges on its own.
     [1, 2, 3]
       .map(

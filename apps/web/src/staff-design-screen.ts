@@ -37,6 +37,11 @@ export interface StaffDesignOffers {
   readonly bookable: readonly StaffDesignReference[];
   /** The person can read items and locations, so a unit may also be stock. */
   readonly stock?: true;
+  /** BOOKED-STAGES-1: the staff roles that can be named to approve. */
+  readonly roles: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+  }[];
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -130,6 +135,8 @@ const BOOKED_EXTRAS = [
   'designStockHome',
   'designStockOut',
   'designStages',
+  'designApprover',
+  'designAsker',
   'designAmount1',
   'designAmount2',
   'designAmount3',
@@ -182,8 +189,10 @@ export function staffDesignChoice(
     if (!id(form.designParty, 'entity') || (booked && !id(booked, 'entity')))
       return null;
     const [stock, stages] = [value('designStock'), value('designStages')];
-    if (!['', 'yes'].includes(stock) || !['', 'yes'].includes(stages))
+    const [roleKey, asker] = [value('designApprover'), value('designAsker')];
+    if ([stock, stages, asker].some((v) => !['', 'yes'].includes(v)))
       return null;
+    if (roleKey.length > 64) return null;
     const contract = staffContractChoice(form, BOOKED_STAGES.contract);
     if (contract === 'invalid') return null;
     const amounts = ['designAmount1', 'designAmount2', 'designAmount3']
@@ -207,6 +216,12 @@ export function staffDesignChoice(
         },
       }),
       ...(stages && { stages: true as const }),
+      ...((roleKey || asker) && {
+        approval: {
+          ...(roleKey && { roleKey }),
+          ...(asker && { requesterMayDecide: true as const }),
+        },
+      }),
       ...(amounts.length && { amounts }),
       ...(contract && { contract }),
     };
@@ -276,6 +291,12 @@ export function staffDesignControls(
           ] as const)
         : []),
       ...(choice.stages ? [['designStages', 'yes'] as const] : []),
+      ...(choice.approval?.roleKey === undefined
+        ? []
+        : [['designApprover', choice.approval.roleKey] as const]),
+      ...(choice.approval?.requesterMayDecide
+        ? [['designAsker', 'yes'] as const]
+        : []),
       ...(choice.amounts ?? []).map(
         (name, at) => [`designAmount${String(at + 1)}`, name] as const,
       ),

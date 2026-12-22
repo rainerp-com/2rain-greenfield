@@ -58,6 +58,11 @@ export interface StaffDesignOffers {
   /** BOOKED-STAGES-1: the actor can read items and locations, so a unit that
    * is booked may also be stock. */
   readonly stock?: true;
+  /** BOOKED-STAGES-1: the staff roles that can be named to approve. */
+  readonly roles: readonly {
+    readonly roleKey: string;
+    readonly label: string;
+  }[];
   readonly rules: readonly PriceRuleTarget[];
 }
 
@@ -189,6 +194,10 @@ export function staffDesignDraft(
       ...(['item', 'location'].every((family) =>
         readable.some((c) => c.target.endsWith(`:entity.${family}`)),
       ) && { stock: true as const }),
+      roles: (definition.languageVersion === 'v6'
+        ? (definition.staffRoles ?? [])
+        : []
+      ).map(({ roleKey, label }) => ({ roleKey, label })),
       rules: priceRuleTargets(authored, readableIds),
     };
     const entityLabel = paired.label;

@@ -496,10 +496,17 @@ test('the rebuild refuses a design whose stages, approval, limit, stock or amoun
   assert.equal(changed('requireApproval', drop), false, 'no approval');
   assert.equal(
     changed('requireApproval', (m) => {
-      m.requesterMayDecide = true;
+      m.approver = { kind: 'role', roleKey: 'nobody-made-this' };
     }),
     false,
-    'an approval by the person who asks',
+    'an approver this design cannot name',
+  );
+  assert.equal(
+    changed('requireApproval', (m) => {
+      m.action = 'Close';
+    }),
+    false,
+    'an approval of another action',
   );
   assert.equal(changed('limitBookingStates', drop), false, 'no booking limit');
   assert.equal(changed('addBookingSlotTasks', drop), false, 'no stock');
@@ -542,6 +549,87 @@ test('the new choices are refused in words', () => {
   assert.match(
     refused(base, { amounts: ['Currency'] }),
     /name|label|distinct/iu,
+  );
+});
+
+/** The application with one staff role of the owner's making. */
+const withRole = stored(base, {
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'desk-lead',
+    label: 'Desk lead',
+    applicationPermissions: [`${NS}permission.party_read`],
+  },
+} as unknown as CustomizationPatch).authored;
+
+test('who approves the quote is the owner’s choice, and by default never the person who asks', () => {
+  const approvalOf = (choice: BookedRecordChoice) =>
+    members(draftBookedRecord(withRole, choice)).find(
+      (m) => m.kind === 'requireApproval',
+    );
+  const plain = {
+    kind: 'requireApproval',
+    entity: ORDERS,
+    action: 'Approve',
+  };
+  const approver = { kind: 'role', roleKey: 'desk-lead' };
+  const words = (choice: BookedRecordChoice) =>
+    bookedRecordSentences(withRole, choice).join('\n');
+  for (const [approval, member, says] of [
+    [undefined, plain, /asked for by one person and given by another/u],
+    [
+      { roleKey: 'desk-lead' },
+      { ...plain, approver },
+      /given by somebody in the staff role “Desk lead”\. The person who asks cannot give it\..*unless the owner is the only person who may approve/u,
+    ],
+    [
+      { requesterMayDecide: true as const },
+      { ...plain, requesterMayDecide: true },
+      /The person who asks may give it to themself, so no second person/u,
+    ],
+    [
+      { roleKey: 'desk-lead', requesterMayDecide: true as const },
+      { ...plain, approver, requesterMayDecide: true },
+      /may give it to themself, if they hold that role/u,
+    ],
+  ] as const) {
+    const choice: BookedRecordChoice = {
+      ...full,
+      ...(approval && { approval }),
+    };
+    assert.deepEqual(approvalOf(choice), member);
+    assert.match(words(choice), says);
+    assert.match(words(choice), /only the owner holds the right to approve/u);
+    // The staff worker rebuilds the same choice and admits it.
+    const { patch } = stored(withRole, draftBookedRecord(withRole, choice));
+    assert.ok(matchesBookedRecord(withRole, patch));
+    const form = {
+      previewBase: 'a'.repeat(64),
+      ...Object.fromEntries(
+        staffDesignControls({ kind: 'bookedRecord', ...choice }),
+      ),
+    };
+    assert.deepEqual(staffDesignChoice(form), {
+      kind: 'bookedRecord',
+      ...choice,
+    });
+    assert.equal(staffDesignChoice({ ...form, designAsker: 'maybe' }), null);
+  }
+  assert.throws(
+    () =>
+      draftBookedRecord(withRole, {
+        ...full,
+        approval: { roleKey: 'another' },
+      }),
+    /Choose a listed staff role/u,
+  );
+  assert.throws(
+    () =>
+      draftBookedRecord(withRole, {
+        ...booked,
+        approval: { requesterMayDecide: true },
+      }),
+    /part of the stages/u,
   );
 });
 
@@ -779,8 +867,11 @@ test('parity: the AI drafter drafts the same booked record', async () => {
   assert.deepEqual(asRecorded(ai), asRecorded(form));
 });
 
-test('parity: the AI drafter drafts the same booked record with stock, stages and amounts', async () => {
-  const form = draftBookedRecord(base, full);
+test('parity: the AI drafter drafts the same booked record with stock, stages, its approver and amounts', async () => {
+  const form = draftBookedRecord(withRole, {
+    ...full,
+    approval: { roleKey: 'desk-lead', requesterMayDecide: true },
+  });
   const relation = (name: string) => `${NS}relation.custom_rooms_${name}`;
   const slotId = `${NS}slot.custom_service_visits_rooms`;
   // Each member after the booking is the drafter's own input for its kind.
@@ -818,7 +909,7 @@ test('parity: the AI drafter drafts the same booked record with stock, stages an
     },
   };
   const ai = await drafted(
-    base,
+    withRole,
     (members(form) as unknown as Row[]).map((member) => {
       const input = own[String(member.kind)];
       return input ? { kind: member.kind, ...input } : asDrafted(member);

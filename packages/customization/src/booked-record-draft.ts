@@ -25,6 +25,8 @@ import {
   type ContractChoice,
 } from './contract-draft.js';
 import { stateFieldOf } from './guard-move.js';
+import { draftMoveApproval } from './move-approval-draft.js';
+import { NAMED_APPROVER_WAITS } from './render.js';
 import { CONSENT_REVISION_UNREAD } from './signature-consent.js';
 import { openDocument } from './linked-document-draft.js';
 import {
@@ -73,11 +75,20 @@ export interface BookedRecordChoice {
   readonly stock?: StockLinkNames;
   /** Quote, approval, contract and close; booking only at `Contracted`. */
   readonly stages?: true;
+  /** Who decides Approve, as the approval form of Customize asks it. Absent:
+   * anyone who may approve, but never the person who asks. */
+  readonly approval?: BookedApproval;
   /** Names of amounts of money, in the record's own currency. */
   readonly amounts?: readonly string[];
   /** The document the customer signs; it needs the stages, and the action that
    * waits is always this design's own Contract. */
   readonly contract?: ContractChoice;
+}
+
+export interface BookedApproval {
+  /** The staff role that approves; absent: anyone who may. */
+  readonly roleKey?: string;
+  readonly requesterMayDecide?: true;
 }
 
 export const MAX_BOOKED_AMOUNTS = 3;
@@ -367,9 +378,23 @@ function bookedRecordBase(authored: unknown, choice: BookedRecordChoice) {
     return sentence(
       'A contract is signed before the Contract action, so it needs the stages. Choose them, or leave the contract out.',
     );
+  if (choice.approval && !choice.stages)
+    return sentence(
+      'Who approves is part of the stages. Choose them, or leave who approves as it is.',
+    );
+  if (
+    choice.approval?.roleKey !== undefined &&
+    staffRoleLabel(authored, choice.approval.roleKey) === undefined
+  )
+    return sentence('Choose a listed staff role to approve.');
   const before = applied(authored, base).authored;
   return { before, entity, label, base, booked, bookedLabel, links };
 }
+
+const staffRoleLabel = (authored: unknown, roleKey: string) =>
+  (((authored as Json).staffRoles as Json[] | undefined) ?? [])
+    .filter((role) => role.roleKey === roleKey)
+    .map((role) => String(role.label))[0];
 
 const stagesOf = (entity: string) => ({
   kind: 'declareLifecycle',
@@ -456,7 +481,9 @@ export function draftBookedRecord(
     ...base,
     ...booking,
     ...(moved ?? []),
-    ...(choice.stages ? stageMembers(before, entity, label, slot) : []),
+    ...(choice.stages
+      ? stageMembers(before, entity, label, slot, choice.approval)
+      : []),
     ...(choice.contract
       ? contractMembers(
           staged(before, entity),
@@ -481,6 +508,7 @@ function stageMembers(
   entity: string,
   ownerLabel: string,
   slot: { readonly slotId: string; readonly choices: { roleLabel: string } },
+  approval: BookedApproval | undefined,
 ): readonly unknown[] {
   const machine = (staged(before, entity).stateMachines as Json[]).find(
     (m) => (m.entity as Json).targetId === entity,
@@ -516,7 +544,13 @@ function stageMembers(
   );
   return [
     stagesOf(entity),
-    { kind: 'requireApproval', entity, action: BOOKED_STAGES.approve },
+    draftMoveApproval({
+      entity,
+      action: BOOKED_STAGES.approve,
+      required: true,
+      ...(approval?.roleKey !== undefined && { roleKey: approval.roleKey }),
+      requesterMayDecide: approval?.requesterMayDecide === true,
+    }),
     ...limit,
   ];
 }
@@ -838,6 +872,11 @@ export function matchesBookedRecord(
   const amounts = owner.fields
     .filter((f) => f.type === 'money')
     .map((f) => f.label);
+  const decided = members.find((m) => m.kind === 'requireApproval');
+  const approval = {
+    ...(decided?.approver && { roleKey: decided.approver.roleKey }),
+    ...(decided?.requesterMayDecide && { requesterMayDecide: true as const }),
+  };
   // Its action is this design's own, so another one cannot be rebuilt.
   const contract = contractChoice(members);
   return sameChange(authored, patch, () =>
@@ -859,6 +898,7 @@ export function matchesBookedRecord(
         ...(members.some((m) => m.kind === 'declareLifecycle') && {
           stages: true as const,
         }),
+        ...(Object.keys(approval).length && { approval }),
         ...(amounts.length && { amounts }),
         ...(contract && { contract }),
       },
@@ -911,6 +951,24 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   );
 }
 
+/** Who decides Approve, and what the owner still has to do for that. */
+function approvalWords(authored: unknown, approval?: BookedApproval): string {
+  const role =
+    approval?.roleKey === undefined
+      ? undefined
+      : (staffRoleLabel(authored, approval.roleKey) ?? approval.roleKey);
+  const right = `When this goes live only the owner holds the right to approve it: add “Approve ${BOOKED_STAGES.approve}” to a staff role and give the role to the people who approve.`;
+  if (role === undefined)
+    return approval?.requesterMayDecide
+      ? `Approve needs an approval. The person who asks may give it to themself, so no second person has to look. ${right}`
+      : `Approve needs an approval, asked for by one person and given by another. ${right}`;
+  return `Approve needs an approval, given by somebody in the staff role “${role}”. ${
+    approval?.requesterMayDecide
+      ? 'The person who asks may give it to themself, if they hold that role.'
+      : 'The person who asks cannot give it.'
+  } ${NAMED_APPROVER_WAITS} When this goes live only the owner holds the right to approve it: add “Approve ${BOOKED_STAGES.approve}” to that role.`;
+}
+
 /** What a drafted design would do, for the person who asked for it. The
  * labels come from the release and the choice, never from the page. */
 export function bookedRecordSentences(
@@ -935,7 +993,7 @@ export function bookedRecordSentences(
       : []),
     ...(choice.stages
       ? [
-          `Each of the ${label} starts as a Quote. Approve needs an approval, asked for by one person and given by another. Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
+          `Each of the ${label} starts as a Quote. ${approvalWords(authored, choice.approval)} Then Contract, then Close. An approved one can go back to Quote with Revise, and any of them can be cancelled before it is closed.`,
           `${booked} can be held, confirmed or moved only while the record is Contracted. While one is held, confirmed or out, the record cannot be closed or cancelled.`,
           choice.contract
             ? `While one is Approved, its fields can still be edited, and that does not ask for the approval again. The customer signs the record as it is then.`
