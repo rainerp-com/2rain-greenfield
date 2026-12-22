@@ -135,6 +135,11 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       assert.match(
         await o.text(),
         /Loader 1 is not available: In repair now\./u,
+      );
+      await o.press('Confirm Hold Fleet unit');
+      assert.match(
+        await o.text(),
+        /Loader 1 is marked unavailable and cannot be booked\./u,
         'a unit in repair was booked',
       );
       const slip = await takeParts(o, o, job.address, {

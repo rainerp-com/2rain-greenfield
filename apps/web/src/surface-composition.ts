@@ -4693,6 +4693,8 @@ async function submitTaskStage(
     string,
     { readonly start?: readonly number[]; readonly end?: readonly number[] }
   > = {};
+  // BOOKING-EDGES-1 (N7): the chosen record is not free for these hours.
+  let notFree = '';
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
   // BOOKING-TIMES-1: a hand-over or return may say when it happened.
@@ -5022,8 +5024,8 @@ async function submitTaskStage(
         const choice = choices.find(
           (choice) => choice.recordId === inputs[input.inputId],
         );
-        // N7: not free for the hours chosen: said beside the field. The
-        // engine decides again, under its locks, when it is confirmed.
+        // N7: not free for the hours chosen: the review says so. The engine
+        // decides, under its locks, when it is confirmed.
         const hold = holdInputs(view, current.action);
         const taken =
           choice &&
@@ -5038,13 +5040,8 @@ async function submitTaskStage(
                 )
               )?.get(choice.recordId)
             : undefined;
-        if (taken) {
-          error = 'Complete the required inputs.';
-          fieldErrors.set(
-            input.inputId,
-            `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}.`,
-          );
-        }
+        if (taken)
+          notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -5206,7 +5203,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

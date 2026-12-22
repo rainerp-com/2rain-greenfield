@@ -13,7 +13,7 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 1. **Both let go.** A record between its "take in" and "give back" moves holds the record it links to. While another holds it, one record's step finishes that record only, and the unit's own move by hand is refused, under the row lock, on every route. The holder is named only to a person who may read it. A type with no "give back" move never holds.
 2. **N8.** Per action the owner chooses refuse or warn, on (a) the linked record's stage, where a record that links to none is not affected, or (b) this record's own bookings (held, confirmed, out). Refusing is the state writer's, in the move's transaction. A warning stands on the confirmation, also when the move is made by another record's linked step.
 3. **N3.** The owner names two date-and-time fields of the booking record. Hold starts from them; other hours are compared in the review; a later change of the dates is said on the page with both. No booking is moved.
-4. **N7.** The list separates what is not free for the hours shown, with the reason, as the engine answers it. Chosen all the same it is refused beside the field; the engine still refuses at Hold and Confirm.
+4. **N7.** The list separates what is not free for the hours shown, with the reason, as the engine answers it. Chosen all the same, the review says it will be refused, and the engine refuses it.
 5. **N5.** The review of Generate charges shows hand-over and return, with the agreed time beside them where they differ. The amount is untouched.
 6. **C1.** No two boxes of the role screen read the same. **C2.** A used code: `"SKU" already has this value on another record, which may be archived. Enter a different one.`, beside the field.
 
@@ -31,7 +31,7 @@ Branch `packet/BOOKING-EDGES-1` from `packet/BATCH-253`, with `claude/older-cont
 - A warning is worked out when the confirmation is shown; a booking made between that and Confirm is not warned of. Choose refuse where that matters.
 - A unit sent in by hand is held by nobody: the last record to let go frees it.
 - A rule on an action can be added, not removed (as before).
-- More than 160 units, or a person without the availability read: the list says nothing about free or not; Hold still refuses.
+- More than 160 units, or a person without the availability read: the page says it could not check which are free; the engine still refuses.
 - A unit booked for hire still looks like free stock to a sale, and one order carries one hand-over (THREE-IN-ONE-1 review): not in this brief.
 
 ## Join notes

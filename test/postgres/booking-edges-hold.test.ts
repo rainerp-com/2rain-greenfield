@@ -113,10 +113,14 @@ test('the list says which units are not free for the hours, and why', async () =
   const moved = await page.post('unit_hold', hours(at(30), at(31)));
   assert.equal(option(moved, taken), 'Loader D2 taken');
   assert.match(option(moved, repair)!, /not available/u);
-  // Chosen all the same: said beside the field, and the engine still refuses.
+  // Chosen all the same: the review says so, and Confirm is refused.
   const chosen = await page.post('unit_hold', hours(starts, ends, repair));
   assert.match(chosen, /Loader D2 repair is not available: In repair now\./u);
-  assert.doesNotMatch(chosen, /data-task-prepared/u);
+  const confirmed = await page.post('unit_hold', {
+    taskStage: 'confirm',
+    preparedId: /name="preparedId" value="([^"]+)"/u.exec(chosen)![1]!,
+  });
+  assert.match(confirmed, /is marked unavailable and cannot be booked\./u);
   const refused = await refusal(w.book(second, repair, starts, ends));
   assert.match(String(refused), /booking\.resourceBlocked/u);
 });
