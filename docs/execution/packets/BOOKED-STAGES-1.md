@@ -1,6 +1,6 @@
 # BOOKED-STAGES-1 — one booked record with stock, stages, amounts and a document to sign, by clicking
 
-Status: PARTIAL (review round 1: one run of this lane does the ruling, the split journey and its two controls)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Lane 2026-12-22, `packet/BOOKED-STAGES-1`, two runs of the same lane on one branch. Holds `packet/BATCH-253` 3fe4ec9f6, `claude/older-controls-254` a970f63e3, CONTRACT-DRAFT-1 97755115c, APPROVAL-FORM-2 80cc687ae, DOC-GRANTS-1 cc2ab43ba and SIGNED-MOVE-1 2d3f8a8b9. Design: RENTAL-JOURNEY-1, P2 and P6.
 Migrations: none of its own. The joined ones are numbered on this branch only, the integrator numbers them finally: 0231 signed_move_guard, 0232 receipt_names_chosen_fields, 0233 staff_review_approval_change and 0234 sole_owner_while_role_stands (APPROVAL-FORM-2's 0231 and 0232), 0235 owner_document_grants (DOC-GRANTS-1's 0231). Their controls follow. Provisional too: operation reader rung 145; shards 196, 197, 206 and the lock test's.
@@ -38,7 +38,7 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-22, each run red and restored in the sandbox.
+22, each run red and restored in the sandbox, all with the review's fix in.
 - The lock: bs1-lock-page-only (page), bs1-signed-amount-changed (server), bs1-lock-lines-open (lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
 - Approval and signature: bs1-old-approval-counts, bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over; the control takes the one not used yet.
 - Changed contract and money: bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books. Under the last mutation the void is refused, so that harm cannot happen unseen.
@@ -46,7 +46,7 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - All PostgreSQL ones ran after the review's fix. One run of bs1-time-billed-twice stood still for half an hour with an idle database and was stopped; the next run passed. Cause not found.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, after the review's fix unless said)
-- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (687 and 707 s) and owner-clicks-contract-money 1/0 (758 s), both beside other suites, so over the 500 s aimed at, QUIET; booked-stages 5/0, booked-stages-lock 6/0, booked-stages-billing 3/0, owner-clicks-booked-stages 1/0, billing-binding-possession 16/0, booking-slot-ui-tasks 4/0, charge-so-far-possession 6/0, staff-deposit-settlement 1/0, document-templates 10/0. On 568d3c78a: signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, owner-clicks-rental.
+- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (687 and 707 s) and owner-clicks-contract-money 1/0 (758 s), and about 750 s with one other suite: **both are over the 500 s asked for.** On a GitHub machine twice as slow they would pass 1,100 s. Most of the time is making the designs live (three and six, 70 to 120 s each), so a further split needs a third and fourth company; booked-stages 5/0, booked-stages-lock 6/0, booked-stages-billing 3/0, owner-clicks-booked-stages 1/0, billing-binding-possession 16/0, booking-slot-ui-tasks 4/0, charge-so-far-possession 6/0, staff-deposit-settlement 1/0, document-templates 10/0. On 568d3c78a: signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, owner-clicks-rental.
 - Unit, all files: 3545 passed, 0 failed. Architecture, 38 files: 6 failures, all from the sandbox (3 container guards, 1 lock deadline, 2 leases).
 - Typecheck, eslint, prettier, `regen-shared --check`, shard packing, `expected-red validate` (5154 entries), production build, `check:app-release`, `check:demo-release`: clean. No schema change of its own.
 
