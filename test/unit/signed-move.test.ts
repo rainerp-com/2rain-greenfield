@@ -234,10 +234,10 @@ test('a signature slot limits the record’s edits to its first state', () => {
     [set(members[0]!, members[1]!, template, slot), set(members[2]!), guard],
   ] as unknown as CustomizationPatch[][]) {
     const { precondition } = operation(authored(chain), update) as {
-      precondition: { value: { value: string } };
+      precondition?: { value: { value: string } };
     };
     assert.equal(
-      precondition.value.value,
+      precondition?.value.value,
       at('state.custom_order_form_quote'),
       'the terms can change past the first state',
     );
