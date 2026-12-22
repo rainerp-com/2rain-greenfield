@@ -155,27 +155,33 @@ test(
           'a held part releases its own cents; the other parts do not wait',
           async () => {
             const slip = await p.slipOf('7', [['7', '5']]);
-            await p.scoped((db) =>
-              p.account(db, p.accounts.cost, '5000', 'cost_of_sales', false),
-            );
-            const held = await p.putBack(slip, '2');
-            assert.deepEqual(await p.journal(held.id), []);
-            assert.equal(
-              (await p.agrees('with a part held')).held_minor,
-              '1000',
-            );
-            const { tx } = (await p.returns(slip))[0]!;
-            const release = () =>
+            const costAccount = (active: boolean) =>
               p.scoped((db) =>
-                db.query(
-                  'SELECT north_star_internal.stock_release_hold($1,$2,clock_timestamp())',
-                  [COMPANY, tx],
-                ),
+                p.account(db, p.accounts.cost, '5000', 'cost_of_sales', active),
               );
-            await assert.rejects(release(), /ledger\.accountInactive/u);
-            await p.scoped((db) =>
-              p.account(db, p.accounts.cost, '5000', 'cost_of_sales'),
-            );
+            await costAccount(false);
+            let held: Awaited<ReturnType<typeof p.putBack>>;
+            let release: () => Promise<unknown>;
+            try {
+              held = await p.putBack(slip, '2');
+              assert.deepEqual(await p.journal(held.id), []);
+              assert.equal(
+                (await p.agrees('with a part held')).held_minor,
+                '1000',
+              );
+              const { tx } = (await p.returns(slip))[0]!;
+              release = () =>
+                p.scoped((db) =>
+                  db.query(
+                    'SELECT north_star_internal.stock_release_hold($1,$2,clock_timestamp())',
+                    [COMPANY, tx],
+                  ),
+                );
+              await assert.rejects(release(), /ledger\.accountInactive/u);
+            } finally {
+              // The next cases post too, whatever this one found.
+              await costAccount(true);
+            }
             const free = await p.putBack(slip, '1');
             assert.equal((await p.journal(free.id))[0]!.amount, '500');
             await release();
