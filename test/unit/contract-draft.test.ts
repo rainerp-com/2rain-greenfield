@@ -408,6 +408,7 @@ test('only a contract may go without a number', () => {
 });
 
 test('what the customer signs as is chosen, told and read back', () => {
+  assert.ok(contractChoice(contract), 'nothing waits for the signature');
   const signer = (members: readonly unknown[]) =>
     ((members[1] as Row).signers as Row[])[0]!.capacityLabel;
   assert.equal(signer(contract), 'Customer', 'signs as words nobody chose');
@@ -447,6 +448,7 @@ const fixedChoice = { ...choice, fields: ['Name', 'Security deposit'] };
 test('an amount in a fixed currency prints with that currency', () => {
   const on = authored(fixedType);
   const members = contractMembers(on, JOB, fixedChoice, 1);
+  assert.ok(contractChoice(members), 'nothing waits for the signature');
   const template = members[0] as unknown as Row;
   assert.deepEqual(
     (template.layout as Row[])

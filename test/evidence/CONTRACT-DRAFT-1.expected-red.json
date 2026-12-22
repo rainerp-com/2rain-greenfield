@@ -53,6 +53,21 @@
           "file": "test/unit/contract-draft.test.ts",
           "name": "a contract changed after it was drafted is not admitted",
           "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "what the customer signs as is chosen, told and read back",
+          "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "an amount in a fixed currency prints with that currency",
+          "expected": "nothing waits for the signature"
+        },
+        {
+          "file": "test/unit/contract-draft.test.ts",
+          "name": "the approver’s text names all a contract does",
+          "expected": "Agree on Field jobs will be refused"
         }
       ]
     },
