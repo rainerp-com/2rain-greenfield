@@ -119,6 +119,7 @@ export const reachabilityProducers = [
     'test/unit/change-title.test.ts',
     'test/unit/from-blank-debts.test.ts',
     'test/unit/retired-plan-cache.test.ts',
+    'test/unit/linked-document-options.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -207,6 +208,7 @@ export const reachabilityProducers = [
     'test/unit/close-in-order.test.ts',
     'test/unit/long-list-words.test.ts',
     'test/unit/zone-data-entries.test.ts',
+    'test/unit/task-sections.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

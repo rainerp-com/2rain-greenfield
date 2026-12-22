@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "OWNER-REPAIR-1",
+  "entries": [
+    {
+      "name": "repair-click-wrong-amount",
+      "file": "test/postgres/owner-clicks-repair.test.ts",
+      "claim": "A wrong amount shown on a page is caught before it is confirmed: parts received at CAD 3 instead of CAD 2.50 show CAD -9.00 on the technician's Take from stock page, and the repair click-through fails there, before the job or the ledger is charged.",
+      "original": "          cost: '2.5',\n",
+      "replacement": "          cost: '3',\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the slip did not show three parts at their received cost"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-request-beside-browser",
+      "file": "test/postgres/owner-clicks-repair.test.ts",
+      "claim": "A step done beside the two browsers is caught: one signed-in request the test sends itself with the owner's own cookie and a browser's user agent reaches the ERP listener and neither page's own log, and the journey fails on the one-for-one comparison.",
+      "original": "        clock.mark('invoice and payment');\n",
+      "replacement": "        clock.mark('invoice and payment');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-part-cost-not-on-job",
+      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "claim": "The cost of parts taken for a job reaches the job: were the cost of sales posted without its record, the owner's job page shows no CAD 7.50 of parts and the journey fails there.",
+      "original": "named ? m.operation_id AND m.cost_object_record_id IS NOT NULL",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the job does not show CAD 7.50 of parts as its cost"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-technician-beyond-role",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A technician cannot do what the role leaves out: were a permission held in no company taken as held, the technician's job page offers to bill the job and the journey fails there.",
+      "original": "            : global ||\n              scope.legalEntityIds.every((id) => memberships.includes(id));",
+      "replacement": "            : global || scope.legalEntityIds.length > 0;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the technician was offered Bill lines"
+        }
+      ]
+    },
+    {
+      "name": "linked-options-replay-compares-whole",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A design is reviewable only when it is exactly what its ticked boxes rebuild (a release activated that should be refused): were the replay to stop comparing the stored change, one that lets the asker approve their own request passes as reviewed.",
+      "original": "  return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "  return !!pinned;",
+      "test": {
+        "files": ["test/unit/linked-document-options.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-document-options.test.ts",
+          "name": "the replay refuses a stored change that says less or other than its boxes",
+          "expected": "was rebuilt as reviewed"
+        }
+      ]
+    },
+    {
+      "name": "role-words-name-the-record",
+      "file": "packages/customization/src/staff-role-selection.ts",
+      "claim": "An owner cannot tick another record's permission by a shared word (a wider grant): were the role screen to show the bare label again, two permissions of owner-built records read the same.",
+      "original": "(uses.get(label) ?? 0) > 1 && on ?",
+      "replacement": "(uses.get(label) ?? 0) > 99 && on ?",
+      "test": {
+        "files": ["test/unit/linked-document-options.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-document-options.test.ts",
+          "name": "the role screen names the record of a permission two records share",
+          "expected": "two permissions of owner-built records read the same"
+        }
+      ]
+    },
+    {
+      "name": "task-with-section-still-refused",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A task that sends a line it could not read is still refused: were a condition or input taken from a section not counted, such a task would run on unread lines.",
+      "original": "      step.bindings.some((b) => b.value.source === 'selected'),\n    ),\n  );\n}",
+      "replacement": "      step.bindings.some((b) => b.value.source === 'step'),\n    ),\n  );\n}",
+      "test": {
+        "files": ["test/unit/task-sections.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/task-sections.test.ts",
+          "name": "a task uses the record’s sections only when it shows or sends something from one",
+          "expected": "the line as input would be used unread"
+        }
+      ]
+    }
+  ]
+}

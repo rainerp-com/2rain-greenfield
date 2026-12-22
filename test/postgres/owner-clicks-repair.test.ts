@@ -295,15 +295,22 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           if (note) await w.fill('Note', note);
           await w.press('Review ' + label);
           await w.press('Confirm ' + label);
-          assert.match(await w.text(), new RegExp(label + ': done', 'u'));
+          const done = await w.text();
+          assert.match(done, new RegExp(label + ': done', 'u'));
+          if (note)
+            assert.ok(done.includes(note), 'the page lost the note: ' + done);
           await w.press('Back to order');
         };
         await doTask('Clock in as Terry Tech');
         assert.ok(!(await w.offers('Clock in as Terry Tech')));
         await doTask('Clock out as Terry Tech', STORY);
-        const timed = await w.text();
-        assert.match(timed, /Time .*Terry Tech/u, 'the job shows no time');
-        assert.ok(timed.includes(STORY), 'the job does not show the note');
+        // The job's Time list shows who and when. It has no column for the
+        // note, which is read in storage below (gap, in the packet record).
+        assert.match(
+          await w.text(),
+          /Time Who Day From To Hours Status Marks Terry Tech .* Closed/u,
+          'the job does not show the technician’s time',
+        );
         clock.mark('clocked time');
 
         // Three parts off stock, on a slip the technician confirms.
@@ -356,10 +363,10 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
           'the job does not show CAD 7.50 of parts as its cost',
         );
-        const onJob = await o.text();
-        assert.ok(
-          onJob.includes(STORY) && /Terry Tech/u.test(onJob),
-          'the owner does not see the technician’s time and note',
+        assert.match(
+          await o.text(),
+          /Hours Status Marks Terry Tech .* Closed/u,
+          'the owner does not see the technician’s time',
         );
 
         // Bill both lines, issue the invoice.
