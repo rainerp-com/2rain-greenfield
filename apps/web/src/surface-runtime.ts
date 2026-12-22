@@ -4863,14 +4863,16 @@ async function submitSurfaceRuntimeIntentInContext(
         return {
           statusCode: 422,
           html:
-            '<main role="alert"><h1>Bill remains a draft</h1>' +
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">' +
+            `<title>Bill remains a draft · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head>` +
+            '<body class="standalone"><main class="standalone__card" role="alert"><h1>Bill remains a draft</h1>' +
             detail +
             '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p>' +
             // OWNER-PURCHASE-2: the draft's own page names the differences.
             '<p>A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received, with the same supplier, order line, unit and currency. The bill page compares one line at a time with the order, the receipt and the other issued bills you may read. A price difference cannot be posted: no account has been chosen for it.</p>' +
             '<p><a href="' +
             escapeHtml(backHere(requestUrl)) +
-            '">Back to the bill</a></p></main>',
+            '">Back to the bill</a></p></main></body></html>',
         };
       }
       if (

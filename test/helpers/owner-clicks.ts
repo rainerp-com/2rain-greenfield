@@ -583,20 +583,23 @@ export function ownerClicks(
     /**
      * OWNER-PURCHASE-2: press `name` where the ERP must answer with a refusal
      * page; what that page says. Only this one page's own 422 (and the
-     * browser's console line about it) is taken off the list of problems: any
-     * other status, or no refusal at all, still fails.
+     * browser's console line about it) is taken off the list of problems:
+     * any other status, or no refusal at all, still fails.
      */
     async pressRefused(name: string) {
       const before = problems.length;
       await api.press(name);
       await settled();
       const refused = problems.splice(before);
-      const own = 'answered 422 (document): ' + page.url();
-      assert.ok(refused.includes(own), name + ' was not refused');
+      // Reported by the page and by its DevTools session, each in its words.
+      const own = (line: string) =>
+        /^answered 422 \(document\): /iu.test(line) &&
+        line.endsWith('): ' + page.url());
+      assert.ok(refused.some(own), name + ' was not refused');
       assert.deepEqual(
         refused.filter(
           (line) =>
-            line !== own &&
+            !own(line) &&
             !/^console error: Failed to load resource: .* 422 /u.test(line),
         ),
         [],
