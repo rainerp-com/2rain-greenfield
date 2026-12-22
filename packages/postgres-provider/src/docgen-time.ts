@@ -29,6 +29,13 @@ import {
 } from '../../canonical-model/src/time-billing.js';
 import { TIME_ENTRIES_READ_BINDING } from '../../canonical-model/src/time-clock.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import {
+  readablePressNotes,
+  readableRecordTypes,
+  sayFor,
+  storedPressNotes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -41,7 +48,11 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
-import { sourceStateFieldId } from './docgen-bill.js';
+import {
+  briefName,
+  oneSentenceEach,
+  sourceStateFieldId,
+} from './docgen-bill.js';
 import { openDraftsOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -75,10 +86,15 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    rounded once, priced and grouped; the draft lines that already say
  *    exactly that stay, the others are withdrawn and drafted again;
  * 4. an entry on an issued invoice is never drafted again until that invoice
- *    is voided. One that changed or disappeared since is named.
+ *    is voided. One that changed or disappeared since is named;
+ * 5. a draft of ANOTHER invoice type (the button billed there before) is
+ *    looked up too, as Collect does: while it is live its hours stay on it
+ *    and the press names it; once it or its line was removed they are billed
+ *    here.
  *
- * Notes are stored with the receipt, so they name days, never a person. A
- * refusal goes to the presser alone, who may see the time, and may.
+ * Notes are stored with the receipt, so they name days, never a person, and
+ * are shown only to somebody who may see the record's time. A refusal goes to
+ * the presser alone, who may, and names people.
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 type TimeBill = DocumentGenerationBillTarget & {
@@ -92,12 +108,32 @@ function refused(reason: string): never {
 }
 const STALE = 'Something changed while you were billing; try again.';
 const SENTENCES = 4;
-const some = (sentences: readonly string[]) => [
-  ...sentences.slice(0, SENTENCES),
-  ...(sentences.length > SENTENCES
-    ? [`And ${String(sentences.length - SENTENCES)} more.`]
-    : []),
-];
+const some = (
+  sentences: readonly PressSentence[],
+): readonly PressSentence[] => {
+  if (sentences.length <= SENTENCES) return sentences;
+  const more = `And ${String(sentences.length - SENTENCES)} more.`;
+  return [
+    ...sentences.slice(0, SENTENCES),
+    { text: more, plain: more, about: [] },
+  ];
+};
+/** People one refusal names before it counts the rest. */
+const PEOPLE = 5;
+/** "A, B and C"; a long name is cut, so the reason is never crowded out. */
+const peopleWords = (names: readonly string[]) => {
+  const all = names.map(briefName);
+  const said =
+    all.length > PEOPLE
+      ? [
+          ...all.slice(0, PEOPLE),
+          `${String(all.length - PEOPLE)} more ${all.length === PEOPLE + 1 ? 'person' : 'people'}`,
+        ]
+      : all;
+  return said.length < 2
+    ? (said[0] ?? '')
+    : `${said.slice(0, -1).join(', ')} and ${said.at(-1)!}`;
+};
 const blank = (v: string | null | undefined) =>
   v === null || v === undefined || v === '' ? null : v;
 
@@ -209,9 +245,26 @@ export async function executeBillTime(
         : [],
     )
     .find((clock) => clock.entityId === source.entityId)?.blockId;
-  const timeRead = (
+  const issues = [
+    ...catalog.flatMap((o) =>
+      'openItem' in o && o.openItem ? [o.openItem] : [],
+    ),
+  ].filter(isOpenItemIssue);
+  /** One binding per invoice type with lines; the button's own type first. */
+  const invoiceTypes = [
+    ...(isOpenItemIssue(issue) ? [issue] : []),
+    ...issues.filter(
+      (binding, i) =>
+        binding.item.lines !== undefined &&
+        binding.item.entityId !== bill.documentEntityId &&
+        issues.findIndex((b) => b.item.entityId === binding.item.entityId) ===
+          i,
+    ),
+  ];
+  const timeQuery = (
     r.view.projections.query.payload as {
       readonly queries?: readonly {
+        readonly queryId?: string;
         readonly permissionId?: string;
         readonly sourceEntityId?: string;
         readonly readModel?: { readonly binding?: string };
@@ -221,15 +274,29 @@ export async function executeBillTime(
     (q) =>
       q.sourceEntityId === source.entityId &&
       q.readModel?.binding === TIME_ENTRIES_READ_BINDING,
-  )?.permissionId;
+  );
+  const timeRead = timeQuery?.permissionId;
   if (
     !source.legalEntity ||
     !isOpenItemIssue(issue) ||
     !issue.item.lines ||
     !blockId ||
-    !timeRead
+    !timeRead ||
+    !timeQuery?.queryId
   )
     throw unbound();
+  /** What it takes to read a sentence about this record's time. */
+  const told = [source.entityId, timeQuery.queryId];
+  const OF_TIME = 'Ask someone who may see the time on this record.';
+  const ofTime = (
+    text: string,
+    plain: string,
+    also: readonly string[] = [],
+  ): PressSentence => ({
+    text,
+    plain: `${plain} ${OF_TIME}`,
+    about: [...told, ...also],
+  });
   const describe = entityOf(issue.item.lines.entityId).columns.find(
     (c) => c.canonicalFieldId === time.describeFieldId,
   )?.fieldContract as { readonly maximumLength?: number } | undefined;
@@ -285,6 +352,51 @@ export async function executeBillTime(
       ? ` AND ${identifier(entity.legalEntity.column)} = ${parameter}::uuid`
       : ` AND ${parameter}::text IS NOT NULL`;
 
+  /** A live draft of another invoice type, as a person finds it in its list. */
+  const draftWords = async (
+    client: PoolClient,
+    binding: (typeof invoiceTypes)[number],
+    draftId: string,
+  ): Promise<string> => {
+    const { item } = binding;
+    const document = entityOf(item.entityId);
+    const lineEntity = entityOf(item.lines!.entityId);
+    const parent = storage.relations.find(
+      (x) => x.relationId === item.lines!.relationId,
+    )?.relationColumn.physicalName;
+    if (!parent) throw unbound();
+    const { rows } = await withModuleRuntimeRole(client, () =>
+      client.query<{
+        number: string | null;
+        currency: string | null;
+        total: string;
+      }>(
+        `SELECT h.${column(document, item.numberFieldId)}::text AS number,
+                h.${column(document, item.currencyFieldId)}::text AS currency,
+                (SELECT coalesce(sum(l.${column(lineEntity, item.lines!.amountFieldId)}),0)::numeric(38,2)::text
+                   FROM ${fulfillmentTable(lineEntity)} l
+                  WHERE l.tenant_id=h.tenant_id AND l.environment_id=h.environment_id
+                    AND l.${identifier(parent)}=h.record_id AND l.archived_at IS NULL) AS total
+           FROM ${fulfillmentTable(document)} h
+          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id=$3`,
+        [...scope, draftId],
+      ),
+    );
+    const row = rows[0];
+    const named = blank(row?.number);
+    const kind = item.entityId
+      .slice(item.entityId.indexOf(':entity.') + 8)
+      .replace(/^custom_/u, '')
+      .replace(/_/gu, ' ');
+    return `the draft ${kind} ${named ? `“${named}” ` : ''}of ${row?.currency ?? ''} ${row?.total ?? '0.00'}${named ? '' : ' (it has no number yet)'}`;
+  };
+  // Asked before the press opens its transaction, as Bill does.
+  const readable = await readableRecordTypes(
+    r.view,
+    ctx.queryGateway,
+    company,
+    [...told, ...invoiceTypes.map((binding) => binding.item.entityId)],
+  );
   const mutation = new PostgresTrustService(
     ctx.pool,
   ).executeIdempotentAcceptedMutation(
@@ -328,7 +440,7 @@ export async function executeBillTime(
         )
       ).rows[0];
       if (!head || Number(head.revision) !== expectedRevision) refused(STALE);
-      const recordName = blank(head.cells.name) ?? generation.label;
+      const recordName = briefName(blank(head.cells.name) ?? generation.label);
       const state = blank(head.cells.state);
       const party = blank(head.cells[`fence:${bill.counterpartyRelationId}`]);
       const currency =
@@ -380,33 +492,108 @@ export async function executeBillTime(
       ).rows.filter((row) => !row.released);
       const billedBy = (row: SuppliedRow) =>
         Object.entries(row.sources[0]?.entries ?? {});
+      const undecided = supplied.filter((row) => !row.issued);
       const states = await suppliedLineStates(
         client,
         storage,
         issue,
         tenantScope,
-        supplied.filter((row) => !row.issued).map((row) => row.line_id),
+        undecided.map((row) => row.line_id),
       );
+      // Draft lines the button's invoice type does not hold: every other
+      // invoice type is asked, as Collect does.
+      const elsewhere = new Map<
+        string,
+        {
+          readonly binding: (typeof invoiceTypes)[number];
+          readonly live: boolean;
+        }
+      >();
+      for (const binding of invoiceTypes.slice(1)) {
+        const lineIds = undecided
+          .map((row) => row.line_id)
+          .filter((id) => !states.has(id) && !elsewhere.has(id));
+        if (!lineIds.length) break;
+        for (const [id, at] of await suppliedLineStates(
+          client,
+          storage,
+          binding,
+          tenantScope,
+          lineIds,
+        ))
+          elsewhere.set(id, {
+            binding,
+            live: at.documentDraft && !at.documentArchived && !at.archived,
+          });
+      }
 
-      const notes: string[] = [];
+      const notes: PressSentence[] = [];
       const covered = new Set<string>();
+      /** Lines of a removed draft of another invoice type: free again. */
+      const strandedRows: SuppliedRow[] = [];
+      /** Seconds that wait on a live draft of another type, by draft. */
+      const waitingOn = new Map<
+        string,
+        { binding: (typeof invoiceTypes)[number]; seconds: number }
+      >();
+      let unfound = 0;
       for (const row of supplied) {
-        // A draft line of another invoice type (its button was retired) is
-        // not judged here: its hours stay billed there.
-        if (!row.issued && states.has(row.line_id)) continue;
+        if (!row.issued) {
+          if (states.has(row.line_id)) continue;
+          const other = elsewhere.get(row.line_id);
+          if (other && !other.live) {
+            strandedRows.push(row);
+            continue;
+          }
+          // On a live draft its hours stay there. A line no invoice type
+          // holds is never released on a guess, but it is said.
+          const seconds = billedBy(row).reduce(
+            (sum, [, billed]) => sum + billed.seconds,
+            0,
+          );
+          for (const [entryId] of billedBy(row)) covered.add(entryId);
+          if (other)
+            waitingOn.set(row.item_id, {
+              binding: other.binding,
+              seconds: seconds + (waitingOn.get(row.item_id)?.seconds ?? 0),
+            });
+          else unfound += seconds;
+          continue;
+        }
         for (const [entryId, billed] of billedBy(row)) {
           covered.add(entryId);
           const now = current.get(entryId);
           if (!now || now.seconds === null)
             notes.push(
-              `Time of ${dayWords(billed.day)} (${durationWords(billed.seconds)}) was invoiced and is no longer on ${recordName}. Void that invoice, or correct it by hand.`,
+              ofTime(
+                `Time of ${dayWords(billed.day)} (${durationWords(billed.seconds)}) was invoiced and is no longer on ${recordName}. Void that invoice, or correct it by hand.`,
+                'Time of this record is no longer there after it was invoiced.',
+              ),
             );
           else if (now.revision !== billed.revision)
             notes.push(
-              `Time of ${dayWords(billed.day)} changed after it was invoiced: ${durationWords(billed.seconds)} was billed, it is now ${durationWords(now.seconds)}. Void that invoice, or correct it by hand.`,
+              ofTime(
+                `Time of ${dayWords(billed.day)} changed after it was invoiced: ${durationWords(billed.seconds)} was billed, it is now ${durationWords(now.seconds)}. Void that invoice, or correct it by hand.`,
+                'Time of this record changed after it was invoiced.',
+              ),
             );
         }
       }
+      for (const [draftId, { binding, seconds }] of waitingOn)
+        notes.push(
+          ofTime(
+            `${durationWords(seconds)} of ${recordName} is already on ${await draftWords(client, binding, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
+            'Time of this record is already on another draft invoice.',
+            [binding.item.entityId],
+          ),
+        );
+      if (unfound)
+        notes.push(
+          ofTime(
+            `${durationWords(unfound)} of ${recordName} was drafted onto a kind of invoice this application no longer has, so it is not billed here. Bring that kind of invoice back in Customize to issue it or to remove the line.`,
+            'Time of this record was drafted onto a kind of invoice this application no longer has.',
+          ),
+        );
 
       // 3. What may be billed now.
       const approved = time.approvedStateIds;
@@ -435,20 +622,37 @@ export async function executeBillTime(
       const running = entries.filter((entry) => entry.seconds === null).length;
       if (running)
         notes.push(
-          running === 1
-            ? 'One clock is still running; its time is not billed yet.'
-            : `${String(running)} clocks are still running; their time is not billed yet.`,
+          ofTime(
+            running === 1
+              ? 'One clock is still running; its time is not billed yet.'
+              : `${String(running)} clocks are still running; their time is not billed yet.`,
+            'Some time of this record is not billed yet.',
+          ),
         );
       const open = ready ? ended.filter(isApproved) : [];
       const waiting = ready ? ended.length - open.length : 0;
       if (waiting)
         notes.push(
-          `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${waiting === 1 ? 'it was' : 'they were'} clocked after ${recordName} was approved.`,
+          ofTime(
+            `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
+              approvedAt === undefined
+                ? `the history of ${recordName} does not show when it was approved. Approve it again, then press again.`
+                : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
+            }`,
+            'Some time of this record is not approved and was not billed.',
+          ),
         );
 
       // The selling rate of each entry.
-      const refusals: { readonly said: string; readonly kept: string }[] = [];
-      const both = (sentence: string) => ({ said: sentence, kept: sentence });
+      /** `kept` is stored with the receipt, so it names no person. */
+      const refusals: {
+        readonly said: string;
+        readonly kept: PressSentence;
+      }[] = [];
+      const both = (sentence: string, plain: string) => ({
+        said: sentence,
+        kept: ofTime(sentence, plain),
+      });
       let rows: readonly BandRow[] = [];
       let single: string | null = null;
       if (rate.kind === 'field') single = blank(head.cells.rate);
@@ -495,6 +699,8 @@ export async function executeBillTime(
         }));
       }
       const unpriced = new Set<string>();
+      /** The people each problem with a rate leaves unbilled, by problem. */
+      const without = new Map<string, string[]>();
       const rateOf = (entry: TimeEntry): string | undefined => {
         let price = single;
         let twice = false;
@@ -524,10 +730,10 @@ export async function executeBillTime(
             : price === null
               ? 'no selling rate is set'
               : 'the selling rate is not an amount of 0 or more';
-          refusals.push({
-            said: `For the time ${who ? `of ${entry.personName} ` : ''}on ${recordName}, ${problem}; nothing was billed. Correct the rate and press again.`,
-            kept: `For some time on ${recordName}, ${problem}; nothing was billed. Correct the rate and press again.`,
-          });
+          without.set(problem, [
+            ...(without.get(problem) ?? []),
+            ...(who ? [entry.personName] : []),
+          ]);
         }
         return undefined;
       };
@@ -545,7 +751,10 @@ export async function executeBillTime(
           (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)))
       )
         refusals.push(
-          both(`${recordName} has no tax code from the tax catalog.`),
+          both(
+            `${recordName} has no tax code from the tax catalog.`,
+            'This record has no tax code to bill its time with.',
+          ),
         );
 
       // Entries that are billed on one line, in the order they were clocked.
@@ -565,6 +774,14 @@ export async function executeBillTime(
         group.of.push(entry);
         groups.set(key, group);
       }
+      for (const [problem, people] of without)
+        refusals.push({
+          said: `For the time ${people.length ? `of ${peopleWords(people)} ` : ''}on ${recordName}, ${problem}; nothing was billed. Correct the rate and press again.`,
+          kept: ofTime(
+            `For some time on ${recordName}, ${problem}; nothing was billed. Correct the rate and press again.`,
+            'Some time of this record has no selling rate, so nothing was billed.',
+          ),
+        });
       let nothing = 0;
       const wanted: {
         readonly supplyKey: string;
@@ -637,7 +854,10 @@ export async function executeBillTime(
         }
       if (nothing)
         notes.push(
-          `${String(nothing)} time ${nothing === 1 ? 'entry comes' : 'entries come'} to 0.00 and ${nothing === 1 ? 'was' : 'were'} not billed.`,
+          ofTime(
+            `${String(nothing)} time ${nothing === 1 ? 'entry comes' : 'entries come'} to 0.00 and ${nothing === 1 ? 'was' : 'were'} not billed.`,
+            'Some time of this record comes to nothing and was not billed.',
+          ),
         );
       if (!ready && ended.length) {
         const words = (stateId: string) => {
@@ -654,13 +874,15 @@ export async function executeBillTime(
         refusals.push(
           both(
             `${recordName} is ${state === null ? 'in no state' : words(state)}; bill its time once it is ${asked.map(words).join(' or ')}.`,
+            'This record is not in a state its time is billed in.',
           ),
         );
       }
       if (wanted.length > DOCGEN_COLLECT_CAP)
         refusals.push(
           both(
-            `${String(wanted.length)} lines are more than one press drafts (${String(DOCGEN_COLLECT_CAP)}); bill one line per person or one for all time instead.`,
+            `${String(wanted.length)} lines are more than one press drafts (${String(DOCGEN_COLLECT_CAP)}); ask whoever builds your forms for a button with one line per person, or one for all time.`,
+            'This record has more lines of time than one press drafts.',
           ),
         );
 
@@ -720,8 +942,26 @@ export async function executeBillTime(
       }
       if (removed)
         notes.push(
-          `Removed ${String(removed)} ${removed === 1 ? 'line' : 'lines'} of time from an open invoice of ${recordName}.`,
+          ofTime(
+            `Removed ${String(removed)} ${removed === 1 ? 'line' : 'lines'} of time from an open invoice of ${recordName}.`,
+            'Removed time of this record from its open invoice.',
+          ),
         );
+      // Hours of a removed draft of another invoice type are free again; the
+      // next press finds them the same way when this one bills nothing.
+      if (strandedRows.length && !refusals.length) {
+        withdraw.push(...strandedRows.map((row) => row.line_id));
+        notes.push(
+          ofTime(
+            `${durationWords(
+              strandedRows
+                .flatMap(billedBy)
+                .reduce((sum, [, billed]) => sum + billed.seconds, 0),
+            )} of ${recordName} was on another draft invoice that was removed, so it is free to bill again.`,
+            'Time of this record was on a draft invoice that was removed.',
+          ),
+        );
+      }
       const lines = refusals.length
         ? []
         : wanted
@@ -729,10 +969,12 @@ export async function executeBillTime(
             .map((line) => ({ ...line, lineId: randomUUID() }));
       if (!lines.length && !withdraw.length)
         refused(
-          (refusals.length
-            ? [...some(refusals.map(({ said }) => said)), ...some(notes)]
-            : [`No new time to bill on ${recordName}.`, ...some(notes)]
-          ).join(' '),
+          oneSentenceEach([
+            ...(refusals.length
+              ? refusals.map(({ said }) => said)
+              : [`No new time to bill on ${recordName}.`]),
+            ...sayFor(notes, readable).map(({ text }) => text),
+          ]),
         );
 
       // 4. Onto the record's open draft: its time's, or its lines'.
@@ -750,6 +992,23 @@ export async function executeBillTime(
               currency,
             })
           : undefined);
+      // A removed draft's own line goes with it, in its own type's table.
+      for (const binding of invoiceTypes.slice(1)) {
+        const gone = withdraw.filter(
+          (id) => elsewhere.get(id)?.binding === binding,
+        );
+        if (gone.length)
+          await writeSuppliedDraft(client, {
+            storage,
+            issue: binding,
+            ...tenantScope,
+            company,
+            counterpartyId: party,
+            currency,
+            lines: [],
+            withdraw: gone,
+          });
+      }
       const written = await writeSuppliedDraft(client, {
         storage,
         issue,
@@ -821,7 +1080,12 @@ export async function executeBillTime(
         documentId: written.documentId,
         drafted: lines.length,
         withdrawn: withdraw.length,
-        notes: [...some(notes), ...some(refusals.map((one) => one.kept))],
+        ...storedPressNotes(
+          sayFor(
+            [...some(notes), ...some(refusals.map((one) => one.kept))],
+            readable,
+          ),
+        ),
       };
       const internal = (value: string) => ({
         classification: 'INTERNAL' as const,
@@ -909,7 +1173,13 @@ export async function executeBillTime(
     operationId: r.definition.operationId,
     outcome: 'succeeded',
     readBack,
-    capabilityResult: trust.mutationResult as unknown as ImmutableJsonValue,
+    capabilityResult: (await readablePressNotes(
+      r.view,
+      ctx.queryGateway,
+      company,
+      trust.mutationResult as unknown as ImmutableJsonValue,
+      told,
+    ))!,
     trust: {
       changeDocumentId: trust.changeDocumentId,
       domainEventId: trust.domainEventId,

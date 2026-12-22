@@ -3554,7 +3554,7 @@ function documentGenerationSentence(
       : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
-      `An hour is sold at ${said}, read at each press, in the record’s currency; a draft follows it at the next press, and an issued invoice never changes. This is a selling rate: pay rates are not read and not shown. ` +
+      `An hour is sold at ${said}, read at each press, in the record’s currency, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
       `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
       `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
       'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +

@@ -10,276 +10,28 @@
  * the correction below is written by the test as the next revision.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
-import type { RecordInvoiced } from '../../packages/canonical-model/src/record-invoiced.js';
-import { COMPANY, NS } from '../agent/agent-world.js';
-import { previewPosting } from '../helpers/billing-drafts-world.js';
+import { NS } from '../agent/agent-world.js';
 import {
   BILL,
   CALL,
   JOB,
-  RATES,
   timeBillingRelease,
   VISIT,
 } from '../helpers/time-billing-fixture.js';
 import {
-  headers,
-  outcome,
-  timeWorld,
-  type Person,
-  type TimeWorld,
-} from '../helpers/time-clock-world.js';
+  field,
+  TIME,
+  timeBillingWorld,
+  type Pressed,
+} from '../helpers/time-billing-world.js';
+import { outcome, type TimeWorld } from '../helpers/time-clock-world.js';
 
-interface Pressed {
-  readonly documentId: string | null;
-  readonly drafted: number;
-  readonly withdrawn: number;
-  readonly notes: readonly string[];
-}
-const TIME = (local: string) => `${local}_customer_bill_time_generate`;
-const field = (local: string) => `${NS}:field.${local}`;
-
-let shared: ReturnType<typeof open> | undefined;
-const shop = () => (shared ??= open());
-async function open() {
-  const w = await timeWorld('time-billing', timeBillingRelease());
-  await w.link(w.ana);
-  await w.link(w.ben);
-  const { world, admin } = w;
-  const scope = [w.tenant, w.environment, COMPANY];
-  await admin.query(
-    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01') ON CONFLICT DO NOTHING",
-    scope,
-  );
-  await admin.query(
-    'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
-    scope,
-  );
-  for (const [code, role] of [
-    ['1100', 'receivable'],
-    ['4000', 'revenue'],
-  ])
-    await admin.query(
-      `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-       SELECT $1,$2,$3,gen_random_uuid(),$4,$5,true,$4
-        WHERE NOT EXISTS (SELECT FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id,kind_role_id)=($1,$2,$3,$5))`,
-      [...scope, code, 'northstar.ledger:role.' + role],
-    );
-  const invoke = async (
-    local: string,
-    input: Record<string, unknown>,
-    who: Person = w.ana,
-  ) => {
-    const result = await w.invoke(who.actor, local, input);
-    assert.equal(result.outcome, 'succeeded', local + JSON.stringify(result));
-    return result;
-  };
-  const made = async (
-    local: string,
-    values: Record<string, unknown>,
-    relations: Record<string, string> = {},
-    company: string = COMPANY,
-  ) => {
-    const recordId = randomUUID();
-    await invoke(`${local}_create`, {
-      recordId,
-      ...(local.startsWith('custom_') && { legalEntityId: company }),
-      values: Object.fromEntries(
-        Object.entries(values).map(([k, v]) => [field(`${local}_${k}`), v]),
-      ),
-      relations: Object.fromEntries(
-        Object.entries(relations).map(([k, v]) => [
-          `${NS}:relation.${local}_${k}`,
-          v,
-        ]),
-      ),
-    });
-    return recordId;
-  };
-  const customer = await made('party', { number: 'C-77', name: 'Account A' });
-  const location = await made('location', {
-    code: 'BENCH',
-    name: 'Bench',
-    type: `${NS}:option.warehouse`,
-  });
-  const product = await made('item', {
-    sku: 'UNIT-77',
-    name: 'Sample',
-    base_unit: 'EA',
-  });
-  let last = 0;
-  /** Clocks one entry; the server clock only moves forward. */
-  const clocked = async (
-    who: Person,
-    local: string,
-    recordId: string,
-    start: string,
-    minutes: number,
-  ) => {
-    const from = Date.parse(start);
-    assert.ok(from >= last, 'the clock only moves forward');
-    last = from + minutes * 60_000;
-    await w.clock(new Date(from).toISOString());
-    const opened = await w.clockIn(who, local, recordId);
-    assert.equal(opened.state, 'open', JSON.stringify(opened));
-    await w.clock(new Date(last).toISOString());
-    const closed = await w.clockOut(
-      who,
-      local,
-      recordId,
-      String(opened.entryId),
-      1,
-    );
-    assert.equal(closed.state, 'closed', JSON.stringify(closed));
-    return String(opened.entryId);
-  };
-  const revisionOf = async (local: string, recordId: string) =>
-    Number((await world.read(local, recordId)).revision);
-  const press = async (
-    local: string,
-    recordId: string,
-    who: Person = w.ana,
-    operation = TIME(local),
-  ): Promise<Pressed> => {
-    const result = await w.invoke(who.actor, operation, {
-      recordId,
-      expectedRevision: await revisionOf(local, recordId),
-    });
-    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-    return result.capabilityResult as unknown as Pressed;
-  };
-  const refusedPress = async (
-    local: string,
-    recordId: string,
-    who: Person = w.ana,
-  ) => {
-    const said = await outcome(press(local, recordId, who));
-    assert.notEqual(said, 'succeeded', 'the press drafted something');
-    return said;
-  };
-  /** The invoice's live lines: what each says and its amount. */
-  const lines = async (invoice: string) =>
-    (
-      await world.list(`${NS}:query.${BILL}_lines_list`, {
-        parentScope: {
-          recordId: invoice,
-          relationId: `${NS}:relation.${BILL}_lines_parent`,
-        },
-      })
-    )
-      .map(({ values }) => [
-        String(values[field(`${BILL}_lines_item`)] ?? ''),
-        String(values[field(`${BILL}_lines_amount`)]),
-      ])
-      .sort();
-  const move = async (local: string, recordId: string, action: string) =>
-    invoke(`${local}_action_${action}`, {
-      recordId,
-      expectedRevision: await revisionOf(local, recordId),
-    });
-  const issue = async (invoice: string, total: string) => {
-    const { rows } = await admin.query<{ day: string }>(
-      'SELECT current_date::text AS day',
-    );
-    const dated = await invoke(`${BILL}_update`, {
-      recordId: invoice,
-      expectedRevision: await revisionOf(BILL, invoice),
-      patch: { [field(`${BILL}_document_date`)]: rows[0]!.day },
-    });
-    const set = await world.list(`${NS}:query.${BILL}_lines_list`, {
-      parentScope: {
-        recordId: invoice,
-        relationId: `${NS}:relation.${BILL}_lines_parent`,
-      },
-    });
-    const { postingDigest } = await previewPosting(
-      admin,
-      world,
-      `${BILL}_action_issue`,
-      invoice,
-    );
-    return w.invoke(w.ana.actor, `${BILL}_action_issue`, {
-      recordId: invoice,
-      expectedRevision: dated.readBack!.revision,
-      arguments: {
-        total,
-        postingDigest,
-        lineSetDigest: openItemLineSetDigest(
-          set.map(({ recordId, revision }) => ({ recordId, revision })),
-        ),
-      },
-    });
-  };
-  const invoicedFrom = (local: string, recordId: string) =>
-    world.runtime.entry.run(headers('manager'), (view) =>
-      world.runtime.recordInvoiced(view, COMPANY, {
-        entityId: `${NS}:entity.${local}`,
-        recordId,
-      }),
-    ) as Promise<RecordInvoiced | null>;
-  const job = async (name: string) => {
-    const recordId = await made(
-      JOB,
-      { name, currency: 'CAD' },
-      { customer, location },
-    );
-    await made(
-      `${JOB}_lines`,
-      {
-        line_number: '1',
-        description: 'Seal',
-        quantity: '1',
-        charge: '45',
-      },
-      { parent: recordId, product },
-    );
-    await move(JOB, recordId, 'open');
-    return recordId;
-  };
-  const visit = (name: string, rate: string | null) =>
-    made(
-      VISIT,
-      { name, currency: 'CAD', ...(rate !== null && { rate }) },
-      { customer },
-    );
-  const call = async (name: string, hourly: string) => {
-    const of = await made('party', { number: `C-${name}`, name });
-    await invoke('party_update', {
-      recordId: of,
-      expectedRevision: await revisionOf('party', of),
-      patch: { [field('custom_party_hourly_rate')]: hourly },
-    });
-    return made(CALL, { name, currency: 'CAD' }, { customer: of });
-  };
-  const rateRow = (who: Person, rate: string, company?: string) =>
-    made(
-      RATES,
-      { name: `${who.name} ${rate}`, rate },
-      { person: who.worker },
-      company,
-    );
-  await rateRow(w.ben, '80');
-  await rateRow(w.ana, '100.01');
-  return {
-    w,
-    invoke,
-    clocked,
-    press,
-    refusedPress,
-    lines,
-    move,
-    issue,
-    invoicedFrom,
-    job,
-    visit,
-    call,
-    rateRow,
-    revisionOf,
-  };
-}
+let shared: ReturnType<typeof timeBillingWorld> | undefined;
+const shop = () =>
+  (shared ??= timeBillingWorld('time-billing', timeBillingRelease()));
 
 /** Writes the next revision of an ended entry, as a correction would. */
 async function correct(w: TimeWorld, entryId: string, minutes: number) {
@@ -295,6 +47,30 @@ async function correct(w: TimeWorld, entryId: string, minutes: number) {
     'UPDATE platform.time_entry_heads SET revision=revision+1, ended_at=started_at+make_interval(mins=>$2) WHERE entry_id=$1',
     [entryId, minutes],
   );
+}
+
+/** The demo has two sign-ins; this makes one entry a further person's. */
+async function workedBy(w: TimeWorld, entryId: string, name: string) {
+  const person = randomUUID();
+  await w.admin.query(
+    `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+     VALUES($1,$2,$3,$4,$5,'attended','active')`,
+    [w.tenant, w.environment, person, randomBytes(32), name],
+  );
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    // Stored entries never change; only this arrangement passes that guard.
+    await client.query("SET LOCAL session_replication_role = 'replica'");
+    for (const table of ['time_entry_revisions', 'time_entry_heads'])
+      await client.query(
+        `UPDATE platform.${table} SET principal_id=$2 WHERE entry_id=$1`,
+        [entryId, person],
+      );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
 }
 
 test('only approved time is billed, per person, at the selling rate, each entry up to the next quarter hour', async () => {
@@ -465,6 +241,22 @@ test('somebody who may not see the time of a record cannot bill it, and learns n
   const { w } = s;
   const visit = await s.visit('Visit 3', '60');
   await s.clocked(w.ben, VISIT, visit, '2025-05-05T16:00:00Z', 60);
+  // A press that leaves a note about the time, repeated below.
+  const other = await s.visit('Visit 4', '60');
+  await s.clocked(w.ana, VISIT, other, '2025-05-06T16:00:00Z', 60);
+  const running = await w.clockIn(w.ben, VISIT, other);
+  const asked = {
+    recordId: other,
+    expectedRevision: await s.revisionOf(VISIT, other),
+  };
+  const key = randomUUID();
+  const notes = async () =>
+    (
+      (await w.invoke(w.ana.actor, TIME(VISIT), asked, key))
+        .capabilityResult as unknown as Pressed
+    ).notes;
+  const told = ['One clock is still running; its time is not billed yet.'];
+  assert.deepEqual(await notes(), told);
   const permission = `${NS}:permission.${VISIT}_time_entries`;
   const taken = await w.admin.query<{ role_id: string }>(
     'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL RETURNING role_id::text',
@@ -477,12 +269,22 @@ test('somebody who may not see the time of a record cannot bill it, and learns n
       /You may not see the time on this record, so you cannot bill it\./u,
       'hidden time was billed',
     );
+    assert.deepEqual(
+      await notes(),
+      [
+        'Some time of this record is not billed yet. Ask someone who may see the time on this record.',
+      ],
+      'a stored note tells about time its reader may not see',
+    );
   } finally {
     await w.admin.query(
       'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',
       [w.tenant, w.environment, permission, taken.rows.map((r) => r.role_id)],
     );
   }
+  assert.deepEqual(await notes(), told);
+  await w.clock('2025-05-06T17:30:00Z');
+  await w.clockOut(w.ben, VISIT, other, String(running.entryId), 1);
   assert.equal((await s.press(VISIT, visit)).drafted, 1);
 });
 
@@ -530,20 +332,85 @@ test('time of a person without a selling rate is refused by name; neither their 
   assert.doesNotMatch(said, /36/u, 'the refusal shows the pay rate');
 });
 
-test('time clocked after the record was approved is left out and named', async () => {
+test('four people without a selling rate are all named in one refusal the page can show', async () => {
+  const s = await shop();
+  const { w } = s;
+  const job = await s.job(`Job 10 ${'of the northern depot'.repeat(2)}`);
+  const names = ['Avery', 'Blake', 'Casey', 'Devon'].map(
+    (name) => `${name} ${'Longname-'.repeat(4)}Sample`,
+  );
+  for (const [at, name] of names.entries()) {
+    await w.link(w.ben);
+    const entry = await s.clocked(
+      w.ben,
+      JOB,
+      job,
+      `2025-06-0${String(at + 3)}T16:00:00Z`,
+      60,
+    );
+    await workedBy(w, entry, name);
+  }
+  await s.move(JOB, job, 'approve_time');
+  const page = await s.pressPage(JOB, job);
+  for (const name of names)
+    assert.ok(page.includes(name), `the page does not say whose rate: ${page}`);
+  assert.match(page, /no selling rate is set; nothing was billed\./u);
+});
+
+test('approval withdrawn after drafting: the invoice waits, the next press takes the line off, a new approval bills it again', async () => {
+  const s = await shop();
+  const { w } = s;
+  await w.link(w.ben);
+  await s.rateRow(w.ben, '80');
+  const job = await s.job('Job 11');
+  await s.clocked(w.ben, JOB, job, '2025-06-16T16:00:00Z', 60);
+  await s.move(JOB, job, 'approve_time');
+  const { documentId } = await s.press(JOB, job);
+  await s.move(JOB, job, 'withdraw_approval');
+  assert.notEqual(
+    await outcome(s.issue(documentId!, '80')),
+    'succeeded',
+    'time whose approval was withdrawn was invoiced',
+  );
+  const removed = await s.press(JOB, job);
+  assert.deepEqual(
+    [removed.drafted, removed.withdrawn, removed.notes],
+    [
+      0,
+      1,
+      [
+        'Removed 1 line of time from an open invoice of Job 11.',
+        'Job 11 is Open; bill its time once it is Time approved.',
+      ],
+    ],
+  );
+  assert.deepEqual(await s.lines(documentId!), []);
+  await s.move(JOB, job, 'approve_time');
+  const again = await s.press(JOB, job);
+  assert.deepEqual(await s.lines(again.documentId!), [
+    ['Ben Okafor, 1 h at CAD 80.00 an hour, 16 Jun 2025', '80.00'],
+  ]);
+  const issued = await s.issue(again.documentId!, '80');
+  assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+});
+
+test('time clocked after the record was approved is left out, and the page of the press says so', async () => {
   const s = await shop();
   const { ben } = s.w;
   const job = await s.job('Job 9');
-  await s.clocked(ben, JOB, job, '2025-06-09T16:00:00Z', 60);
+  await s.clocked(ben, JOB, job, '2025-06-23T16:00:00Z', 60);
   await s.move(JOB, job, 'approve_time');
   await s.clocked(ben, JOB, job, '2040-01-06T16:00:00Z', 60);
-  const pressed = await s.press(JOB, job);
+  const page = await s.pressPage(JOB, job);
+  const invoiced = await s.invoicedFrom(JOB, job);
   assert.deepEqual(
-    await s.lines(pressed.documentId!),
-    [['Ben Okafor, 1 h at CAD 80.00 an hour, 9 Jun 2025', '80.00']],
+    invoiced?.status === 'ready' && invoiced.totals,
+    [{ currency: 'CAD', invoiced: '0.00', draft: '80.00' }],
     'time clocked after the approval was billed',
   );
-  assert.deepEqual(pressed.notes, [
-    '1 time entry is not approved: it was clocked after Job 9 was approved.',
-  ]);
+  assert.match(
+    page,
+    /Bill time: done, with notes 1 time entry is not approved: it did not end before Job 9 was approved\./u,
+    'the page does not say that time was left out',
+  );
 });

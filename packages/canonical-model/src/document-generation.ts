@@ -1497,6 +1497,14 @@ function timeProblem(
     )
   )
     return `Choose states of ${source.label} a billed line stays on its invoice in.`;
+  // A drafted line may not wait in a state its time is not approved in.
+  const approvedIn = time.approvedStateIds;
+  if (
+    approvedIn &&
+    (!bill.holdStateIds?.length ||
+      bill.holdStateIds.some((s) => !approvedIn.includes(s)))
+  )
+    return `Only approved time is billed, so a line stays on its invoice only while ${source.label} is in a state its time is approved in.`;
   // What the line says, its account and its tax code.
   const docLines = item.lines!;
   const roleFieldId = item.posting?.counterRole.lineRoleFieldId;

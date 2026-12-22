@@ -1,0 +1,155 @@
+// postgres-suite: postgres-208 (estimate 100 s)
+/**
+ * HOURS-TO-BILL-1, review round 1 (B1), on PostgreSQL: the owner publishes a
+ * button that bills time onto one invoice type, rolls that back in Customize
+ * and publishes it onto another. Time drafted before the change is never lost
+ * and never on two invoices:
+ *
+ * - while its old draft is live it stays there, and the press names the draft;
+ * - once the draft or its line was removed it is billed on the new type;
+ * - on an issued invoice it is billed until that invoice is voided.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { NS } from '../agent/agent-world.js';
+import {
+  BILL,
+  SERVICE_INVOICE,
+  twoInvoiceTypes,
+  VISIT,
+} from '../helpers/time-billing-fixture.js';
+import { timeBillingWorld } from '../helpers/time-billing-world.js';
+
+const LINE = '2 h at CAD 90.00 an hour, 3 Feb 2025';
+
+test('time drafted onto an invoice type the button no longer uses is not lost, and never billed twice', async () => {
+  const { release, button } = twoInvoiceTypes();
+  const s = await timeBillingWorld('time-billing-invoice-type', release);
+  const { w } = s;
+  const { service, close } = await openCustomizeService({
+    compiledApplication: release,
+    databaseUrl: w.world.databaseUrl,
+    tenantSlug: w.world.tenantSlug,
+  });
+  try {
+    const publish = async (document: string) => {
+      const drafted = await service.draft(button(document), 'visualBuilder');
+      assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+      await service.approve(drafted.patchId);
+      const live = await service.activate(drafted.patchId);
+      assert.equal(live.status, 'activated', JSON.stringify(live));
+    };
+    const rollBack = async () =>
+      assert.equal((await service.rollback()).status, 'rolledBack');
+    const onto = (document: string) =>
+      `${VISIT}_${document.replace('custom_', '')}_time_generate`;
+    const press = (visit: string, document: string) =>
+      s.press(VISIT, visit, w.ana, onto(document));
+    const refused = (visit: string, document: string) =>
+      s.refusedPress(VISIT, visit, w.ana, onto(document));
+    const archive = async (local: string, recordId: string) =>
+      s.invoke(`${local}_archive`, {
+        recordId,
+        expectedRevision: await s.revisionOf(local, recordId),
+      });
+    /** What one record has on invoices, by the job's own "Invoiced" figure. */
+    const totals = async (visit: string) => {
+      const read = await s.invoicedFrom(VISIT, visit);
+      return read?.status === 'ready' && read.totals;
+    };
+    const drafted = (amount: string) => [
+      { currency: 'CAD', invoiced: '0.00', draft: amount },
+    ];
+
+    await publish(BILL);
+    const visits: Record<string, { visit: string; draft: string }> = {};
+    let minute = 0;
+    for (const name of ['Live', 'Line removed', 'Draft removed', 'Issued']) {
+      const visit = await s.visit(name, '90');
+      // One sign-in clocks one visit at a time: two hours, then the next.
+      await s.clocked(
+        w.ben,
+        VISIT,
+        visit,
+        new Date(Date.UTC(2025, 1, 3, 8, minute)).toISOString(),
+        120,
+      );
+      minute += 121;
+      const { documentId } = await press(visit, BILL);
+      assert.deepEqual(await s.lines(documentId!), [[LINE, '180.00']]);
+      visits[name] = { visit, draft: documentId! };
+    }
+    const [live, line, draft, issued] = Object.values(visits);
+    const sent = await s.issue(issued!.draft, '180');
+    assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
+
+    await rollBack();
+    await publish(SERVICE_INVOICE);
+
+    // The old draft is live: it is named, and nothing is drafted twice.
+    assert.match(
+      await refused(live!.visit, SERVICE_INVOICE),
+      /No new time to bill on Live\. 2 h of Live is already on the draft customer bill of CAD 180\.00 \(it has no number yet\) and is not billed here\. Issue that draft, or remove the line there and press again\./u,
+      'the draft that holds the hours is not named',
+    );
+    assert.deepEqual(await totals(live!.visit), drafted('180.00'));
+
+    // Its line, or the whole draft, was removed: the hours are free again.
+    const [old] = await w.world.list(`${NS}:query.${BILL}_lines_list`, {
+      parentScope: {
+        recordId: line!.draft,
+        relationId: `${NS}:relation.${BILL}_lines_parent`,
+      },
+    });
+    await archive(`${BILL}_lines`, old!.recordId);
+    await archive(BILL, draft!.draft);
+    for (const [name, { visit }] of [
+      ['Line removed', line!],
+      ['Draft removed', draft!],
+    ] as const) {
+      const again = await press(visit, SERVICE_INVOICE).catch(
+        (error: unknown) => assert.fail(`hours were lost: ${String(error)}`),
+      );
+      assert.equal(again.drafted, 1);
+      assert.deepEqual(again.notes, [
+        `2 h of ${name} was on another draft invoice that was removed, so it is free to bill again.`,
+      ]);
+      assert.deepEqual(await s.lines(again.documentId!, SERVICE_INVOICE), [
+        [LINE, '180.00'],
+      ]);
+      assert.match(
+        await refused(visit, SERVICE_INVOICE),
+        /No new time to bill/u,
+      );
+      assert.deepEqual(await totals(visit), drafted('180.00'));
+    }
+
+    // Issued there: billed until it is voided, then billed here.
+    assert.match(
+      await refused(issued!.visit, SERVICE_INVOICE),
+      /No new time to bill on Issued\./u,
+    );
+    await s.invoke(`${BILL}_action_void`, {
+      recordId: issued!.draft,
+      expectedRevision: await s.revisionOf(BILL, issued!.draft),
+      arguments: {},
+    });
+    const freed = await press(issued!.visit, SERVICE_INVOICE);
+    assert.deepEqual(await s.lines(freed.documentId!, SERVICE_INVOICE), [
+      [LINE, '180.00'],
+    ]);
+
+    // The button goes back to the first type: still once.
+    await rollBack();
+    await publish(BILL);
+    assert.match(
+      await refused(line!.visit, BILL),
+      /already on the draft service invoice of CAD 180\.00/u,
+    );
+    assert.deepEqual(await totals(line!.visit), drafted('180.00'));
+  } finally {
+    await close();
+  }
+});

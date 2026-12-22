@@ -41,6 +41,7 @@ export const JOB = 'custom_jobs';
 export const VISIT = 'custom_visits';
 export const CALL = 'custom_calls';
 export const BILL = 'custom_customer_bill';
+export const SERVICE_INVOICE = 'custom_service_invoice';
 export const RATES = 'custom_billing_rates';
 export const APPROVED = `${NS}:state.${JOB}_time_approved`;
 
@@ -55,9 +56,10 @@ export function timeButton(
   authored: unknown,
   source: string,
   choice: Partial<TimeBillingDraftInput> = {},
+  document = BILL,
 ) {
   const targets = timeBillingTargets(authored).filter((t) =>
-    t.mapping.startsWith(`["${entity(source)}"`),
+    t.mapping.startsWith(`["${entity(source)}","${entity(document)}"`),
   );
   assert.equal(targets.length, 1, `one way to bill the time of ${source}`);
   return draftTimeBilling(targets, 'Bill time', {
@@ -122,6 +124,7 @@ const STEPS: readonly ((authored: Row) => unknown)[] = [
     transitions: [
       { label: 'Approve time', from: 'Open', to: 'Time approved' },
       { label: 'Close approved', from: 'Time approved', to: 'Closed' },
+      { label: 'Withdraw approval', from: 'Time approved', to: 'Open' },
     ],
   }),
   () =>
@@ -159,8 +162,23 @@ const STEPS: readonly ((authored: Row) => unknown)[] = [
   (authored) => timeButton(authored, CALL),
 ];
 
+/** A second invoice type a button that bills time can be moved to. */
+const SECOND_INVOICE = (authored: Row) =>
+  draftLinkedDocument(authored, entity('location'), 'Works', 'exactDecimal', {
+    linesLabel: 'Work items',
+    valueLabel: 'Quantity',
+    columns: [{ label: 'Charge', format: 'money' }],
+    headerReference: { label: 'Customer', target: entity('party') },
+    reference: { label: 'Product', target: entity('item') },
+    stock: 'demandAndTake',
+    invoice: { label: 'Service invoice', amountLabel: 'Charge', prefix: 'SI' },
+  });
+
 /** The authored application after the first `count` changes (all by default). */
-export function timeBillingAuthored(count = STEPS.length): {
+export function timeBillingAuthored(
+  count = STEPS.length,
+  more: readonly ((authored: Row) => unknown)[] = [],
+): {
   authored: Row;
   patches: readonly CustomizationPatch[];
 } {
@@ -168,7 +186,7 @@ export function timeBillingAuthored(count = STEPS.length): {
   const applier = createChainApplier();
   const patches: CustomizationPatch[] = [];
   let authored = base;
-  for (const [at, step] of STEPS.slice(0, count).entries()) {
+  for (const [at, step] of [...STEPS.slice(0, count), ...more].entries()) {
     const parsed = parseCustomizationPatch(step(authored));
     assert.ok(
       parsed.status === 'parsed',
@@ -194,15 +212,21 @@ export function timeBillingAuthored(count = STEPS.length): {
 }
 export const BEFORE_BUTTONS = STEPS.length - 3;
 
+const releaseOf = (authored: Row) =>
+  nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled') as Row,
+    authored,
+    customPermissionBindings(authored),
+  );
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
-export function timeBillingRelease() {
-  if (!fixture) {
-    const { authored } = timeBillingAuthored();
-    fixture = nextPlatformRelease(
-      readCompiledRelease('apps/web/release/app.compiled') as Row,
-      authored,
-      customPermissionBindings(authored),
-    );
-  }
-  return fixture;
+export const timeBillingRelease = () =>
+  (fixture ??= releaseOf(timeBillingAuthored().authored));
+
+/** Two invoice types and no button that bills time: a test publishes them. */
+export function twoInvoiceTypes() {
+  const { authored } = timeBillingAuthored(BEFORE_BUTTONS, [SECOND_INVOICE]);
+  return {
+    release: releaseOf(authored),
+    button: (document: string) => timeButton(authored, VISIT, {}, document),
+  };
 }
