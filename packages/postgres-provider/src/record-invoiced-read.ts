@@ -102,7 +102,8 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
     );
   return {
     // A button's bill keeps the record in its key, fourth, and names only the
-    // line as its source (`billKey`; `$taken` where it bills what was taken).
+    // line as its source (`billKey`; `$taken` where it bills what was taken,
+    // `$time` where it bills clocked time, `timeSupplyKey`).
     // A collected record or a price rule names the record as its source.
     // A record never changes company, so its keys are all in this one.
     linesOf: (view, company, record) =>
@@ -127,6 +128,7 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
                 [
                   keyPrefix(record.entityId),
                   keyPrefix('$taken', record.entityId),
+                  keyPrefix('$time', record.entityId),
                 ],
               ],
             )

@@ -8,6 +8,7 @@ import {
   DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_COLLECT_SURFACE_READER,
   DOCGEN_RATED_SURFACE_READER,
+  DOCGEN_TIME_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
@@ -1176,6 +1177,12 @@ export function lowerBaseProjectionPayloads(
             g.target.sources.some((src) => src.price.kind === 'calculated'),
         )
           ? DOCGEN_RATED_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
+        generations.some(
+          (g) => g.target.kind === 'bill' && g.target.lines.kind === 'time',
+        )
+          ? DOCGEN_TIME_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

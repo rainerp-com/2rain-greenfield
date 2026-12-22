@@ -251,6 +251,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -437,6 +438,11 @@ import {
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import { collectForms, collectSubmission } from './customize-collect-form.js';
+import {
+  timeBillingForms,
+  timeBillingSubmission,
+} from './customize-time-billing-form.js';
+import { draftTimeBilling } from '../../../packages/customization/src/time-billing-draft.js';
 import {
   endPostingRulePreview,
   postingRuleForms,
@@ -1124,6 +1130,19 @@ export async function renderCustomizeScreen(
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
+            );
+          }
+          // HOURS-TO-BILL-1: clocked time, by the drafter's own builder.
+          if (submission.timeMapping !== undefined) {
+            const targets = (await loadTargets()).timeBilling ?? [];
+            const member = draftTimeBilling(
+              targets,
+              String(submission.label ?? '').trim(),
+              timeBillingSubmission(submission),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${targets.find((t) => t.mapping === submission.timeMapping)?.description ?? ''}.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
           }
           if (submission.billMapping !== undefined) {
@@ -2016,6 +2035,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
         lineBillingForm(targets.lineBilling ?? []),
+        timeBillingForms(targets.timeBilling ?? []),
         collectForms(targets.collect ?? []),
         bookingRoleForm(targets),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),

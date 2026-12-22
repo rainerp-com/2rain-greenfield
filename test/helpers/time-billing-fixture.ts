@@ -1,0 +1,186 @@
+/**
+ * HOURS-TO-BILL-1: the application two buttons that bill clocked time are
+ * tested on, every change drafted by the function the Builder's form or the
+ * assistant calls.
+ *
+ * - "Jobs" (lines, clocked time, pay rates, a customer invoice): time is sold
+ *   at a rate per person from a table, each entry up to the next quarter
+ *   hour, one line per entry, only once the job is "Time approved".
+ * - "Visits" (no lines): time is sold at the visit's own rate, exactly, as
+ *   one line without names, approved by nobody.
+ *
+ * Jobs and visits are test words only.
+ */
+import assert from 'node:assert/strict';
+
+import {
+  applyCustomizationPatches,
+  createChainApplier,
+  customPermissionBindings,
+  draftLinkedDocument,
+  draftTimeBilling,
+  draftTimeEntries,
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  timeBillingTargets,
+  type CustomizationPatch,
+  type TimeBillingDraftInput,
+} from '../../packages/customization/src/index.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { readApp } from './labour-cost-fixture.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+const entity = (local: string) => `${NS}:entity.${local}`;
+const relation = (local: string) => `${NS}:relation.${local}`;
+const field = (local: string) => `${NS}:field.${local}`;
+export const JOB = 'custom_jobs';
+export const VISIT = 'custom_visits';
+export const BILL = 'custom_customer_bill';
+export const RATES = 'custom_billing_rates';
+export const APPROVED = `${NS}:state.${JOB}_time_approved`;
+
+const PERSON_RATE = JSON.stringify({
+  table: entity(RATES),
+  value: field(`${RATES}_rate`),
+  person: relation(`${RATES}_person`),
+});
+export const VISIT_RATE = JSON.stringify({ fieldId: field(`${VISIT}_rate`) });
+
+export function timeButton(
+  authored: unknown,
+  source: string,
+  choice: Partial<TimeBillingDraftInput> = {},
+) {
+  const targets = timeBillingTargets(authored).filter((t) =>
+    t.mapping.startsWith(`["${entity(source)}"`),
+  );
+  assert.equal(targets.length, 1, `one way to bill the time of ${source}`);
+  return draftTimeBilling(targets, 'Bill time', {
+    mapping: targets[0]!.mapping,
+    ...(source === JOB
+      ? {
+          rate: PERSON_RATE,
+          rounding: 'quarterHourUp',
+          detail: 'entry',
+          approvedStates: [APPROVED],
+        }
+      : { rate: VISIT_RATE, rounding: 'exact', detail: 'total' }),
+    ...choice,
+  });
+}
+
+const link = (from: string, label: string, target: string) => ({
+  kind: 'addLink',
+  entity: entity(from),
+  label,
+  target: entity(target),
+  required: true,
+});
+const recordType = (label: string, fields: readonly unknown[]) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields,
+});
+const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+
+const STEPS: readonly ((authored: Row) => unknown)[] = [
+  (authored) =>
+    draftLinkedDocument(authored, entity('location'), 'Jobs', 'exactDecimal', {
+      linesLabel: 'Work lines',
+      valueLabel: 'Quantity',
+      columns: [{ label: 'Charge', format: 'money' }],
+      headerReference: { label: 'Customer', target: entity('party') },
+      reference: { label: 'Product', target: entity('item') },
+      stock: 'demandAndTakeWithCost',
+      recordCost: true,
+      timeEntries: true,
+      invoice: { label: 'Customer bill', amountLabel: 'Charge', prefix: 'CB' },
+    }),
+  () => ({
+    kind: 'declareLabourCost',
+    entity: entity(JOB),
+    worker: entity('party'),
+  }),
+  () => ({
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [{ label: 'Time approved', role: 'inProgress' }],
+    transitions: [
+      { label: 'Approve time', from: 'Open', to: 'Time approved' },
+      { label: 'Close approved', from: 'Time approved', to: 'Closed' },
+    ],
+  }),
+  () =>
+    set([
+      recordType('Billing rates', [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Rate', type: 'decimal', required: true },
+      ]),
+      link(RATES, 'Person', 'party'),
+      recordType('Visits', [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Rate', type: 'decimal' },
+      ]),
+      link(VISIT, 'Customer', 'party'),
+    ]),
+  (authored) => {
+    const drafted = draftTimeEntries(authored as never, {
+      entityId: entity(VISIT),
+    });
+    return drafted.length === 1 ? drafted[0] : set(drafted);
+  },
+  (authored) => timeButton(authored, JOB),
+  (authored) => timeButton(authored, VISIT),
+];
+
+/** The authored application after the first `count` changes (all by default). */
+export function timeBillingAuthored(count = STEPS.length): {
+  authored: Row;
+  patches: readonly CustomizationPatch[];
+} {
+  const base = readApp();
+  const applier = createChainApplier();
+  const patches: CustomizationPatch[] = [];
+  let authored = base;
+  for (const [at, step] of STEPS.slice(0, count).entries()) {
+    const parsed = parseCustomizationPatch(step(authored));
+    assert.ok(
+      parsed.status === 'parsed',
+      `change ${String(at)}: ${JSON.stringify(parsed).slice(0, 1500)}`,
+    );
+    patches.push(preparePatchForRecording(parsed.patch));
+    const applied = applyCustomizationPatches(
+      base,
+      patches,
+      undefined,
+      true,
+      undefined,
+      applier,
+    );
+    assert.ok(
+      applied.status === 'applied',
+      `change ${String(at)}: ${JSON.stringify(applied).slice(0, 1500)}`,
+    );
+    authored = applied.authored as Row;
+  }
+  authored.package = base.package;
+  return { authored, patches };
+}
+export const BEFORE_BUTTONS = STEPS.length - 2;
+
+let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
+export function timeBillingRelease() {
+  if (!fixture) {
+    const { authored } = timeBillingAuthored();
+    fixture = nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled') as Row,
+      authored,
+      customPermissionBindings(authored),
+    );
+  }
+  return fixture;
+}

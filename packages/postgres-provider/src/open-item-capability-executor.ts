@@ -2233,7 +2233,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       line_revision: string;
       counterparty_id: string;
       currency: string;
-      sources: { entityId: string; recordId: string; revision: number }[];
+      // No revision: a source that is only required to be live (clocked time,
+      // whose record moves on while its hours stay as billed).
+      sources: { entityId: string; recordId: string; revision?: number }[];
       use_fences: {
         binding: string;
         queryId: string;
@@ -2288,7 +2290,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (
           !current ||
           current.archived ||
-          current.revision !== String(source.revision)
+          (source.revision !== undefined &&
+            current.revision !== String(source.revision))
         )
           changed();
       }
@@ -3121,7 +3124,9 @@ export async function recordSuppliedLines(
       readonly sources: readonly {
         readonly entityId: string;
         readonly recordId: string;
-        readonly revision: number;
+        readonly revision?: number;
+        /** HOURS-TO-BILL-1: the clocked entries billed, as they were read. */
+        readonly entries?: Readonly<Record<string, object>>;
       }[];
       readonly useFences: readonly {
         readonly binding: string;
