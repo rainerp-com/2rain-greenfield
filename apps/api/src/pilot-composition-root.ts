@@ -75,6 +75,30 @@ const STARTERS = JSON.parse(
   ),
 ) as readonly StarterDefinition[];
 
+/**
+ * HELD-SESSION-2: how long one staff request may wait for a row another
+ * request holds. Work that is not waiting is never cut, however long it runs;
+ * a wait that is cut rolls its transaction back. Every wait with a bound of
+ * its own (a stock posting 15 s, an import 1 s) ends first.
+ */
+export const STAFF_LOCK_WAIT_MILLISECONDS = 60_000;
+export function openStaffRuntimePool(
+  connectionString: string,
+  lockWaitMilliseconds = STAFF_LOCK_WAIT_MILLISECONDS,
+) {
+  // Sent as the connection's own default, so the RESET ALL that returns a
+  // connection to the pool restores it.
+  return meterPoolStatements(
+    survivePoolClientErrors(
+      new pg.Pool({
+        connectionString,
+        max: 6,
+        lock_timeout: lockWaitMilliseconds,
+      }),
+    ),
+  );
+}
+
 export async function createPilotApplication(options: {
   realm: StaffRealm;
   queryPolicyNarrowing?: NonNullable<
@@ -112,11 +136,7 @@ export async function createPilotApplication(options: {
   // runtime database's zone data differs from the recorded rules.
   await assertZoneDataCurrentAt(options.runtimeDatabaseUrl);
   const r = options.realm;
-  const pool = meterPoolStatements(
-    survivePoolClientErrors(
-      new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 6 }),
-    ),
-  );
+  const pool = openStaffRuntimePool(options.runtimeDatabaseUrl);
   const evidence = meterPoolStatements(
     survivePoolClientErrors(
       new pg.Pool({ connectionString: options.runtimeDatabaseUrl, max: 2 }),

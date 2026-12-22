@@ -899,6 +899,28 @@ test('WRITE-FENCE-1: a write refused because the live release moved maps to the 
   assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
+test('HELD-SESSION-2: a wait PostgreSQL ended says other work was in the way', () => {
+  const metadata = {
+    columnName: null,
+    constraintName: null,
+    relationName: null,
+    sqlstate: '55P03',
+  };
+  for (const error of [
+    Object.assign(new Error('canceling statement'), { code: '55P03' }),
+    new ModuleRuntimeInterpreterError(
+      'MODULE_PROVIDER_FAILURE',
+      'rejected',
+      null,
+      {},
+      metadata,
+    ),
+  ])
+    assert.deepEqual(operationMessageRef(error), {
+      code: 'OPERATION_WAITED_TOO_LONG',
+    });
+});
+
 test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', async () => {
   const { LineStockDraftRefusal } =
     await import('../../../packages/postgres-provider/src/line-stock-draft.js');
@@ -2966,7 +2988,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
   // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
+  // HELD-SESSION-2 adds the wait for another change that was ended.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

@@ -1,5 +1,6 @@
 // postgres-suite: postgres-35 (estimate 11 s)
 import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createServer, request } from 'node:http';
@@ -21,6 +22,13 @@ import {
   type StaffRealm,
 } from '../../apps/api/src/staff-protocol.js';
 import {
+  openStaffRuntimePool,
+  STAFF_LOCK_WAIT_MILLISECONDS,
+} from '../../apps/api/src/pilot-composition-root.js';
+import { operationMessageRef } from '../../apps/web/src/gateway-error-codes.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import {
+  StaffSessionHeldError,
   staffRequestEntry,
   withinHeldStaffSession,
   withReadSnapshot,
@@ -181,7 +189,79 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       await withTrustedRequestTransaction(runtime, context, async (c) => {
         await c.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
         await nested();
+        // HELD-SESSION-2: the same read without that scope would wait for the
+        // row this transaction holds. It is refused at once, with the sentence
+        // the page shows, and this transaction goes on.
+        const waited = await Promise.race([
+          write().then(
+            () => 'written',
+            (error: unknown) => error,
+          ),
+          new Promise((resolve) => setTimeout(resolve, 5_000, 'waited')),
+        ]);
+        assert.ok(
+          waited instanceof StaffSessionHeldError,
+          'a second write of one session waited for the first: ' +
+            String(waited),
+        );
+        assert.equal(plainRefusalSentence(waited), waited.message);
+        await c.query('SELECT 1');
       });
+      // What a finished write left running is not inside it any more.
+      let later!: () => Promise<unknown>;
+      await withTrustedRequestTransaction(runtime, context, async (c) => {
+        later = AsyncResource.bind(() =>
+          withTrustedRequestTransaction(runtime, context, (d) =>
+            d.query('SELECT 1'),
+          ),
+        );
+        await c.query('SELECT 1');
+      });
+      await later();
+      // A wait for somebody else's row ends in words; work that is only long
+      // does not, and the next request on the connection has the same bound.
+      assert.equal(STAFF_LOCK_WAIT_MILLISECONDS, 60_000);
+      const url = new URL('postgresql://north_star_runtime@localhost');
+      url.hostname = String(connection.host);
+      url.port = String(connection.port);
+      url.pathname = '/' + String(connection.database);
+      const bounded = openStaffRuntimePool(url.href, 400);
+      const holder = await pool.connect();
+      try {
+        const long = () =>
+          withTrustedRequestTransaction(bounded, context, async (c) => {
+            await c.query('SELECT pg_sleep(1)');
+            return (
+              await c.query<{ bound: string }>(
+                "SELECT current_setting('lock_timeout') AS bound",
+              )
+            ).rows[0]!.bound;
+          });
+        assert.equal(await long(), '400ms');
+        await holder.query('BEGIN');
+        await holder.query(
+          'SELECT 1 FROM platform.staff_sessions WHERE application_digest=$1 FOR UPDATE',
+          [digest(handle)],
+        );
+        const ended = await Promise.race([
+          long().then(
+            () => 'finished',
+            (error: unknown) => error,
+          ),
+          new Promise((resolve) => setTimeout(resolve, 5_000, 'waited')),
+        ]);
+        await holder.query('ROLLBACK');
+        assert.notEqual(ended, 'waited', 'a wait for a held row had no end');
+        assert.equal(
+          operationMessageRef(ended).code,
+          'OPERATION_WAITED_TOO_LONG',
+        );
+        assert.equal(await long(), '400ms');
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+        await bounded.end();
+      }
       // Shared clock boundaries are established in the database, without sleeps.
       await pool.query(
         "UPDATE platform.staff_sessions SET authenticated_at=now()-interval '1 hour',last_activity=now()-interval '30 minutes',absolute_deadline=now()+interval '11 hours'-interval '1 second'",

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-95 (estimate 90 s)
+// postgres-suite: postgres-95 (estimate 120 s)
 /**
  * STAFF-PICKERS-1. A signed-in owner of a blank company links a sign-in to a
  * contact and gives a company role in a real browser, choosing person, contact
@@ -8,6 +8,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Page } from '@playwright/test';
+import pg from 'pg';
+import { STAFF_LOCK_WAIT_MILLISECONDS } from '../../apps/api/src/pilot-composition-root.js';
 import { runDecisionVerifier } from '../../apps/api/src/staff-decisions.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -25,9 +27,24 @@ const button = (page: Page, name: string | RegExp) =>
     ...(typeof name === 'string' && { exact: true }),
   });
 
-test('an owner links a sign-in and gives a role by name, two of the same name told apart, and no ID is typed', async () => {
+test('an owner links a sign-in and gives a role by name, two of the same name told apart, and no ID is typed', async (t) => {
   await withStaffBrowser(
     async (f) => {
+      // HELD-SESSION-2 (batch 253): what the pools that serve the running ERP were
+      // opened with (the installer's own pools are done by now). An application that opens its main pool by itself loses the bound
+      // on a wait without an error anywhere.
+      const served = new Set<pg.PoolConfig>();
+      const connect = pg.Pool.prototype.connect as (
+        this: pg.Pool,
+        ...args: unknown[]
+      ) => unknown;
+      t.mock.method(pg.Pool.prototype, 'connect', function (
+        this: pg.Pool,
+        ...args: unknown[]
+      ) {
+        served.add(this.options);
+        return connect.apply(this, args);
+      } as never);
       const { realm: r, pool } = f;
       const staff = r.identityOrigin + '/staff';
       const browser = await launchStaffBrowser(f);
@@ -237,6 +254,21 @@ test('an owner links a sign-in and gives a role by name, two of the same name to
             0,
           );
         }
+        const main = [...served].filter(
+          (pool) =>
+            pool.max === 6 &&
+            String(pool.connectionString).includes('north_star_runtime'),
+        );
+        assert.ok(
+          main.length > 0,
+          'the main pool of the staff ERP never served',
+        );
+        for (const pool of main)
+          assert.equal(
+            pool.lock_timeout,
+            STAFF_LOCK_WAIT_MILLISECONDS,
+            'the running staff ERP waits for a held row without end',
+          );
       } finally {
         await browser.close();
       }

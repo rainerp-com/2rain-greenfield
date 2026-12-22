@@ -381,6 +381,8 @@ import {
 import {
   withReadSnapshot,
   withTrustedRequestRead,
+  isStaffSessionRefusal,
+  verifyHeldStaffSession,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
   type SnapshotRoleSwitch,
@@ -1483,11 +1485,30 @@ export class PostgresModuleRuntimeInterpreter
     }
   }
 
+  /**
+   * HELD-SESSION-2: decide on the connection this write already holds. The
+   * write holds the signed-in person's session row, so a decision on a second
+   * connection would wait for it for ever. The session is verified again and
+   * the same live policy read runs here; a decision asked for under the module role is read as the trusted
+   * runtime login, the only role that may read grants.
+   */
+  #decideOnWrite<T>(
+    client: PoolClient,
+    context: SemanticOperationExecutionRequest['context'],
+    decide: () => Promise<T>,
+  ): Promise<T> {
+    return asTrustedRuntimeLogin(client, async () => {
+      await verifyHeldStaffSession(client, context);
+      return withRecordCompanyPolicyClient(this.pool, client, context, decide);
+    });
+  }
+
   #quantityGrant(
+    context: SemanticOperationExecutionRequest['context'],
     view: SemanticOperationExecutionRequest['view'],
     policyVersion: string,
   ): QuantityGrant {
-    return async (queryId, company) => {
+    const decide = async (queryId: string, company: string) => {
       const query = registeredQueryFromPinnedView(view, queryId);
       if (
         !query ||
@@ -1528,10 +1549,14 @@ export class PostgresModuleRuntimeInterpreter
             return false;
         }
         return true;
-      } catch {
+      } catch (error) {
+        // The session's own refusal is never read as a missing permission.
+        if (isStaffSessionRefusal(error)) throw error;
         return false;
       }
     };
+    return (client, queryId, company) =>
+      this.#decideOnWrite(client, context, () => decide(queryId, company));
   }
 
   async previewLineFill(request: LineFillRequest): Promise<LineFillPreview> {
@@ -1761,13 +1786,15 @@ export class PostgresModuleRuntimeInterpreter
               request.create,
               derived.input,
             );
-            const reads = await this.#authorizeValidationReads(
-              writer,
-              derived.input,
-              scope.company,
+            const reads = await this.#decideOnWrite(client, context, () =>
+              this.#authorizeValidationReads(
+                writer,
+                derived.input,
+                scope.company,
+              ),
             );
             const prepared = await prepareMutationOnClient(
-              this.#quantityGrant(view, view.entryPolicyVersion),
+              this.#quantityGrant(context, view, view.entryPolicyVersion),
               client,
               writer,
               scope.storage,
@@ -2023,16 +2050,19 @@ export class PostgresModuleRuntimeInterpreter
     );
     let aggregatePolicyCurrent = false;
     const authorizeAggregate: AggregateReadAuthorizer = (
+      client,
       queryId,
       permissionId,
       legalEntityId,
     ) =>
       aggregatePolicyCurrent
-        ? this.#authorizeAggregateRead(
-            request,
-            queryId,
-            permissionId,
-            legalEntityId,
+        ? this.#decideOnWrite(client, request.context, () =>
+            this.#authorizeAggregateRead(
+              request,
+              queryId,
+              permissionId,
+              legalEntityId,
+            ),
           )
         : Promise.resolve(false);
     // G16 A1: a company-scoped target get is authorized in the SOURCE
@@ -2074,7 +2104,7 @@ export class PostgresModuleRuntimeInterpreter
         ));
     const prepareMutation = prepareMutationOnClient.bind(
       null,
-      this.#quantityGrant(request.view, policyVersion),
+      this.#quantityGrant(request.context, request.view, policyVersion),
     );
     const args = [
       request.view.release.releaseId,
@@ -2203,12 +2233,15 @@ export class PostgresModuleRuntimeInterpreter
               permissionId: string,
               company: string | null,
             ) => {
+              const { authorizeResolvedOverride } = request;
               if (
-                !request.authorizeResolvedOverride ||
-                !(await request.authorizeResolvedOverride(
-                  permissionId,
-                  company,
-                  overrideEpoch,
+                !authorizeResolvedOverride ||
+                !(await this.#decideOnWrite(client, request.context, () =>
+                  authorizeResolvedOverride(
+                    permissionId,
+                    company,
+                    overrideEpoch,
+                  ),
                 ))
               )
                 throw failure(
@@ -2757,6 +2790,7 @@ export class PostgresModuleRuntimeInterpreter
                 });
               } catch (error) {
                 if (error instanceof LineFillRefusal) throw error;
+                if (isStaffSessionRefusal(error)) throw error;
                 throw translateModuleProviderError(
                   error,
                   currentStorage,
@@ -3020,6 +3054,7 @@ export class PostgresModuleRuntimeInterpreter
                     ]);
                   }
                 } catch (error) {
+                  if (isStaffSessionRefusal(error)) throw error;
                   throw translateModuleProviderError(
                     error,
                     currentStorage,
@@ -3394,7 +3429,7 @@ export class PostgresModuleRuntimeInterpreter
           parsed,
         );
         const preparation = await prepareMutationOnClient(
-          this.#quantityGrant(request.view, policyVersion),
+          this.#quantityGrant(request.context, request.view, policyVersion),
           client,
           request,
           storage,
@@ -3403,12 +3438,14 @@ export class PostgresModuleRuntimeInterpreter
           verifier,
           authorizedValidationReads,
           this.#boundWriteInvariants(storage),
-          (queryId, permissionId, legalEntityId) =>
-            this.#authorizeAggregateRead(
-              request,
-              queryId,
-              permissionId,
-              legalEntityId,
+          (writer, queryId, permissionId, legalEntityId) =>
+            this.#decideOnWrite(writer, request.context, () =>
+              this.#authorizeAggregateRead(
+                request,
+                queryId,
+                permissionId,
+                legalEntityId,
+              ),
             ),
         );
         await executeMutationOnClient(
@@ -3432,7 +3469,7 @@ export class PostgresModuleRuntimeInterpreter
         );
         const prepare = prepareMutationOnClient.bind(
           null,
-          this.#quantityGrant(request.view, policyVersion),
+          this.#quantityGrant(request.context, request.view, policyVersion),
         );
         // HOLD-WRITERS-1 (review M1): B asks for no values, but its prepared
         // patch carries what a calculation set on the move. As the by-hand
@@ -3496,6 +3533,7 @@ export class PostgresModuleRuntimeInterpreter
           this.#workflowRunId ?? null,
         );
       } catch (error) {
+        if (isStaffSessionRefusal(error)) throw error;
         throw translateModuleProviderError(
           error,
           storage,
@@ -3694,7 +3732,9 @@ export class PostgresModuleRuntimeInterpreter
         )
           authorized.add(queryId);
       }
-    } catch {
+    } catch (error) {
+      // The session's own refusal is never read as a missing permission.
+      if (isStaffSessionRefusal(error)) throw error;
       // Keep these reads unavailable if current policy cannot be established.
       authorized.clear();
     }
@@ -3776,7 +3816,9 @@ export class PostgresModuleRuntimeInterpreter
           return false;
       }
       return true;
-    } catch {
+    } catch (error) {
+      // The session's own refusal is never read as a missing permission.
+      if (isStaffSessionRefusal(error)) throw error;
       return false;
     }
   }
@@ -8203,6 +8245,7 @@ async function requireCreatedTotalsValidation(
 
 /** G13: may the writer read these children in this company? */
 type AggregateReadAuthorizer = (
+  client: PoolClient,
   queryId: string,
   permissionId: string,
   legalEntityId: string | null,
@@ -8243,6 +8286,7 @@ async function loadValidationAggregates(
   for (const aggregate of aggregates.values()) {
     if (
       !(await authorize(
+        client,
         aggregate.readQueryId,
         aggregate.readPermissionId,
         company,
@@ -17104,6 +17148,32 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
     }
   },
 });
+
+/**
+ * HELD-SESSION-2: run `read` as the trusted runtime login on a connection that
+ * may be under the module role, and put the module role back. Each direction
+ * is checked as `withModuleRuntimeRole` checks it. A decision that refuses
+ * (throws) leaves the role as it found it too.
+ */
+async function asTrustedRuntimeLogin<T>(
+  client: PoolClient,
+  read: () => Promise<T>,
+): Promise<T> {
+  const { currentRole } = await roleFacts(client);
+  if (currentRole !== 'north_star_module_runtime') return read();
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let result: T;
+  try {
+    result = await read();
+  } catch (error) {
+    // An aborted transaction refuses this statement too; the caller's error
+    // names the cause, and nothing more can run on this transaction.
+    await MODULE_RUNTIME_READ_ROLE.assume(client, true).catch(() => undefined);
+    throw error;
+  }
+  await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  return result;
+}
 
 export async function withModuleRuntimeRole<T>(
   client: PoolClient,

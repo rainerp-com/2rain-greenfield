@@ -328,7 +328,7 @@
       "name": "rf1-held-session-unchecked",
       "claim": "A read nested in the transaction that holds the person’s session still verifies that session (silent harm: an expired or revoked person goes on reading).",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "    await setTrustedIdentity(\n      client,\n      context,\n      holdsStaffSession(context) ? 'read' : 'write',\n    );\n",
+      "original": "    await setTrustedIdentity(client, context, mode);\n",
       "replacement": "    if (!holdsStaffSession(context)) await setTrustedIdentity(client, context);\n",
       "test": {
         "files": ["test/postgres/staff-signin.test.ts"]
