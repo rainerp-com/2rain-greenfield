@@ -45,6 +45,8 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  STAFF_CREDIT_ROLES,
+  staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
   type StaffInvoiceReceipt,
@@ -364,6 +366,8 @@ export interface StaffReceiptChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
+  readonly creditRole?: string;
 }
 export interface StaffPayableChoice extends StaffReceiptChoice {
   readonly paymentLabel: string;
@@ -372,6 +376,8 @@ export interface StaffPayableChoice extends StaffReceiptChoice {
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
   readonly stock?: boolean;
+  /** OWNER-PURCHASE-2: its revenue is recognized over months. */
+  readonly recognized?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -3025,25 +3031,43 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const payingSupplier = invoiceTarget?.direction === 'payable';
   const hasBills = receiptChoices.some((c) => c.direction === 'payable');
   const hasInvoices = receiptChoices.some((c) => c.direction !== 'payable');
-  const settlementTitle = invoiceTarget
-    ? payingSupplier
-      ? 'New supplier payment'
-      : 'New customer receipt'
-    : hasBills
-      ? hasInvoices
-        ? 'New payment or receipt'
-        : 'New supplier payment'
-      : 'New customer receipt';
+  const creditAccount = staffCreditRoleLabel(
+    invoiceTarget?.direction,
+    receipt?.creditRole,
+  );
+  const creditTerms =
+    invoiceTarget && creditAccount
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+        (payingSupplier
+          ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+          : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+        `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+        '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+      : '';
+  const settlementTitle =
+    receipt?.creditRole !== undefined
+      ? 'New credit note'
+      : invoiceTarget
+        ? payingSupplier
+          ? 'New supplier payment'
+          : 'New customer receipt'
+        : hasBills
+          ? hasInvoices
+            ? 'New payment or receipt'
+            : 'New supplier payment'
+          : 'New customer receipt';
   const receiptTerms =
     receipt && invoiceTarget && !invalid
-      ? payingSupplier
-        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
-          `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
-          (invoiceTarget.stock
-            ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
-            : '')
-        : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
-          `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
+      ? receipt.creditRole !== undefined
+        ? creditTerms
+        : payingSupplier
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+            `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
+            (invoiceTarget.stock
+              ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
+              : '')
+          : `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a receipt debits undeposited funds and credits receivables.</p>` +
+            `<p>Apply the payment to <strong>${escapeHtml(invoiceTarget.label)}</strong> in a separate step using <strong>${applicationName}</strong>. The company, customer and currency must match. Publishing this design does not record a payment.</p>`
       : '';
   const selected = chainChoices.filter(
     (choice) => choice.target === chain?.target,
@@ -3530,7 +3554,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${additions ? `Add to ${addedTo}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : booking ? 'Bookings that move stock' : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : receipt?.creditRole !== undefined ? 'Credit note' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -3722,6 +3746,53 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<label>Payment application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
           `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
+      // OWNER-PURCHASE-2: the same change with an account in place of cash.
+      // An invoice recognized over months is left out, and the form says why.
+      const creditable = receiptChoices.filter((choice) => !choice.recognized);
+      const uncreditable = receiptChoices
+        .filter((choice) => choice.recognized)
+        .map(
+          (choice) =>
+            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its revenue is recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
+        )
+        .join('');
+      const creditForm = !creditable.length
+        ? uncreditable
+        : `<form method="post">${previewBase}` +
+          '<p>Record what a supplier or customer agreed to take off, then apply it to an open bill or invoice.</p>' +
+          `<label>Credit record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
+          '<label>Apply the credit to<select name="previewReceiptTarget" required><option value="">Choose a document type</option>' +
+          creditable
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${choice.direction === 'payable' ? 'From supplier · ' : 'To customer · '}${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          '<label>Account the credit goes against<select name="previewCreditRole" required><option value="">Choose an account</option>' +
+          (['payable', 'receivable'] as const)
+            .filter((direction) =>
+              creditable.some(
+                (choice) =>
+                  (choice.direction === 'payable') ===
+                  (direction === 'payable'),
+              ),
+            )
+            .flatMap((direction) => [...STAFF_CREDIT_ROLES[direction]])
+            .map(
+              (choice) =>
+                `<option value="${escapeHtml(choice.role)}"${choice.role === receipt?.creditRole ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+            )
+            .join('') +
+          '</select></label>' +
+          uncreditable +
+          (creditable.some((choice) => choice.direction === 'payable') &&
+          creditable.some((choice) => choice.direction !== 'payable')
+            ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
+            : '') +
+          `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
+          `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
+          '<button type="submit">Preview credit note</button></form>';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
@@ -3874,7 +3945,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? `<input type="hidden" name="previewPayableTarget" value="${escapeHtml(payable.target)}"><input type="hidden" name="previewBillPrefix" value="${billPrefix}"><input type="hidden" name="previewPayment" value="${paymentName}"><input type="hidden" name="previewPaymentPrefix" value="${paymentPrefix}"><input type="hidden" name="previewAllocation" value="${applicationName}">`
             : '') +
           (receipt
-            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">`
+            ? `<input type="hidden" name="previewReceiptTarget" value="${escapeHtml(receipt.target)}"><input type="hidden" name="previewReceiptPrefix" value="${receiptPrefix}"><input type="hidden" name="previewApplication" value="${applicationName}">` +
+              (receipt.creditRole !== undefined
+                ? `<input type="hidden" name="previewCreditRole" value="${escapeHtml(receipt.creditRole)}">`
+                : '')
             : '') +
           (invoice
             ? `<input type="hidden" name="previewInvoice" value="${invoiceName}"><input type="hidden" name="previewInvoiceAmount" value="${invoiceAmount}"><input type="hidden" name="previewInvoicePrefix" value="${invoicePrefix}">`
@@ -3940,7 +4014,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : payable
                 ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
                 : receipt
-                  ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                  ? `the ${receipt.creditRole !== undefined ? 'credit note' : payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
                   : document
                     ? `<strong>${name}</strong> linked to ${target}` +
                       (headerReference
@@ -3978,7 +4052,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : payable
                     ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
                     : receipt
-                      ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                      ? receipt.creditRole !== undefined
+                        ? '<p role="alert">Check that the document type is available, that the account suits it (Expense or Other expense for a supplier, Revenue or Discounts given for a customer) and choose two distinct, unused record names.</p>'
+                        : '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
                       : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
@@ -4011,7 +4087,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : payable
                     ? '<h2>New supplier bills and payments</h2>' + payableForm
                     : receipt
-                      ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                      ? '<h2>' +
+                        settlementTitle +
+                        '</h2>' +
+                        (receipt.creditRole !== undefined
+                          ? creditForm
+                          : receiptForm)
                       : document
                         ? '<h2>New record with lines</h2>' + documentForm
                         : fieldForm) +
@@ -4031,7 +4112,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
               : '') +
             (receiptForm
-              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>`
+              ? `<details class="draft-more"><summary>${settlementTitle}</summary>${receiptForm}</details>` +
+                `<details class="draft-more"><summary>New credit note</summary>${creditForm}</details>`
               : '') +
             (chargeForm
               ? `<details class="draft-more"><summary>New charge draft</summary>${chargeForm}</details>`

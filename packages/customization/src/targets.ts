@@ -260,6 +260,16 @@ export interface CustomizationTargets {
     readonly label: string;
   }[];
   /**
+   * OWNER-PURCHASE-2: bill and invoice types a credit note may be applied to,
+   * recomputed by the drafter from the same readable list as the receipts;
+   * never taken from the caller.
+   */
+  readonly creditNotes?: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly direction: 'receivable' | 'payable';
+  }[];
+  /**
    * BUILDER-EXISTING-1: record types the signed-in author can read that can
    * still gain clocked time, stock cost or a customer invoice, recomputed by
    * the drafter as customerReceipts is; never taken from the caller.

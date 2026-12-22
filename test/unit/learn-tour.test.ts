@@ -200,7 +200,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
     // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
-    '<button type="submit">': 26,
+    // OWNER-PURCHASE-2 adds one: Preview credit note.
+    '<button type="submit">': 27,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
