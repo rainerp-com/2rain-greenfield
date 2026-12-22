@@ -18,14 +18,11 @@ import {
   PRICE_UNIT_WORDS,
 } from '../../customization/src/booked-record-draft.js';
 import {
-  compileRatePlan,
-  publishRateTable,
-} from '../../domain/src/billing/terms.js';
-import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { billingPlansIn } from './billing-quote.js';
+import { checkedRateTable, ratePlanDigest } from './billing-terms.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /**
@@ -204,12 +201,11 @@ export function ratePrices(pool: Pool) {
         return { refusal: 'Choose the day the price applies from.' };
       const at = resolveTypedEntry(`${from}T00:00`, zone);
       if (at.status !== 'resolved') return { refusal: at.message };
-      const compiled = compileRatePlan(plan);
       try {
-        const { table } = publishRateTable(compiled.plan, {
+        const table = checkedRateTable(plan, {
           schemaVersion: 'northstar.billing-rate-table/v1',
           version,
-          planDigest: compiled.digest,
+          planDigest: ratePlanDigest(plan),
           currency: plan.currency,
           effectiveFrom: at.instant,
           selector: { kind: 'base' },
@@ -237,10 +233,7 @@ export function ratePrices(pool: Pool) {
       );
       if (!found || typeof text !== 'string') return null;
       try {
-        const { table } = publishRateTable(
-          compileRatePlan(found.plan).plan,
-          JSON.parse(text),
-        );
+        const table = checkedRateTable(found.plan, JSON.parse(text));
         return table.selector.kind === 'base'
           ? {
               from: dayIn(table.effectiveFrom, found.zone),

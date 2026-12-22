@@ -40,6 +40,14 @@ import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
+/**
+ * RENTAL-FORMS-1: the price form's proposal, checked by the same functions
+ * the Publish action below runs, so what it proposes is what publishes.
+ */
+export const ratePlanDigest = (plan: unknown) => compileRatePlan(plan).digest;
+export const checkedRateTable = (plan: unknown, proposal: unknown) =>
+  publishRateTable(compileRatePlan(plan).plan, proposal).table;
+
 const refuse = () =>
   Object.assign(
     new Error('Billing requires a bound price proposal and its exact revision'),

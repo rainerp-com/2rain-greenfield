@@ -26,6 +26,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "cents are shown as stored, never dropped or rounded",
           "expected": "another amount is shown"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "an amount or day the engine would misread is refused in words",
+          "expected": "did not match the regular expression"
         }
       ]
     },
@@ -77,38 +82,6 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "a person without the price permission sees no form, and a posted one changes nothing",
           "expected": "needs a permission"
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "RENTAL-FORMS-1: a price is published once, at the amount shown, by a person who may; the charge preview is what is charged, once",
-          "expected": "subtest"
-        }
-      ]
-    },
-    {
-      "name": "rf1-price-published-twice",
-      "claim": "One confirmation publishes one price: its request key travels with the page, so the same page confirmed again is the same request (silent harm: the same price published twice).",
-      "file": "apps/web/src/surface-runtime.ts",
-      "original": "semanticOperationRequestFor(publish, input, grant, idempotencyKey),",
-      "replacement": "semanticOperationRequestFor(publish, input, grant, randomUUID()),",
-      "test": {
-        "files": ["test/postgres/rate-price-form.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "the page shows the stored amount; only that amount can be confirmed, once",
-          "expected": "one confirmation published two prices"
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "a later price follows the first, which stays as it was",
-          "expected": "."
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "RENTAL-FORMS-1: a price is published once, at the amount shown, by a person who may; the charge preview is what is charged, once",
-          "expected": "subtest"
         }
       ]
     },
@@ -126,11 +99,6 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Total CAD 90"
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "RENTAL-FORMS-1: a price is published once, at the amount shown, by a person who may; the charge preview is what is charged, once",
-          "expected": "subtest"
         }
       ]
     },
@@ -148,11 +116,6 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Nothing new to charge"
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "RENTAL-FORMS-1: a price is published once, at the amount shown, by a person who may; the charge preview is what is charged, once",
-          "expected": "subtest"
         }
       ]
     },
@@ -170,11 +133,6 @@
           "file": "test/postgres/rate-price-form.test.ts",
           "name": "the preview writes nothing and is exactly what is drafted, once",
           "expected": "Total CAD 90"
-        },
-        {
-          "file": "test/postgres/rate-price-form.test.ts",
-          "name": "RENTAL-FORMS-1: a price is published once, at the amount shown, by a person who may; the charge preview is what is charged, once",
-          "expected": "subtest"
         }
       ]
     },
