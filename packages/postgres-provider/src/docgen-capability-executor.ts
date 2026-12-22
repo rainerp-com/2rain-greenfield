@@ -90,7 +90,7 @@ function generationsIn(
 type Entity = StorageTargetPayloadV1['entities'][number];
 
 /** A stored cell as a create input value (canonical strings, booleans). */
-function inputValue(
+export function inputValue(
   entity: Entity,
   fieldId: string,
   value: string | null,

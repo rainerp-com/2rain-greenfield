@@ -216,6 +216,146 @@ interface DraftInput {
   readonly quantities?: ReadonlyMap<string, string>;
 }
 
+/** What `readTakePosition` reads by: the record, its Take and the release. */
+export type TakePositionInput = Pick<
+  DraftInput,
+  'storage' | 'binding' | 'machines' | 'company' | 'hostId' | 'view' | 'target'
+>;
+
+/**
+ * The record's lines and what Taken slips hold for them (§4.3): the one read
+ * the Take draft and a move that waits for the parts (GREEN-TAG-1) decide by.
+ */
+export async function readTakePosition(
+  client: PoolClient,
+  input: TakePositionInput,
+) {
+  const { storage, binding, machines, company, hostId } = input;
+  const names = namesOf(binding);
+  const line = storage.entity(binding.host.lineEntity);
+  const slip = storage.entity(machines.slip.entityId);
+  const back = storage.entity(machines.back.entityId);
+  const issue = (
+    (
+      input.view.projections.operation.payload as {
+        operations?: readonly Record<string, unknown>[];
+      }
+    ).operations ?? []
+  ).find((o) => o.operationId === binding.slip.issueOperation)
+    ?.documentPosting as
+    | {
+        lines: { relation: string };
+        roles: Record<string, string>;
+      }
+    | undefined;
+  if (!issue) return malformed();
+  const slipLineEntityId = input.target.relations.find(
+    (r) => r.relationId === issue.lines.relation,
+  )?.sourceEntityId;
+  if (!slipLineEntityId) return malformed();
+  const slipLine = storage.entity(slipLineEntityId);
+  const item = input.target.entities.find(
+    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
+  );
+  if (!item) return malformed();
+  const itemColumn = (fieldId: string) => {
+    const found = item.columns.find((c) => c.canonicalFieldId === fieldId);
+    if (!found) return malformed();
+    return quote(found.physicalName);
+  };
+  const lineLocation =
+    binding.host.location.on === 'line'
+      ? `l.${storage.relation(line, binding.host.location.relation)}::text`
+      : 'NULL::text';
+  const unit = binding.host.unit
+    ? `l.${storage.column(line, binding.host.unit)}::text`
+    : 'NULL::text';
+  const limit = binding.host.limitPerSlip
+    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
+    : 'NULL::text';
+  const lines = await client.query<{
+    id: string;
+    number: string;
+    item: string | null;
+    stocked: boolean;
+    quantity: string | null;
+    limit_per_slip: string | null;
+    location: string | null;
+    unit: string | null;
+    base_unit: string | null;
+    sku: string | null;
+  }>(
+    `SELECT l.${storage.id(line)}::text AS id,
+            l.${storage.column(line, names.lineNumber)}::text AS number,
+            l.${storage.relation(line, binding.host.item)}::text AS item,
+            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
+            trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
+            ${limit} AS limit_per_slip,
+            ${lineLocation} AS location,
+            ${unit} AS unit,
+            i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
+            i.${itemColumn(names.itemLabel)}::text AS sku
+       FROM ${storage.table(line)} l
+       LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
+         ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
+        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
+      WHERE l.${storage.relation(line, binding.host.lines)} = $1
+        AND l.${storage.company(line)} = $3::uuid
+        AND l.${storage.archived(line)} IS NULL
+      ORDER BY l.${storage.column(line, names.lineNumber)}`,
+    [hostId, names.stocked, company],
+  );
+  const taken = await client.query<{
+    slip: string;
+    name: string;
+    state: string;
+    returned: boolean;
+    host_line: string;
+    item: string;
+    quantity: string;
+  }>(
+    `SELECT s.${storage.id(slip)}::text AS slip,
+            s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
+            s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
+            EXISTS (
+              SELECT 1 FROM ${storage.table(back)} r
+               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
+                 AND r.${storage.company(back)} = s.${storage.company(slip)}
+                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
+            ) AS returned,
+            sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
+            sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
+            trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
+       FROM ${storage.table(slip)} s
+       JOIN ${storage.table(slipLine)} sl
+         ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
+        AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
+      WHERE s.${storage.relation(slip, binding.slip.host)} = $1
+        AND s.${storage.company(slip)} = $4::uuid
+        AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
+    [hostId, machines.back.returned, machines.slip.taken, company],
+  );
+  const hostLines: LineStockHostLine[] = lines.rows.map((row) => ({
+    lineId: row.id,
+    lineNumber: Number(row.number),
+    itemId: row.item,
+    stocked: row.stocked,
+    quantity: row.quantity,
+  }));
+  const slipLines: LineStockSlipLine[] = taken.rows.map((row) => ({
+    slipId: row.slip,
+    slipName: row.name,
+    slipState: 'taken',
+    returned: row.returned,
+    hostLineId: row.host_line,
+    itemId: row.item,
+    quantity: row.quantity,
+  }));
+  const position = lineStockPosition(hostLines, slipLines);
+  return { lines, position };
+}
+
 /** Steps 1-5 inside the receipt's transaction. */
 async function draftTake(
   client: PoolClient,
@@ -368,105 +508,7 @@ async function draftTake(
     );
 
   // 4. The lines and what Taken slips hold (§4.3).
-  const item = input.target.entities.find(
-    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
-  );
-  if (!item) return malformed();
-  const itemColumn = (fieldId: string) => {
-    const found = item.columns.find((c) => c.canonicalFieldId === fieldId);
-    if (!found) return malformed();
-    return quote(found.physicalName);
-  };
-  const lineLocation =
-    binding.host.location.on === 'line'
-      ? `l.${storage.relation(line, binding.host.location.relation)}::text`
-      : 'NULL::text';
-  const unit = binding.host.unit
-    ? `l.${storage.column(line, binding.host.unit)}::text`
-    : 'NULL::text';
-  const limit = binding.host.limitPerSlip
-    ? `trim_scale(l.${storage.column(line, binding.host.limitPerSlip)})::text`
-    : 'NULL::text';
-  const lines = await client.query<{
-    id: string;
-    number: string;
-    item: string | null;
-    stocked: boolean;
-    quantity: string | null;
-    limit_per_slip: string | null;
-    location: string | null;
-    unit: string | null;
-    base_unit: string | null;
-    sku: string | null;
-  }>(
-    `SELECT l.${storage.id(line)}::text AS id,
-            l.${storage.column(line, names.lineNumber)}::text AS number,
-            l.${storage.relation(line, binding.host.item)}::text AS item,
-            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
-            trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
-            ${limit} AS limit_per_slip,
-            ${lineLocation} AS location,
-            ${unit} AS unit,
-            i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
-            i.${itemColumn(names.itemLabel)}::text AS sku
-       FROM ${storage.table(line)} l
-       LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
-         ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
-        AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
-        ${item.legalEntity ? `AND i.${quote(item.legalEntity.column)} = l.${storage.company(line)}` : ''}
-      WHERE l.${storage.relation(line, binding.host.lines)} = $1
-        AND l.${storage.company(line)} = $3::uuid
-        AND l.${storage.archived(line)} IS NULL
-      ORDER BY l.${storage.column(line, names.lineNumber)}`,
-    [hostId, names.stocked, company],
-  );
-  const taken = await client.query<{
-    slip: string;
-    name: string;
-    state: string;
-    returned: boolean;
-    host_line: string;
-    item: string;
-    quantity: string;
-  }>(
-    `SELECT s.${storage.id(slip)}::text AS slip,
-            s.${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
-            s.${storage.column(slip, machines.slip.stateFieldId)}::text AS state,
-            EXISTS (
-              SELECT 1 FROM ${storage.table(back)} r
-               WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
-                 AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
-            ) AS returned,
-            sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
-            sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
-            trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
-       FROM ${storage.table(slip)} s
-       JOIN ${storage.table(slipLine)} sl
-         ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
-        AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
-      WHERE s.${storage.relation(slip, binding.slip.host)} = $1
-        AND s.${storage.company(slip)} = $4::uuid
-        AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
-    [hostId, machines.back.returned, machines.slip.taken, company],
-  );
-  const hostLines: LineStockHostLine[] = lines.rows.map((row) => ({
-    lineId: row.id,
-    lineNumber: Number(row.number),
-    itemId: row.item,
-    stocked: row.stocked,
-    quantity: row.quantity,
-  }));
-  const slipLines: LineStockSlipLine[] = taken.rows.map((row) => ({
-    slipId: row.slip,
-    slipName: row.name,
-    slipState: 'taken',
-    returned: row.returned,
-    hostLineId: row.host_line,
-    itemId: row.item,
-    quantity: row.quantity,
-  }));
-  const position = lineStockPosition(hostLines, slipLines);
+  const { lines, position } = await readTakePosition(client, input);
   const chosen = input.quantities;
   const scale = slipLine.columns.find(
     (c) => c.canonicalFieldId === issue.roles.quantity,

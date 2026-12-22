@@ -257,6 +257,20 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     whenEmpty: z.literal('allow').optional(),
     /** Instead of a link: no booking of the record waits or is out. */
     notBooked: z.literal(true).optional(),
+    /** Or: lines of the record have one of the listed answers (labels). */
+    linesIn: z
+      .strictObject({
+        lines: id,
+        when: id.optional(),
+        field: id,
+        answers: z.array(z.string().min(1).max(80)).min(1).max(12),
+        whenNone: z.literal('allow').optional(),
+      })
+      .optional(),
+    /** Or: all its lines ask for was taken from stock. */
+    partsTaken: z.literal(true).optional(),
+    /** Or: nobody is clocked in on it. */
+    clocksStopped: z.literal(true).optional(),
     otherwise: z.enum(['refuse', 'warn']).optional(),
     message: z.string().min(1).max(240).optional(),
   }),
@@ -323,7 +337,7 @@ export const DRAFTER_KINDS = {
   addLinkedStep: {
     input: LinkedStepDraft,
     guidance:
-      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. A step listed with needsApproval runs only when its own approval covers the linked record; say so. One step per move; a person always confirms, never a workflow or the assistant. To take off a listed step a move does today, give entity, action and remove true, with no link or operation.',
+      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. A step listed with needsApproval runs only when its own approval covers the linked record; say so. One step per move; a person always confirms, never a workflow or the assistant. To take off a listed step a move does today, give entity, action and remove true, with no link or operation. The same change kind makes a listed step open one record of a listed type, in the same confirmation ("when the unit comes back, open an inspection"): give entity, action and operation of the listed step and opens, with record (the type opened), link (its listed link back to the record of the step), bookedLink (its listed link to what came back, for a Return), copies (every required field needs one, only from the listed sources), lines (a listed key, its copies, and only with a listed choice and answer IDs to take just those lines, such as the failed ones) and moves (its listed first moves, in the order to try, for example the one that takes the unit out of service). If any part is refused the step is refused and nothing changes. A step opens one record. To take it off give entity, action, operation and remove true.',
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -434,7 +448,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). With whenEmpty, notBooked or warn there is no own message. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow. partsTaken true waits until everything the lines ask for was taken from stock, and clocksStopped true until nobody is clocked in on the record; each only where the target lists it. With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped or warn there is no own message. One condition per draft. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

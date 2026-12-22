@@ -6,6 +6,7 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
+import { openedRecordLines } from './opened-record.js';
 import { guardMoveRuleSentence, moveConditionLines } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
@@ -1881,6 +1882,8 @@ export function renderReleaseDiff(input: {
 
   lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
+  // GREEN-TAG-1: a step that also opens a record, or no longer does.
+  lines.push(...openedRecordLines(from, to));
   lines.push(...moveMeaningSentences(from, to));
   // HOLD-EDIT-1: a changed stock setting, move by move.
   lines.push(...lineStockChangeSentences(from, to));

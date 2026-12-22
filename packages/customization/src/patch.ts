@@ -1,3 +1,4 @@
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   canonicalId,
   label,
@@ -376,13 +377,20 @@ const addLinkedStep = z
     time: z.literal('confirmation').optional(),
     whenLinkEmpty: z.literal('stop').optional(),
     remove: z.literal(true).optional(),
+    /** GREEN-TAG-1: the step (`operation`) opens this record instead of
+     * doing a step on a linked one; `remove` with `operation` takes it off. */
+    opens: OpenedRecordDefinition.optional(),
   })
   .refine(
     (patch) =>
       patch.remove === true
-        ? patch.link === undefined && patch.operation === undefined
-        : patch.link !== undefined && patch.operation !== undefined,
-    { message: 'a linked step names its link and operation, or is removed' },
+        ? patch.link === undefined && patch.opens === undefined
+        : patch.operation !== undefined &&
+          (patch.link === undefined) !== (patch.opens === undefined),
+    {
+      message:
+        'a linked step names its link and operation, or the record its own operation opens, or is removed',
+    },
   );
 
 const addLineTable = z.strictObject({

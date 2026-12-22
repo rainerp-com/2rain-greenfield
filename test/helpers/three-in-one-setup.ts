@@ -58,9 +58,9 @@ import { installableRelease } from './combined-business.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
-const entity = (local: string) => `${NS}:entity.${local}`;
-const relation = (local: string) => `${NS}:relation.${local}`;
-const field = (local: string) => `${NS}:field.${local}`;
+export const entity = (local: string) => `${NS}:entity.${local}`;
+export const relation = (local: string) => `${NS}:relation.${local}`;
+export const field = (local: string) => `${NS}:field.${local}`;
 
 /** The record types people use, by the name shown in the menu. */
 export const TYPES = {
@@ -112,12 +112,12 @@ export const CLERK_ROLE = {
   permissions: APPROVER_ROLE.permissions,
 } as const;
 
-interface Step {
+export interface Step {
   readonly name: string;
   readonly draft: (authored: Row) => unknown;
 }
-const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
-const normalized = (authored: Row) =>
+export const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+export const normalized = (authored: Row) =>
   normalizeApplicationPackage(structuredClone(authored) as never);
 
 /** Purchases and sales: the shipped starter, step by step. */
@@ -178,14 +178,14 @@ function creditUse(
   return (drafted as { change: unknown }).change;
 }
 
-const recordType = (label: string, fields: readonly unknown[]) => ({
+export const recordType = (label: string, fields: readonly unknown[]) => ({
   kind: 'addRecordType',
   label,
   companyOwnership: 'entityOwned',
   companyAccessIndex: COMPANY_ACCESS_INDEX,
   fields,
 });
-const link = (
+export const link = (
   from: string,
   label: string,
   target: string,
@@ -520,7 +520,7 @@ const ruleSteps: Step[] = [
   },
 ];
 
-const role = (given: {
+export const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
 }): Step => ({
@@ -626,15 +626,18 @@ export interface ThreeInOne {
 }
 
 let composed: ThreeInOne | undefined;
-export function composeThreeInOne(): ThreeInOne {
-  if (composed) return composed;
+export const composeThreeInOne = (): ThreeInOne =>
+  (composed ??= composeCompany(STEPS));
+
+/** One company from its steps, in order, over the shipped application. */
+export function composeCompany(steps: readonly Step[]): ThreeInOne {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of STEPS) {
+  for (const step of steps) {
     const next = applyStep(
       base,
       authored,
@@ -646,12 +649,12 @@ export function composeThreeInOne(): ThreeInOne {
     changes.push({ name: step.name, patch: next.patch });
   }
   authored.package = base.package;
-  return (composed = { base, authored, changes });
+  return { base, authored, changes };
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial() {
-  const { authored, changes } = composeThreeInOne();
+export const threeInOneInitial = () => companyInitial(composeThreeInOne());
+export function companyInitial({ authored, changes }: ThreeInOne) {
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

@@ -24,6 +24,12 @@ import {
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
 import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import {
+  openedRecordRemovals,
+  openedRecordTargets,
+  type OpenedRecordRemoval,
+  type OpenedRecordTarget,
+} from './opened-record.js';
 import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import {
   activeSignatureSlots,
@@ -198,6 +204,9 @@ export interface CustomizationTargets {
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */
   readonly linkedStepRemovals?: readonly LinkedStepRemoval[];
+  /** GREEN-TAG-1: steps that can open a record, and those that do. */
+  readonly openedRecords?: readonly OpenedRecordTarget[];
+  readonly openedRecordRemovals?: readonly OpenedRecordRemoval[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
@@ -1831,6 +1840,8 @@ function structureOffers(definition: unknown): {
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
+  openedRecords?: readonly OpenedRecordTarget[];
+  openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
@@ -1863,6 +1874,16 @@ function formOffers(definition: unknown): {
   const removals = safe(
     'linked step removal',
     () => linkedStepRemovals(definition),
+    [],
+  );
+  const openedRecords = safe(
+    'opened record',
+    () => openedRecordTargets(definition),
+    [],
+  );
+  const openedRemovals = safe(
+    'opened record removal',
+    () => openedRecordRemovals(definition),
     [],
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
@@ -1916,6 +1937,8 @@ function formOffers(definition: unknown): {
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
+    ...(openedRecords.length ? { openedRecords } : {}),
+    ...(openedRemovals.length ? { openedRecordRemovals: openedRemovals } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
     ...(lineStockEdits.length ? { lineStockEdits } : {}),

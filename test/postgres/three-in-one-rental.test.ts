@@ -151,7 +151,7 @@ test('the same company rents a unit out and back, billed once, its deposit used 
       assert.match(
         await task(o, 'Generate charges'),
         // BOOKING-EDGES-1 (N5): out and back, beside the agreed time.
-        /Total CAD 50\.00\. .*Time rates \S+ \S+ \(agreed \S+ \S+\) \S+ \S+ \(agreed \S+ \S+\) CAD 25\.00 .*Delivery fee .* CAD 25\.00/u,
+        /Total CAD 50\.00\. .*Delivery fee .* CAD 25\.00 .*Time rates \S+ \S+ \(agreed \S+ \S+\) \S+ \S+ \(agreed \S+ \S+\) CAD 25\.00 /u,
         'the rental was not billed for the time it was out',
       );
       assert.match(

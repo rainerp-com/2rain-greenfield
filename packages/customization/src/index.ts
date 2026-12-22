@@ -147,6 +147,14 @@ export * from './guard-move.js';
 export * from './document-generation.js';
 export * from './learn-guide.js';
 export * from './linked-step.js';
+export {
+  draftOpenedRecord,
+  draftOpenedRecordRemoval,
+  openedRecordRemovals,
+  openedRecordTargets,
+  type OpenedRecordRemoval,
+  type OpenedRecordTarget,
+} from './opened-record.js';
 export * from './line-stock-draft.js';
 export * from './move-kind.js';
 export * from './line-stock-edit-draft.js';

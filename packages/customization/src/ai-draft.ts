@@ -30,6 +30,10 @@ import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
 } from './document-generation-draft.js';
+import {
+  draftOpenedRecord,
+  draftOpenedRecordRemoval,
+} from './opened-record.js';
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -442,8 +446,17 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles, booked }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
+            ({
+              entityId,
+              label,
+              moves,
+              linkedLifecycles,
+              booked,
+              lineAnswers,
+              parts,
+              clocks,
+            }) =>
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}": yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
           ),
         ]
       : []),
@@ -587,6 +600,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
           ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.openedRecords?.length
+      ? [
+          'Steps that can open a record (addLinkedStep with operation and opens): the step, the record type it opens, its links back, what can be copied into each field (from), line tables (key) and first moves:',
+          ...targets.openedRecords.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.openedRecordRemovals?.length
+      ? [
+          'Steps that open a record today (addLinkedStep with operation and remove true takes it off):',
+          ...targets.openedRecordRemovals.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.linkedStepRemovals?.length
@@ -1827,6 +1852,31 @@ function guardMoveMember(
   const move = target?.moves.find((m) => m.operationId === req.action);
   const otherwise =
     req.otherwise === 'warn' ? { otherwise: 'warn' as const } : {};
+  // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
+  if (req.linesIn || req.partsTaken || req.clocksStopped) {
+    if (!target || !move || req.link || req.states || req.notBooked)
+      throw new Error(
+        'Choose a listed record type and one of its listed actions; a condition on its own lines, parts or clocks names no link or stages.',
+      );
+    const lines = req.linesIn as
+      | {
+          lines: string;
+          when?: string;
+          field: string;
+          answers: string[];
+          whenNone?: 'allow';
+        }
+      | undefined;
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: lines
+        ? { kind: 'linesIn', ...lines }
+        : { kind: req.partsTaken ? 'partsTaken' : 'clocksStopped' },
+      ...otherwise,
+    };
+  }
   if (req.notBooked === true) {
     if (!target?.booked || !move || req.link || req.states)
       throw new Error(
@@ -2041,9 +2091,20 @@ function convertMember(
       return [popupCommand(base.popupActions ?? [], req.button)];
     case 'addLinkedStep':
       return [
-        (input as { remove?: unknown }).remove === true
-          ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
-          : draftLinkedStep(local().linkedSteps ?? [], input),
+        (input as { opens?: unknown }).opens !== undefined
+          ? draftOpenedRecord(
+              local().openedRecords ?? [],
+              String(req.operation),
+              req.opens,
+            )
+          : (input as { remove?: unknown }).remove === true && req.operation
+            ? draftOpenedRecordRemoval(
+                local().openedRecordRemovals ?? [],
+                String(req.operation),
+              )
+            : (input as { remove?: unknown }).remove === true
+              ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
+              : draftLinkedStep(local().linkedSteps ?? [], input),
       ];
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];

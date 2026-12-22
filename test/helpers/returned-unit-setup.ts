@@ -1,0 +1,397 @@
+/**
+ * GREEN-TAG-1: the company of THREE-IN-ONE-1 with the whole circle of a
+ * rented unit added as design data: its return opens a check with the
+ * questions of its kind, the check's outcome opens a repair with what failed,
+ * and the repair lets the unit go when its parts, clocks and re-checks are
+ * settled. Every change is drafted by the function the Builder's form and the
+ * assistant call; checks, kinds and repairs are words of this test only.
+ */
+import assert from 'node:assert/strict';
+
+import {
+  draftLinkedStep,
+  draftOpenedRecord,
+  guardMoveTargets,
+  linkedStepTargets,
+  openedRecordTargets,
+} from '../../packages/customization/src/index.js';
+import {
+  companyInitial,
+  composeCompany,
+  entity,
+  link,
+  normalized,
+  recordType,
+  relation,
+  set,
+  STEPS,
+  TYPES,
+  type Step,
+  type ThreeInOne,
+} from './three-in-one-setup.js';
+
+type Row = Record<string, unknown>;
+const NS = 'northstar.app';
+export const CHECK_TYPES = {
+  kind: 'custom_unit_kinds',
+  check: 'custom_unit_checks',
+} as const;
+const { unit, rental, job } = TYPES;
+const { kind, check } = CHECK_TYPES;
+const UNIT_MOVE = {
+  out: `${NS}:operation.${unit}_action_send_to_repair`,
+  outNoted: `${NS}:operation.${unit}_action_take_noted_unit_in`,
+  back: `${NS}:operation.${unit}_action_back_in_service`,
+  note: `${NS}:operation.${unit}_action_release_with_a_note`,
+  clear: `${NS}:operation.${unit}_action_clear_the_note`,
+} as const;
+
+const linkedMove = (from: string, action: string, operation: string): Step => ({
+  name: `${action} moves the unit too`,
+  draft: (authored) =>
+    draftLinkedStep(linkedStepTargets(authored), {
+      kind: 'addLinkedStep',
+      entity: entity(from),
+      action,
+      link: relation(`${from}_fleet_unit`),
+      operation,
+    }),
+});
+
+/** A step that opens a record, chosen by what the form shows. */
+export const opening = (given: {
+  readonly from: string;
+  readonly action: string | RegExp;
+  readonly opens: string;
+  /** Each field of the new record by its label, and the label copied. */
+  readonly copies: Readonly<Record<string, string>>;
+  readonly lines?: {
+    readonly table: RegExp;
+    readonly copies: Readonly<Record<string, string>>;
+    readonly only?: readonly [choice: string, answer: string];
+  };
+  readonly moves?: readonly string[];
+}): Step => ({
+  name: `${String(given.action)} opens ${given.opens}`,
+  draft: (authored) => {
+    const targets = openedRecordTargets(normalized(authored));
+    const target = targets.find(
+      (t) =>
+        t.entityId === entity(given.from) &&
+        t.opens.id === entity(given.opens) &&
+        (typeof given.action === 'string'
+          ? t.action === given.action
+          : given.action.test(t.action)),
+    );
+    assert.ok(
+      target,
+      `${String(given.action)}: ${targets.map((t) => `${t.label} ${t.action} -> ${t.opens.label}`).join(' | ')}`,
+    );
+    const pairs = (
+      fills: (typeof target)['header'],
+      wanted: Readonly<Record<string, string>>,
+    ) =>
+      Object.entries(wanted).map(([to, from]) => {
+        const fill = fills.find((one) => one.label === to);
+        const source = fill?.from.find((one) => one.label === from);
+        assert.ok(
+          fill && source,
+          `${to} from ${from}: ${JSON.stringify(fills)}`,
+        );
+        return { to: fill.id, from: source.id };
+      });
+    const table =
+      given.lines &&
+      target.lines.find((one) => given.lines!.table.test(one.fromLabel));
+    assert.ok(
+      !given.lines || table,
+      `no such lines: ${target.lines.map((l) => l.fromLabel).join(' | ')}`,
+    );
+    const [choice, answer] = given.lines?.only ?? [];
+    const only = table?.choices.find((c) => c.label === choice);
+    return draftOpenedRecord(targets, target.operation, {
+      record: target.opens.id,
+      link: target.links[0]!.id,
+      ...(target.bookedLinks[0]
+        ? { bookedLink: target.bookedLinks[0].id }
+        : {}),
+      copies: pairs(target.header, given.copies),
+      ...(table && {
+        lines: {
+          key: table.key,
+          copies: pairs(table.fills, given.lines!.copies),
+          ...(only && {
+            only: {
+              field: only.id,
+              answers: only.options
+                .filter((o) => o.label === answer)
+                .map((o) => o.id),
+            },
+          }),
+        },
+      }),
+      ...(given.moves && {
+        moves: given.moves.map((label) => {
+          const move = target.moves.find((m) => m.label === label);
+          assert.ok(move, `${label}: ${JSON.stringify(target.moves)}`);
+          return move.id;
+        }),
+      }),
+    });
+  },
+});
+
+const choice = (label: string, options: readonly string[]) => ({
+  label,
+  type: 'choice',
+  options,
+});
+const rule = (
+  type: string,
+  action: string,
+  requires: Readonly<Record<string, unknown>>,
+): Step => ({
+  name: `${action} waits: ${String(requires.kind)}`,
+  draft: () => ({ kind: 'guardMove', entity: entity(type), action, requires }),
+});
+/** Lines that must be answered, chosen by the labels the form shows. */
+const answered = (
+  type: string,
+  action: string,
+  given: {
+    readonly table: string;
+    readonly when?: string;
+    readonly choice: string;
+    readonly answers: readonly string[];
+    readonly whenNone?: 'allow';
+  },
+): Step => ({
+  name: `${action} waits for ${given.choice}`,
+  draft: (authored) => {
+    const target = guardMoveTargets(authored as never).find(
+      (one) => one.entityId === entity(type),
+    );
+    const table = target?.lineAnswers?.find((t) => t.label === given.table);
+    const answer = table?.choices.find((c) => c.label === given.choice);
+    const flag = table?.flags.find((f) => f.label === given.when);
+    assert.ok(table && answer && (!given.when || flag), JSON.stringify(target));
+    return {
+      kind: 'guardMove',
+      entity: entity(type),
+      action,
+      requires: {
+        kind: 'linesIn',
+        lines: table.relationId,
+        ...(flag && { when: flag.fieldId }),
+        field: answer.fieldId,
+        answers: given.answers,
+        ...(given.whenNone && { whenNone: given.whenNone }),
+      },
+    };
+  },
+});
+
+export const RETURNED_UNIT_STEPS: readonly Step[] = [
+  {
+    name: 'Kinds of units and their questions',
+    draft: () =>
+      set([
+        recordType('Unit kinds', [
+          { label: 'Name', type: 'text', required: true },
+        ]),
+        {
+          kind: 'addLineTable',
+          entity: entity(kind),
+          label: 'Questions',
+          fields: [
+            { label: 'Question', type: 'text', required: true },
+            { label: 'Must pass', type: 'yesNo' },
+          ],
+        },
+        link(entity(unit), 'Kind', entity(kind), false),
+        {
+          kind: 'extendLifecycle',
+          entity: entity(unit),
+          states: [{ label: 'Usable with a note', role: 'inProgress' }],
+          transitions: [
+            {
+              label: 'Release with a note',
+              from: 'In repair',
+              to: 'Usable with a note',
+            },
+            {
+              label: 'Clear the note',
+              from: 'Usable with a note',
+              to: 'Available',
+            },
+            {
+              label: 'Take noted unit in',
+              from: 'Usable with a note',
+              to: 'In repair',
+            },
+          ],
+        },
+      ]),
+  },
+  {
+    name: 'Unit checks',
+    draft: () =>
+      set([
+        recordType('Unit checks', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ]),
+        link(entity(check), 'Fleet unit', entity(unit)),
+        link(entity(check), 'Rental order', entity(rental)),
+        link(entity(check), 'Customer', entity('party')),
+        link(entity(check), 'Location', entity('location')),
+        {
+          kind: 'addLineTable',
+          entity: entity(check),
+          label: 'Answers',
+          fields: [
+            { label: 'Question', type: 'text', required: true },
+            { label: 'Must pass', type: 'yesNo' },
+            choice('Answer', ['Pass', 'Fail', 'Not applicable']),
+          ],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: entity(check),
+          initial: 'New',
+          states: [
+            { label: 'New' },
+            { label: 'Being checked', role: 'inProgress' },
+            { label: 'Ready', role: 'success' },
+            { label: 'Usable with a note', role: 'success' },
+            { label: 'Not usable', role: 'blocked' },
+          ],
+          transitions: [
+            { label: 'Start check', from: 'New', to: 'Being checked' },
+            {
+              label: 'Start check of a noted unit',
+              from: 'New',
+              to: 'Being checked',
+            },
+            { label: 'Ready', from: 'Being checked', to: 'Ready' },
+            {
+              label: 'Usable with a note',
+              from: 'Being checked',
+              to: 'Usable with a note',
+            },
+            { label: 'Not usable', from: 'Being checked', to: 'Not usable' },
+          ],
+        },
+      ]),
+  },
+  linkedMove(check, 'Start check', UNIT_MOVE.out),
+  linkedMove(check, 'Start check of a noted unit', UNIT_MOVE.outNoted),
+  linkedMove(check, 'Ready', UNIT_MOVE.back),
+  linkedMove(check, 'Usable with a note', UNIT_MOVE.note),
+  ...['Ready', 'Usable with a note'].map((action) =>
+    answered(check, action, {
+      table: 'Answers',
+      when: 'Must pass',
+      choice: 'Answer',
+      answers: ['Pass', 'Not applicable'],
+    }),
+  ),
+  {
+    name: 'What a job repairs, and its re-checks',
+    draft: () =>
+      set([
+        link(entity(job), 'Unit check', entity(check), false),
+        link(entity(job), 'Rental order', entity(rental), false),
+        {
+          kind: 'addLineTable',
+          entity: entity(job),
+          label: 'Findings',
+          fields: [
+            { label: 'Finding', type: 'text', required: true },
+            choice('Re-check', ['Pass', 'Fail']),
+          ],
+        },
+        {
+          kind: 'extendLifecycle',
+          entity: entity(job),
+          states: [],
+          transitions: [
+            {
+              label: 'Open with the unit in',
+              from: 'Draft',
+              to: 'Unit in repair',
+            },
+            {
+              label: 'Take noted unit in',
+              from: 'Open',
+              to: 'Unit in repair',
+            },
+            {
+              label: 'Finish and clear the note',
+              from: 'Open',
+              to: 'Closed',
+            },
+          ],
+        },
+      ]),
+  },
+  linkedMove(job, 'Open with the unit in', UNIT_MOVE.out),
+  linkedMove(job, 'Take noted unit in', UNIT_MOVE.outNoted),
+  linkedMove(job, 'Finish and clear the note', UNIT_MOVE.clear),
+  rule(job, 'Return unit to service', { kind: 'partsTaken' }),
+  rule(job, 'Return unit to service', { kind: 'clocksStopped' }),
+  answered(job, 'Return unit to service', {
+    table: 'Findings',
+    choice: 'Re-check',
+    answers: ['Pass'],
+    whenNone: 'allow',
+  }),
+  opening({
+    from: rental,
+    action: /^Return/u,
+    opens: check,
+    copies: {
+      Name: 'Name',
+      Customer: 'Customer',
+      Currency: 'Currency',
+      Location: 'Kept at of the Fleet units',
+    },
+    lines: {
+      table: /^Questions of the Kind/u,
+      copies: { Question: 'Question', 'Must pass': 'Must pass' },
+    },
+    moves: ['Start check', 'Start check of a noted unit'],
+  }),
+  ...(
+    [
+      ['Not usable', ['Open with the unit in']],
+      ['Usable with a note', ['Open']],
+    ] as const
+  ).map(([action, moves]) =>
+    opening({
+      from: check,
+      action,
+      opens: job,
+      copies: {
+        Name: 'Name',
+        Customer: 'Customer',
+        Currency: 'Currency',
+        Location: 'Location',
+        'Fleet unit': 'Fleet unit',
+        'Rental order': 'Rental order',
+      },
+      lines: {
+        table: /^Answers/u,
+        copies: { Finding: 'Question' },
+        only: ['Answer', 'Fail'],
+      },
+      moves,
+    }),
+  ),
+];
+
+let composed: ThreeInOne | undefined;
+export const composeReturnedUnit = (): ThreeInOne =>
+  (composed ??= composeCompany([...STEPS, ...RETURNED_UNIT_STEPS]));
+export const returnedUnitInitial = () => companyInitial(composeReturnedUnit());
+export type { Row };

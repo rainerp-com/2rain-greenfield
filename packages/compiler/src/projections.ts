@@ -1722,6 +1722,10 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // GREEN-TAG-1: the record this confirmed step also opens.
+        ...('opens' in operation && operation.opens
+          ? { opens: operation.opens }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.

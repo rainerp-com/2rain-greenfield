@@ -5,7 +5,11 @@ import { z } from 'zod';
  * move, and whether the move is then refused or the person only warned:
  * - `linkedIn`: the record this one links to is in one of the named states
  *   (a record that links to none passes: there is nothing to wait for);
- * - `notBooked`: no booking of this record is held, confirmed or in use.
+ * - `notBooked`: no booking of this record is held, confirmed or in use;
+ * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
+ *   by a yes/no field, has one of the named answers in a choice field;
+ * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
+ * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -15,6 +19,9 @@ import { z } from 'zod';
 /** A lower runtime would let a refused move through. Operation family; next
  * above the base's top, renumbered at merge. */
 export const MOVE_CONDITION_OPERATION_READER = 146;
+/** GREEN-TAG-1: the three conditions on the record's own lines, parts and
+ * clocks; a runtime that cannot read them refuses the catalog. */
+export const OWN_WORK_CONDITION_OPERATION_READER = 149;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -37,6 +44,21 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linesIn'),
+    /** The line table's link to this record. */
+    relationId: id,
+    /** Only the lines whose yes/no field is yes; absent, every line. */
+    whenFieldId: id.optional(),
+    /** A choice field of the lines, and the answers that will do. */
+    fieldId: id,
+    values: z.array(id).min(1).max(12),
+    /** A record without any line passes; absent, it does not. */
+    whenNone: z.literal('allow').optional(),
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
+  z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
 ]);
 export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
 
@@ -53,6 +75,34 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linesIn'),
+    relationId: id,
+    lineEntityId: id,
+    /** What names a line in the refusal: its number and its text. */
+    numberFieldId: id.optional(),
+    titleFieldId: id.optional(),
+    whenFieldId: id.optional(),
+    fieldId: id,
+    fieldLabel: z.string().min(1).max(120),
+    values: z.array(id).min(1).max(12),
+    /** Every answer of the field, for the sentence. */
+    options: z
+      .array(z.strictObject({ id, label: z.string().min(1).max(120) }))
+      .min(1)
+      .max(200),
+    whenNone: z.literal('allow').optional(),
+    /** The lines' own get: who may read it may be told a line's name. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('partsTaken'),
+    /** The "take from stock" operation whose lines are asked about. */
+    takeOperationId: id,
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
 ]);
 export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
 export const CompiledMoveConditions = z
@@ -90,6 +140,133 @@ export const isBookedType = (revision: unknown, entityId: string): boolean =>
     );
   });
 
+/** GREEN-TAG-1: does any move look at the record's own lines, parts or clocks? */
+export const declaresOwnWorkConditions = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) =>
+          ['linesIn', 'partsTaken', 'clocksStopped'].includes(c.kind),
+        ),
+      ),
+  );
+
+const getOf = (revision: unknown, entityId: string) =>
+  rows(revision, 'queries').find(
+    (q) =>
+      active(q) &&
+      q.queryType === 'get' &&
+      q.tier === 'q0' &&
+      !q.readModel &&
+      target(q.sourceEntity) === entityId,
+  );
+
+/** A yes/no field or a choice of a line table, with the choice's answers. */
+export interface LineAnswers {
+  readonly relationId: string;
+  readonly lineEntityId: string;
+  readonly label: string;
+  readonly readQueryId: string;
+  readonly numberFieldId?: string;
+  readonly titleFieldId?: string;
+  readonly flags: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  readonly choices: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+    readonly options: readonly {
+      readonly id: string;
+      readonly label: string;
+    }[];
+  }[];
+}
+/** The line tables of a type whose lines carry an answer a move can look at. */
+export function lineAnswersOf(
+  revision: unknown,
+  entityId: string,
+): LineAnswers[] {
+  return rows(revision, 'relations').flatMap((r) => {
+    if (
+      !active(r) ||
+      r.ownership !== 'parentScopedChild' ||
+      target(r.targetEntity) !== entityId
+    )
+      return [];
+    const lineEntityId = target(r.sourceEntity);
+    const get = getOf(revision, lineEntityId);
+    const fields = rows(revision, 'fields').filter(
+      (f) => active(f) && target(f.entity) === lineEntityId,
+    );
+    const kindOf = (f: Json) => (f.fieldType as Json | undefined)?.kind;
+    const choices = fields
+      .filter((f) => kindOf(f) === 'enumFieldType')
+      .map((f) => ({
+        fieldId: String(f.fieldId),
+        label: String(f.label),
+        options: rows(f.fieldType, 'options').map((o) => ({
+          id: String(o.optionId),
+          label: String(o.label),
+        })),
+      }));
+    const texts = fields.filter((f) => kindOf(f) === 'textFieldType');
+    const title = texts.find((f) => f.presence === 'required') ?? texts[0];
+    const number = fields.find((f) =>
+      String(f.fieldId).endsWith('_line_number'),
+    );
+    return get && choices.length
+      ? [
+          {
+            relationId: String(r.relationId),
+            lineEntityId,
+            ...(number ? { numberFieldId: String(number.fieldId) } : {}),
+            ...(title ? { titleFieldId: String(title.fieldId) } : {}),
+            label: String(
+              rows(revision, 'entities').find(
+                (e) => e.entityId === lineEntityId,
+              )?.label ?? lineEntityId,
+            ),
+            readQueryId: String(get.queryId),
+            flags: fields
+              .filter((f) => kindOf(f) === 'booleanFieldType')
+              .map((f) => ({
+                fieldId: String(f.fieldId),
+                label: String(f.label),
+              })),
+            choices,
+          },
+        ]
+      : [];
+  });
+}
+
+/** The "take from stock" operation of a type's lines, or null. */
+export function takeOperationOf(
+  revision: unknown,
+  entityId: string,
+): string | null {
+  const operation = rows(revision, 'operations').find(
+    (op) =>
+      active(op) &&
+      ((op.lineStock as Json | undefined)?.host as Json | undefined)?.entity ===
+        entityId,
+  );
+  return operation ? String(operation.operationId) : null;
+}
+
+/** Whether people clock in on records of this type. */
+export const isClockedType = (revision: unknown, entityId: string): boolean =>
+  rows(revision, 'operations').some((op) => {
+    const clock = op.timeClock as Json | undefined;
+    return (
+      active(op) &&
+      clock?.operation === 'clockIn' &&
+      clock.entityId === entityId
+    );
+  });
+
 /** The linked type's machine and the get that shows one record of it. */
 export function linkedStateSource(
   revision: unknown,
@@ -115,14 +292,7 @@ export function linkedStateSource(
   const owned = (of: string) =>
     rows(revision, 'entities').find((e) => e.entityId === of)
       ?.companyOwnership === 'entityOwned';
-  const get = rows(revision, 'queries').find(
-    (q) =>
-      active(q) &&
-      q.queryType === 'get' &&
-      q.tier === 'q0' &&
-      !q.readModel &&
-      target(q.sourceEntity) === targetEntityId,
-  );
+  const get = getOf(revision, targetEntityId);
   // Both sides belong to one company, so the read has the record's company.
   if (!machine || !get || !owned(entityId) || !owned(targetEntityId))
     return null;
@@ -156,7 +326,11 @@ export function moveConditionProblem(
         conditions.length > MAX_MOVE_CONDITIONS ||
         new Set(
           conditions.map((c) =>
-            c.kind === 'linkedIn' ? `${c.relationId}:${c.otherwise}` : c.kind,
+            c.kind === 'linkedIn'
+              ? `${c.relationId}:${c.otherwise}`
+              : c.kind === 'linesIn'
+                ? `${c.relationId}:${c.fieldId}`
+                : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -176,6 +350,40 @@ export function moveConditionProblem(
         if (condition.kind === 'notBooked') {
           if (!isBookedType(revision, entityId))
             return problem('only a record type that is booked can be booked');
+          continue;
+        }
+        if (condition.kind === 'partsTaken') {
+          if (!takeOperationOf(revision, entityId))
+            return problem(
+              'only a record type whose lines are taken from stock can wait for them',
+            );
+          continue;
+        }
+        if (condition.kind === 'clocksStopped') {
+          if (!isClockedType(revision, entityId))
+            return problem(
+              'only a record type people clock in on can wait for the clocks',
+            );
+          continue;
+        }
+        if (condition.kind === 'linesIn') {
+          const table = lineAnswersOf(revision, entityId).find(
+            (one) => one.relationId === condition.relationId,
+          );
+          const choice = table?.choices.find(
+            (one) => one.fieldId === condition.fieldId,
+          );
+          if (
+            !choice ||
+            !condition.values.every((value) =>
+              choice.options.some((option) => option.id === value),
+            ) ||
+            (condition.whenFieldId &&
+              !table!.flags.some((f) => f.fieldId === condition.whenFieldId))
+          )
+            return problem(
+              'a condition on lines names a line table of the record that people can read, a choice on its lines and answers of that choice',
+            );
           continue;
         }
         const source = linkedStateSource(
@@ -204,7 +412,45 @@ export function compiledMoveConditions(
   const conditions = conditionsOf(transition as Json);
   if (!conditions.length) return undefined;
   return conditions.flatMap((c): CompiledMoveCondition[] => {
-    if (c.kind === 'notBooked') return [{ ...c }];
+    if (c.kind === 'notBooked' || c.kind === 'clocksStopped') return [{ ...c }];
+    if (c.kind === 'partsTaken') {
+      const takeOperationId = takeOperationOf(
+        revision,
+        machine.entity.targetId,
+      );
+      return takeOperationId
+        ? [{ kind: c.kind, takeOperationId, otherwise: c.otherwise }]
+        : [];
+    }
+    if (c.kind === 'linesIn') {
+      const table = lineAnswersOf(revision, machine.entity.targetId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      const choice = table?.choices.find((one) => one.fieldId === c.fieldId);
+      return table && choice
+        ? [
+            {
+              kind: c.kind,
+              relationId: c.relationId,
+              lineEntityId: table.lineEntityId,
+              ...(table.numberFieldId
+                ? { numberFieldId: table.numberFieldId }
+                : {}),
+              ...(table.titleFieldId
+                ? { titleFieldId: table.titleFieldId }
+                : {}),
+              ...(c.whenFieldId ? { whenFieldId: c.whenFieldId } : {}),
+              fieldId: c.fieldId,
+              fieldLabel: choice.label,
+              values: [...c.values],
+              options: choice.options.map((option) => ({ ...option })),
+              ...(c.whenNone ? { whenNone: c.whenNone } : {}),
+              readQueryId: table.readQueryId,
+              otherwise: c.otherwise,
+            },
+          ]
+        : [];
+    }
     const source = linkedStateSource(
       revision,
       machine.entity.targetId,
@@ -265,6 +511,49 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
       .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
       .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
   },
+  /** GREEN-TAG-1: the lines that do not have one of the wanted answers. */
+  lines: (
+    subject: string,
+    field: string,
+    wanted: readonly string[],
+    unmet: readonly {
+      /** The line in words, or null when the person may not read it. */
+      readonly line: string | null;
+      readonly answer: string | null;
+    }[],
+    /** The record has no line at all. */
+    none: boolean,
+  ) => {
+    if (none) return `${subject} has no lines to answer.`;
+    const named = unmet.slice(0, 5).map(({ line, answer }) => {
+      const name = line ?? 'a line you cannot see';
+      return answer === null
+        ? `${name} has no ${field}`
+        : `${name} is ${answer}`;
+    });
+    return `${named.join(', ')}${unmet.length > 5 ? `, and ${String(unmet.length - 5)} more` : ''}. ${field} must be ${either(wanted)}.`;
+  },
+  parts: (
+    subject: string,
+    lines: readonly {
+      readonly number: string;
+      readonly item: string | null;
+      readonly outstanding: string;
+      /** More was taken than the line asks for: it goes back. */
+      readonly back: boolean;
+    }[],
+  ) =>
+    `${subject} waits for its lines: ${lines
+      .slice(0, 5)
+      .map(
+        (one) =>
+          `line ${one.number}${one.item ? ` (${one.item})` : ''} has ${one.outstanding} ${one.back ? 'to put back' : 'not taken from stock'}`,
+      )
+      .join(', ')}${lines.length > 5 ? ', and more' : ''}.`,
+  clocks: (subject: string, many: number) =>
+    many === 1
+      ? `Someone is still clocked in on ${subject}.`
+      : `${String(many)} people are still clocked in on ${subject}.`,
   refused: (move: string, fact: string) =>
     `${move} is not possible now. ${fact} Nothing was changed.`,
   warned: (fact: string) => `${fact} You can still confirm.`,

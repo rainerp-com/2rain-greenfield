@@ -270,10 +270,18 @@ function slotPeriodPhrase(member: { readonly kind: string }): string | null {
 
 /** LINKED-STEP-MOVE-2 (review N2): a member that takes a step off says so. */
 function linkedStepPhrase(member: { readonly kind: string }): string | null {
-  return member.kind === 'addLinkedStep' &&
-    (member as { readonly remove?: unknown }).remove === true
-    ? 'Takes off a linked step between records'
-    : null;
+  if (member.kind !== 'addLinkedStep') return null;
+  const { remove, opens, operation } = member as {
+    readonly remove?: unknown;
+    readonly opens?: unknown;
+    readonly operation?: unknown;
+  };
+  // GREEN-TAG-1: a step that opens a record of another type.
+  if (opens) return 'Makes a step open a linked record';
+  if (remove !== true) return null;
+  return operation
+    ? 'Stops a step from opening a linked record'
+    : 'Takes off a linked step between records';
 }
 
 /** "Adds the field “Due date”", or the kind's phrase alone. */

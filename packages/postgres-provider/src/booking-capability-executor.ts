@@ -57,11 +57,13 @@ import {
 } from './inventory-posting-service.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { uuidV5, type LinkedStepState } from './linked-step-runner.js';
+// GREEN-TAG-1: each joins the host transaction of a step that also opens a
+// record, and is the request's own transaction otherwise.
 import {
-  withIdempotentTransaction,
-  withTrustedRequestRead,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+  withIdempotentRecordWrite as withIdempotentTransaction,
+  withRecordRead as withTrustedRequestRead,
+  withRecordWrite as withTrustedRequestTransaction,
+} from './record-writer-transaction.js';
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

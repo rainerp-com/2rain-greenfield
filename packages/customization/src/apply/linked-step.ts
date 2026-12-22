@@ -35,7 +35,42 @@ export function linkedStepId(
   return `${namespace}:linkedstep.${localOf(entity)}_${slug(action)}`;
 }
 
+/**
+ * GREEN-TAG-1: the record a step opens stands on the step's own operation, a
+ * move or the Return of a booking. Every rule is the compiler's.
+ */
+function openedRecord(authored: Json, patch: Patch): Outcome | null {
+  const operation = list(authored, 'operations').find(
+    (candidate) =>
+      candidate.operationId === patch.operation &&
+      candidate.lifecycle !== 'retired',
+  );
+  if (!operation)
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      `There is no step ${String(patch.operation)}.`,
+    );
+  if (patch.remove === true) {
+    if (!operation.opens)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `${patch.action} does not open a record.`,
+      );
+    delete operation.opens;
+    return null;
+  }
+  if (operation.opens)
+    return unsupported(
+      'a second opened record',
+      `${patch.action} already opens a record; take it off first to change it.`,
+    );
+  operation.opens = patch.opens as unknown as Json;
+  return null;
+}
+
 export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
+  if (patch.opens || (patch.remove && patch.operation))
+    return openedRecord(authored, patch);
   const machine = list(authored, 'stateMachines').find(
     (candidate) =>
       (candidate.entity as Json).targetId === patch.entity &&

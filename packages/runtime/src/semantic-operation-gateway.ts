@@ -2,6 +2,7 @@ import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
 } from '../../canonical-model/src/move-condition.js';
+import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import {
   CustodyInput,
   custodyUnavailable,
@@ -95,6 +96,13 @@ import {
 
 import type { TrustedRequestContext } from './request-context.js';
 import {
+  openedRecordKey,
+  openedRecordRefusal,
+  partRefusal,
+  withOpened,
+  type OpenedRecordHost,
+} from './opened-record-run.js';
+import {
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   RequestRuntimeViewIntegrityError,
@@ -171,6 +179,8 @@ interface RegisteredOperationDefinitionBase {
   readonly permissionId: string;
   readonly precondition: Readonly<Record<string, ImmutableJsonValue>>;
   readonly readBackQueryId: string;
+  /** GREEN-TAG-1: the record this confirmed step also opens. */
+  readonly opens?: OpenedRecordDefinition;
   readonly tier: 'o0' | 'o1';
 }
 
@@ -422,6 +432,8 @@ export interface SemanticOperationResultEnvelope {
     readonly outboxId: string;
   } | null;
   readonly unsupportedReason: string | null;
+  /** GREEN-TAG-1: the record this step opened, in the same transaction. */
+  readonly opened?: { readonly entityId: string; readonly recordId: string };
 }
 
 /** Evaluates the registered permission for the company read under the record lock. */
@@ -563,6 +575,8 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
+  /** GREEN-TAG-1: runs a step and the record it opens in one transaction. */
+  readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
   previewLinkedSteps?(
@@ -1531,6 +1545,38 @@ export class SemanticOperationGateway {
     readonly input?: Record<string, ImmutableJsonValue>;
     readonly grant?: string;
   }> {
+    const reviewed = await this.#reviewMove(
+      view,
+      invocation,
+      operationId,
+      recordId,
+      company,
+      moveArguments,
+    );
+    return reviewed.grant
+      ? {
+          ...reviewed,
+          grant: await this.mediation.renderConfirmationGrant(
+            view,
+            reviewed.grant,
+          ),
+        }
+      : reviewed;
+  }
+
+  /** The review and its grant as issued: a page renders the grant first. */
+  async #reviewMove(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    operationId: string,
+    recordId: string,
+    company: string,
+    moveArguments?: Readonly<Record<string, ImmutableJsonValue>>,
+  ): Promise<{
+    readonly review: LinkedStepPreview;
+    readonly input?: Record<string, ImmutableJsonValue>;
+    readonly grant?: string;
+  }> {
     assertRequestRuntimeView(view);
     this.mediation.assertInvocation(view, invocation);
     const definition = readPinnedOperationCatalog(view).find(
@@ -1569,14 +1615,11 @@ export class SemanticOperationGateway {
     return {
       review,
       input,
-      grant: await this.mediation.renderConfirmationGrant(
+      grant: this.mediation.issueConfirmationGrant(
         view,
-        this.mediation.issueConfirmationGrant(
-          view,
-          operationId,
-          input,
-          reviewedGrant,
-        ),
+        operationId,
+        input,
+        reviewedGrant,
       ),
     };
   }
@@ -2330,6 +2373,221 @@ export class SemanticOperationGateway {
     invocation: TrustedSemanticOperationInvocation,
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === attemptedOperationId(requestInput),
+    );
+    return definition?.opens && definition.lifecycle === 'active'
+      ? this.#invokeOpening(
+          view,
+          requestInput,
+          invocation,
+          definition,
+          definition.opens,
+        )
+      : this.#invokeOne(view, requestInput, invocation);
+  }
+
+  /**
+   * GREEN-TAG-1: the step and the record it opens, all or nothing. A refused
+   * attempt is written after the transaction rolled back, so it is kept.
+   */
+  async #invokeOpening(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    opens: OpenedRecordDefinition,
+  ): Promise<SemanticOperationResultEnvelope> {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.openedRecords;
+    // Never the step alone: without a host nothing is recorded.
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const request = parseSemanticOperationRequest(requestInput);
+    const context = trustedContextForRequestRuntimeView(view);
+    const step = definition.label ?? 'This step';
+    try {
+      return await host.together(context, async () => {
+        const result = await this.#invokeOne(view, requestInput, invocation);
+        if (result.outcome !== 'succeeded') return result;
+        const input = request.input as Readonly<Record<string, unknown>>;
+        const args = input.arguments;
+        const openedId = openedRecordKey(request.idempotencyKey, 'record');
+        const createKey = openedRecordKey(request.idempotencyKey, 'create');
+        const plan = await host.plan({
+          view,
+          context,
+          definition,
+          opens,
+          recordId: String(input.recordId),
+          bookingId:
+            isRecord(args) && typeof args.bookingId === 'string'
+              ? args.bookingId
+              : null,
+          openedId,
+          createKey,
+        });
+        const opened = { entityId: opens.entityId, recordId: openedId };
+        if (plan.done) return withOpened(result, opened);
+        const part = async (
+          kind: 'add' | 'line' | 'move',
+          run: (child: IssuedRequestRuntimeView) => Promise<unknown>,
+        ) => {
+          try {
+            await host.child(view, run);
+          } catch (error) {
+            throw partRefusal(step, plan.label, kind, error) ?? error;
+          }
+        };
+        const record = async (
+          child: IssuedRequestRuntimeView,
+          operationId: string,
+          values: ImmutableJsonValue,
+          idempotencyKey: string,
+          grant: string | null,
+        ) => {
+          const made = await this.#invokeOne(
+            child,
+            {
+              confirmationGrant: grant,
+              idempotencyKey,
+              input: values,
+              operationId,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            },
+            this.mediation.issueInvocation(child, invocation.channel),
+          );
+          if (made.outcome !== 'succeeded')
+            throw openedRecordRefusal(
+              `${step} was not recorded: the ${plan.label} record it opens could not be made. Nothing was changed.`,
+            );
+        };
+        await part('add', (child) =>
+          record(
+            child,
+            plan.create.operationId,
+            plan.create.input,
+            createKey,
+            null,
+          ),
+        );
+        for (const [index, line] of (plan.lines?.inputs ?? []).entries())
+          await part('line', (child) =>
+            record(
+              child,
+              plan.lines!.operationId,
+              line,
+              openedRecordKey(request.idempotencyKey, `line-${String(index)}`),
+              null,
+            ),
+          );
+        if (opens.moves)
+          await part('move', (child) =>
+            this.#firstMove(
+              child,
+              invocation.channel,
+              opens.moves!,
+              { ...opened, company: plan.company, label: plan.label, step },
+              (operationId, values, grant) =>
+                record(
+                  child,
+                  operationId,
+                  values,
+                  openedRecordKey(request.idempotencyKey, 'move'),
+                  grant,
+                ),
+            ),
+          );
+        return withOpened(result, opened);
+      });
+    } catch (error) {
+      if (this.executor)
+        await this.#recordNonAccepted(
+          view,
+          invocation,
+          definition.operationId,
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENIED'
+            : 'FAILED',
+          stableFailureCode(error),
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENY'
+            : 'ALLOW',
+          view.entryPolicyVersion,
+          linkedStepFailureDetails(error),
+        );
+      throw typedOperationFailure(error);
+    }
+  }
+
+  /** The first listed move that can be made now; the person's confirmation of
+   * the step is the confirmation of this move, which its review named. */
+  async #firstMove(
+    view: IssuedRequestRuntimeView,
+    channel: TrustedInvocationChannel,
+    moves: readonly string[],
+    opened: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string;
+      readonly label: string;
+      readonly step: string;
+    },
+    make: (
+      operationId: string,
+      input: ImmutableJsonValue,
+      grant: string,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const outcomes: string[] = [];
+    for (const operationId of moves) {
+      const definition = readPinnedOperationCatalog(view).find(
+        (op) => op.operationId === operationId,
+      );
+      if (!definition) continue;
+      if (declaresLinkedStep(definition)) {
+        const reviewed = await this.#reviewMove(
+          view,
+          this.mediation.issueInvocation(view, channel),
+          operationId,
+          opened.recordId,
+          opened.company,
+        );
+        if (!reviewed.grant || !reviewed.input) {
+          for (const line of reviewed.review.moveLines ?? [])
+            outcomes.push(line.outcome);
+          for (const line of reviewed.review.lines) outcomes.push(line.outcome);
+          continue;
+        }
+        return make(operationId, reviewed.input, reviewed.grant);
+      }
+      const input = {
+        recordId: opened.recordId,
+        expectedRevision: await this.executor!.openedRecords!.revision({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          entityId: opened.entityId,
+          recordId: opened.recordId,
+        }),
+      };
+      return make(
+        operationId,
+        input,
+        this.mediation.issueConfirmationGrant(view, operationId, input),
+      );
+    }
+    throw openedRecordRefusal(
+      outcomes.includes('permission') || outcomes.includes('unavailable')
+        ? `You may not move the record it links to.`
+        : `The record it links to is in a stage none of the first moves of ${opened.label} can start from.`,
+    );
+  }
+
+  #invokeOne(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<SemanticOperationResultEnvelope> {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
@@ -3390,6 +3648,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'structure') ? ['structure'] : []),
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
+      ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -3591,6 +3850,14 @@ export function assertPinnedOperationDefinition(
         'A custody operation requires its released binding and human confirmation.',
       );
   }
+  // GREEN-TAG-1: a malformed declaration refuses the catalog rather than
+  // making the step and opening nothing.
+  if (
+    Object.hasOwn(value, 'opens') &&
+    (value.confirmation !== 'humanRequired' ||
+      !OpenedRecordDefinition.safeParse(value.opens).success)
+  )
+    throw invalid('an opened record is malformed');
   if (Object.hasOwn(value, 'documentPosting')) {
     // DOCUMENT-POSTING: a block rides only its engine's confirmation-class
     // capability operation.

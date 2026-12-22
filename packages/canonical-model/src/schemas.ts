@@ -38,6 +38,7 @@ import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
 } from './move-condition.js';
+import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
@@ -3325,6 +3326,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
@@ -3344,6 +3347,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // GREEN-TAG-1: the record this confirmed step also opens.
+  opens: OpenedRecordDefinition.optional(),
   generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.

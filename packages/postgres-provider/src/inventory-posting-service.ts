@@ -37,6 +37,7 @@ import {
 } from './document-stock-custody.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { setTrustedIdentity } from './request-context.js';
+import { writerConnection } from './record-writer-transaction.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import {
   applyLineStockHoldRelief,
@@ -1568,7 +1569,9 @@ export class PostgresInventoryPostingService {
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
     );
-    const client = await this.pool.connect();
+    // GREEN-TAG-1: its own connection, or that of the host transaction this
+    // posting is one part of (a Return that also opens a record).
+    const client = await writerConnection(this.pool, context);
     let transactionOpen = false;
     try {
       await client.query('BEGIN');

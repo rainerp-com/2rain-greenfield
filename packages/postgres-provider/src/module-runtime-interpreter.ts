@@ -166,6 +166,8 @@ import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   withRecordRead,
+  withRecordWriterChildRequest,
+  writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import {
@@ -265,6 +267,8 @@ import {
   RECORD_STILL_HELD,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
+import { openedRecordRevision, planOpenedRecord } from './opened-records.js';
 import {
   MOVE_CONDITION_SENTENCES,
   type CompiledMoveCondition,
@@ -1937,49 +1941,64 @@ export class PostgresModuleRuntimeInterpreter
     };
   }
 
+  /** GREEN-TAG-1: a step and the record it opens, in one transaction. */
+  readonly openedRecords: OpenedRecordHost = Object.freeze({
+    together: (context, work) => writeTogether(this.pool, context, work),
+    child: withRecordWriterChildRequest,
+    plan: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        planOpenedRecord(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+    revision: (request) =>
+      withRecordWrite(this.pool, request.context, async (client) =>
+        openedRecordRevision(
+          client,
+          await this.#loadPinnedStorageTarget(client, request),
+          request,
+        ),
+      ),
+  } satisfies OpenedRecordHost);
+
   /**
    * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
    * A's revision and link, and the live booking in the step's role on B.
    */
   previewLinkedSteps(request: LinkedStepPreviewRequest) {
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        return previewLinkedSteps(
-          client,
-          storage,
-          request,
-          (run) => withModuleRuntimeRole(client, run),
-          // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
-          // once, so the review and the confirm cannot disagree about which
-          // decision counts and the review never uses one up.
-          async (target, recordId, expectedRevision, company) => {
-            await client.query('SAVEPOINT linked_move_approval');
-            const stands = await withModuleRuntimeRole(client, () =>
-              consumeMoveApproval(
-                client,
-                storage,
-                requiredEntity(
-                  storage,
-                  target.definition.effect.entity.targetId,
-                ),
-                {
-                  view: request.view,
-                  definition: target.definition,
-                  input: { recordId, expectedRevision },
-                },
-                recordId,
-                company,
-              ),
-            );
-            await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
-            return stands;
-          },
-        );
-      },
-    );
+    return withRecordWrite(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      return previewLinkedSteps(
+        client,
+        storage,
+        request,
+        (run) => withModuleRuntimeRole(client, run),
+        // LINKED-STEP-MOVE-2: the very call the confirm makes, undone at
+        // once, so the review and the confirm cannot disagree about which
+        // decision counts and the review never uses one up.
+        async (target, recordId, expectedRevision, company) => {
+          await client.query('SAVEPOINT linked_move_approval');
+          const stands = await withModuleRuntimeRole(client, () =>
+            consumeMoveApproval(
+              client,
+              storage,
+              requiredEntity(storage, target.definition.effect.entity.targetId),
+              {
+                view: request.view,
+                definition: target.definition,
+                input: { recordId, expectedRevision },
+              },
+              recordId,
+              company,
+            ),
+          );
+          await client.query('ROLLBACK TO SAVEPOINT linked_move_approval');
+          return stands;
+        },
+      );
+    });
   }
 
   /**
@@ -10294,7 +10313,9 @@ function namingReads(
   ])
     if (condition.kind === 'linkedIn')
       reads.set(condition.targetEntityId, condition.readQueryId);
-    else
+    else if (condition.kind === 'linesIn')
+      reads.set(condition.lineEntityId, condition.readQueryId);
+    else if (condition.kind === 'notBooked')
       for (const operation of catalog) {
         const b = (
           operation as {
@@ -10340,6 +10361,7 @@ function recordNames(
   };
   return {
     own: (entityId, recordId) => own(entityId, recordId),
+    mayRead: (queryId) => readable.has(queryId),
     type: (entityId) =>
       String(
         labels?.entities.find((e) => e.entityId === entityId)?.label ??
@@ -10388,6 +10410,7 @@ async function unmetConditionsOf(
     client,
     storage,
     {
+      view,
       releaseId: view.release.releaseId,
       principalId: view.principalId,
       entityId,
@@ -17245,8 +17268,10 @@ export async function loadPinnedStorageTarget(
     catalog.some(
       (operation) =>
         operation.lifecycle !== 'retired' &&
-        ((operation.effect as { conditions?: unknown }).conditions !==
-          undefined ||
+        // GREEN-TAG-1: and of a step whose opened record is refused.
+        (operation.opens !== undefined ||
+          (operation.effect as { conditions?: unknown }).conditions !==
+            undefined ||
           holdersOfMove(catalog, operation.effect).length > 0),
     );
   const dated = validated.entities.some(

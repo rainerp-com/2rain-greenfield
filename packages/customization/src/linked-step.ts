@@ -5,6 +5,7 @@ import {
   linkableMove,
 } from '../../canonical-model/src/linked-step.js';
 import { isTenantId } from './apply/shared.js';
+import { OpenedRecordDraft } from './opened-record.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -87,6 +88,8 @@ export const LinkedStepDraft = z.strictObject({
   operation: z.string().min(1).max(180).meta({ description: 'ID' }).optional(),
   /** Takes the step the move already does off; link and operation left out. */
   remove: z.literal(true).optional(),
+  /** GREEN-TAG-1: the step (`operation`) opens this listed record. */
+  opens: OpenedRecordDraft.optional(),
 });
 
 /** Every step a move of a record type the owner built does today. */

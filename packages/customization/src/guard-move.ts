@@ -14,7 +14,11 @@
  */
 import {
   isBookedType,
+  isClockedType,
+  lineAnswersOf,
   MAX_MOVE_CONDITIONS,
+  takeOperationOf,
+  type LineAnswers,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
 import { z } from 'zod';
@@ -53,6 +57,23 @@ export const GuardMovePatch = z.strictObject({
     }),
     /** BOOKING-EDGES-1: no booking of the record is held, confirmed or out. */
     z.strictObject({ kind: z.literal('notBooked') }),
+    /** GREEN-TAG-1: lines of the record have one of the named answers. */
+    z.strictObject({
+      kind: z.literal('linesIn'),
+      /** A line table of the type (the line's link to the record). */
+      lines: canonicalId,
+      /** A yes/no field of the lines: only the lines where it is yes. */
+      when: canonicalId.optional(),
+      /** A choice field of the lines, and the labels of the good answers. */
+      field: canonicalId,
+      answers: z.array(label).min(1).max(12),
+      /** A record without any line may still move. */
+      whenNone: z.literal('allow').optional(),
+    }),
+    /** GREEN-TAG-1: everything the lines ask for was taken from stock. */
+    z.strictObject({ kind: z.literal('partsTaken') }),
+    /** GREEN-TAG-1: nobody is clocked in on the record. */
+    z.strictObject({ kind: z.literal('clocksStopped') }),
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
   otherwise: z.enum(['refuse', 'warn']).optional(),
@@ -162,6 +183,11 @@ export interface GuardMoveTarget {
   readonly moves: readonly GuardMoveMove[];
   /** BOOKING-EDGES-1: other records book this one, so a move can look at it. */
   readonly booked?: true;
+  /** GREEN-TAG-1: line tables whose lines carry an answer. */
+  readonly lineAnswers?: readonly LineAnswers[];
+  /** GREEN-TAG-1: its lines are taken from stock; people clock in on it. */
+  readonly parts?: true;
+  readonly clocks?: true;
   readonly linkedLifecycles: readonly GuardMoveLink[];
 }
 
@@ -260,13 +286,20 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const moves = movesOf(source, entityId);
     const links = moves.length ? linkedLifecycles(source, entityId) : [];
     const booked = isBookedType(source, entityId);
-    return moves.length && (links.length || booked)
+    const lineAnswers = moves.length ? lineAnswersOf(source, entityId) : [];
+    const parts = takeOperationOf(source, entityId) !== null;
+    const clocks = isClockedType(source, entityId);
+    return moves.length &&
+      (links.length || booked || lineAnswers.length || parts || clocks)
       ? [
           {
             entityId,
             label: String(entity.label),
             moves,
             ...(booked ? { booked: true as const } : {}),
+            ...(lineAnswers.length ? { lineAnswers } : {}),
+            ...(parts ? { parts: true as const } : {}),
+            ...(clocks ? { clocks: true as const } : {}),
             linkedLifecycles: links,
           },
         ]
@@ -340,14 +373,13 @@ export function applyGuardMove(
       `"${String(transition.label)}" on ${typeLabel} is moved by the system, so it cannot wait for other records.`,
     );
   const requires = patch.requires;
-  if (requires.kind === 'notBooked')
-    return addMoveCondition(
-      source,
-      machine,
-      transition,
-      { kind: 'notBooked', otherwise: patch.otherwise ?? 'refuse' },
-      patch.message,
-    );
+  const otherwise = patch.otherwise ?? 'refuse';
+  if (requires.kind !== 'linkedIn') {
+    const condition = ownCondition(source, patch.entity, requires, otherwise);
+    return typeof condition === 'string'
+      ? invalid(condition)
+      : addMoveCondition(source, machine, transition, condition, patch.message);
+  }
   const link = linkedLifecycles(source, patch.entity).find(
     (candidate) => candidate.link === requires.link,
   );
@@ -465,6 +497,59 @@ export function applyGuardMove(
   return null;
 }
 
+/** A condition on the record itself, or why it cannot be asked of this type. */
+function ownCondition(
+  source: Source,
+  entityId: string,
+  requires: Exclude<GuardMovePatch['requires'], { kind: 'linkedIn' }>,
+  otherwise: 'refuse' | 'warn',
+): MoveConditionDefinition | string {
+  const type = entityLabel(source, entityId);
+  switch (requires.kind) {
+    case 'notBooked':
+      return isBookedType(source, entityId)
+        ? { kind: 'notBooked', otherwise }
+        : `No record books a ${type}, so it is never booked.`;
+    case 'partsTaken':
+      return takeOperationOf(source, entityId)
+        ? { kind: 'partsTaken', otherwise }
+        : `The lines of ${type} are not taken from stock.`;
+    case 'clocksStopped':
+      return isClockedType(source, entityId)
+        ? { kind: 'clocksStopped', otherwise }
+        : `Nobody clocks in on ${type}.`;
+    case 'linesIn': {
+      const table = lineAnswersOf(source, entityId).find(
+        (one) => one.relationId === requires.lines,
+      );
+      const choice = table?.choices.find((c) => c.fieldId === requires.field);
+      if (!table || !choice)
+        return `${type} has no line table with that choice.`;
+      if (
+        requires.when &&
+        !table.flags.some((flag) => flag.fieldId === requires.when)
+      )
+        return `${table.label} has no such yes/no field.`;
+      const values: string[] = [];
+      for (const wanted of requires.answers) {
+        const option = choice.options.find((o) => same(o.label, wanted));
+        if (!option)
+          return `${choice.label} has no answer "${wanted}". Its answers are: ${choice.options.map((o) => o.label).join(', ')}.`;
+        if (!values.includes(option.id)) values.push(option.id);
+      }
+      return {
+        kind: 'linesIn',
+        relationId: table.relationId,
+        ...(requires.when ? { whenFieldId: requires.when } : {}),
+        fieldId: choice.fieldId,
+        values,
+        ...(requires.whenNone ? { whenNone: requires.whenNone } : {}),
+        otherwise,
+      };
+    }
+  }
+}
+
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
  * the guard rule does, except a move whose own linked step brings the linked
@@ -484,8 +569,6 @@ function addMoveCondition(
     return invalid(
       'This rule says what it found by itself; leave your own sentence empty.',
     );
-  if (condition.kind === 'notBooked' && !isBookedType(source, entityId))
-    return invalid(`No record books a ${typeLabel}, so it is never booked.`);
   const moves = conditionMoves(source, machine, transition, condition);
   if (!moves.length)
     return invalid(
@@ -497,9 +580,8 @@ function addMoveCondition(
       had.some(
         (one) =>
           one.kind === condition.kind &&
-          (one.kind === 'notBooked' ||
-            one.relationId ===
-              (condition as { relationId?: string }).relationId),
+          ('relationId' in one ? one.relationId : '') ===
+            ('relationId' in condition ? condition.relationId : ''),
       )
     )
       return invalid(
@@ -542,7 +624,7 @@ function conditionMoves(
   return ((machine.transitions ?? []) as Row[]).filter(
     (move) =>
       ref(move.toState) === ref(transition.toState) &&
-      (condition.kind === 'notBooked' || !reaches(move)),
+      (condition.kind !== 'linkedIn' || !reaches(move)),
   );
 }
 
@@ -564,6 +646,21 @@ export function moveConditionSentence(
       : 'is refused';
   if (condition.kind === 'notBooked')
     return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
+  if (condition.kind === 'partsTaken')
+    return `${moves} on ${type} ${ends} while its lines ask for parts not yet taken from stock, or hold parts to put back.`;
+  if (condition.kind === 'clocksStopped')
+    return `${moves} on ${type} ${ends} while anybody is clocked in on it.`;
+  if (condition.kind === 'linesIn') {
+    const table = lineAnswersOf(source, entityId).find(
+      (one) => one.relationId === condition.relationId,
+    );
+    const choice = table?.choices.find((c) => c.fieldId === condition.fieldId);
+    const flag = table?.flags.find((f) => f.fieldId === condition.whenFieldId);
+    const answers = condition.values.map(
+      (value) => choice?.options.find((o) => o.id === value)?.label ?? value,
+    );
+    return `${moves} on ${type} ${ends} while a line of ${table?.label ?? 'its lines'}${flag ? ` marked ${flag.label}` : ''} has no ${choice?.label ?? 'answer'}, or one other than ${stagesInWords(answers)}. The lines are named. A ${type} without any line ${condition.whenNone ? 'is not affected' : `${ends} too`}.`;
+  }
   const relation = (source.relations ?? []).find(
     (r) => r.relationId === condition.relationId,
   );
