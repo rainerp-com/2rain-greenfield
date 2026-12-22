@@ -1928,10 +1928,10 @@ async function renderSurfaceRuntimeWithDataInContext(
           selection.navigation,
           selection.selected,
           renderSharedNames(
-            view,
             selection.selected.label,
             names,
             url,
+            pageFieldLabels(view),
             (recordId) =>
               recordSurface
                 ? surfaceHref(recordSurface, recordId, false, {
@@ -6618,6 +6618,24 @@ export async function loadStaffNames(
     };
   });
   return { kind, search: text, rows, more: listCoverage.hasMore };
+}
+
+/** The words the release's own pages use for a field, first a list's. */
+function pageFieldLabels(
+  view: RuntimeViewContract.RequestRuntimeView,
+): (fieldId: string) => string {
+  const words = new Map<string, string>();
+  for (const { composition, list } of readCompiledSurfaceManifest(view)
+    .surfaces)
+    for (const { field, label } of [
+      ...(list?.columns ?? []),
+      ...(composition?.fields ?? []),
+    ])
+      if (!words.has(field)) words.set(field, label);
+  return (fieldId) => {
+    const local = fieldId.split('.').at(-1)!.replaceAll('_', ' ');
+    return words.get(fieldId) ?? local.charAt(0).toUpperCase() + local.slice(1);
+  };
 }
 
 /**

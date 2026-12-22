@@ -2971,33 +2971,14 @@ export function unreadRoles(role: StaffRoleScreen): string {
     .join('');
 }
 
-/** The words the release's own pages use for a field, first a list's. */
-function pageFieldLabels(
-  view: RuntimeViewContract.RequestRuntimeView,
-): (fieldId: string) => string {
-  const words = new Map<string, string>();
-  for (const { composition, list } of readCompiledSurfaceManifest(view)
-    .surfaces)
-    for (const { field, label } of [
-      ...(list?.columns ?? []),
-      ...(composition?.fields ?? []),
-    ])
-      if (!words.has(field)) words.set(field, label);
-  return (fieldId) => {
-    const local = fieldId.split('.').at(-1)!.replaceAll('_', ' ');
-    return words.get(fieldId) ?? local.charAt(0).toUpperCase() + local.slice(1);
-  };
-}
-
 /** SHARED-NAMES-1: the page of a person who may see a shared type's names. */
 export function renderSharedNames(
-  view: RuntimeViewContract.RequestRuntimeView,
   label: string,
   data: SharedNamesPage,
   url: URL,
+  labelOf: (fieldId: string) => string,
   recordHref: (recordId: string) => string | null,
 ): string {
-  const labelOf = pageFieldLabels(view);
   const columns = data.fields.map(({ fieldId, shown }) => ({
     label: escapeHtml(labelOf(fieldId)),
     shown,
