@@ -522,7 +522,7 @@ test(
           await after.runtime.close();
         }
       },
-      { dataSizeMegabytes: LINEAGE_INSTALL_VOLUME },
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
