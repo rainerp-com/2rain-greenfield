@@ -8,6 +8,7 @@
  * show at composition.
  */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -185,7 +186,8 @@ test('the gap list is frozen: one plain line each, observed by a named test', ()
     assert.ok(gap.line.length > 40 && !gap.line.includes('\n'), gap.id);
     assert.match(
       gap.seenIn,
-      /^(unit|postgres)\/combined-business-[a-z]+\.test\.ts$/u,
+      /^(unit|postgres)\/combined-business-[a-z]+(-[a-z]+)*\.test\.ts$/u,
     );
+    assert.ok(existsSync(`test/${gap.seenIn}`), `${gap.id}: ${gap.seenIn}`);
   }
 });

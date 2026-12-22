@@ -128,8 +128,8 @@ export const reachabilityProducers = [
     'test/unit/open-item-history.test.ts',
     'test/unit/linked-move-approval.test.ts',
     'test/unit/stock-action-meaning.test.ts',
+    'test/unit/customize-open.test.ts',
     'test/unit/booking-edges.test.ts',
-    'test/unit/booking-edges-order.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -328,6 +328,7 @@ export const reachabilityProducers = [
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
     'test/unit/credit-note-draft.test.ts',
+    'test/unit/booking-edges-order.test.ts',
     'test/unit/three-in-one-setup.test.ts',
   ]),
   nodeProducer(
