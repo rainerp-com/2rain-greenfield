@@ -26,11 +26,17 @@ Base `packet/BATCH-253`, `claude/older-controls-254`, `packet/THREE-IN-ONE-1`, a
 - The credit's links to its invoice and lines are frozen once it is issued.
 
 ## Controls (`test/evidence/CREDIT-PART-1.expected-red.json`, 7)
-`credit-above-what-is-left`, `credit-forgets-an-earlier-credit` (credited twice), `credit-of-another-company`, `credit-on-todays-account`, `credited-invoice-voided`, `held-use-all-or-none` (a deposit both held and used), `taxed-invoice-credited`. CONTROL_RESULT
+`credit-above-what-is-left`, `credit-forgets-an-earlier-credit` (credited twice), `credit-of-another-company`, `credit-on-todays-account`, `credited-invoice-voided`, `held-use-all-or-none` (a deposit both held and used), `taxed-invoice-credited`. Each was red for its declared reason and restored green here, in worktrees of their own; the orchestrator runs them again on GitHub.
 The lock that puts two credits in order has a race test but no control: without it the outcome depends on timing.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-GATES_RESULT
+- New: `credit-invoice-lines` 1/1 (287 s), `held-money-one-step` 1/1 (362 s beside two other runs); unit `credit-invoice-lines` 4/4.
+- Journeys, 1/1 each: `three-in-one-rental` 244 s; `-distribution` 300 s, `-together` 329 s, `-repair` 278 s and `-fleet` 385 s, each beside other runs. **To watch:** the two new record types make every install longer. Only `-rental` was timed with little beside it, so whether all five stay under 300 s must be read on GitHub; no limit was raised.
+- Neighbours, 0 failed: `open-items` 18, `open-item-posting` 9, `-payable-posting` 8, `-issue-apply` 37, `-line-cost-object` 4, `ledger-recognition` 24, `ledger-posting-coverage` 18, `record-import` 1, `module-runtime` 27, `staff-held-money` 1, `staff-refund-credit` 1, `staff-receipt-payable` 1, `owner-clicks-deposit` 1, `migrations` 10 (C.UTF-8 cluster, the snapshots' order).
+- Unit, contract, compiler and integration, the 99 files that touch this: 1,695 passed, 2 failed; both were real (frozen links not classified; a word the gateway file may not use), fixed and re-run green.
+- Architecture, `record-claim` files apart: 387 of 393; the six reds are the known ones that need a real docker or a non-root user.
+- `tsc` 0 errors; eslint and prettier clean on every changed file; `regen-shared --check` current; expected-red `validate` OK (5101). The schema snapshot gained only this packet's functions; the fresh-tenant replay snapshot was regenerated and is unchanged.
+- **Other topics' files, small edits:** `three-in-one-together` compared two places in the page's order, which follows random record IDs; it now sorts them. `three-in-one-setup` has 33 types, not 28. Import's one-second limits are unchanged; confirmed steps have their own.
 
 ## Decisions for the owner (options, nothing chosen)
 - **Sales tax.** (a) take the tax back in proportion to the credited line, on the credit's date; (b) at the invoice's rates and tax point; (c) leave tax credits to a full void. Until then a taxed invoice type is refused.
@@ -45,9 +51,13 @@ GATES_RESULT
 - A press on held money whose grant was reviewed but not used can still be used as the single step it names; that is today's Release, Void or Apply.
 
 ## Not verified
-NOT_VERIFIED
+Full CI and hosted runners. The whole unit suite and the PostgreSQL files not named above, `owner-clicks-part-purchase` among them. The "New credit note" form clicked in a browser (it is posted as a form; the credit itself is clicked in the distribution journey). A credit that covers more than a part-paid invoice still owes, by clicking. A real model drafting the credit.
 
 ## Test it yourself
 1. `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`, then `node --import tsx --test test/postgres/credit-invoice-lines.test.ts` (5 minutes): CAD 100 billed in two lines, credited in parts, every refusal, and the books after each.
 2. `node --import tsx --test test/postgres/held-money-one-step.test.ts` (5 minutes): CAD 300 held, 80.05 used in one press; then a press that cannot finish and leaves nothing behind.
 3. By hand: Customize, "New credit note", the invoice type, "The invoice's own account, line by line"; publish. New credit: customer, invoice, then per line the invoice line and an amount. Issue: the review says what the invoice will still owe. For a deposit: the receipt, "Show held amounts", "Apply it to", an amount, "Review held money", Confirm.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "CREDIT-PART-1", "base": "4c05644f033db3014ae5053807648e37ee7e6d6e", "head": "0bb6b8a2ec87f9d96e9d5f9d7270493b4cb0a47d", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/component-registry.ts", "apps/web/src/surface-runtime.ts", "db/migrations/0231_open_item_credit_lines.sql", "db/schema.snapshot.json", "package.json", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/link-set-dependents.ts", "packages/canonical-model/src/open-item-schema.ts", "packages/canonical-model/src/open-item.ts", "packages/canonical-model/src/posted-amounts.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/canonical-model/src/record-members.ts", "packages/customization/src/ai-draft-kinds.ts", "packages/customization/src/linked-document-draft.ts", "packages/customization/src/open-item-role.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/open-item-capability-executor.ts", "packages/postgres-provider/src/record-writer-transaction.ts", "packages/postgres-provider/src/request-context.ts", "packages/postgres-provider/src/serving-gateways.ts", "packages/runtime/src/semantic-operation-gateway.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/CREDIT-PART-1.expected-red.json", "test/fixtures/g2/language-conformance/decisions/CREDIT-PART-1.json", "test/helpers/reachability-producers.ts", "test/helpers/staff-held-money.ts", "test/helpers/three-in-one-setup.ts", "test/helpers/three-in-one.ts", "test/postgres/credit-invoice-lines.test.ts", "test/postgres/held-money-one-step.test.ts", "test/postgres/three-in-one-distribution.test.ts", "test/postgres/three-in-one-rental.test.ts", "test/postgres/three-in-one-together.test.ts", "test/unit/credit-invoice-lines.test.ts", "test/unit/three-in-one-setup.test.ts"], "symbols": [{"path": "packages/canonical-model/src/open-item.ts", "name": "declaresCreditLines"}, {"path": "packages/postgres-provider/src/record-writer-transaction.ts", "name": "commitConfirmedSteps"}, {"path": "packages/postgres-provider/src/open-item-capability-executor.ts", "name": "creditLineRefusal"}]}
+```
