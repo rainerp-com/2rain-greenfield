@@ -121,6 +121,7 @@ export const reachabilityProducers = [
     'test/unit/retired-plan-cache.test.ts',
     'test/unit/declare-labour-cost-customize.test.ts',
     'test/unit/unit-stock-compile.test.ts',
+    'test/unit/linked-document-options.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -211,6 +212,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-entries.test.ts',
     'test/unit/labour-cost-routes.test.ts',
     'test/unit/named-approver.test.ts',
+    'test/unit/task-sections.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

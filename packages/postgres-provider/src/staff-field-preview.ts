@@ -7,6 +7,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   type StaffLineReference,
+  type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -42,6 +43,7 @@ import {
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
+  recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
   hasStockCostInputs,
@@ -563,10 +565,14 @@ export function staffFieldPreview(
         readonly progressBaseUnit?: true;
         readonly stockLimitLabel?: string;
         readonly enteredUnits?: true;
+        readonly openApproval?: true;
+        readonly recordCost?: true;
+        readonly timeEntries?: true;
         readonly invoice?: {
           readonly label: string;
           readonly amountLabel: string;
           readonly prefix: string;
+          readonly receipt?: StaffInvoiceReceipt;
         };
         readonly linesLabel: string;
         readonly valueLabel: string;
@@ -890,6 +896,15 @@ export function staffFieldPreview(
                         ...(target.document.enteredUnits !== undefined && {
                           enteredUnits: target.document.enteredUnits,
                         }),
+                        ...(target.document.openApproval !== undefined && {
+                          openApproval: target.document.openApproval,
+                        }),
+                        ...(target.document.recordCost !== undefined && {
+                          recordCost: target.document.recordCost,
+                        }),
+                        ...(target.document.timeEntries !== undefined && {
+                          timeEntries: target.document.timeEntries,
+                        }),
                         ...(target.document.progressRateLabel !== undefined && {
                           progressRateLabel: target.document.progressRateLabel,
                         }),
@@ -975,6 +990,17 @@ export function staffFieldPreview(
         ...(target.document?.enteredUnits && {
           enteredUnitsAvailable: true as const,
         }),
+        ...(target.document?.openApproval && {
+          openApprovalAvailable: true as const,
+        }),
+        ...(target.document?.timeEntries && {
+          timeEntriesAvailable: true as const,
+        }),
+        // Offered while a manual journal can still name one record type.
+        ...(target.document?.stock === 'demandAndTakeWithCost' &&
+          recordCostJournal(authored) && {
+            recordCostAvailable: true as const,
+          }),
         ...(target.document?.progressRateLabel && {
           progressRateAvailable: true as const,
         }),

@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "OWNER-REPAIR-1",
+  "entries": [
+    {
+      "name": "repair-click-wrong-amount",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "claim": "A bill drafted from a job carries each line's own amount: were Bill lines to draft a tenth of every amount, the invoice's Issue page the owner reads no longer shows CAD 45 of parts and CAD 120 of bench work, and the repair click-through fails there, before the ledger is posted.",
+      "original": "cents: amount.toString(),",
+      "replacement": "cents: (amount / 10n).toString(),",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the invoice is not CAD 45 of parts and CAD 120 of bench work"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-request-beside-browser",
+      "file": "test/postgres/owner-clicks-repair.test.ts",
+      "claim": "About the journey, not the product: a step the test does beside the two browsers is noticed. One signed-in request the test sends itself with the owner's own cookie and a browser's user agent reaches the ERP listener and neither page's own log, and the journey fails on the one-for-one comparison. It protects no amount and no permission.",
+      "original": "        clock.mark('invoice and payment');\n",
+      "replacement": "        clock.mark('invoice and payment');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-part-cost-not-on-job",
+      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "claim": "The cost of parts taken for a job reaches the job: were the cost of sales posted without its record, the owner's job page shows no CAD 7.50 of parts and the journey fails there.",
+      "original": "named ? m.operation_id AND m.cost_object_record_id IS NOT NULL",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the job does not show CAD 7.50 of parts as its cost"
+        }
+      ]
+    },
+    {
+      "name": "repair-click-technician-beyond-role",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "A technician cannot do what the role leaves out: were a permission held in no company taken as held, the technician's job page offers to bill the job and the journey fails there.",
+      "original": "            : global ||\n              scope.legalEntityIds.every((id) => memberships.includes(id));",
+      "replacement": "            : global || scope.legalEntityIds.length > 0;",
+      "test": {
+        "files": ["test/postgres/owner-clicks-repair.test.ts"],
+        "namePattern": "an owner alone builds a repair job"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-repair.test.ts",
+          "name": "an owner alone builds a repair job by clicking and runs it with an invited technician",
+          "expected": "the technician was offered Bill lines"
+        }
+      ]
+    },
+    {
+      "name": "linked-options-replay-compares-whole",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A design is reviewable only when it is exactly what its ticked boxes rebuild (a release activated that should be refused): were the replay to stop comparing the stored change, one that lets the asker approve their own request passes as reviewed.",
+      "original": "  return !!pinned && isDeepStrictEqual(pinned, patch);",
+      "replacement": "  return !!pinned;",
+      "test": {
+        "files": ["test/unit/linked-document-options.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-document-options.test.ts",
+          "name": "the replay refuses a stored change that says less or other than its boxes",
+          "expected": "was rebuilt as reviewed"
+        }
+      ]
+    },
+    {
+      "name": "role-words-name-the-record",
+      "file": "packages/customization/src/staff-role-selection.ts",
+      "claim": "An owner cannot tick another record's permission by a shared word (a wider grant): were the role screen to show the bare label again, two permissions of owner-built records read the same.",
+      "original": "(uses.get(label) ?? 0) > 1 && on ?",
+      "replacement": "(uses.get(label) ?? 0) > 99 && on ?",
+      "test": {
+        "files": ["test/unit/linked-document-options.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-document-options.test.ts",
+          "name": "the role screen names the record of a permission two records share",
+          "expected": "two permissions of owner-built records read the same"
+        }
+      ]
+    },
+    {
+      "name": "task-with-section-still-refused",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A task that sends a line it could not read is still refused: were a condition or input taken from a section not counted, such a task would run on unread lines.",
+      "original": "      step.bindings.some((b) => b.value.source === 'selected'),\n    ),\n  );\n}",
+      "replacement": "      step.bindings.some((b) => b.value.source === 'step'),\n    ),\n  );\n}",
+      "test": {
+        "files": ["test/unit/task-sections.test.ts"],
+        "namePattern": ".*"
+      },
+      "kills": [
+        {
+          "file": "test/unit/task-sections.test.ts",
+          "name": "a task uses the record’s sections only when it shows or sends something from one",
+          "expected": "the line as input would be used unread"
+        }
+      ]
+    },
+    {
+      "name": "unread-lines-task-refused",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "A task that posts lines it never names is refused while the lines are unread (a wrong amount confirmed blind): were any task that binds no line let through, the sales order's Invoice task opens while its lines cannot be read.",
+      "original": "          operation.timeClock !== undefined,",
+      "replacement": "          operation.operationId !== '',",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "ORDER-PARITY: an order page"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "ORDER-PARITY: an order page names the lines it is short and shows where it stands, with the first next step offered now",
+          "expected": "Invoice was offered while the order lines could not be read"
+        }
+      ]
+    },
+    {
+      "name": "stored-time-entries-same-words",
+      "file": "packages/customization/src/time-clock.ts",
+      "claim": "A stored design applied again gives the words it gave when it went live (a release that is not the one reviewed): were the clock permission's stored label corrected while applying, a published \"Jobs\" design no longer reproduces its release.",
+      "original": "'Clock in on ' + words.Type + 's'",
+      "replacement": "'Clock in on ' + plural(words.Type)",
+      "test": {
+        "files": ["test/unit/time-clock-customize.test.ts"],
+        "namePattern": "replays to the same bytes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-clock-customize.test.ts",
+          "name": "a design stored for a type named in the plural replays to the same bytes",
+          "expected": "a stored design is applied with other words than before"
+        }
+      ]
+    }
+  ]
+}

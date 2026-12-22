@@ -485,6 +485,33 @@ export interface MetricListTarget {
 
 type Json = Record<string, unknown>;
 
+/** The manual journals whose lines can still name a record (X21). */
+export function journalCostObjectTargets(definition: {
+  readonly operations?: readonly Json[] | undefined;
+  readonly entities?: readonly Json[] | undefined;
+}): { readonly operationId: string; readonly label: string }[] {
+  return (definition.operations ?? []).flatMap((op) => {
+    const binding = op.documentPosting as Json | undefined;
+    const header = binding?.header as Json | undefined;
+    if (
+      op.lifecycle === 'retired' ||
+      binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
+      binding.bindingVersion !== DOCUMENT_POSTING_BINDING_VERSION ||
+      !header
+    )
+      return [];
+    const entity = (definition.entities ?? []).find(
+      (candidate) => candidate.entityId === header.entity,
+    );
+    return [
+      {
+        operationId: String(op.operationId),
+        label: String(entity?.label ?? header.entity),
+      },
+    ];
+  });
+}
+
 export function customizationTargets(definition: {
   readonly customerLinks?:
     | readonly {
@@ -1442,24 +1469,7 @@ export function customizationTargets(definition: {
         })
         .sort((left, right) => left.label.localeCompare(right.label))
     : [];
-  const journalCostObjectTargets = (definition.operations ?? []).flatMap(
-    (op) => {
-      const binding = op.documentPosting as Json | undefined;
-      const header = binding?.header as Json | undefined;
-      return op.lifecycle !== 'retired' &&
-        binding?.engine === LEDGER_GENERAL_LEDGER_CAPABILITY &&
-        binding.bindingVersion === DOCUMENT_POSTING_BINDING_VERSION &&
-        header
-        ? [
-            {
-              operationId: String(op.operationId),
-              label:
-                entityLabel.get(String(header.entity)) ?? String(header.entity),
-            },
-          ]
-        : [];
-    },
-  );
+  const journalTargets = journalCostObjectTargets(definition);
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -1535,7 +1545,9 @@ export function customizationTargets(definition: {
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
     ...(postingRuleForms.length ? { postingRuleForms } : {}),
-    ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
+    ...(journalTargets.length
+      ? { journalCostObjectTargets: journalTargets }
+      : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),

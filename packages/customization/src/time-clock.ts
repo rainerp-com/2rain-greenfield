@@ -185,6 +185,13 @@ export function timeClockRulesRevision(
   return namespace + ':revision.tcr_' + digest(['time.rules/v1', choices]);
 }
 
+/** OWNER-REPAIR-1: a type already named in the plural ("Jobs") stays so. */
+const plural = (label: string) => (/s$/iu.test(label) ? label : label + 's');
+
+/** The stored label of a clock permission as people read it. Display only. */
+export const clockPermissionWords = (stored: string) =>
+  stored.replace(/^(Clock in on .*s)s$/iu, '$1');
+
 const labelOf = (source: Catalog, entityId: string) =>
   String(
     source.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
@@ -448,6 +455,8 @@ export function applyTimeEntries(
     {
       ...host.update,
       permissionId: c.permissions.clock,
+      // Stored designs are applied again: these words may never change
+      // ("Jobss" included). `clockPermissionWords` is what people read.
       label: 'Clock in on ' + words.Type + 's',
     },
     {
@@ -617,7 +626,7 @@ export function timeClockRulesSentence(rules: TimeClockRulesChoices): string {
 export function timeEntriesSentences(typeLabel: string): readonly string[] {
   return [
     `Adds to the ${typeLabel} page: Clock in, Clock out and a Time list.`,
-    `New permissions: Clock in on ${typeLabel}s; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
+    `New permissions: Clock in on ${plural(typeLabel)}; See ${typeLabel} time. Roles with every permission receive them; no other role does.`,
     'People clock in as the worker their sign-in is linked to. Link sign-ins on the Staff page.',
   ];
 }
