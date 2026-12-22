@@ -111,13 +111,13 @@ test('money held for a record is owed back, used in parts, and never lost or dou
       const invoice = await b.bill(customer, '80.05');
       await assert.rejects(
         b.apply(receipt.id, invoice.id, '0.01'),
-        /openItem\./u,
+        /openItem\.sourceNotOpen/u,
         'held money paid an invoice',
       );
       const early = await b.draftUse(REFUND, customer, '0.01');
       await assert.rejects(
         b.review(REFUND, early, receipt.id),
-        /openItem\./u,
+        /openItem\.sourceNotOpen/u,
         'held money was returned while held',
       );
       await assert.rejects(
@@ -126,9 +126,10 @@ test('money held for a record is owed back, used in parts, and never lost or dou
             await b.request(HOLD + '_action_void', {
               recordId: held.id,
               expectedRevision: held.revision,
+              arguments: {},
             }),
           ),
-        /openItem\./u,
+        /openItem\.notOpen/u,
         'a funded hold was voided',
       );
       assert.equal(await b.agree(), 30000);
