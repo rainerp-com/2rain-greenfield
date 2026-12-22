@@ -136,12 +136,12 @@
       "replacement": "        { ...use, snapshot: { ...use.snapshot, engagements: use.snapshot.engagements.map((e) => ({ ...e, legs: e.legs.map((l) => ({ ...l, start: evidence.anchor })) })) } },\n        plan.serviceUnit,",
       "test": {
         "files": ["test/postgres/three-in-one-rates.test.ts"],
-        "namePattern": "a rental is billed for the time the unit was out at the cheapest of four rates"
+        "namePattern": "a short rental is billed for the time the unit was out at the cheapest rate"
       },
       "kills": [
         {
           "file": "test/postgres/three-in-one-rates.test.ts",
-          "name": "a rental is billed for the time the unit was out at the cheapest of four rates",
+          "name": "a short rental is billed for the time the unit was out at the cheapest rate",
           "expected": "not billed at the cheapest rate for the time it was out"
         }
       ]

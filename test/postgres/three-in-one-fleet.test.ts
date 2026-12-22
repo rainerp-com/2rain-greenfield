@@ -13,6 +13,7 @@ import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
   agreeRental,
   bookSinceEarlier,
+  bookUnit,
   buy,
   handOver,
   invitePerson,
@@ -88,8 +89,8 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
         charge: '0',
         unit: UNIT,
       });
-      // Sent to repair on the unit itself before it leaves, the booking stays and the hand-over
-      // is refused until the unit is back in service.
+      // Sent to repair on the unit itself before it leaves, the booking stays
+      // and the hand-over is refused until the unit is back in service.
       const press = async (label: string) => {
         await o.sidebar('Fleet units');
         await o.open(UNIT);
@@ -144,7 +145,7 @@ test('a rented unit is repaired between two rentals and cannot be booked meanwhi
       mark('repaired, not bookable meanwhile');
 
       // Back in service: the next rental books it.
-      await bookSinceEarlier(shop, UNIT, second.address);
+      await bookUnit(o, UNIT, second.address);
       mark('booked again');
 
       assert.deepEqual(await stockOf(o, 'Seal kit'), {

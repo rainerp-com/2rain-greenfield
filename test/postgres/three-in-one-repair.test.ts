@@ -22,6 +22,7 @@ import {
   newItem,
   newJob,
   newParty,
+  ownList,
   setUpCompany,
   stockOf,
   takeParts,
@@ -176,18 +177,22 @@ test('the same company runs a repair job with parts, technician time, invoice an
       });
       mark('books and stock agree');
 
-      // The technician's role opens no invoice: not in the menu, and the
-      // invoice's own address answers with a refusal page.
-      assert.ok(
-        !(await technician.hasSidebarEntry('Customer invoices')),
-        'the technician was shown the invoices',
-      );
+      // The technician's role opens no invoice. The menu names the list; the
+      // list and the invoice's own address both answer with a refusal page.
+      await ownList(o, 'Customer invoices');
+      const list = o.address();
       await shop.unwatched(async () => {
         technician.stop();
-        await technicianPage.goto(invoice.address);
-        const refused = await technicianPage.locator('body').innerText();
-        assert.match(refused, /REFUSAL_SENTENCE/u);
-        assert.doesNotMatch(refused, /INV-0|165\.00/u);
+        for (const address of [list, invoice.address]) {
+          await technicianPage.goto(address);
+          const shown = await technicianPage.locator('body').innerText();
+          assert.doesNotMatch(
+            shown,
+            /INV-0|165\.00/u,
+            'the technician was shown the invoices',
+          );
+          assert.match(shown, /Company access required/u);
+        }
       }, false);
     },
     { worker: true },
