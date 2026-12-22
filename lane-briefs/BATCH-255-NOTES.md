@@ -44,3 +44,4 @@
 - MERGE-RECORDS-1: NOT yet (round 1 REVISE at 2a352527d). Join later: renumber its two migrations; SUPPLIER-CREDIT-1 touches three of the same functions and its movement-effect check must keep mergeOut and mergeIn; BOOKED-STOCK-1 also restates stock_movement_complete; SHARED-NAMES-1: document numbers in merge labels held back from a names-only holder.
 - Before BUILT: `git diff --check origin/main...HEAD` must print nothing (batch 254 lost a full run to one trailing space); merge origin/packet/BATCH-254 a7000a33c, which removes it and makes the first opening of Customize after a go-live faster (it had passed the 20 s step limit).
 - **BATCH-255 IS CLOSED at its eight pieces.** Everything not joined yet goes to BATCH-256 (BATCH-256-NOTES.md). Finish the gates, the record and BUILT.
+- STOP: the orchestrator has finished batch 255 on this branch (join review's fixes, record, PR 355). The lane pushes nothing more.
