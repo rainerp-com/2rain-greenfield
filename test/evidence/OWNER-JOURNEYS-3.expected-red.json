@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "sale-preview-read-from-page",
-      "file": "apps/web/src/review-pairs.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "claim": "The figures a person confirms are read from the confirmation page itself, not from the service: when the page shows a review row other than the one the service prepared, the sale journey fails before anything is received.",
       "original": "${rows.map((row) => `<tr role=\"row\">${row.map((cell, at) =>",
       "replacement": "${rows.map((row) => `<tr role=\"row\">${row.slice(1).map((cell, at) =>",

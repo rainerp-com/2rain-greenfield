@@ -21,7 +21,7 @@ Branch `packet/BATCH-254` from `origin/packet/BATCH-253` `3fe4ec9f6` (not yet in
 - **SIGNED-MOVE-1.** 0232, eight entries re-pointed; record: 14 controls, claim at the accepted head.
 - **DOC-GRANTS-1.** Status carries the owner's yes; "Undoing it" says a new migration must put back the 0192 function and revoke the rows. No grant changed. Two printed fields with one name are told apart by their record type, on the PDF line and the "Access change" line (test). CONTRACT-DRAFT-1 is not here.
 - **REPAIR-EDGES-1.** No piece here changes the billing key's order: the record is still in fourth place (`billKey`). INVOICED-READ-INDEX-1 stays owed.
-- **NARROW-SCREENS-1.** Its block is still last in the shared stylesheet. The pair rules no longer need `.standalone__card`; one renderer (`review-pairs.ts`) serves the posting page, the charge preview and "Review lines to add", and the assistant's card has the same pairs at every width. The walk of the charge preview is a file of its own, because it needs a priced agreement. A printed page gets no extra room. Golden written again. The AI-IMPORT-S1 table is not here.
+- **NARROW-SCREENS-1.** Its block is still last in the shared stylesheet. The pair rules no longer need `.standalone__card`; one renderer (`reviewPairs`) serves the posting page, the charge preview and "Review lines to add", and the assistant's card has the same pairs at every width. The walk of the charge preview is a file of its own, because it needs a priced agreement. A printed page gets no extra room. Golden written again. The AI-IMPORT-S1 table is not here.
 
 ## Found at the join
 - The first version of the "went back" reader gave up on quantities stored at 18 decimals; the PostgreSQL case caught it.

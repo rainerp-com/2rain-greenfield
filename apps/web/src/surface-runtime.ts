@@ -110,6 +110,7 @@ import {
   type CompositionData,
   type TaskInputReviewGateway,
   type TaskJournalGateway,
+  reviewPairs,
 } from './surface-composition.js';
 import {
   recordApprovalDecider,
@@ -261,7 +262,6 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
-import { reviewPairs } from './review-pairs.js';
 import type {
   GuideDocument,
   GuideStep,

@@ -55,7 +55,6 @@ import {
 } from './field-value-format.js';
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml as h } from './html.js';
-import { reviewPairs } from './review-pairs.js';
 import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
 import {
@@ -162,6 +161,18 @@ import {
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
+
+/**
+ * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
+ * table on a wide screen; on a phone each row reads as label and value pairs
+ * (`table.review-pairs` in ledger-styles.ts), so no figure is out of view. The
+ * roles are written out because a table shown as blocks loses its own.
+ */
+export const reviewPairs = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): string =>
+  `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
