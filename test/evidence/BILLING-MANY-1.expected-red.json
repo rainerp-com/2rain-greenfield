@@ -9,9 +9,7 @@
       "original": "    if (next.time && other.time)",
       "replacement": "    if (next.time && other.time && next.planId === other.planId)",
       "test": {
-        "files": [
-          "test/unit/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/unit/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -43,9 +41,7 @@
       "original": "    if (fee !== undefined)",
       "replacement": "    if (fee !== undefined && next.planId === other.planId)",
       "test": {
-        "files": [
-          "test/unit/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/unit/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -72,9 +68,7 @@
       "original": "            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,",
       "replacement": "            (p) => p.id !== '',",
       "test": {
-        "files": [
-          "test/postgres/billing-binding-rollback.test.ts"
-        ]
+        "files": ["test/postgres/billing-binding-rollback.test.ts"]
       },
       "kills": [
         {
@@ -101,9 +95,7 @@
       "original": "          const drafting = charges.flatMap((c) =>",
       "replacement": "          const drafting = charges.slice(0, 1).flatMap((c) =>",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -160,9 +152,7 @@
       "original": "              throw named(error, binding.plan.id);",
       "replacement": "              if (binding.plan.id === '') throw named(error, binding.plan.id);",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -184,9 +174,7 @@
       "original": "          const held = await lockCoverage();\n          const stored = await readCoverage();",
       "replacement": "          const stored = await readCoverage();\n          const held = await lockCoverage();",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -203,9 +191,7 @@
       "original": "            for (const { coverage, states } of charges)",
       "replacement": "            for (const { coverage, states } of charges.slice(0, 1))",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -222,9 +208,7 @@
       "original": "  stem: string = bindingStem(patch.billedType, patch.binding),",
       "replacement": "  stem: string = bindingStem(patch.billedType),",
       "test": {
-        "files": [
-          "test/unit/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/unit/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -306,9 +290,7 @@
       "original": "              lines: supplied,\n              withdraw,",
       "replacement": "              lines: supplied,\n              withdraw: [],",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -330,9 +312,7 @@
       "original": "  return shortest && component.partialTime === 'prorateShortestTail';",
       "replacement": "  return shortest;",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
@@ -349,9 +329,7 @@
       "original": "                  ...(roleId !== undefined && { roleId }),",
       "replacement": "                  ...(roleId !== undefined && {\n                    roleId: bindings[0]!.drafts.lines?.[0]?.roleId ?? roleId,\n                  }),",
       "test": {
-        "files": [
-          "test/postgres/billing-many-bindings.test.ts"
-        ]
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
       "kills": [
         {
