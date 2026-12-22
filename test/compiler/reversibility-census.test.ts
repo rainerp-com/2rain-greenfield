@@ -440,7 +440,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
   // line prices. X26 adds the draft supplier total. BOM-6a adds the item's
   // lead time and preferred supplier. REVERSE-1 adds the Books journal reverse-on date.
   // CUSTOM-RESERVATION-SOURCE-1 adds the reservation's held-for record and line.
-  assert.equal(total, 223);
+  // SUPPLIER-RETURN-1: Return to supplier depends on a receipt's kind, so that
+  // field no longer changes at once.
+  assert.equal(total, 222);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );
