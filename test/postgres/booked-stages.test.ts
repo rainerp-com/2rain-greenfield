@@ -5,7 +5,7 @@
  * that moves stock), then one record through its whole life. A Quote cannot
  * be held or contracted; Approve waits for somebody else's decision; the unit
  * is held, handed over and taken back only while Contracted, its stock moves
- * with it; and the record is not closed or cancelled while a booking is live.
+ * with it; the fields stay as they were approved; and the record is not closed or cancelled while a booking is live.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -160,9 +160,9 @@ test('a booked record with stages is booked only once contracted, moves its stoc
       );
 
       await t.test(
-        'without a contract to sign, a contracted record can still be edited, as the preview says',
+        'without a contract to sign too, a contracted record cannot be edited',
         async () => {
-          assert.equal(
+          assert.match(
             await outcome(async () =>
               world.invoke(`${VISIT}_update`, {
                 recordId: visit,
@@ -170,7 +170,7 @@ test('a booked record with stages is booked only once contracted, moves its stoc
                 patch: { [`${NS}:field.${VISIT}_deposit`]: '250' },
               }),
             ),
-            'succeeded',
+            /MODULE_OPERATION_PRECONDITION_REFUSED/u,
           );
         },
       );

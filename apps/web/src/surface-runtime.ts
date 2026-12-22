@@ -11838,15 +11838,18 @@ export function renderSignaturesSection(
           : o.seal === 'pending'
             ? `Signed v${o.pointerRevision}, seal pending`
             : `Signed v${o.pointerRevision} — the receipt cannot be verified`;
-      if (
+      const outdated =
         line.changedSince &&
         o.pointerRevision === line.pointerRevision &&
-        !voided.has(o.outcomeId)
-      )
-        text += '; record changed since';
+        !voided.has(o.outcomeId);
+      if (outdated) text += '; record changed since';
       // Note 10c: a voided signature says so beside its receipt.
       if (voided.has(o.outcomeId)) text += ' — this signature was voided';
       items.push(text);
+      if (outdated)
+        items.push(
+          'This document was signed for an earlier version of the record. To have this version signed, void that signature first, then make a new PDF and ask again.',
+        );
       if (o.canDownload)
         links.push(
           `<a class="secondary-action" href="/documents?${escapeHtml(

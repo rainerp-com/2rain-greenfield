@@ -225,7 +225,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
             definitionId: link.definitionId,
             kind: link.purpose.kind,
             canEnroll: Boolean(authority?.can_enroll),
-            versions: choices.rows,
+            // BOOKED-STAGES-1: outside its signing stages nothing is offered
+            // to send. What was made before cannot be signed there anyway.
+            versions:
+              link.purpose.kind === 'sign' &&
+              outsideSigningStages(view, link.purpose.templateId, record.record)
+                ? []
+                : choices.rows,
             ...(link.purpose.kind === 'submitFiles' && { request: true }),
           });
         }
@@ -728,6 +734,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return record;
       },
     );
+    if (!preview) requireSigningStage(view, template, initial.record);
     const context = { storage, fields: documentFields };
     const { inputs, brand } = await withReadSnapshot(
       this.pool,
@@ -1435,6 +1442,41 @@ function documentDefinition(view: RequestRuntimeView) {
   return projection
     ? DocumentsProjectionSchema.parse(projection.payload)
     : null;
+}
+
+/** The rule that keeps this document to its signing stages, when the record is
+ * in none of them; null when the document may be made and sent now. */
+function outsideSigningStages(
+  view: RequestRuntimeView,
+  templateId: string,
+  record: SemanticRecordDto,
+) {
+  const rule = documentDefinition(view)?.signingStages?.find(
+    (entry) => entry.templateId === templateId,
+  );
+  const state = rule && record.values[rule.stateFieldId];
+  return rule && !rule.states.some(({ stateId }) => stateId === state)
+    ? rule
+    : null;
+}
+
+/**
+ * BOOKED-STAGES-1: a document to sign is made only in the stages its design
+ * names. The record cannot leave that stage under it: the same revision is
+ * checked again before the file is stored, and before it is sent.
+ */
+function requireSigningStage(
+  view: RequestRuntimeView,
+  template: DocumentTemplateRevision,
+  record: SemanticRecordDto,
+) {
+  const rule = outsideSigningStages(view, template.templateId, record);
+  if (!rule) return;
+  const names = rule.states.map(({ label }) => `“${label}”`).join(' or ');
+  throw new DocumentRequestError(
+    409,
+    `${template.label} can be made only while the record is ${names}, because the customer signs it there. You can still preview it.`,
+  );
 }
 
 function checkSameRecord(initial: GoverningRecord, current: GoverningRecord) {

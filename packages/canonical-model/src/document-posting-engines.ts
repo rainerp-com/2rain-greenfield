@@ -1,4 +1,8 @@
 import {
+  LOCKED_STAGE_OPERATION_READER,
+  declaresLockedStages,
+} from './locked-stages.js';
+import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
@@ -319,6 +323,10 @@ export function postingOperationReaderFloors(
   // SIGNED-MOVE-1: a runtime below this rung cannot read a signature as a
   // move's evidence.
   if (declaresSignedMove(revision)) declared.push(SIGNED_MOVE_OPERATION_READER);
+  // BOOKED-STAGES-1: a runtime below this rung does not know that a stage
+  // stops edits.
+  if (declaresLockedStages(revision))
+    declared.push(LOCKED_STAGE_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

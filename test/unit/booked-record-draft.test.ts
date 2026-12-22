@@ -435,7 +435,11 @@ test('one design carries stock, stages, an approval, the booking limit and amoun
   assert.equal((hold.booking as Row).releaseOutsideStates, true);
   const words = bookedRecordSentences(base, full).join('\n');
   assert.match(words, /only while the record is Contracted/u);
-  assert.match(words, /can still be edited after it is approved/u);
+  assert.match(
+    words,
+    /can be edited only while it is a Quote\. .* press Revise/u,
+  );
+  assert.doesNotMatch(words, /can still be edited/u);
   assert.match(words, /Hand over moves one from the first place/u);
   assert.match(words, /Agreed price, Fee, Deposit/u);
   assert.doesNotMatch(words, /does not move stock/u);
@@ -673,22 +677,21 @@ test('a contract joins the same change: the customer signs it, and Contract wait
     (m) => m.kind === 'addLink' && m.entity === ORDERS,
   ) as unknown as Row;
   assert.equal(customer.recipientScope, 'tenantShared');
-  // Edits stop at Contracted (SIGNED-MOVE-1). OPEN: they do not stop at
-  // Approved, because no change member can say so; the author reads it below.
+  // What was approved cannot be edited: only a Quote can.
   const update = (agreement.authored.operations as Row[]).find(
     (o) => o.operationId === `${NS}operation.custom_service_visits_update`,
   )!;
   assert.deepEqual(
     JSON.stringify(update.precondition).match(/state\.[a-z_]+/gu),
-    [
-      'state.custom_service_visits_quote',
-      'state.custom_service_visits_approved',
-    ],
+    ['state.custom_service_visits_quote'],
   );
   const words = bookedRecordSentences(base, signed).join('\n');
   assert.match(words, /Once Contract is done, the fields .* no longer be/u);
-  assert.match(words, /While one is Approved, its fields can still be edited/u);
-  assert.doesNotMatch(words, /can still be edited after/u);
+  assert.doesNotMatch(words, /can still be edited/u);
+  assert.match(
+    words,
+    /Service agreement can be made and sent only while the record is Approved\./u,
+  );
   assert.match(words, /not compared with the published prices/u);
 });
 
