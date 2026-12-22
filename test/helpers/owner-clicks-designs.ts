@@ -96,6 +96,9 @@ export async function saveAndSend(
   pattern = designTitlePattern(name),
 ) {
   assert.match(title, pattern, 'a malformed expected title');
+  // SHARED-NAMES-1: a second version of a design has the first one's title;
+  // the line of the first is not the line this change is waited for on.
+  const earlier = await o.requestLine(title);
   await o.press('Save draft', COMPILE_WAIT);
   const saved = await o.text();
   assert.match(saved, /Draft saved for review/u, name + ' not saved: ' + saved);
