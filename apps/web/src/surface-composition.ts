@@ -1,7 +1,7 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
-import { stateLabelFromId } from './linked-step-review.js';
+import { opensSentence, stateLabelFromId } from './linked-step-review.js';
 import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
@@ -97,6 +97,9 @@ import {
   shownInterval,
   slotBinding,
   statableMove,
+  attentionState,
+  cautionSentence,
+  handOverCaution,
   stockReview,
   type StockReview,
   usesBookingValues,
@@ -2956,7 +2959,10 @@ export function linkedStepDoorForms(
 const ownerLabel = (surface: CompiledSurfaceDefinition) =>
   surface.label.replace(/\s+(?:detail|form|list)$/iu, '');
 /** A record type's name from its record page, for a booking sentence. */
-function resourceLabel(view: RequestRuntimeView, entityId: string): string {
+export function resourceLabel(
+  view: RequestRuntimeView,
+  entityId: string,
+): string {
   const page = readCompiledSurfaceManifest(view).surfaces.find(
     (candidate) =>
       candidate.surfaceRole === 'record' &&
@@ -4695,6 +4701,8 @@ async function submitTaskStage(
   > = {};
   // BOOKING-EDGES-1 (N7): the chosen record is not free for these hours.
   let notFree = '';
+  // GREEN-TAG-1: a stage the owner wants noticed, on what is booked.
+  let caution: string | null = null;
   // T6: a booking refusal of step 1 that returns to the entry step.
   let bookingNotice = '';
   // BOOKING-TIMES-1: a hand-over or return may say when it happened.
@@ -5042,6 +5050,15 @@ async function submitTaskStage(
             : undefined;
         if (taken)
           notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
+        const marked =
+          choice && hold?.resourceInputId === input.inputId
+            ? attentionState(view, choice.entityId, (id) => choice.values[id])
+            : null;
+        if (marked)
+          caution = cautionSentence(
+            text(recordValue(choice!, input.labelField!.targetId)),
+            stateLabelFromId(marked, choice!.entityId),
+          );
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -5146,6 +5163,17 @@ async function submitTaskStage(
         current.inputs = { ...current.inputs, ...reviewed.carried };
       // RENTAL-FORMS-1: a Task of one step on this record alone shows what
       // the step's own executor says it would do, when it can say.
+      caution ??= await handOverCaution(
+        view,
+        current.action,
+        current.data.bookings,
+        current.data.scope,
+        gateways.queryGateway.invoke.bind(gateways.queryGateway),
+        stateLabelFromId,
+      ).catch(
+        () =>
+          'Whether this is marked for attention could not be read just now. Look at its own page first.',
+      );
       const stepPreview = await previewStep();
       if (generation !== current.preparation || current.confirmed)
         return taskDocument(() =>
@@ -5156,6 +5184,11 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
         );
+      const opened = opensSentence(
+        view,
+        current.action.steps.map((step) => step.operation.targetId),
+        (entityId) => resourceLabel(view, entityId),
+      );
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
@@ -5203,7 +5236,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `${notFree ? `<p role="alert" data-task-not-free>${h(notFree)}</p>` : ''}${caution ? `<p role="alert" data-task-caution>${h(caution)}</p>` : ''}${opened ? `<p data-task-opens>${h(opened)}</p>` : ''}<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );

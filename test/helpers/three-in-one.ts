@@ -334,6 +334,7 @@ export async function newFleetUnit(
   name: string,
   item: string,
   another = false,
+  more: Readonly<Record<string, string>> = {},
 ) {
   if (!another) {
     await o.sidebar('Locations');
@@ -349,6 +350,7 @@ export async function newFleetUnit(
   await o.fill('Stock item', item);
   await o.fill('Kept at', 'North depot');
   await o.fill('Out at', OUT);
+  for (const [label, value] of Object.entries(more)) await o.fill(label, value);
   await o.press('Save');
   assert.equal(await o.heading(), 'Edit ' + name);
 }

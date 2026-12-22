@@ -4,6 +4,8 @@ import type {
   LinkedStepReviewLine,
   LinkedStepRunLine,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { stillHeldBy } from '../../../packages/canonical-model/src/linked-step.js';
 
 /**
@@ -107,6 +109,20 @@ export interface LinkedMoveNames {
   readonly state: (stateId: string | null | undefined) => string;
   /** BOOKING-EDGES-1: the records that still hold B, null where unseen. */
   readonly heldBy?: readonly (string | null)[];
+}
+
+/** GREEN-TAG-1: what a confirmation opens besides its own step, in words. */
+export function opensSentence(
+  view: RequestRuntimeView,
+  operationIds: readonly string[],
+  label: (entityId: string) => string,
+): string | null {
+  const opens = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.opens && operationIds.includes(op.operationId))?.opens;
+  return opens
+    ? `The same confirmation also opens one ${label(opens.entityId)} record${opens.lines ? ', with its lines' : ''}. If it cannot be opened, nothing is recorded.`
+    : null;
 }
 
 /**

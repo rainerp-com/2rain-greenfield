@@ -2408,7 +2408,12 @@ export class SemanticOperationGateway {
     const step = definition.label ?? 'This step';
     try {
       return await host.together(context, async () => {
-        const result = await this.#invokeOne(view, requestInput, invocation);
+        const result = await this.#invokeOne(
+          view,
+          requestInput,
+          invocation,
+          true,
+        );
         if (result.outcome !== 'succeeded') return result;
         const input = request.input as Readonly<Record<string, unknown>>;
         const args = input.arguments;
@@ -2456,6 +2461,7 @@ export class SemanticOperationGateway {
               schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
             },
             this.mediation.issueInvocation(child, invocation.channel),
+            true,
           );
           if (made.outcome !== 'succeeded')
             throw openedRecordRefusal(
@@ -2501,6 +2507,14 @@ export class SemanticOperationGateway {
         return withOpened(result, opened);
       });
     } catch (error) {
+      if (process.env.GT_DEBUG)
+        (await import('node:fs')).appendFileSync(
+          '/tmp/gt.log',
+          String((error as Error)?.stack) +
+            JSON.stringify(error) +
+            String(((error as Error)?.cause as Error)?.stack) +
+            '\n---\n',
+        ); // DEBUG-REMOVE
       if (this.executor)
         await this.#recordNonAccepted(
           view,
@@ -2587,12 +2601,15 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
+    /** A part of a host transaction: its refusal rolls back with the rest, so
+     * the host writes it afterwards. */
+    part = false,
   ): Promise<SemanticOperationResultEnvelope> {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
     return withInvocationDecisionRead(view, (decisionRead) =>
-      this.#invoke(view, requestInput, invocation, decisionRead),
+      this.#invoke(view, requestInput, invocation, decisionRead, part),
     );
   }
 
@@ -2601,6 +2618,7 @@ export class SemanticOperationGateway {
     requestInput: unknown,
     invocation: TrustedSemanticOperationInvocation,
     decisionRead: InvocationDecisionRead,
+    part: boolean,
   ): Promise<SemanticOperationResultEnvelope> {
     this.mediation.assertInvocation(view, invocation);
     let operationId = attemptedOperationId(requestInput);
@@ -3172,7 +3190,7 @@ export class SemanticOperationGateway {
         }),
       );
     } catch (error) {
-      if (!recorded && this.executor) {
+      if (!recorded && !part && this.executor) {
         const outcome =
           error instanceof SemanticOperationPolicyDeniedError
             ? 'DENIED'
@@ -3188,7 +3206,9 @@ export class SemanticOperationGateway {
           linkedStepFailureDetails(error),
         );
       }
-      throw typedOperationFailure(error);
+      // The host tries the whole again after a deadlock, so it needs the fault
+      // as it was raised.
+      throw part ? error : typedOperationFailure(error);
     }
   }
 

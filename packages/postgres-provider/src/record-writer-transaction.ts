@@ -13,6 +13,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 import {
   bindWriterChildSession,
+  wrapsConnection,
   setTrustedIdentity,
   withIdempotentTransaction,
   withTrustedWriterAttempt,
@@ -123,7 +124,7 @@ export async function writerConnection(
       'RELEASE SAVEPOINT record_writer_kernel',
     ],
   };
-  return new Proxy(client, {
+  const lent = new Proxy(client, {
     get(target, property) {
       if (property === 'release')
         return () => {
@@ -146,6 +147,7 @@ export async function writerConnection(
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
+  return wrapsConnection(lent, client);
 }
 
 async function join<T>(

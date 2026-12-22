@@ -13,6 +13,7 @@
  * - T6: plain sentences for booking refusals; marked rows return the Task to
  *   its entry step keeping the inputs.
  */
+import { readCompiledSurfaceManifest } from './surface-contract.js';
 import {
   offsetLabel,
   resolveTypedEntry,
@@ -267,6 +268,89 @@ export async function loadLiveBookings(
     return { status: 'unavailable', cause: bookingReadCause(error) };
   }
 }
+
+/**
+ * GREEN-TAG-1: a stage the owner marked "attention" on a type that is booked:
+ * its records may be booked and handed over, and the person is told so first.
+ * Read from the type's own lists, where the owner's stage roles stand.
+ */
+export function attentionState(
+  view: RequestRuntimeView,
+  entityId: string,
+  value: (fieldId: string) => unknown,
+): string | null {
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (
+      registeredSemanticQueryFromPinnedView(view, surface.dataSourceQueryId)
+        ?.sourceEntityId !== entityId
+    )
+      continue;
+    for (const column of surface.list?.columns ?? []) {
+      const now = value(column.field);
+      if (
+        typeof now === 'string' &&
+        column.statusRoles?.some(
+          (entry) => entry.value === now && entry.role === 'attention',
+        )
+      )
+        return now;
+    }
+  }
+  return null;
+}
+
+/** The caution on a hand-over: what goes out is in such a stage now. */
+export async function handOverCaution(
+  view: RequestRuntimeView,
+  action: Action,
+  bookings: LiveBookings | undefined,
+  scope: string | null,
+  invoke: Invoke,
+  stateWords: (stateId: string, entityId: string) => string,
+): Promise<string | null> {
+  const booking = firstStepBooking(view, action) as
+    (StepBooking & { slotId?: string }) | undefined;
+  if (booking?.operation !== 'start' || !booking.slotId) return null;
+  const binding = slotBinding(view, booking.slotId);
+  const live =
+    bookings?.status === 'ready'
+      ? bookings.slots.get(booking.slotId)
+      : undefined;
+  const get = binding && resourceGet(view, binding);
+  if (!binding || !get || !live?.resourceId) return null;
+  const { records } = await invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: get.queryId,
+    arguments: {
+      recordId: live.resourceId,
+      includeArchived: false,
+      ...(get.legalEntityScope
+        ? {
+            [get.legalEntityScope.operand.parameterId]:
+              get.legalEntityScope.cardinality === 'exactlyOne'
+                ? scope
+                : [scope],
+          }
+        : {}),
+    },
+  });
+  const state = attentionState(
+    view,
+    binding.resourceEntity,
+    (fieldId) => records[0]?.values[fieldId],
+  );
+  return state
+    ? cautionSentence(
+        (bookings?.status === 'ready'
+          ? bookings.titles.get(live.bookingId)
+          : undefined) ?? 'It',
+        stateWords(state, binding.resourceEntity),
+      )
+    : null;
+}
+
+export const cautionSentence = (what: string, state: string): string =>
+  `${what} is marked: ${state}. You can still confirm.`;
 
 /** §3.2.4: a permission refusal, a usage limit, or any other failure. */
 export function bookingReadCause(error: unknown): BookingReadCause {

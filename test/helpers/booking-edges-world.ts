@@ -33,7 +33,11 @@ import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { manager, visitWorld, type World } from './booking-slot-ui-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
-import { composeThreeInOne, TYPES } from './three-in-one-setup.js';
+import {
+  composeThreeInOne,
+  TYPES,
+  type ThreeInOne,
+} from './three-in-one-setup.js';
 
 export const STATE = (type: string) =>
   `${NS}:derived_state_field.machine.${type}`;
@@ -46,8 +50,8 @@ export interface Reviewed {
 }
 
 /** The configured company as the next release of the demo deployment. */
-export function edgesRelease() {
-  const authored = structuredClone(composeThreeInOne().authored);
+export function edgesRelease(company = composeThreeInOne()) {
+  const authored = structuredClone(company.authored);
   // The demo deployment has no staff roles, so any holder of the right to
   // approve decides here; the journeys keep the named role.
   for (const machine of authored.stateMachines as {
@@ -61,8 +65,8 @@ export function edgesRelease() {
   );
 }
 
-export async function edgesWorld(name: string) {
-  const { world } = await visitWorld(name, edgesRelease());
+export async function edgesWorld(name: string, company?: ThreeInOne) {
+  const { world } = await visitWorld(name, edgesRelease(company));
   return { world, ...edgesOver(world) };
 }
 
@@ -185,11 +189,15 @@ export function edgesOver(world: World) {
       await party(`P-${code}`),
     ];
     return {
-      unit: (name: string) =>
+      customer: customer.recordId,
+      place: kept.recordId,
+      item: stock.recordId,
+      unit: (name: string, more: Readonly<Record<string, string>> = {}) =>
         world.create(
           TYPES.unit,
           { name },
           {
+            ...more,
             stock_item: stock.recordId,
             kept_at: kept.recordId,
             out_at: out.recordId,

@@ -30,7 +30,6 @@ import {
   type ThreeInOne,
 } from './three-in-one-setup.js';
 
-type Row = Record<string, unknown>;
 const NS = 'northstar.app';
 export const CHECK_TYPES = {
   kind: 'custom_unit_kinds',
@@ -212,7 +211,7 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
         {
           kind: 'extendLifecycle',
           entity: entity(unit),
-          states: [{ label: 'Usable with a note', role: 'inProgress' }],
+          states: [{ label: 'Usable with a note', role: 'attention' }],
           transitions: [
             {
               label: 'Release with a note',
@@ -241,7 +240,9 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
           { label: 'Name', type: 'text', required: true },
           { label: 'Currency', type: 'currency', required: true },
         ]),
-        link(entity(check), 'Fleet unit', entity(unit)),
+        // Optional: a release is refused when a required link carries a step
+        // that moves the linked record (its witness needs a record without one).
+        link(entity(check), 'Fleet unit', entity(unit), false),
         link(entity(check), 'Rental order', entity(rental)),
         link(entity(check), 'Customer', entity('party')),
         link(entity(check), 'Location', entity('location')),
@@ -393,5 +394,12 @@ export const RETURNED_UNIT_STEPS: readonly Step[] = [
 let composed: ThreeInOne | undefined;
 export const composeReturnedUnit = (): ThreeInOne =>
   (composed ??= composeCompany([...STEPS, ...RETURNED_UNIT_STEPS]));
+/** The same company whose units are no stock, for tests without a purchase:
+ * its hand-over and Return run the booking engine alone. */
+export const composeUnstocked = (): ThreeInOne =>
+  composeCompany(
+    [...STEPS, ...RETURNED_UNIT_STEPS].filter(
+      (step) => step.name !== 'Hand over and Return move the unit in stock',
+    ),
+  );
 export const returnedUnitInitial = () => companyInitial(composeReturnedUnit());
-export type { Row };

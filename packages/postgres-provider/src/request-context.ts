@@ -1239,6 +1239,17 @@ export function isStaffSessionRefusal(error: unknown): boolean {
     error instanceof AuthenticationRequiredError
   );
 }
+/** GREEN-TAG-1: a connection a host lends to a kernel, wrapped, is still the
+ * connection that holds the session. */
+const wrapped = new WeakMap<PoolClient, PoolClient>();
+export function wrapsConnection(
+  wrapper: PoolClient,
+  client: PoolClient,
+): PoolClient {
+  wrapped.set(wrapper, client);
+  return wrapper;
+}
+
 function refuseWaitForItself(
   context: TrustedRequestContext,
   /** The connection that asks; the one already holding the row may ask again. */
@@ -1249,7 +1260,7 @@ function refuseWaitForItself(
   for (let held = staffWrites.getStore(); held; held = held.outer)
     if (
       held.open &&
-      held.client !== client &&
+      held.client !== (client && (wrapped.get(client) ?? client)) &&
       held.session.tenantId === session.tenantId &&
       held.session.environmentId === session.environmentId &&
       held.session.digest.equals(session.digest)

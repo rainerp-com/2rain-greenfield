@@ -57,6 +57,7 @@ import {
   linkedStepRunLine,
   linkedStepSummary,
   stateLabelFromId,
+  opensSentence,
 } from './linked-step-review.js';
 import type {
   RecordTemplateLibrary,
@@ -104,6 +105,7 @@ import {
   canonicalDecimal,
   compositionValueResolver,
   allowedStates,
+  resourceLabel,
   type CompositionData,
   type TaskInputReviewGateway,
   type TaskJournalGateway,
@@ -4693,7 +4695,12 @@ async function submitSurfaceRuntimeIntentInContext(
       submission.recordId,
       company,
     );
+    // GREEN-TAG-1: and the record the move opens beside itself.
+    const opens = opensSentence(view, [operationId], (entityId) =>
+      resourceLabel(view, entityId),
+    );
     const words = [
+      ...(opens ? [opens] : []),
       ...(looked.length
         ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]
         : []),
