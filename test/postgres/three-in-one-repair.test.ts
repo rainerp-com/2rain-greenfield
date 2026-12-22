@@ -1,16 +1,19 @@
 // postgres-suite: postgres-204 (estimate 190 s)
 /**
  * THREE-IN-ONE-1, repair: in its own copy of the configured company, a job
- * takes parts off stock at cost and an invited technician clocks time at a pay
- * rate, on the signed-in staff pages, by two people. The job is billed and
- * paid in `three-in-one-repair-billed.test.ts`.
+ * takes parts off stock at cost, confirmed by an invited technician, on the
+ * signed-in staff pages, by two people. The technician's time, the invoice and
+ * the payment are `three-in-one-repair-billed.test.ts`.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
-import { clockedJob, repairPeople } from '../helpers/three-in-one-repair.js';
+import {
+  jobWithTechnician,
+  repairPeople,
+} from '../helpers/three-in-one-repair.js';
 import {
   buy,
   move,
@@ -21,7 +24,7 @@ import {
   withThreeInOne,
 } from '../helpers/three-in-one.js';
 
-test('the same company runs a repair job with parts at cost and technician time', async (t) => {
+test('the same company runs a repair job with parts at cost, taken by a technician', async (t) => {
   await withThreeInOne(
     t,
     async (shop) => {
@@ -36,7 +39,7 @@ test('the same company runs a repair job with parts at cost and technician time'
       });
       mark('company, items, people and parts');
 
-      const { job, technician, seconds } = await clockedJob(shop, {
+      const { job, technician } = await jobWithTechnician(shop, {
         company,
         contact,
       });
@@ -46,23 +49,14 @@ test('the same company runs a repair job with parts at cost and technician time'
       });
       const page = await technician.text();
       assert.doesNotMatch(page, /Customer A|Pay rates|Profit and loss/u);
-      mark('time and parts');
+      mark('job, technician and parts');
 
-      // The owner reads both costs on the job.
+      // The owner reads what the parts cost on the job.
       await o.visit(job.address);
-      const shown = await o.tables();
-      const rows = (caption: string) =>
-        shown.find((table) => table.caption === caption)?.rows;
-      assert.deepEqual(rows('Margin'), [
-        ['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50'],
-      ]);
-      assert.deepEqual(rows('Labour'), [
-        [
-          'CAD',
-          (seconds / 100).toFixed(2),
-          (-(750 + seconds) / 100).toFixed(2),
-        ],
-      ]);
+      assert.deepEqual(
+        (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
+        [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
+      );
 
       await move(o, 'Close');
       assert.deepEqual(await stockOf(o, 'Seal kit'), {
