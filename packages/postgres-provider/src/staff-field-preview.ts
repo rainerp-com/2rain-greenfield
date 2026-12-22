@@ -44,6 +44,7 @@ import {
   staffSettlementTargets,
   draftLinkedDocument,
   draftRecordAdditions,
+  readableAdditionOffers,
   recordAdditionOffers,
   savedRecordAdditions,
   type RecordAdditions,
@@ -699,21 +700,10 @@ export function staffFieldPreview(
       }
       // BUILDER-EXISTING-1: what this record's own type does not have yet. An
       // invoice goes to a customer type this author can read, or to none.
-      const offers = recordAdditionOffers(authored, entity.entityId);
-      const readableBills = (offers?.invoice.choices ?? []).filter((c) =>
-        referenceChoices.some((r) => r.target === c.party),
+      const additionOffers = readableAdditionOffers(
+        recordAdditionOffers(authored, entity.entityId),
+        referenceChoices,
       );
-      const additionOffers = offers && {
-        ...offers,
-        invoice:
-          offers.invoice.state !== 'offered' || readableBills.length
-            ? { ...offers.invoice, choices: readableBills }
-            : {
-                state: 'unavailable' as const,
-                why: 'You cannot open the customer records it would bill.',
-                choices: readableBills,
-              },
-      };
       const billable = (additions?: RecordAdditions) =>
         additions?.invoice === undefined ||
         additionOffers?.invoice.choices.some(

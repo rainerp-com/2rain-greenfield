@@ -66,6 +66,13 @@ import { canonicalAuthoredProjection } from '@north-star/canonical-model';
 import { catalogDefinition } from './document-generation-draft.js';
 import { customerCreditRefundPreview } from './customer-credit-refund.js';
 import {
+  draftRecordAdditions,
+  readableAdditionOffers,
+  recordAdditionOffers,
+  type RecordAdditionOffers,
+  type RecordAdditions,
+} from './record-additions.js';
+import {
   draftCustomerReceipt,
   draftSupplierSettlement,
   staffLineReferenceTargets,
@@ -285,6 +292,37 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Customer invoice record types a receipt can be linked to; receipts wait in undeposited funds for a bank deposit (changeSet selection customerReceipt; target is the ID):',
           ...targets.customerReceipts.map((choice) =>
             JSON.stringify({ target: choice.target, label: choice.label }),
+          ),
+        ]
+      : []),
+    ...(targets.recordAdditions?.length
+      ? [
+          'Existing record types that can gain clocked time, the cost of taken stock or a customer invoice (changeSet selection recordAdditions; target is the ID; "together" boxes need another one with them):',
+          ...targets.recordAdditions.map((offer) =>
+            JSON.stringify({
+              target: offer.entityId,
+              label: offer.label,
+              ...(['timeEntries', 'recordCost'] as const).reduce(
+                (boxes, box) =>
+                  offer[box].state === 'offered'
+                    ? {
+                        ...boxes,
+                        [box]: offer[box].why ? 'together' : 'offered',
+                      }
+                    : boxes,
+                {},
+              ),
+              ...(offer.invoice.state === 'offered' && {
+                invoice: offer.invoice.choices.map(
+                  ({ amount, amountLabel, customer, customerLabel }) => ({
+                    amount,
+                    amountLabel,
+                    customer,
+                    customerLabel,
+                  }),
+                ),
+              }),
+            }),
           ),
         ]
       : []),
@@ -1025,11 +1063,13 @@ function withGuidedChoices<T>(
     customerCreditRefunds: _ignored,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
+    recordAdditions: _additions,
     ...rest
   } = targets;
   void _ignored;
   void _planted;
   void _receipts;
+  void _additions;
   const suppliers =
     options.definition && options.supplierReadable
       ? supplierSettlementChoices(options.definition, options.supplierReadable)
@@ -1038,10 +1078,15 @@ function withGuidedChoices<T>(
     options.definition && options.receiptReadable
       ? customerReceiptChoices(options.definition, options.receiptReadable)
       : [];
+  const additions =
+    options.definition && options.receiptReadable
+      ? recordAdditionChoices(options.definition, options.receiptReadable)
+      : [];
   const withSuppliers = {
     ...rest,
     ...(suppliers.length ? { supplierSettlements: suppliers } : {}),
     ...(invoices.length ? { customerReceipts: invoices } : {}),
+    ...(additions.length ? { recordAdditions: additions } : {}),
   };
   if (!options.definition || !options.refundReadable) return withSuppliers;
   const choices = customerCreditRefundPreview(
@@ -1078,6 +1123,30 @@ function customerReceiptChoices(
   // Worded apart from the supplier list's return, which a control targets.
   const choices = distinctStaffReferences(visible);
   return choices;
+}
+
+/**
+ * BUILDER-EXISTING-1: the existing record types the provider lists as
+ * readable for this author that "Add to <record type>" still offers a box
+ * for, with the customers this author can read.
+ */
+function recordAdditionChoices(
+  definition: Readonly<Record<string, unknown>>,
+  readable: readonly StaffLineReference[],
+): RecordAdditionOffers[] {
+  const authored = canonicalAuthoredProjection(catalogDefinition(definition));
+  return distinctStaffReferences(readable).flatMap(({ target }) => {
+    const offer = readableAdditionOffers(
+      recordAdditionOffers(authored, target),
+      readable,
+    );
+    return offer &&
+      [offer.timeEntries, offer.recordCost, offer.invoice].some(
+        ({ state }) => state === 'offered',
+      )
+      ? [offer]
+      : [];
+  });
 }
 
 /**
@@ -1211,6 +1280,11 @@ export function kindChoiceSystemPrompt(
     ...(targets.customerReceipts?.length
       ? [
           'Customer receipts deposited to the bank later, and their application to invoices, are drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for them.',
+        ]
+      : []),
+    ...(targets.recordAdditions?.length
+      ? [
+          'Clocked time, the cost of taken stock and a customer invoice for a record type that exists already are drafted as one guided change set: choose declareJournalCostObject and declareOpenItem for them.',
         ]
       : []),
     `Record types today: ${targets.recordTypes.map((entity) => entity.label).join(', ') || '(none)'}.`,
@@ -2341,6 +2415,57 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerReceipt' }
       : invalid('selection: the customer receipt does not parse.');
+  },
+  recordAdditions(selection, context, invalid) {
+    if (!context.definition || !context.receiptReadable)
+      return invalid(
+        'selection: nothing can be added to a record type here; draft another change or report unsupported.',
+      );
+    const listed = recordAdditionChoices(
+      context.definition,
+      context.receiptReadable,
+    );
+    const offered = offeredChangeSetSelections({
+      recordAdditions: listed,
+    }).recordAdditions;
+    const offer = listed.find((o) => o.entityId === selection.target);
+    if (!offered || !offer)
+      return invalid(
+        'selection: target is not a record type something can be added to; choose a listed one.',
+      );
+    const request = CHANGE_SET_SELECTIONS.recordAdditions
+      .input(offered)
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        'selection: use only kind, target, timeEntries, recordCost and invoice, as described.',
+      );
+    const { kind: _kind, target, ...boxes } = request.data;
+    void _kind;
+    if (
+      boxes.invoice &&
+      !offer.invoice.choices.some(
+        (c) =>
+          c.amount === boxes.invoice?.amount &&
+          c.customer === boxes.invoice.customer,
+      )
+    )
+      return invalid('selection: invoice uses a listed amount and customer.');
+    // The same builder as the Customize form, so the saved proposal opens in
+    // it and the reviewed change is the form's change.
+    const change = draftRecordAdditions(
+      canonicalAuthoredProjection(catalogDefinition(context.definition)),
+      target,
+      boxes as RecordAdditions,
+    );
+    if (!change)
+      return invalid(
+        'selection: choose at least one box listed for this record type (one listed as together needs another), with new, different names and prefixes.',
+      );
+    const parsed = parseCustomizationPatch(change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'recordAdditions' }
+      : invalid('selection: the additions do not parse.');
   },
 };
 

@@ -330,6 +330,26 @@ export function recordAdditionOffers(
   };
 }
 
+/** The offers with only the customers this author can read now. */
+export function readableAdditionOffers(
+  offers: RecordAdditionOffers | null,
+  readable: readonly { readonly target: string }[],
+): RecordAdditionOffers | null {
+  if (!offers || offers.invoice.state !== 'offered') return offers;
+  const choices = offers.invoice.choices.filter((c) =>
+    readable.some((r) => r.target === c.party),
+  );
+  return {
+    ...offers,
+    invoice: choices.length
+      ? { ...offers.invoice, choices }
+      : {
+          ...no('You cannot open the customer records it would bill.'),
+          choices,
+        },
+  };
+}
+
 const keysOf = (value: object, allowed: readonly string[]) =>
   Object.keys(value).every((key) => allowed.includes(key));
 const named = (value: unknown): value is string =>

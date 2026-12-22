@@ -14,6 +14,12 @@ import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-fil
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   applyCustomizationPatches,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+  readableAdditionOffers,
+  staffLineReferenceTargets,
   compileCustomizationCandidate,
   draftLinkedDocument,
   draftRecordAdditions,
@@ -30,6 +36,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   canonicalAuthoredProjection,
+  normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -164,21 +171,310 @@ function stored(choice: RecordAdditions) {
   };
 }
 
-test('probe', () => {
-  console.log(JSON.stringify(recordAdditionOffers(existing, JOBS), null, 1));
-  for (const c of [
-    { timeEntries: true },
+const KINDS = (change: { patches: Row[] } | null) =>
+  change?.patches.map((m) => m.kind);
+
+test('only what the type does not have is offered; anything else says why', () => {
+  const offers = recordAdditionOffers(existing, JOBS)!;
+  assert.deepEqual(
+    [offers.timeEntries.state, offers.recordCost, offers.invoice.state],
+    ['offered', { state: 'offered' }, 'offered'],
+  );
+  assert.deepEqual(offers.invoice.choices, [
+    {
+      amount: INVOICE.amount,
+      customer: INVOICE.customer,
+      amountLabel: 'Charge',
+      customerLabel: 'Customer',
+      party: ns + 'entity.party',
+    },
+  ]);
+  // A customer type the author cannot read is not offered to bill.
+  const unread = readableAdditionOffers(offers, [])!;
+  assert.deepEqual(
+    [unread.invoice.state, unread.invoice.choices],
+    ['unavailable', []],
+  );
+  // A built-in type and a line table are not the owner's to add to.
+  for (const id of [ns + 'entity.location', ns + 'entity.custom_jobs_lines'])
+    assert.equal(recordAdditionOffers(existing, id), null, id);
+
+  const bare = recordAdditionOffers(
+    grown(
+      plain('Notes', {
+        stock: undefined,
+        columns: [],
+        headerReference: undefined,
+      } as never),
+    ),
+    ns + 'entity.custom_notes',
+  )!;
+  assert.deepEqual(
+    [bare.recordCost.state, bare.recordCost.why],
+    [
+      'unavailable',
+      'Its lines do not take stock, so there is no cost to record.',
+    ],
+  );
+  assert.match(bare.invoice.why ?? '', /no money field/u);
+  // Clocked time stores nothing new, and nothing here could carry it.
+  assert.equal(bare.timeEntries.state, 'unavailable');
+  assert.match(bare.timeEntries.why ?? '', /changes no storage/u);
+
+  const counted = recordAdditionOffers(
+    grown(plain('Tallies', { stock: 'demandAndTake' })),
+    ns + 'entity.custom_tallies',
+  )!;
+  assert.match(counted.recordCost.why ?? '', /by quantity only/u);
+});
+
+test('costs go to one record type, and the second is told which', () => {
+  const two = grown(plain('Jobs'), plain('Visits'));
+  const visits = ns + 'entity.custom_visits';
+  assert.equal(recordAdditionOffers(two, visits)!.recordCost.state, 'offered');
+  const taken = applyCustomizationPatches(
+    two,
+    [parsed(draft({ recordCost: true }, two))],
+    undefined,
+    true,
+  );
+  assert.equal(taken.status, 'applied');
+  const { authored } = taken as unknown as { authored: Row };
+  const offer = recordAdditionOffers(authored, visits)!;
+  assert.deepEqual(offer.recordCost, {
+    state: 'unavailable',
+    why: 'Jobs already collects costs. Only one record type can.',
+  });
+  assert.equal(draft({ recordCost: true }, authored, visits), null);
+});
+
+test('a box that is already there cannot be added twice', () => {
+  const once = applyCustomizationPatches(
+    existing,
+    [preparePatchForRecording(parsed(draft(ALL)))],
+    undefined,
+    true,
+  );
+  assert.equal(once.status, 'applied');
+  const { authored } = once as unknown as { authored: Row };
+  const offers = recordAdditionOffers(authored, JOBS)!;
+  assert.deepEqual(
+    [offers.timeEntries.state, offers.recordCost.state, offers.invoice.state],
+    ['present', 'present', 'present'],
+  );
+  const other = {
+    invoice: { ...INVOICE, label: 'Second bill', prefix: 'SB' },
+  };
+  for (const again of [
+    { timeEntries: true, ...other },
+    { recordCost: true },
+    other,
+    ALL,
+  ])
+    assert.equal(
+      draft(again, authored),
+      null,
+      'added twice: ' + JSON.stringify(again),
+    );
+});
+
+test('a choice that does not fit is refused, never dropped', () => {
+  for (const [what, choice] of Object.entries({
+    'nothing ticked': {},
+    'a box sent as false': { ...ALL, recordCost: false },
+    'an unknown box': { ...ALL, openApproval: true },
+    // A review without a storage change is admitted for a role only.
+    'time alone': { timeEntries: true },
+    'an amount of no line': {
+      invoice: { ...INVOICE, amount: ns + 'field.custom_jobs_lines_quantity' },
+    },
+    'a link that is not a customer': {
+      invoice: {
+        ...INVOICE,
+        customer: ns + 'relation.custom_jobs_location',
+      },
+    },
+    'no prefix': { invoice: { ...INVOICE, prefix: 'cb' } },
+    'one prefix twice': {
+      invoice: { ...PAID, receipt: { ...PAID.receipt, prefix: 'CB' } },
+    },
+    'an extra word': { invoice: { ...INVOICE, account: '4000' } },
+  }))
+    assert.equal(draft(choice), null, what + ' was drafted');
+});
+
+test('the boxes add the very members a new record type gets', () => {
+  const kinds = (boxes: Partial<LinkedDocumentChoice>) =>
+    KINDS(plain('Jobs', boxes) as { patches: Row[] })!;
+  const left = kinds({});
+  const invoiceOf = ({ amount: _a, customer: _c, ...rest }: typeof PAID) => ({
+    ...rest,
+    amountLabel: 'Charge',
+  });
+  const added = kinds({
+    timeEntries: true,
+    recordCost: true,
+    invoice: invoiceOf(PAID),
+  }).filter((kind) => {
+    const at = left.indexOf(kind);
+    if (at < 0) return true;
+    left.splice(at, 1);
+    return false;
+  });
+  // On an existing type the take is repeated once, with the cost link.
+  assert.deepEqual(
+    KINDS(draft(ALL))!.sort(),
+    [...added, 'declareLineStock'].sort(),
+  );
+});
+
+test('the replay rebuilds every choice, and a design of its boxes only', () => {
+  const { authored } = live();
+  for (const choice of [
     { recordCost: true },
     { invoice: INVOICE },
     ALL,
   ] as RecordAdditions[]) {
-    const s = stored(c);
-    console.log(
-      Object.keys(c),
-      s.saved.patches.map((m) => m.kind),
-      JSON.stringify(s.storage),
-      !!savedRecordAdditions(s.authored, s.saved),
-      matchesLinkedDocument(s.authored, s.saved),
+    const { saved, storage } = stored(choice);
+    assert.ok(storage.length > 0, 'nothing for a review to prepare');
+    assert.deepEqual(savedRecordAdditions(authored, saved), {
+      entityId: JOBS,
+      additions: choice,
+    });
+    assert.equal(matchesLinkedDocument(authored, saved), false);
+  }
+  const { saved } = stored(ALL);
+  const edit = (change: (patches: Row[]) => Row[]) =>
+    savedRecordAdditions(authored, {
+      ...saved,
+      patches: change(structuredClone(saved.patches)),
+    });
+  const swap = (kind: string, over: Row) =>
+    edit((all) => all.map((m) => (m.kind === kind ? { ...m, ...over } : m)));
+  for (const [what, tampered] of Object.entries({
+    'a member more': edit((all) => [
+      ...all,
+      {
+        kind: 'addField',
+        entity: JOBS,
+        field: { type: 'text', label: 'Extra' },
+        screens: 'record',
+      },
+    ]),
+    'time rules left out': edit((all) =>
+      all.filter((m) => m.kind !== 'setTimeClockRules'),
+    ),
+    'cost collected elsewhere': swap('declareJournalCostObject', {
+      entityId: ns + 'entity.location',
+    }),
+    'no cost link': swap('declareLineStock', { costObjectLink: undefined }),
+    'another revenue account': swap('declareOpenItemPosting', {
+      defaultRoleId: 'northstar.ledger:role.cash',
+    }),
+    'time on another type': edit((all) =>
+      all.map((m) =>
+        m.kind === 'addTimeEntries'
+          ? { ...m, entityId: ns + 'entity.custom_customer_bill' }
+          : m,
+      ),
+    ),
+  }))
+    assert.equal(tampered, undefined, what + ' was rebuilt as reviewed');
+});
+
+test('what an existing record stores is left exactly as it was', () => {
+  const { parent } = live();
+  const before = parseNormalizedApplicationPackageJson(
+    parent.normalizedDefinitionBytes,
+  ) as unknown as Record<string, Row[]>;
+  const { definition, storage } = stored(ALL);
+  const after = definition as unknown as Record<string, Row[]>;
+  const own = (source: Record<string, Row[]>, key: string) =>
+    (source[key] ?? []).filter((row) => {
+      const at = JSON.stringify([row.entity, row.sourceEntity, row.entityId]);
+      return at.includes('custom_jobs');
+    });
+  for (const key of ['entities', 'fields', 'relations', 'stateMachines']) {
+    assert.ok(own(before, key).length > 0, key);
+    assert.deepEqual(
+      own(after, key),
+      own(before, key),
+      'the additions changed the stored ' + key + ' of an existing type',
     );
   }
+  // Only new tables, a new empty column, and their links and indexes.
+  assert.deepEqual([...new Set(storage.map((e) => e.kind))].sort(), [
+    'addColumn',
+    'addForeignKey',
+    'createIndex',
+    'createTable',
+  ]);
+});
+
+test('the drafter proposes the form’s own bytes, over readable types only', async () => {
+  const definition = normalizeApplicationPackage(existing) as unknown as Row;
+  const targets = customizationTargets(
+    definition as unknown as Parameters<typeof customizationTargets>[0],
+  );
+  const readable = staffLineReferenceTargets(existing);
+  const ask = async (extra: Row, list = readable) => {
+    const systems: string[] = [];
+    const answers = [
+      {
+        name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+        input: { kinds: ['declareJournalCostObject', 'declareOpenItem'] },
+      },
+      {
+        name: DRAFT_CUSTOMIZATION_TOOL,
+        input: {
+          kind: 'changeSet',
+          selection: { kind: 'recordAdditions', target: JOBS, ...extra },
+        },
+      },
+    ];
+    const result = await draftPatchFromRequest(
+      {
+        modelId: 'record-additions-scripted',
+        next({ system }) {
+          systems.push(system);
+          const answer = answers[systems.length - 1];
+          return Promise.resolve({
+            text: answer ? '' : 'no tool',
+            toolCalls: answer
+              ? [{ id: `a${String(systems.length)}`, ...answer }]
+              : [],
+          });
+        },
+      },
+      'Let people clock in on jobs and bill them',
+      targets,
+      { definition, maximumRepairs: 0, receiptReadable: list },
+    );
+    return { result: result as { status: string; patch?: unknown }, systems };
+  };
+  const { result, systems } = await ask({ ...ALL });
+  assert.equal(result.status, 'parsed', JSON.stringify(result).slice(0, 400));
+  assert.equal(
+    JSON.stringify(result.patch),
+    JSON.stringify(parsed(draft(ALL))),
+    'the drafter built another change than the form',
+  );
+  assert.match(
+    systems[1]!,
+    /Existing record types that can gain clocked time/u,
+  );
+  for (const [what, extra, list] of [
+    ['time alone', { timeEntries: true }, readable],
+    ['an unread type', { ...ALL }, readable.filter((r) => r.target !== JOBS)],
+    [
+      'an unread customer',
+      { ...ALL },
+      readable.filter((r) => r.target !== ns + 'entity.party'),
+    ],
+  ] as const)
+    assert.equal(
+      (await ask(extra, [...list])).result.status,
+      'invalid',
+      what + ' was drafted',
+    );
 });

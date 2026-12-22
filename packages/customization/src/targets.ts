@@ -1,3 +1,4 @@
+import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
@@ -238,6 +239,12 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
   }[];
+  /**
+   * BUILDER-EXISTING-1: record types the signed-in author can read that can
+   * still gain clocked time, stock cost or a customer invoice, recomputed by
+   * the drafter as customerReceipts is; never taken from the caller.
+   */
+  readonly recordAdditions?: readonly RecordAdditionOffers[];
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
