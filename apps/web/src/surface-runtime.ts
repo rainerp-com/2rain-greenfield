@@ -531,6 +531,8 @@ export interface RatePriceGateway {
   ): readonly {
     readonly planId: string;
     readonly publishOperationId: string;
+    readonly overrideOperationId: string;
+    readonly assignmentOperationId: string;
     readonly termsFieldId: string;
     readonly slots: readonly { readonly id: string; readonly label: string }[];
   }[];
@@ -547,6 +549,8 @@ export interface RatePriceGateway {
     amounts: Readonly<Record<string, string>>,
     from: string,
     version: string,
+    scope?: RatePriceScope,
+    until?: string,
   ): { readonly text: string } | { readonly refusal: string };
   stored(
     view: RuntimeViewContract.RequestRuntimeView,
@@ -554,6 +558,57 @@ export interface RatePriceGateway {
     planId: string,
     text: unknown,
   ): RatePriceRow | null;
+  /** PRICE-FORMS-2: the same for one customer, one list, or a list given. */
+  storedScoped(
+    view: RuntimeViewContract.RequestRuntimeView,
+    termsQueryId: string,
+    planId: string,
+    kind: 'own' | 'list' | 'assign',
+    text: unknown,
+  ): {
+    readonly customerId: string | null;
+    readonly list: string | null;
+    readonly from: string;
+    readonly until: string | null;
+    readonly prices: readonly string[];
+  } | null;
+  /** The prices that can apply to this record's own customer, and why. */
+  forCustomer(
+    view: RuntimeViewContract.RequestRuntimeView,
+    gateway: SemanticQueryGateway,
+    termsQueryId: string,
+    planId: string,
+    recordId: string,
+    company: string,
+  ): Promise<CustomerRatePrices | null>;
+}
+type RatePriceScope =
+  | { readonly kind: 'base' }
+  | { readonly kind: 'own'; readonly customerId: string }
+  | { readonly kind: 'list'; readonly list: string }
+  | {
+      readonly kind: 'assign';
+      readonly customerId: string;
+      readonly list: string;
+      readonly priority: number;
+    };
+interface CustomerRatePrices {
+  readonly customerId: string;
+  readonly customerName: string | null;
+  readonly rows: readonly {
+    readonly whom: string;
+    readonly from: string;
+    readonly until: string | null;
+    readonly prices: string;
+  }[];
+  readonly lists: readonly string[];
+  readonly nextPriority: number;
+  readonly now: string;
+  published(proposalText: string): boolean;
+  after(proposalText: string): {
+    readonly words: string;
+    readonly lastDay: string | null;
+  };
 }
 interface RatePriceRow {
   readonly from: string;
@@ -7971,19 +8026,29 @@ const mayPublishPrice = async (
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
   update: { readonly operationId: string },
-  plan: RatePricePlan,
+  operationId: string,
   company: string,
 ) =>
   (await gateways.operationGateway.previewTaskEligibility(
     view,
-    [update.operationId, plan.publishOperationId],
+    [update.operationId, operationId],
     company,
   )) === 'eligible';
 
+/** The plan's own action for each kind of price a person can enter. */
+const PRICE_KINDS = ['base', 'own', 'list', 'assign'] as const;
+type PriceKind = (typeof PRICE_KINDS)[number];
+const priceOperation = (plan: RatePricePlan, kind: PriceKind) =>
+  kind === 'base'
+    ? plan.publishOperationId
+    : kind === 'assign'
+      ? plan.assignmentOperationId
+      : plan.overrideOperationId;
+
 /**
- * A person who has the price form is not also offered the bare Publish
- * command beside it: that one publishes the stored proposal without showing
- * its amount. Someone who may publish but not edit keeps it, as before.
+ * A person who has the price forms is not also offered the bare Publish,
+ * Override and Assign commands beside them: those publish the stored proposal
+ * without showing its amount or whom it is for. Someone who may publish but not edit keeps it, as before.
  */
 async function withoutPricedCommands(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -7997,10 +8062,19 @@ async function withoutPricedCommands(
   if (!route || companies.length !== 1) return operations;
   const priced = new Set<string>();
   for (const plan of route.plans)
-    if (
-      await mayPublishPrice(view, gateways, route.update, plan, companies[0]!)
-    )
-      priced.add(plan.publishOperationId);
+    for (const operationId of new Set(
+      PRICE_KINDS.map((kind) => priceOperation(plan, kind)),
+    ))
+      if (
+        await mayPublishPrice(
+          view,
+          gateways,
+          route.update,
+          operationId,
+          companies[0]!,
+        )
+      )
+        priced.add(operationId);
   return operations.filter((op) => !priced.has(op.operationId));
 }
 
@@ -8047,40 +8121,192 @@ async function ratePricePanel(
     const published = await gateway
       .published(view, route.get.queryId, plan.planId, company)
       .catch(() => null);
-    const may = await mayPublishPrice(
-      view,
-      gateways,
-      route.update,
-      plan,
-      company,
-    );
+    const allowed = new Set<PriceKind>();
+    for (const kind of PRICE_KINDS)
+      if (
+        await mayPublishPrice(
+          view,
+          gateways,
+          route.update,
+          priceOperation(plan, kind),
+          company,
+        )
+      )
+        allowed.add(kind);
+    const read = await gateway
+      .forCustomer(
+        view,
+        gateways.queryGateway,
+        route.get.queryId,
+        plan.planId,
+        record.recordId,
+        company,
+      )
+      .catch(() => 'unread' as const);
+    const own = read === 'unread' ? null : read;
     const history =
       published === null
         ? '<p>You cannot see the published prices.</p>'
         : published.length
           ? priceTable(published)
           : '<p>No price is published yet, so nothing can be charged by this rule.</p>';
-    const form = may
-      ? `<form method="post" action="${escapeHtml(path)}"><input type="hidden" name="priceAction" value="review"><input type="hidden" name="pricePlan" value="${escapeHtml(plan.planId)}"><input type="hidden" name="expectedRevision" value="${String(record.revision)}">` +
-        plan.slots
-          .map(
-            (slot, index) =>
-              `<label>${escapeHtml(plan.planId)} ${escapeHtml(slot.label)}<input name="priceAmount${String(index)}" inputmode="decimal" autocomplete="off" required></label>`,
-          )
-          .join('') +
-        `<label>${escapeHtml(plan.planId)} applies from<input type="date" name="priceFrom" required></label>` +
-        `<button type="submit">Review ${escapeHtml(plan.planId)} price</button></form>`
+    const amounts = (words: string) =>
+      plan.slots
+        .map(
+          (slot, index) =>
+            `<label>${escapeHtml(plan.planId)} ${words}${escapeHtml(slot.label)}<input name="priceAmount${String(index)}" inputmode="decimal" autocomplete="off" required></label>`,
+        )
+        .join('');
+    const form = (kind: PriceKind, controls: string, words: string) =>
+      `<form method="post" action="${escapeHtml(path)}"><input type="hidden" name="priceAction" value="review"><input type="hidden" name="pricePlan" value="${escapeHtml(plan.planId)}">${kind === 'base' ? '' : `<input type="hidden" name="priceKind" value="${kind}">`}<input type="hidden" name="expectedRevision" value="${String(record.revision)}">${controls}<button type="submit">Review ${escapeHtml(plan.planId)} ${words}</button></form>`;
+    const day = (words: string, required: boolean) =>
+      `<label>${escapeHtml(plan.planId)} ${words}<input type="date" name="${required ? 'priceFrom' : 'priceUntil'}"${required ? ' required' : ''}></label>`;
+    const list = (words: string) =>
+      `<label>${escapeHtml(plan.planId)} ${words}<input name="priceList" autocomplete="off" maxlength="80" required></label>`;
+    const everyone = allowed.has('base')
+      ? form('base', amounts('') + day('applies from', true), 'price')
       : '<p>Publishing a price needs a permission you do not have.</p>';
+    const who = escapeHtml(own?.customerName ?? 'this customer');
+    const ownForms = own
+      ? (allowed.has('own')
+          ? `<h4>A price for ${who} only</h4>` +
+            form(
+              'own',
+              amounts('customer price ') +
+                day('customer price from', true) +
+                day('customer price last day (optional)', false),
+              'customer price',
+            )
+          : '') +
+        (allowed.has('list')
+          ? '<h4>A price on a price list</h4><p>It is used for every customer the list is given to.</p>' +
+            form(
+              'list',
+              list('list with this price') +
+                amounts('list price ') +
+                day('list price from', true) +
+                day('list price last day (optional)', false),
+              'list price',
+            )
+          : '') +
+        (allowed.has('assign')
+          ? `<h4>Give ${who} a price list</h4><p>The list given last comes first.</p>` +
+            form(
+              'assign',
+              list('list for this customer') +
+                day('list given from', true) +
+                day('list given last day (optional)', false),
+              'list for this customer',
+            )
+          : '')
+      : read === 'unread'
+        ? `<p>${UNREAD_CUSTOMER_PRICES}</p>`
+        : '<p>This record names no customer yet. A price for one customer can be entered once it does.</p>';
+    const customer = own
+      ? `<p data-price-reason>${escapeHtml(own.now)}</p>${
+          own.rows.length
+            ? `<table><thead><tr><th scope="col">For</th><th scope="col">Starts</th><th scope="col">Last day</th><th scope="col">What it says</th></tr></thead><tbody>${own.rows
+                .map(
+                  (row) =>
+                    `<tr>${[row.whom, row.from, row.until ?? '', row.prices].map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+                )
+                .join('')}</tbody></table>`
+            : ''
+        }`
+      : '';
     sections.push(
-      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${form}</section>`,
+      `<section data-price-rule><h3>${escapeHtml(plan.planId)}</h3>${history}${everyone}${customer}${ownForms}</section>`,
     );
   }
   return (
-    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Time that opened before that day keeps the earlier price until its next pricing period opens: each month, unless the rule says otherwise. A once-only price goes by the start or end it is charged at.</p>' +
+    '<section class="panel" aria-label="Prices"><h2>Prices</h2><p>These prices are used for every record of this type in this company, not only this one. A customer can have their own price or a price list instead. A published price is never changed. Publish a new one to follow it.</p><p>“Applies from” is compared with the day the billed time opens, not with each day in it. Time that opened before that day keeps the earlier price until its next pricing period opens: each month, unless the rule says otherwise. A once-only price goes by the start or end it is charged at.</p>' +
     sections.join('') +
     '</section>'
   );
 }
+
+const UNREAD_CUSTOMER_PRICES =
+  'The prices for this record’s customer could not be read, or you may not see them.';
+
+/**
+ * What the confirmation says of a price for everyone, as stored. One already
+ * published from a later day takes over on that day, which is said too.
+ */
+const basePriceReview = (
+  planId: string,
+  row: RatePriceRow | null,
+  published: readonly RatePriceRow[] | null,
+) => {
+  if (!row) return null;
+  // Latest first, so the last later day is the next one, and the first row
+  // of that day is the one in force.
+  const day = published?.filter((other) => other.from > row.from).at(-1)?.from;
+  const next = published?.find((other) => other.from === day);
+  const then = next
+    ? ` From ${next.from} the price already published for that day takes over: ${next.prices.join(', ')}.`
+    : published
+      ? ''
+      : ' The prices already published could not be read, so one of them may take over on a later day.';
+  return {
+    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
+    columns: ['Price rule', 'Price', 'Applies from'],
+    rows: [[planId, row.prices.join(', '), row.from]],
+  };
+};
+
+/**
+ * PRICE-FORMS-2: what the confirmation says of a price for one customer, a
+ * price on a list, or a list given to a customer: whom the STORED proposal is
+ * for, which price then applies and why, and what applies after it. A stored
+ * proposal for another customer than this record's is never shown as one.
+ */
+export function customerPriceReview(
+  planId: string,
+  kind: 'own' | 'list' | 'assign',
+  row: ReturnType<RatePriceGateway['storedScoped']>,
+  own: CustomerRatePrices,
+  stored: unknown,
+) {
+  if (
+    !row ||
+    typeof stored !== 'string' ||
+    (kind !== 'list' && row.customerId !== own.customerId)
+  )
+    return null;
+  const who = own.customerName ?? 'this record’s customer';
+  const days = `from ${row.from}${row.until ? ` until ${row.until}` : ''}`;
+  const price = row.prices.join(', ');
+  const list = `price list ${row.list ?? ''}`;
+  const { words: after, lastDay } = own.after(stored);
+  const always =
+    'It cannot be changed afterwards, only followed by a new one. Periods already charged keep their price.';
+  const has = own.lists.includes(row.list ?? '');
+  const summary =
+    kind === 'own'
+      ? `Publish ${price} for ${planId}, for ${who} only, ${days}? It is used for every record of this type this customer has in this company, not only this one, and for no other customer. ${after} ${always}`
+      : kind === 'list'
+        ? `Publish ${price} for ${planId} on ${list}, ${days}? It is used for every customer the list is given to. ${has ? `${who} has been given this list.` : `${who} has not been given this list.`} ${after}${has ? '' : ` Prices already on ${list} are shown only once ${who} has the list, so a later one there may take over sooner.`} ${always}`
+        : `Give ${who} ${list} for ${planId}, ${days}? It is used for every record of this type this customer has in this company. ${has ? '' : 'The prices on a list new to this customer are shown here after it is given. '}${after} ${always}`;
+  return {
+    summary,
+    columns: ['Price rule', 'For', 'Price', 'Applies from', 'Last day'],
+    rows: [
+      [
+        planId,
+        kind === 'list' ? `Price list ${row.list ?? ''}` : who,
+        kind === 'assign' ? `Price list ${row.list ?? ''}` : price,
+        row.from,
+        lastDay ?? 'No end',
+      ],
+    ],
+  };
+}
+
+/** What a review said, with the standing a list was given, to compare. */
+const shownDigest = (shown: unknown, own: CustomerRatePrices) =>
+  createHash('sha256')
+    .update(JSON.stringify([shown, own.nextPriority]))
+    .digest('hex');
 
 async function submitRatePrice(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8102,24 +8328,43 @@ async function submitRatePrice(
     priceAction,
     pricePlan,
     priceFrom,
+    priceUntil,
+    priceList,
+    priceKind,
+    priceShown,
     expectedRevision: revision,
     confirmationGrant: grant,
     idempotencyKey,
   } = submission;
   const confirm = priceAction === 'publish';
   const plan = route?.plans.find((p) => p.planId === pricePlan);
+  // Absent for the price for everyone; a named kind is one of the other three.
+  const kind = PRICE_KINDS.find((k) => k === (priceKind ?? 'base'));
   const allowed = [
     'priceAction',
     'pricePlan',
     'expectedRevision',
+    ...(kind === 'base' ? [] : ['priceKind']),
     ...(confirm
-      ? ['confirmationGrant', 'idempotencyKey']
-      : ['priceFrom', ...(plan?.slots ?? []).map((_, i) => `priceAmount${i}`)]),
+      ? [
+          'confirmationGrant',
+          'idempotencyKey',
+          ...(kind === 'base' ? [] : ['priceShown']),
+        ]
+      : [
+          'priceFrom',
+          ...(kind === 'base' ? [] : ['priceUntil']),
+          ...(kind === 'list' || kind === 'assign' ? ['priceList'] : []),
+          ...(kind === 'assign'
+            ? []
+            : (plan?.slots ?? []).map((_, i) => `priceAmount${i}`)),
+        ]),
   ];
   if (
     !gateway ||
     !route ||
     !plan ||
+    !kind ||
     surface.surfaceRole !== 'record' ||
     !company ||
     !recordId ||
@@ -8133,7 +8378,7 @@ async function submitRatePrice(
     return invalid();
   const publish = parsePinnedOperationCatalog(
     view.projections.operation.payload,
-  ).find((op) => op.operationId === plan.publishOperationId);
+  ).find((op) => op.operationId === priceOperation(plan, kind));
   if (!publish) return invalid();
   const path = pricePath(surface.surfaceId, recordId, route.scope, company);
   const refusedPage = (message: string): SurfaceRuntimeResponse => ({
@@ -8141,7 +8386,15 @@ async function submitRatePrice(
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Price not published · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Price not published</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
   });
   try {
-    if (!(await mayPublishPrice(view, gateways, route.update, plan, company)))
+    if (
+      !(await mayPublishPrice(
+        view,
+        gateways,
+        route.update,
+        publish.operationId,
+        company,
+      ))
+    )
       return denied();
     // Every record is read in its own company: one that is not found under
     // the address's company is another's, and the page would name the wrong
@@ -8155,6 +8408,19 @@ async function submitRatePrice(
       return refusedPage(
         'This record does not belong to the company in this address. Open the record again and enter the price there.',
       );
+    const customerPrices = () =>
+      gateway
+        .forCustomer(
+          view,
+          gateways.queryGateway,
+          route.get.queryId,
+          plan.planId,
+          recordId,
+          company,
+        )
+        .catch(() => 'unread' as const);
+    const storedFor = (as: Exclude<PriceKind, 'base'>, text: unknown) =>
+      gateway.storedScoped(view, route.get.queryId, plan.planId, as, text);
     if (confirm) {
       if (!grant || !idempotencyKey || !UUID_PATTERN.test(idempotencyKey))
         return invalid();
@@ -8166,6 +8432,35 @@ async function submitRatePrice(
         input,
         grant,
       );
+      // What this price would do was worked out from the prices published by
+      // then. When another one came in between, it is said again first.
+      const [held] = read.records;
+      const text = held?.values[plan.termsFieldId];
+      if (
+        kind !== 'base' &&
+        held?.revision === input.expectedRevision &&
+        typeof text === 'string'
+      ) {
+        const now = await customerPrices();
+        if (now === 'unread' || !now)
+          return refusedPage(UNREAD_CUSTOMER_PRICES);
+        if (
+          !now.published(text) &&
+          shownDigest(
+            customerPriceReview(
+              plan.planId,
+              kind,
+              storedFor(kind, text),
+              now,
+              text,
+            ),
+            now,
+          ) !== priceShown
+        )
+          return refusedPage(
+            'Another price or price list was published since this review, so what it said may no longer hold. Nothing was published. Enter it again and review it.',
+          );
+      }
       const result = await gateways.operationGateway.invoke(
         view,
         semanticOperationRequestFor(publish, input, grant, idempotencyKey),
@@ -8175,6 +8470,27 @@ async function submitRatePrice(
         return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
       return { statusCode: 303, location: path, html: '' };
     }
+    // The customer is this record's own, read now; it is never posted.
+    const customer = kind === 'base' ? null : await customerPrices();
+    if (customer === 'unread') return refusedPage(UNREAD_CUSTOMER_PRICES);
+    const own = customer;
+    if (kind !== 'base' && !own)
+      return refusedPage(
+        'This record names no customer yet. Enter its customer first.',
+      );
+    const scope: RatePriceScope =
+      kind === 'own'
+        ? { kind, customerId: own!.customerId }
+        : kind === 'list'
+          ? { kind, list: priceList ?? '' }
+          : kind === 'assign'
+            ? {
+                kind,
+                customerId: own!.customerId,
+                list: priceList ?? '',
+                priority: own!.nextPriority,
+              }
+            : { kind };
     const proposal = gateway.propose(
       view,
       route.get.queryId,
@@ -8187,6 +8503,8 @@ async function submitRatePrice(
       ),
       priceFrom ?? '',
       randomUUID(),
+      scope,
+      priceUntil?.trim() ?? '',
     );
     if ('refusal' in proposal) return refusedPage(proposal.refusal);
     const saved = await gateways.operationGateway.invoke(
@@ -8206,13 +8524,24 @@ async function submitRatePrice(
     const record = saved.readBack;
     if (saved.outcome !== 'succeeded' || !record) return stale();
     // The page shows what is stored, never what was typed.
-    const row = gateway.stored(
-      view,
-      route.get.queryId,
-      plan.planId,
-      record.values[plan.termsFieldId],
-    );
-    if (!row) return stale();
+    const stored = record.values[plan.termsFieldId];
+    const shown =
+      kind === 'base'
+        ? basePriceReview(
+            plan.planId,
+            gateway.stored(view, route.get.queryId, plan.planId, stored),
+            await gateway
+              .published(view, route.get.queryId, plan.planId, company)
+              .catch(() => null),
+          )
+        : customerPriceReview(
+            plan.planId,
+            kind,
+            storedFor(kind, stored),
+            own!,
+            stored,
+          );
+    if (!shown) return stale();
     const input = { recordId, expectedRevision: record.revision };
     const confirmation =
       await gateways.operationMediation.renderConfirmationGrant(
@@ -8229,17 +8558,16 @@ async function submitRatePrice(
       {
         priceAction: 'publish',
         pricePlan: plan.planId,
+        ...(kind !== 'base' && {
+          priceKind: kind,
+          priceShown: shownDigest(shown, own!),
+        }),
         expectedRevision: String(record.revision),
         idempotencyKey: randomUUID(),
       },
       confirmation,
       path,
-      {
-        input,
-        summary: `Publish ${row.prices.join(', ')} for ${plan.planId}, from ${row.from}? It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
-        columns: ['Price rule', 'Price', 'Applies from'],
-        rows: [[plan.planId, row.prices.join(', '), row.from]],
-      },
+      { input, ...shown },
     );
   } catch (error) {
     const code = operationMessageRef(error).code;

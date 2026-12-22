@@ -792,6 +792,11 @@ export interface TaskStepPreviewRequest {
   readonly recordId: string;
   readonly expectedRevision: number;
   readonly company: string;
+  /**
+   * PRICE-FORMS-2: the request key of an earlier try of this step whose
+   * outcome is not known. When that try did commit, the answer is null.
+   */
+  readonly retryOf?: string;
 }
 export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
@@ -808,7 +813,9 @@ export interface RegisteredCapabilityOperationExecutor {
   previewUnitStock?(
     request: UnitStockPreviewRequest,
   ): Promise<UnitStockPreview | null>;
-  previewTaskStep?(request: TaskStepPreviewRequest): Promise<TaskStepPreview>;
+  previewTaskStep?(
+    request: TaskStepPreviewRequest,
+  ): Promise<TaskStepPreview | null>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1831,7 +1838,7 @@ export class SemanticOperationGateway {
     operationId: string,
     at: Pick<
       TaskStepPreviewRequest,
-      'recordId' | 'expectedRevision' | 'company'
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
     >,
   ): Promise<TaskStepPreview | null> {
     assertRequestRuntimeView(view);
