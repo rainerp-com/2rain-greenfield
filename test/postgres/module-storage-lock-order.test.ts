@@ -181,6 +181,10 @@ test('a storage preparation and statistics gathering on the same live table both
         `${NS}:entity.location`,
       ),
     );
-    assert.equal(await deadlocks(harness.admin, before), before);
+    assert.equal(
+      await deadlocks(harness.admin, before),
+      before,
+      'PostgreSQL cancelled a deadlock',
+    );
   });
 });
