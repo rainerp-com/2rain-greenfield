@@ -31,6 +31,7 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145. Money: Criti
 ## Limits, listed
 - An early bill, then a hand-over corrected to later: nothing until the period ends, then the difference. If it also came back too early to owe the bill, the existing "needs a credit" refusal stands.
 - A rule with this setting and no price for the day asks for the price at once, not only at the period's end.
+- A page works out charges for 2 seconds; a row not begun by then says so and is worked out on the record.
 - The list follows the record list's own order and looks at 25 at a time; it cannot sort by what is due.
 
 ## Join notes
@@ -39,7 +40,7 @@ Branch `packet/BILL-AT-CAP-1` from `packet/RATE-START-1` 844167145. Money: Criti
 - **Daily run:** use `billingPageFacts` and `pressedOnList`.
 
 ## Controls (`test/evidence/BILL-AT-CAP-1.expected-red.json`)
-CONTROLS_HERE
+9 of 9 red and restored in the sandbox: `bc1-billed-before-reached`, `bc2-billed-early-billed-again`, `bc3-return-gives-back`, `bc4-open-pause-is-final`, `bc5-two-bills-one-period`, `bc6-old-reader-admits`, `bc7-shown-amount-not-asked-again`, `bc8-list-bills-voided-again` and `bc9-list-writes-over-a-person` (PostgreSQL). Follow moved text, not run again: `bm1-other-binding-not-drafted`, `rc2-every-unbilled-period`, `rc2-part-never-whole`.
 
 ## Gates
 GATES_HERE
