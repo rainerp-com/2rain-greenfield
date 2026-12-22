@@ -1,6 +1,6 @@
 # TAKE-OFFER-1 — Take and Put back are offered only at the record steps where they work
 
-Status: PARTIAL (built and pushed; the last sandbox gates and controls are still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Branch `packet/TAKE-OFFER-1` from `origin/packet/OWNER-REPAIR-1` `af1d70005`. Design: NEXT-GAPS-1 row 7. No migration, permission, grant or workflow dispatch.
 
@@ -21,8 +21,10 @@ Slice: the page asks the declared steps for Take and Put back; both refusals nam
 ## Proof and gates
 - New `test/postgres/line-stock-offer.test.ts` (real record and slip pages; shard 196, provisional).
 - Controls (`test/evidence/TAKE-OFFER-1.expected-red.json`): `take-offer-page-ignores-steps`, `take-offer-put-back-ignores-steps`, `take-offer-server-take-unchecked`, `take-offer-server-put-back-unchecked`.
-- Green so far: typecheck; eslint and prettier on touched files; `regen-shared --check`; `line-stock-offer` 4/4; unit `booking-slot-ui-states` 15/15, `line-stock-customize` + `reservation-line-read` 31/31.
-- Running: `approval-composes`, `owner-clicks-repair`, the four controls.
+- Green: typecheck; eslint and prettier on touched files; `regen-shared --check`; unit `booking-slot-ui-states` 15/15, `line-stock-customize` + `reservation-line-read` 31/31.
+- PostgreSQL (sandbox, Node 22.22.2): `line-stock-offer` 4/4, `approval-composes` 11/11, `owner-clicks-repair` 1/1.
+- All four controls run red and restored (`expected-red: OK`).
+- Not run here: APPROVAL-COMPOSES-1's and OWNER-REPAIR-1's own controls. `dependency-boundaries` did not finish within 400 s. `repository-hygiene` 25/26: the matrix-lock case needs `docker ps`, and fails the same on the base.
 
 ## Test it yourself
 1. Build the repair journey: a job type whose opening needs an approval, parts lines that take stock.
@@ -41,3 +43,7 @@ Slice: the page asks the declared steps for Take and Put back; both refusals nam
 ## Decisions
 - The page reads the slip once more, and its record once, only for a Put back action that is otherwise eligible.
 - The record type's word comes from its record page's title without " detail".
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "TAKE-OFFER-1", "base": "af1d70005fe9646b27eca3a1fcc28b9626a1a8e7", "head": "22d4d75cfe0787d877b32132515929794f9aa570", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/surface-composition.ts", "package.json", "packages/postgres-provider/src/line-stock-draft.ts", "packages/postgres-provider/src/line-stock-step-words.ts", "scripts/run-matrix.sh", "test/evidence/APPROVAL-COMPOSES-1.expected-red.json", "test/evidence/TAKE-OFFER-1.expected-red.json", "test/postgres/approval-composes.test.ts", "test/postgres/line-stock-offer.test.ts", "test/postgres/owner-clicks-repair.test.ts"], "symbols": [{"path": "apps/web/src/surface-composition.ts", "name": "putBackStepHolds"}, {"path": "apps/web/src/surface-composition.ts", "name": "firstStepGuardHolds"}, {"path": "packages/postgres-provider/src/line-stock-step-words.ts", "name": "lineStockStepRefusal"}]}
+```
