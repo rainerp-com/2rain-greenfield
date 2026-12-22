@@ -36,7 +36,7 @@ Base `packet/BATCH-253` `3fe4ec9f6` with `claude/older-controls-254` `a970f63e3`
 - Migration `0236_supplier_return_grant.sql` (number given by round 254): one row that keeps the right out of "all" roles. The runner accepts only consecutive numbers, so THIS BRANCH ALONE DOES NOT INSTALL until 0231 to 0235 are joined; in the lane five empty, uncommitted placeholder files stood in for them. No reader rung.
 - After a return the order line is open to receive again.
 - Moved pins, each only because the release gained one operation: operation and permission counts, two booking chain digests, the stock issue root, page goldens. One plain-edit count fell by one (a receipt's kind now guards an operation), which is stricter.
-- Outside the topic: one line each in five lists of capability factories; `owner-clicks-sale.test.ts` moved to shard 189 by the packing tool, over budget since the join.
+- Outside the topic: one line each in five lists of capability factories; shards 203 and 204 for the two test files (provisional).
 
 ## Review round 1 (ACCEPT; three fixes ruled in FIX-252)
 
@@ -56,7 +56,10 @@ Listed, not fixed: the billed limit is per order line (note 4); a bill fully cre
 Node 22.22.2, sandbox PostgreSQL 16, on the joined tree.
 
 - Typecheck, ESLint and Prettier on touched files, `regen-shared.mjs --check`, release check, expected-red validate (5,092 entries): clean. The fresh-tenant schema snapshot, regenerated, is unchanged.
-- PENDING: the rest is running; this line is replaced when it ends.
+- `supplier-return.test.ts` 11 of 11 (two through the real page over HTTP) and `supplier-return-cents.test.ts` 1 of 1. Other PostgreSQL files, all green: order-pages 1, inventory-valuation 3, payables 7, receiving-authorization 7, inventory-posting 19, inventory-reconciliation 26, its shipments 6, inventory-storage 6, stock-books-receive 23, unit-stock-costs 10, document-stock-issue 13, bill-receipt-balance 1, bill-receipt-retirement 1, expected-receipts 1, purchase-order-ending 2, tasks-survive-today 17, task-journal-labour 1, fixed-assets-product 19, staff-owner-seat-boundaries 2, staff-owner-seat-journey 1, composed-application-verification 19, composed-application-relation-install 2; migrations 10 and trust-substrate 3 on a C.UTF-8 cluster.
+- Unit core 3,087, walkthroughs 482, integration 472 (2 skipped), compiler 236 (1 skipped), agent 109: 0 failed. One unit test needs a committed tree and was run again after the commit (5 of 5).
+- Architecture: 397 of 404. One was real and is fixed (the review named module queries; run again, green). Six cannot pass here: they need a real Docker, or a user that is not root.
+- Not verified: hosted CI; the browser suites; production build; the published-role screen; the wording of the notice seen in a real browser.
 
 ## Test it yourself
 
