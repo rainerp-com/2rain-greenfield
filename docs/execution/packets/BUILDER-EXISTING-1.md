@@ -23,7 +23,7 @@ Clocked time ALONE cannot be sent. It changes no storage, and staff review admit
 
 ## Gaps
 1. The change's title names what it creates ("Customer bill, Customer receipt and …") or "4 changes together", never the type it is added to: the title uses only labels the change carries (`change-title.ts`).
-2. After the go-live the stock accounts must be confirmed again (OWNER-REPAIR-1 gap 3). The form and the approver's text now say so; the block itself stays.
+2. After a go-live that adds "Record the cost", the take and its put back need the stock accounts confirmed again; no other box does.
 3. A take, a money field, a customer link and an approval on a move cannot be added here (approval: APPROVAL-FORM-1).
 4. The Builder reads the offers of every type when it opens: about 35 ms each here.
 
