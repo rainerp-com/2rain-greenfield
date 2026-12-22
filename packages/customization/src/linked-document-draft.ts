@@ -450,6 +450,7 @@ export function withLineInvoice(
   },
   invoice: { readonly label: string; readonly prefix: string },
 ): DraftedChange | null {
+  const { amount } = source;
   const label = invoice.label.trim();
   const bill = recordTypeEntityId(
     (authored as V6AuthoredApplicationPackage).package.namespace,
@@ -473,7 +474,7 @@ export function withLineInvoice(
       t.source === source.entity &&
       t.document === bill &&
       t.customer === source.customer &&
-      t.amount === source.amount,
+      t.amount === amount,
   );
   if (choices.length !== 1) return null;
   const { member } = draftLineBilling(
@@ -1007,6 +1008,7 @@ function linkedDocumentChange(
         ],
       };
       if (!invoice || !headerReference) return order;
+      const amount = lineAmountId(entity, invoice.amountLabel);
       return withLineInvoice(
         authored,
         order,
@@ -1017,7 +1019,7 @@ function linkedDocumentChange(
             entity.replace(':entity.', ':relation.') +
             '_' +
             slug(headerReference.label.trim()),
-          amount: lineAmountId(entity, invoice.amountLabel),
+          amount,
         },
         invoice,
       );

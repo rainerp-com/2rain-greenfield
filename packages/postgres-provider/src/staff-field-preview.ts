@@ -1071,10 +1071,10 @@ export function staffFieldPreview(
           target.receipt ||
           target.charge ||
           target.chain ||
-          target.additions ||
           target.payable) && {
           policyEpoch: source.policyEpoch,
         }),
+        ...(target.additions && { policyEpoch: source.policyEpoch }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,
@@ -1177,9 +1177,17 @@ export function staffFieldPreview(
                 // for this patch, confirms the change it rebuilt; the
                 // service proves it is the saved patch byte for byte. A
                 // field, charge, chain, receipt or document never does.
+                if (target.payable)
+                  await submitConfirmed(
+                    submit,
+                    patchId,
+                    context,
+                    generation,
+                    parsed.patch,
+                  );
                 // BUILDER-EXISTING-1: additions too, so a proposal the
                 // drafter saved can be sent once this author previewed it.
-                if (target.payable || target.additions)
+                else if (target.additions)
                   await submitConfirmed(
                     submit,
                     patchId,
