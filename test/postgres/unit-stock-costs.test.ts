@@ -137,10 +137,24 @@ test('a transfer with neither a legacy grant nor a custody grant still withholds
         [take.operation.operationId, COMPANY, releaseId],
       )
     ).rows[0]!.known;
+  // BATCH-252: the Inventory value page's own read proves a hand-over the same
+  // way; without that, one unit handed over would hide every cost.
+  const shown = async (releaseId: string) =>
+    (
+      await client.query<{ known: boolean }>(
+        'SELECT north_star_internal.inventory_value_costs($1,$2) IS NOT NULL AS known',
+        [COMPANY, releaseId],
+      )
+    ).rows[0]!.known;
   try {
     await client.query('BEGIN');
     const releaseId = await scoped(client);
     assert.equal(await history(releaseId), true);
+    assert.equal(
+      await shown(releaseId),
+      true,
+      'a unit handed over hid the costs on the inventory value page',
+    );
     await client.query("SET LOCAL session_replication_role='replica'");
     for (const change of [
       `reviewed=reviewed-'custody'`,
@@ -157,6 +171,11 @@ test('a transfer with neither a legacy grant nor a custody grant still withholds
         await history(releaseId),
         false,
         `an unproven transfer was read as neutral (${change})`,
+      );
+      assert.equal(
+        await shown(releaseId),
+        false,
+        `an unproven transfer left the value page its costs (${change})`,
       );
       await client.query('ROLLBACK TO SAVEPOINT genuine');
     }

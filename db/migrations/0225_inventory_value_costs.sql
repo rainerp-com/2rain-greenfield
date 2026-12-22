@@ -11,7 +11,9 @@
 --     any action this person may read proves them;
 --   * an action not enabled for stock accounting in the company hides nothing:
 --     enabling is about posting, not about reading.
--- Damaged evidence withholds the whole answer, by the same comparison as 0166.
+-- Damaged evidence withholds the whole answer, by the same comparison as 0221
+-- (0166 plus a booked unit's own transfer, which carries its document grant,
+-- no legacy row and no cost: BATCH-252).
 -- No table, index, permission or role grant changes; only EXECUTE, to the same
 -- role that already runs `inventory_book_history`.
 CREATE FUNCTION north_star_internal.inventory_value_costs(c uuid,r uuid) RETURNS jsonb
@@ -34,6 +36,10 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         OR a.source_revision<>m.source_revision OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
       WHEN m.effect IN ('issue','return') THEN
         a.grant_id IS NULL OR a.operation_id<>m.operation_id OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
+      WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN
+        a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id
+        OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'
+        OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true
       ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR
         (m.disposition<>'quantityOnly' AND NOT (enrolled AND m.disposition='complete'
          AND m.effect IN ('receipt','shipment') AND EXISTS (
