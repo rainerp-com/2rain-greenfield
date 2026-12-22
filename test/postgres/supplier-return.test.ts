@@ -462,6 +462,13 @@ test(
           assert.deepEqual(await w.received(order), [
             billed.status === 'fulfilled' ? '10' : '7',
           ]);
+          // Whoever won, once the rest is billed nothing more goes back.
+          if (billed.status === 'rejected') await w.bill(order, '28');
+          await assert.rejects(
+            w.sendBack(order, from, '1'),
+            refused('SUPPLIER_RETURN_ALREADY_BILLED'),
+            'a bill and a return both took the same goods',
+          );
         },
       );
 

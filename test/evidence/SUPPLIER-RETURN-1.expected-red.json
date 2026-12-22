@@ -9,14 +9,18 @@
       "original": "      if (result < billed)",
       "replacement": "      if (result < 0n)",
       "test": {
-        "files": ["test/postgres/supplier-return.test.ts"],
-        "namePattern": "receive 10, return 3, bill 7"
+        "files": ["test/postgres/supplier-return.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/supplier-return.test.ts",
           "name": "receive 10, return 3, bill 7",
           "expected": "billed goods were sent back"
+        },
+        {
+          "file": "test/postgres/supplier-return.test.ts",
+          "name": "a bill and a return cannot take the same goods",
+          "expected": "a bill and a return both took the same goods"
         }
       ]
     },
