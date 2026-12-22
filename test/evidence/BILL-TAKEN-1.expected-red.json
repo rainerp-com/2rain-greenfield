@@ -209,8 +209,8 @@
       "name": "taken-total-said",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "The press itself says that a typed total is not quantity times price, on the page and in its receipt.",
-      "original": "if (note && !notes.includes(note)) notes.push(note);",
-      "replacement": "if (note && notes.includes(note)) notes.push(note);",
+      "original": "if (note && !notes.some((n) => n.text === note))",
+      "replacement": "if (note && notes.some((n) => n.text === note))",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
@@ -231,8 +231,8 @@
       "name": "taken-not-from-stock-named",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "An order line that never takes stock is named on every press (money never billed, nobody told).",
-      "original": "notes.push(notFromStockSentence(takenWords(line)));",
-      "replacement": "notFromStockSentence(takenWords(line));",
+      "original": "            !out.has(line.record_id) &&\n",
+      "replacement": "            out.has(line.record_id) &&\n",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
@@ -248,8 +248,8 @@
       "name": "taken-notes-in-refusal",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "A press with nothing new to bill keeps its warnings: they go into the refusal, because no result page follows.",
-      "original": "oneSentenceEach([...notes, `Nothing new to bill on ${recordName}.`]),",
-      "replacement": "oneSentenceEach([`Nothing new to bill on ${recordName}.`]),",
+      "original": "          ...notes,\n          ofRecord(",
+      "replacement": "          ofRecord(",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
@@ -297,8 +297,8 @@
       "name": "taken-returned-bill-named",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
       "claim": "When billed goods came back, every press names the bill that still charges for them (customer owes for goods returned).",
-      "original": "              row.issued\n                ? `${what} is billed on",
-      "replacement": "              !row.issued\n                ? `${what} is billed on",
+      "original": "                row.issued\n                  ? `${what} is billed on",
+      "replacement": "                !row.issued\n                  ? `${what} is billed on",
       "test": {
         "files": ["test/postgres/bill-taken.test.ts"]
       },
