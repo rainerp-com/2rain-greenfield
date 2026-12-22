@@ -57,6 +57,7 @@ KNOWN TRAPS
 - SIGN-HOSTED-PROOF-1 598cb81ee: fix round read by the orchestrator: ready once its GitHub controls are green.
 - DOC-GRANTS-1: HOLD, do not join. It gives permissions and the owner has not agreed yet; it also needs its fix round. Never together with CONTRACT-DRAFT-1 before that packet's round-2 ACCEPT.
 - READY NOW (GitHub controls green, join them): LINKED-STEP-MOVE-2 094869b98, SIGN-HOSTED-PROOF-1 598cb81ee, TAKE-OFFER-1 12002dd00.
+- PRICED-SUPPLY-1: NOT before a round-2 ACCEPT. In render.ts git mixes `existingRecordSentences` and `pricedBillWords`: keep both whole. Keep 191 for owner-clicks-rental and give its test a free shard. Reader rungs in landing order: it has 121, BILL-TAKEN-1 comes after it.
 - Migrations: 252 uses numbers up to 0226. Renumber with the script, re-point every control, claim, comment, doc and test. A migration that REPLACES a function starts from the function's last definition in the joined order. A migration of batch 251 or 252 keeps its bytes.
 - Shards, reader rungs, CLASSIFIED, expectedTableCount, tenant manifest, release lineage, learn-tour button counts: recount with the scripts after the LAST merge, never by hand.
 - Clicked journeys were each written against their own base: every one must pass on the joined tree with STAFF_ERP_DRAFTING unset.
