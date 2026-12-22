@@ -1,0 +1,410 @@
+{
+  "version": 1,
+  "packet": "BILLING-MANY-1",
+  "entries": [
+    {
+      "name": "bm1-time-billed-twice",
+      "claim": "A record type's time is billed by one binding only: a second binding with a time component is refused by apply and by the drafter the screen and the AI share, whatever it reads, possession of two different tracked slots included (silent harm: the same days billed twice; coverage and the supply key are per plan, so nothing later catches it).",
+      "file": "packages/customization/src/billing-binding.ts",
+      "original": "    if (next.time && other.time)",
+      "replacement": "    if (next.time && other.time && next.planId === other.planId)",
+      "test": {
+        "files": ["test/unit/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "time beside time is refused, named (apply and the drafter)",
+          "expected": "double billing"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "time beside time is refused, unnamed: never advised to name it (apply and the drafter)",
+          "expected": "double billing"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "the double-billing check: time once, one meter once, one fee once",
+          "expected": "same days twice"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "time beside time is refused whatever the slots: two different tracked slots too (apply and the drafter)",
+          "expected": "same days twice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-fee-billed-twice",
+      "claim": "One service and charge component is billed by one binding only (ADR-0083): a second binding with a fixed fee, one-off or recurring, under a component ID already bound on the record type is refused by apply and the drafter (silent harm: the same fee billed twice; coverage is per plan).",
+      "file": "packages/customization/src/billing-binding.ts",
+      "original": "    if (fee !== undefined)",
+      "replacement": "    if (fee !== undefined && next.planId === other.planId)",
+      "test": {
+        "files": ["test/unit/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "the double-billing check: time once, one meter once, one fee once",
+          "expected": "would bill it twice"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second one-off fee with the same component ID is refused (apply and the drafter)",
+          "expected": "the same fee twice"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second recurring fee with the same component ID is refused (apply and the drafter)",
+          "expected": "the same fee twice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-rolled-back-plan-known",
+      "claim": "Coverage counts as known only under a plan this Generate DRAFTS, not one the live release merely declares: after the product's own rollback of a binding, another time plan bound instead refuses the record already billed (silent harm: the same seven days drafted again, 210.00 on a second invoice). It holds for a plan this Generate does not draft; a plan ID it does draft, whose version dropped the billed component, is refused by the separate check of control b251l-dropped-component-refused. The mutation restores the old line.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
+      "replacement": "      const draftedPlans = new Set(plans.map((p) => p.id));",
+      "test": {
+        "files": ["test/postgres/billing-binding-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "an issued week under the plan rolled back: Generate refuses in words, names that plan and drafts nothing",
+          "expected": "must never be drafted again under another plan"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "a week only drafted under the plan rolled back refuses too",
+          "expected": "must never be drafted again under another plan"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "the way out the refusal names, for the issued week and the drafted one: voided, each bills once under the new plan",
+          "expected": "openItem.linesChanged"
+        },
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "a plan ID billed for time, rolled back and bound again without time and without an invoice: another time plan never drafts those days again",
+          "expected": "must never be drafted again under another plan"
+        }
+      ]
+    },
+    {
+      "name": "bm1-quote-only-plan-known",
+      "claim": "Coverage counts as known only under a plan this Generate drafts, not one merely BOUND to the record type (review r3, N4): the ID of a plan that billed days, rolled back and bound again without time for quotes only, does not account for those days when another time plan bills (silent harm: 210.00 drafted a second time). It says nothing about the same ID bound again WITH the invoice: control b251l-dropped-component-refused. The mutation restores the packet's own line.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
+      "replacement": "      const draftedPlans = new Set(\n        plans\n          .filter(\n            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,\n          )\n          .map((p) => p.id),\n      );",
+      "test": {
+        "files": ["test/postgres/billing-binding-rollback.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-binding-rollback.test.ts",
+          "name": "a plan ID billed for time, rolled back and bound again without time and without an invoice: another time plan never drafts those days again",
+          "expected": "must never be drafted again under another plan"
+        }
+      ]
+    },
+    {
+      "name": "bm1-other-binding-not-drafted",
+      "claim": "One press of the record's Generate drafts every binding that has a charge due (silent harm: staff issue the invoice believing it carries all the record's charges, and the other binding's charge is missed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          const drafting = charges.flatMap((c) =>",
+      "replacement": "          const drafting = charges.slice(0, 1).flatMap((c) =>",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a binding whose prices are not published yet: nothing is drafted and the refusal names it; published, one press drafts both",
+          "expected": "210.00"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
+          "expected": "left undrafted"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "two people press Generate at once: the presses queue and one fee note carries both charges once",
+          "expected": "210.00"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
+          "expected": "never bill twice"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a started day bills whole, as the plan states (never rounded down)",
+          "expected": "rounded the wrong way"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
+          "expected": "bill once each"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "an open-ended agreement started ten days ago bills its finished week and its fee, once",
+          "expected": "one finished week"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the customer changed after both drafted: both charges move to a note for the new customer",
+          "expected": "210.00"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the shared fee note voided: one press drafts both charges again, once",
+          "expected": "openItem.totalChanged"
+        }
+      ]
+    },
+    {
+      "name": "bm1-refused-binding-skipped",
+      "claim": "All or nothing: when one binding cannot be drafted nothing is, and the refusal names it (silent harm: the other binding's charges are drafted and issued, the refused one is missed).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              throw named(error, binding.plan.id);",
+      "replacement": "              if (binding.plan.id === '') throw named(error, binding.plan.id);",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a binding whose prices are not published yet: nothing is drafted and the refusal names it; published, one press drafts both",
+          "expected": "nothing may be"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "an agreement with no agreed start bills nothing on either binding and says so",
+          "expected": "Nothing was drafted"
+        }
+      ]
+    },
+    {
+      "name": "bm1-coverage-read-before-lock",
+      "claim": "Every binding's coverage row is locked before any coverage is read, so of two presses at once the second waits and finds the first's draft. Read first, the second press rates the same charges again from an empty coverage; the unique supply key then refuses it aloud, so this control shows the queue (nobody is refused), and the key is the second guard against a second invoice.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "          const held = await lockCoverage();\n          const stored = await readCoverage();",
+      "replacement": "          const stored = await readCoverage();\n          const held = await lockCoverage();",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "two people press Generate at once: the presses queue and one fee note carries both charges once",
+          "expected": "must queue"
+        }
+      ]
+    },
+    {
+      "name": "bm1-sibling-drafts-not-offered",
+      "claim": "A binding's charges join the open draft another binding of the record made earlier (silent harm: one agreement billed on two invoices).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            for (const { coverage, states } of charges)",
+      "replacement": "            for (const { coverage, states } of charges.slice(0, 1))",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a binding added while the first’s draft is open joins that fee note",
+          "expected": "never a second invoice"
+        }
+      ]
+    },
+    {
+      "name": "bm1-binding-name-not-in-ids",
+      "claim": "Names give distinct IDs: a named binding derives its own query, grant, action and field IDs, so it can be written beside the first. Not a silent-harm control: without it apply refuses the second binding aloud.",
+      "file": "packages/customization/src/billing-binding.ts",
+      "original": "  stem: string = bindingStem(patch.billedType, patch.binding),",
+      "replacement": "  stem: string = bindingStem(patch.billedType),",
+      "test": {
+        "files": ["test/unit/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a record type given by name only: every permission a second binding adds is given by name only too",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second, named binding applies beside the first with its own IDs and prices, and joins its one Generate",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "both bindings compile into one application",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses another customer in plain words",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "refuses a second binding under a name already used",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "time beside time is refused whatever the slots: two different tracked slots too (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "another currency is refused: one Generate drafts onto one invoice (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a shared Generate raises the reader floor; two plans of one record type may not have two Generates",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a binding name has at most 23 characters, and at the limit it binds, on the longest record type too",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "the preview names the binding, its real buttons, the other plan and the shared invoice",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "time beside time is refused, named (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second one-off fee with the same component ID is refused (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second one-off fee with its own component ID is accepted (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second recurring fee with the same component ID is refused (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        },
+        {
+          "file": "test/unit/billing-many-bindings.test.ts",
+          "name": "a second recurring fee with its own component ID is accepted (apply and the drafter)",
+          "expected": "already bills under rate plan agreement-weekly"
+        }
+      ]
+    },
+    {
+      "name": "bm1-stale-lines-kept",
+      "claim": "Test-strength mutation, not a silent-harm control: it removes the withdrawal of stale drafted lines, which this packet only passes through, and Issue would refuse the result aloud (openItem.lineSourceChanged). It shows the re-draft case notices a charge left twice on the note.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "              lines: supplied,\n              withdraw,",
+      "replacement": "              lines: supplied,\n              withdraw: [],",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
+          "expected": "never bill twice"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the customer changed after both drafted: both charges move to a note for the new customer",
+          "expected": "must keep no charge"
+        }
+      ]
+    },
+    {
+      "name": "bm1-started-day-prorated",
+      "claim": "Under the plan's stated rule (wholeStarted, the default), a part-used day bills whole, in exact fractions to the cent (silent harm: a time quantity rounded the wrong way, under-billing every partial day). It certifies the existing rating engine as this packet uses it, not a change of this packet.",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  return shortest && component.partialTime === 'prorateShortestTail';",
+      "replacement": "  return shortest;",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a started day bills whole, as the plan states (never rounded down)",
+          "expected": "rounded the wrong way"
+        }
+      ]
+    },
+    {
+      "name": "bm1-line-role-from-other-binding",
+      "claim": "Test-strength mutation, not the removal of a protection: it writes in a bug that reads the posting role from the record's first binding, and shows that the drafted-role and journal assertions notice a line posted to the wrong account.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                  ...(roleId !== undefined && { roleId }),",
+      "replacement": "                  ...(roleId !== undefined && {\n                    roleId: bindings[0]!.drafts.lines?.[0]?.roleId ?? roleId,\n                  }),",
+      "test": {
+        "files": ["test/postgres/billing-many-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a binding whose prices are not published yet: nothing is drafted and the refusal names it; published, one press drafts both",
+          "expected": "other_income"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "both bindings draft onto one fee note; Issue posts each charge to its own account",
+          "expected": "wrong account"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "two people press Generate at once: the presses queue and one fee note carries both charges once",
+          "expected": "other_income"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the agreement changed after drafting: both bindings re-draft onto the same note, never twice",
+          "expected": "never bill twice"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a started day bills whole, as the plan states (never rounded down)",
+          "expected": "rounded the wrong way"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "a period not yet agreed bills nothing on either binding and says so; agreed, both bill once",
+          "expected": "bill once each"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "an open-ended agreement started ten days ago bills its finished week and its fee, once",
+          "expected": "one finished week"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the customer changed after both drafted: both charges move to a note for the new customer",
+          "expected": "other_income"
+        },
+        {
+          "file": "test/postgres/billing-many-bindings.test.ts",
+          "name": "the shared fee note voided: one press drafts both charges again, once",
+          "expected": "none missed"
+        }
+      ]
+    }
+  ]
+}

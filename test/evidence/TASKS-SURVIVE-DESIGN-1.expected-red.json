@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "tasks-survive-committed-sale-not-offered",
-      "claim": "A counter sale whose answer was lost in a restart is not offered again on the committed order (the second sale a person could press through). With the offer forced open the books still hold one sale: the state checks are a second guard.",
+      "claim": "A counter sale cut by a restart, committed or half done, is not offered again on its order (the second sale a person could press through). Two guards refuse it: the record's state, and since TASKS-SURVIVE-3 the unfinished journal; a half-done sale has both, so the mutation removes both, only for an action the state refuses.",
       "file": "apps/web/src/surface-composition.ts",
       "original": "      !applicable(action, data) ||",
-      "replacement": "      false ||",
+      "replacement": "      (!applicable(action, data) &&\n        ((gateways = { ...gateways, taskJournal: undefined }), false)) ||",
       "test": {
         "files": ["test/postgres/tasks-survive-today.test.ts"]
       },

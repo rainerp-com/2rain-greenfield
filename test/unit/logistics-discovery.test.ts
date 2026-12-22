@@ -613,8 +613,15 @@ const STEPS: readonly Step[] = [
   { id: 'L13 quote the rate sheet on the shipment and draft its charges onto the invoice (bindRatePlan with drafts; pallets as quantity, pickup to deliver-by as the interval)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => bindShipment('freight-rates', { drafts: { documentType: ent('invoice') } }) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers bindRatePlan; a second plan is not offered (registered only).
-  { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_BILLING_BINDING_INVALID: Shipment already bills under rate plan freight-rates. Changing a binding is not available yet.', keep: false,
+  // BILLING-MANY-1 fix round 2 (N1): still refused, now because both sheets carry the same one-off fees (pallets, pickup).
+  { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'refused', text: "CUSTOMIZE_BILLING_BINDING_INVALID: Shipment's fee pallets is already billed by rate plan freight-rates; a second fee with the same ID would bill it twice. If it is a different fee, give it its own ID in the plan.", keep: false,
     build: () => bindShipment('freight-miles') },
+  // BILLING-MANY-1: named, the second plan binds beside the first and drafts onto the same invoice type.
+  { id: 'L13c an extras sheet (a pickup fee) as a second, named binding on the same shipment, drafting onto the same invoice', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
+    build: () => ({ kind: 'changeSet', patches: [
+      { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...freightPlan, id: 'freight-extras', slots: freightPlan.slots.slice(0, 1), components: [{ ...freightPlan.components[0]!, id: 'extra_pickup' }] } },
+      bindShipment('freight-extras', { binding: 'extras', drafts: { documentType: ent('invoice') } }),
+    ] }) },
   { id: 'L62 shipment cannot add billing beside create-from for the same invoice type', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DUPLICATE_LABEL: Permission northstar.app:permission.custom_shipment_invoice_generate already exists. Shipment already has a button that creates a Invoice.',
     build: () => billAccessorials({ fieldId: fld('shipment_currency') }) },
   { id: 'L63 one invoice per customer per period, from all delivered shipments (consolidated billing)', kind: 'none exists', drafter: false, expect: 'unsupported',

@@ -110,7 +110,8 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   design then waits for that person. Once a second approver exists the rule
   above holds again by itself: there is no setting, flag or permission.
 - **Unchanged.** Platform releases and upgrades, appointing approvers or
-  owners, business approvals inside the application (X30), AI employees,
+  owners, business approvals inside the application (X30; one exception since
+  2026-12-21, below), AI employees,
   worker processes and API keys. A draft the assistant wrote for the owner
   counts as the owner's, and the review says so.
 - **The same review.** The owner reviews the exact prepared content with the
@@ -146,3 +147,28 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   given and is recorded as such, and re-asking at go-live would let a later
   arrival silently cancel a decision already taken; accepted.
 - **Follow-up, not built:** platform upgrades for a tenant with one person.
+
+## Amendment 2026-12-21 — a business approval with a named approver (accepted)
+
+Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision
+(OWNER-APPROVER-1, migration 0222). It covers approvals inside the application
+(X30) and no others:
+
+- **No approver named: unchanged.** The person who asked is refused unless the
+  approval says the requester may decide, a sole owner included.
+- **An approver named** (a staff role the owner made): a holder of that role
+  who holds the Approve right in the record's company decides. A person who
+  holds the owner seat and that right, in the role or not, may also decide,
+  their own request included, but only while no other person holds the Approve
+  right by any route. Other people are counted as above (active or re-enrolling
+  staff accounts; never AI employees or automation principals), under the
+  policy epoch and the account rows held for share. As soon as one other person
+  holds the right the asker is refused, owner or not, and the page names who
+  can decide.
+- **Asked again when it is used.** An approval counts only while its decider
+  would still qualify, so an unused sole-owner approval stops counting once
+  another person can approve.
+- **Recorded.** The decision's audit row names everyone who lost the Approve
+  right in the last 30 days, how, when and by whom; the record's history says
+  "Approved by the person who asked; nobody else checked it" with those names.
+- No permission or grant is added or widened.

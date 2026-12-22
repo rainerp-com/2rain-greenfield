@@ -14,6 +14,7 @@ import {
   STOCK_VALUED_BINDING_VERSION,
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
+  STOCK_TRANSFER_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -57,7 +58,12 @@ import {
   declaresRecognition,
   RECOGNITION_OPERATION_READER,
 } from './recognition.js';
-import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
+import {
+  hasLabourRates,
+  hasTimeClock,
+  LABOUR_RATE_OPERATION_READER,
+  TIME_CLOCK_OPERATION_READER,
+} from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
   declaresDivision,
@@ -116,6 +122,8 @@ import {
   STOCK_RECEIVE_OPERATION_READER,
   STOCK_PRICED_RECEIVE_OPERATION_READER,
   INVENTORY_DOCUMENT_V2_ENGINE,
+  INVENTORY_STOCK_TRANSFER_ENGINE,
+  STOCK_TRANSFER_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -175,6 +183,7 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
         },
       },
     },
+    INVENTORY_STOCK_TRANSFER_ENGINE,
   ]);
 
 /** Preserve historical open-item floors unless another declaration raises the catalog. */
@@ -189,17 +198,19 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-            ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-            : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-              ? [STOCK_RECEIVE_OPERATION_READER]
-              : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                ? [STOCK_VALUED_OPERATION_READER]
-                : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                  ? [STOCK_RETURN_OPERATION_READER]
-                  : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                    ? [STOCK_ISSUE_OPERATION_READER]
-                    : []
+          : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+            ? [STOCK_TRANSFER_OPERATION_READER]
+            : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+              ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+              : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                ? [STOCK_RECEIVE_OPERATION_READER]
+                : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                  ? [STOCK_VALUED_OPERATION_READER]
+                  : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                    ? [STOCK_RETURN_OPERATION_READER]
+                    : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                      ? [STOCK_ISSUE_OPERATION_READER]
+                      : []
       : [],
   );
   if (hasStockAccounting(revision))
@@ -225,6 +236,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_HISTORY_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
+  // LABOUR-COST-2: an Add a pay rate needs a reader of the setRate binding.
+  if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.

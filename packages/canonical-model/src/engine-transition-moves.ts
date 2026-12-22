@@ -57,6 +57,7 @@ export function engineTransitionMoves(
     if (operation.documentPosting) {
       const block = DocumentPostingBinding.parse(operation.documentPosting);
       if (
+        'state' in block &&
         block.engine === capability &&
         DOCUMENT_POSTING_ENGINES.some(
           (engine) =>

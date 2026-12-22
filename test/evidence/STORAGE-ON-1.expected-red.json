@@ -177,7 +177,7 @@
     {
       "name": "upgrade-settled-only-behind-the-fence",
       "claim": "Step 3: an upgrade is closed only once the live fence has moved past it; until then it can be approved again. The mutant closes any failed upgrade.",
-      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "            AND ptr.fence>p.expected_fence)\n",
       "replacement": "            AND ptr.fence>=p.expected_fence)\n",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "upgrade-blocks-while-it-can-run",
       "claim": "Step 3: a failed upgrade counts as waiting while one of its approvals can still run. The mutant stops counting it at once; another plan is staged beside a go-live an operator can still run.",
-      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "                OR (a.expires_at>clock_timestamp()\n",
       "replacement": "                OR (false\n",
       "test": {
@@ -211,7 +211,7 @@
     {
       "name": "settle-leaves-a-running-attempt",
       "claim": "Step 3 (N4): the settle leaves a generation whose storage steps are running. The mutant does not look; the plan is closed between two steps, and the next step adds its rule to a release already accounted as harmless.",
-      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "  IF generation IS NOT NULL AND NOT pg_try_advisory_xact_lock(",
       "replacement": "  IF false AND NOT pg_try_advisory_xact_lock(",
       "test": {
@@ -228,7 +228,7 @@
     {
       "name": "overtaken-change-without-storage-told",
       "claim": "Step 5 (N3): an approved change without storage that another change overtook is told to its owner and author. The mutant lists none; its line says for ever that the staff worker makes it live.",
-      "file": "db/migrations/0220_storage_reviews_on.sql",
+      "file": "db/migrations/0223_storage_reviews_on.sql",
       "original": "     AND north_star_internal.staff_approval_never_goes_live(a)\n   ORDER BY",
       "replacement": "     AND false\n   ORDER BY",
       "test": {

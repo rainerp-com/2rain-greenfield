@@ -41,7 +41,7 @@
     {
       "name": "receipt-books-route",
       "claim": "Require setup for this incoming action on this release.",
-      "file": "db/migrations/0166_document_stock_receive.sql",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
       "original": "IF enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "replacement": "IF false AND enrolled AND NOT EXISTS (SELECT FROM platform.stock_document_routes",
       "test": {

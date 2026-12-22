@@ -49,6 +49,9 @@ export function documentStockBinding(
   if (
     !parsed.success ||
     !('effect' in parsed.data) ||
+    // UNIT-STOCK-1: a unit's transfer runs inside its booking's Hand over or
+    // Return (document-stock-custody.ts), never as a document of its own.
+    'custody' in parsed.data ||
     parsed.data.engine !== op.effect.capability.targetId
   )
     return unavailable();
@@ -77,7 +80,10 @@ export function documentStockBinding(
           (d) => d.operationId === block.issueOperation,
         )?.block
       : undefined;
-  if (block.effect === 'return' && original?.effect !== 'issue')
+  if (
+    (block.effect === 'return' && original?.effect !== 'issue') ||
+    original?.effect === 'transfer'
+  )
     return unavailable();
   const issue = block.effect === 'return' ? original : block;
   if (!issue || issue.effect === 'return') return unavailable();

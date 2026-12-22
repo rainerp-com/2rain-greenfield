@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "packet": "OWNER-APPROVER-1",
+  "entries": [
+    {
+      "name": "unnamed-approver-no-exception",
+      "claim": "D1: with no approver named the asker is refused unless requesterMayDecide, a sole owner too (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;",
+      "replacement": "  IF p_role IS NULL AND NOT own THEN RETURN 'holder'; END IF;",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "with no approver named the asker is refused, a sole owner too",
+          "expected": "OWNER-APPROVER-1 unnamed: a sole owner decided their own request where no approver is named"
+        }
+      ]
+    },
+    {
+      "name": "named-approver-only",
+      "claim": "Only the named approver decides: a holder of the decider permission outside the named staff role cannot (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "         AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text",
+      "replacement": "         AND r.role_key IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the named person decides on the record page; a holder who is not named cannot",
+          "expected": "OWNER-APPROVER-1 not-named: a holder of the Approve right outside the role decided"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
+          "expected": "OWNER-APPROVER-1 changed-approver: the approver named before the change decided an older request"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "a proposed change is applied only by the named approver, who sees what is proposed",
+          "expected": "OWNER-APPROVER-1 change: a person who is not named applied a proposed change"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 names: the asker is not told who can decide"
+        }
+      ]
+    },
+    {
+      "name": "changed-approver-current-release",
+      "claim": "Rule 1: after the owner changes the approver, a request opened before the change is decided only by the approver named now, never by the earlier one (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);",
+      "replacement": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, target.approver_role_key);",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
+          "expected": "OWNER-APPROVER-1 changed-approver: the approver named before the change decided an older request"
+        }
+      ]
+    },
+    {
+      "name": "change-applied-only-by-named",
+      "claim": "A proposed change is applied only by the named approver, whatever a page offers (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "  basis := north_star_internal.move_approval_qualifies(\n    principal, target, p_decider_excluded, p_approver_role);",
+      "replacement": "  basis := north_star_internal.move_approval_qualifies(\n    principal, target, p_decider_excluded, NULL);",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "a proposed change is applied only by the named approver, who sees what is proposed",
+          "expected": "OWNER-APPROVER-1 change: a person who is not named applied a proposed change"
+        }
+      ]
+    },
+    {
+      "name": "consume-while-decider-stands",
+      "claim": "Rule 4: an approval moves the record only while its decider is still the named approver, or still the sole owner who may (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role)",
+      "replacement": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, NULL)",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the named person decides on the record page; a holder who is not named cannot",
+          "expected": "OWNER-APPROVER-1 consume: an approval by a person who left the named role was used"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 stands: a sole-owner approval was used after another person could approve"
+        }
+      ]
+    },
+    {
+      "name": "own-request-while-another-could",
+      "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right; only the sole owner may (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)",
+      "replacement": "     AND false",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 own-request: the asker decided their own request while the named approver could"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the named person decides on the record page; a holder who is not named cannot",
+          "expected": "OWNER-APPROVER-1 names: the page does not name who can decide"
+        }
+      ]
+    },
+    {
+      "name": "other-people-by-any-route",
+      "claim": "D6: another person counts by any route to the Approve right, not only through the named role, so emptying the role does not make the owner alone (wider grant).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded)) THEN",
+      "replacement": "     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,\n       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) o\n       WHERE north_star_internal.move_approval_named(o.principal_id, p_target.decider_permission_id,\n         p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role)) THEN",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 any-route: the owner decided their own request while another person held the Approve right"
+        }
+      ]
+    },
+    {
+      "name": "stored-self-approval-states-its-basis",
+      "claim": "D3: storage refuses a self-decision whose decided_as is empty (a CHECK accepts NULL).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "         OR decided_as IS NOT DISTINCT FROM 'sole-owner');",
+      "replacement": "         OR decided_as = 'sole-owner');",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 storage: a self-approval with no basis was stored"
+        }
+      ]
+    },
+    {
+      "name": "decision-audit-row",
+      "claim": "Rule 3: every decision writes one audit row in the deciding transaction (an approval without an audit row).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "  IF NEW.decided_at IS NULL THEN RETURN NEW; END IF;",
+      "replacement": "  RETURN NEW;",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the named person decides on the record page; a holder who is not named cannot",
+          "expected": "OWNER-APPROVER-1 audit: an approval left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "after the owner names a staff role instead, an older request is decided only by the approver named now",
+          "expected": "OWNER-APPROVER-1 audit: a decline left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 audit: a sole-owner approval left no audit row"
+        },
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "a proposed change is applied only by the named approver, who sees what is proposed",
+          "expected": "OWNER-APPROVER-1 audit: an applied change left no audit row"
+        }
+      ]
+    },
+    {
+      "name": "sole-owner-departures",
+      "claim": "R3: a sole-owner decision stores who lost the Approve right in the last 30 days (a missing audit fact).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "north_star_internal.move_approval_departures(\n            NEW.decided_by, NEW.decider_permission_id, NEW.decider_resource_id, NEW.legal_entity_id)",
+      "replacement": "'[]'::jsonb",
+      "test": {
+        "files": ["test/postgres/named-approver.test.ts"],
+        "namePattern": "the approver the owner names decides on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver.test.ts",
+          "name": "the asker never decides their own request while someone else could; the sole owner may",
+          "expected": "OWNER-APPROVER-1 departures: the sole-owner decision does not say who lost the right"
+        }
+      ]
+    },
+    {
+      "name": "approver-change-is-rendered",
+      "claim": "D2: changing who approves is a sentence the design's reviewer reads, never \"No change a person would see.\" (a release passed that should be refused).",
+      "file": "packages/customization/src/render.ts",
+      "original": "    if (who(from, was.approval) !== who(to, approval))",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/named-approver.test.ts"],
+        "namePattern": "the design reviewer reads"
+      },
+      "kills": [
+        {
+          "file": "test/unit/named-approver.test.ts",
+          "name": "the design reviewer reads who approves, put on, changed and taken off",
+          "expected": "OWNER-APPROVER-1 render: a change of who approves reads as nothing"
+        }
+      ]
+    },
+    {
+      "name": "lapsed-own-approval-is-replaceable",
+      "claim": "B1: the work list asks whether the viewer may decide, not who asked, so an owner left alone can replace an approval that no longer counts (the request is otherwise dead, unsaid).",
+      "file": "db/migrations/0222_named_approver.sql",
+      "original": "             AND viewer.basis IS DISTINCT FROM 'selfRefused'\n",
+      "replacement": "             AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM\n                   nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
+      "test": {
+        "files": ["test/postgres/named-approver-lapse.test.ts"],
+        "namePattern": "a lapsed approval is replaced on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver-lapse.test.ts",
+          "name": "an owner left alone replaces a lapsed approval on the record page, and the move runs",
+          "expected": "OWNER-APPROVER-1 replace: the owner, the only person who may approve, could not replace a lapsed approval"
+        }
+      ]
+    }
+  ]
+}

@@ -156,6 +156,27 @@ export interface SemanticQueryRequestEnvelope {
 }
 
 export interface SemanticRecordDto {
+  /**
+   * LABOUR-COST-2: labour (not posted) from clocked time valued at the pay
+   * rates in force. Present only on a cost-object record whose type has pay
+   * rates; "withheld" carries no figure at all.
+   */
+  readonly labourCost?:
+    | { readonly status: 'withheld' }
+    | {
+        readonly status: 'shown';
+        /** Ended entries counted. */
+        readonly entries: number;
+        /** Of them, entries with no rate in force on their work day. */
+        readonly missing: number;
+        /** Clocks still running on the record, not in any figure. */
+        readonly running: number;
+        readonly totals: readonly {
+          readonly currency: string;
+          readonly amount: string;
+          readonly entries: number;
+        }[];
+      };
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {

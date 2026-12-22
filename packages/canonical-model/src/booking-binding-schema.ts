@@ -137,6 +137,10 @@ const fulfilment = commitment.extend({
   ]),
   stewardPermission: id,
   maxCorrectionAgeDays: z.int().nonnegative(),
+  /** UNIT-STOCK-1: on a unit role's Hand over and Return only. The declared
+   * stock operation (documentStock/v6) that moves the unit's stock in the
+   * same transaction, under its own permission. */
+  stock: z.strictObject({ operationId: id }).optional(),
 });
 const kit = commitment.extend({
   bindingVersion: z.literal('booking.kit/v1'),

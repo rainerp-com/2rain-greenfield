@@ -1,0 +1,7 @@
+{
+  "packet": "UNIT-STOCK-1",
+  "rationale": {
+    "unobserved": "UNIT-STOCK-1 lets a tracked unit role's Hand over and Return name the declared stock operation (documentStock/v6) that moves the unit's stock in the same transaction. No first-party sample declares one; its absence is every shipped booking. The declaration's admission and each refusal are exercised on a tenant-built equipment role (test/unit/unit-stock-compile.test.ts), and the hand-over, return, retries, refusals, permission, other doors and two races on PostgreSQL (test/postgres/unit-stock-custody.test.ts)."
+  },
+  "obligationKinds": ["authoredLanguage:$.operations[].booking.stock.$presence"]
+}

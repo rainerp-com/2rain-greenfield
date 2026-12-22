@@ -184,6 +184,8 @@ function declaredRules(
     if (!isRecord(op)) continue;
     if (op.documentPosting !== undefined) {
       const posting = DocumentPostingBinding.parse(op.documentPosting);
+      // A unit's stock transfer posts no document and freezes no state.
+      if (!('state' in posting)) continue;
       const { field, to } = posting.state;
       if (posting.header.entity === entityId)
         add({ relationId: null, stateFieldId: field, posted: to });
@@ -382,6 +384,12 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   roles: 'frozen',
   options: 'frozen',
   relation: 'frozen',
+  // UNIT-STOCK-1: a stock transfer's `roles`, named one by one by its schema.
+  // They take the map's class, as above; the bookable unit that holds them is
+  // never posted itself (`declaredRules`), so no edit of it is refused.
+  item: 'frozen',
+  location: 'frozen',
+  outLocation: 'frozen',
   // Moved only by the cores (issue, settle, void, post), never a figure.
   stateFieldId: 'free',
   field: 'free',
@@ -392,6 +400,10 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   entityId: 'structural',
   entity: 'structural',
   engine: 'structural',
+  // UNIT-STOCK-1: the booking slot and its two hand-over operations.
+  slotId: 'structural',
+  out: 'structural',
+  back: 'structural',
   id: 'structural',
   from: 'structural',
   to: 'structural',

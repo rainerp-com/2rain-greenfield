@@ -46,7 +46,7 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
 1. Prepare: the company is the billed record's STORED company, never an input. Input `{recordId, expectedRevision}`.
 2. Lock (Q1): the coverage row is created if absent, then locked FOR UPDATE; only Generate reads coverage, under
    this lock (the quote read model stays stateless). Live coverage under a plan id the active release does not
-   declare refuses `billing.coverageUnknown` (fix 6; two active plans keep their own coverage).
+   bind to the record type refuses `billing.coverageUnknown` (fix 6; two bound plans keep their own coverage).
 3. Review: the quote query through the gateway under the caller's grants, then the review against coverage:
    - the checkpoint is the latest live charge set's closed cycle end (the anchor when none). Live: a zero-line
      set, or one with a line not released. When no cycle closes after it, the review rates again the last
@@ -142,7 +142,7 @@ A), carried pins (re-priced week), negative refusal (negative or dropped credit)
 3. Pins store their customer; another customer starts with none, or refuses while an issued line is live (4.3).
 4. A draft is reused only for the same counterparty, currency and company (`reusableDraft`; 4.5).
 5. Issue refuses a supplied draft row outside the issued line set and marks only that set (5).
-6. Live coverage under a plan id absent from the active release refuses `billing.coverageUnknown` (4.2).
+6. Live coverage under a plan id the active release does not bind to the record type refuses `billing.coverageUnknown` (4.2).
 7. The idempotence key is unique among live DRAFT lines only (3).
 8. A released period is re-billed under its own label (4.7); ADR-0083 amended.
 9. The periodMeter claim is narrowed to one cycle per reading pair (7).
