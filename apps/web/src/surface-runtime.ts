@@ -4867,7 +4867,7 @@ async function submitSurfaceRuntimeIntentInContext(
             detail +
             '<p>Received stock cannot be charged to expense again. Posting against the receipt is unavailable. Nothing was posted.</p>' +
             // OWNER-PURCHASE-2: the draft's own page names the differences.
-            '<p>A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received. The bill page compares it with the order, the receipt and other issued bills. A price difference cannot be posted: no account has been chosen for it.</p>' +
+            '<p>A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received, with the same supplier, order line, unit and currency. The bill page compares one line at a time with the order, the receipt and the other issued bills you may read. A price difference cannot be posted: no account has been chosen for it.</p>' +
             '<p><a href="' +
             escapeHtml(backHere(requestUrl)) +
             '">Back to the bill</a></p></main>',

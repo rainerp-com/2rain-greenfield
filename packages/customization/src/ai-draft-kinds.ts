@@ -1261,7 +1261,7 @@ export const CHANGE_SET_SELECTIONS = {
           }),
       }),
     guidance:
-      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID, label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
   },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"

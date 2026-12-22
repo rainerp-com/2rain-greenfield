@@ -1202,7 +1202,8 @@ function creditNoteChoices(
   return staffSettlementTargets(
     canonicalAuthoredProjection(catalogDefinition(definition)),
     readable,
-  ).flatMap(({ target, label, direction }) => {
+  ).flatMap(({ target, label, direction, recognized }) => {
+    if (recognized) return [];
     const shown = label
       .replace(/[\p{Cc}\p{Cf}]/gu, '')
       .normalize('NFC')

@@ -376,6 +376,8 @@ export interface StaffPayableChoice extends StaffReceiptChoice {
 export interface StaffReceiptTarget {
   readonly direction?: 'payable' | 'receivable';
   readonly stock?: boolean;
+  /** OWNER-PURCHASE-2: its revenue is recognized over months. */
+  readonly recognized?: true;
   readonly target: string;
   readonly label: string;
   readonly customerLabel: string;
@@ -3745,12 +3747,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<button type="submit">${hasBills ? 'Preview settlement' : 'Preview receipt'}</button></form>`
         : '';
       // OWNER-PURCHASE-2: the same change with an account in place of cash.
-      const creditForm = receiptChoices.length
-        ? `<form method="post">${previewBase}` +
+      // An invoice recognized over months is left out, and the form says why.
+      const creditable = receiptChoices.filter((choice) => !choice.recognized);
+      const uncreditable = receiptChoices
+        .filter((choice) => choice.recognized)
+        .map(
+          (choice) =>
+            `<p><strong>${escapeHtml(choice.label)}</strong> is not offered here: its revenue is recognized over months. A credit note would lower the revenue at once and leave the remaining months as they are.</p>`,
+        )
+        .join('');
+      const creditForm = !creditable.length
+        ? uncreditable
+        : `<form method="post">${previewBase}` +
           '<p>Record what a supplier or customer agreed to take off, then apply it to an open bill or invoice.</p>' +
           `<label>Credit record name<input name="previewLabel" maxlength="80" required value="${receipt ? name : ''}"></label>` +
           '<label>Apply the credit to<select name="previewReceiptTarget" required><option value="">Choose a document type</option>' +
-          receiptChoices
+          creditable
             .map(
               (choice) =>
                 `<option value="${escapeHtml(choice.target)}"${choice.target === receipt?.target ? ' selected' : ''}>${choice.direction === 'payable' ? 'From supplier · ' : 'To customer · '}${escapeHtml(choice.label)} · ${escapeHtml(choice.customerLabel)}</option>`,
@@ -3760,7 +3772,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '<label>Account the credit goes against<select name="previewCreditRole" required><option value="">Choose an account</option>' +
           (['payable', 'receivable'] as const)
             .filter((direction) =>
-              direction === 'payable' ? hasBills : hasInvoices,
+              creditable.some(
+                (choice) =>
+                  (choice.direction === 'payable') ===
+                  (direction === 'payable'),
+              ),
             )
             .flatMap((direction) => [...STAFF_CREDIT_ROLES[direction]])
             .map(
@@ -3769,13 +3785,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             )
             .join('') +
           '</select></label>' +
-          (hasBills && hasInvoices
+          uncreditable +
+          (creditable.some((choice) => choice.direction === 'payable') &&
+          creditable.some((choice) => choice.direction !== 'payable')
             ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'
             : '') +
           `<label>Credit number prefix<input name="previewReceiptPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${receiptPrefix}"></label>` +
           `<label>Credit application record name<input name="previewApplication" maxlength="80" required value="${applicationName}"></label>` +
-          '<button type="submit">Preview credit note</button></form>'
-        : '';
+          '<button type="submit">Preview credit note</button></form>';
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +

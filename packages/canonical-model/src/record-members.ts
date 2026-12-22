@@ -452,12 +452,15 @@ export interface ChargeSourceValues {
   // Neither previous bills nor a claim on the receipt are included.
   readonly otherQuantities?: readonly string[];
   // OWNER-PURCHASE-2: what other issued bills this person may read already
-  // bill of the same receipt line, in its unit. Absent when that list could
-  // not be read whole: then nothing is said about other bills.
+  // bill of the same receipt line, in its unit, over every type of bill that
+  // links to it. Absent when nothing about other bills was read.
   readonly issuedElsewhere?: readonly {
     readonly number: string;
     readonly quantity: string;
   }[];
+  // The types of bill that link to this receipt line and were not counted
+  // whole, by label; null for one this person may not list.
+  readonly uncountedBills?: readonly (string | null)[];
   readonly order: {
     readonly quantity: string;
     readonly unit: string;

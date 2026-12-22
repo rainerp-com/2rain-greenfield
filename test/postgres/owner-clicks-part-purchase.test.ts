@@ -32,6 +32,7 @@ import {
   CREDIT_DESIGN,
   draftBill,
   issueOpen,
+  OTHER_BILL_DESIGN,
   paySupplier,
   receivePart,
   supplierCredit,
@@ -54,7 +55,7 @@ import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // listener's, one for one). 10 ordered, 4 received, the stock page shows the
 // 6 still to come, the rest arrives at another price; the bill for each
 // arrival is read against it before issue (more billed than arrived, another
-// price, an arrival already billed), corrected or left unissued; one bill
+// price, an arrival already billed), corrected or refused; one bill
 // is paid in two parts; the supplier's credit is used on the other. At the
 // end stock value, payable and trial balance agree with the stored rows.
 // Goods sent back to a supplier are not clicked: no step does it at the cost
@@ -84,7 +85,11 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         await clickFirstLocation(o);
         clock.mark('sign-in and warehouse');
 
-        for (const design of [...PURCHASE_DESIGNS, CREDIT_DESIGN]) {
+        for (const design of [
+          ...PURCHASE_DESIGNS,
+          OTHER_BILL_DESIGN,
+          CREDIT_DESIGN,
+        ]) {
           const title = !('kind' in design)
             ? await clickCreditDesign(o)
             : design.kind === 'record'
@@ -96,7 +101,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, design.entry);
         }
-        await assertOwnApprovals(f.pool, realm, 5);
+        await assertOwnApprovals(f.pool, realm, 6);
         clock.mark('designs');
 
         await o.sidebar('Companies');
@@ -231,7 +236,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         assert.deepEqual(await issueOpen(o), billed('10.00'));
 
         // The same arrival drafted again: its page names the bill that has
-        // it. That draft is left unissued; a saved line's links are fixed.
+        // it. Issue is pressed all the same, and is refused.
         const again = await draftBill(o, 'Bill 1 again', orderLine, {
           billed: '4',
           price: '2.5',
@@ -243,6 +248,35 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
           /Already billed on SB-000001: 4 EA of this receipt line\. 0 EA left to bill\./u,
           'the same arrival can be billed twice without a word',
         );
+        const owed = await netByRole(f);
+        assert.equal(owed.payable, '-1000');
+        const refusal = await o.pressRefused('Issue');
+        assert.match(
+          refusal,
+          /Bill remains a draft .*Nothing was posted\. A bill can be issued only for all of an arrival that is not billed yet, at the quantity and price received, with the same supplier, order line, unit and currency\./u,
+          'the second bill for the same arrival is refused without the reason',
+        );
+        assert.deepEqual(
+          await netByRole(f),
+          owed,
+          'the refused second bill changed the books',
+        );
+        await o.press('Back to the bill');
+        assert.equal(await o.heading(), 'Bill 1 again');
+        // Another type of bill for the same arrival counts it too.
+        const other = await draftBill(
+          o,
+          'Later bill 1',
+          orderLine,
+          { billed: '2', price: '2.5', amount: '5', delivery: 'First four' },
+          'Later bill',
+        );
+        assert.match(
+          other.page,
+          /Already billed on SB-000001: 4 EA of this receipt line\. 0 EA left to bill\./u,
+          'a bill of another type hides that this arrival is billed',
+        );
+        assert.doesNotMatch(other.page, /unbilled|Not counted|not counted/u);
         const second = await draftBill(o, 'Bill 2', orderLine, {
           billed: '6',
           price: '3.25',
@@ -337,6 +371,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         const documents = [
           await clickedDocument(f, 'custom_supplier_bill', bill.record),
           await clickedDocument(f, 'custom_supplier_bill', again.record),
+          await clickedDocument(f, 'custom_later_bill', other.record),
           await clickedDocument(f, 'custom_supplier_bill', second.record),
           await clickedDocument(f, 'custom_outgoing_funds', part),
           await clickedDocument(f, 'custom_outgoing_funds', last),
@@ -344,6 +379,7 @@ test('an owner alone buys an order that arrives in parts, bills and pays it and 
         ];
         assert.deepEqual(documents, [
           { state: 'partially_settled', number: 'SB-000001', balance: '5' },
+          { state: 'draft', number: null, balance: null },
           { state: 'draft', number: null, balance: null },
           { state: 'settled', number: 'SB-000002', balance: '0' },
           { state: 'settled', number: 'OUT-000001', balance: '0' },

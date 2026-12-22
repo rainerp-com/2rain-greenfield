@@ -6948,6 +6948,32 @@ test('the Builder carries the chosen invoice and receipt terms through save and 
     // Invoices only: a customer credit lowers income, never an expense.
     assert.match(initialForms[3]!, />Revenue<.*>Discounts given</u);
     assert.doesNotMatch(initialForms[3]!, /Expense|cash/iu);
+    // An invoice recognized over months is not offered, and the form says why.
+    const deferred = forms(
+      render('properties', {
+        ...base,
+        receiptChoices: receiptChoices.map((choice) =>
+          choice.target === target ? { ...choice, recognized: true } : choice,
+        ),
+      }),
+    );
+    assert.doesNotMatch(
+      deferred[3]!,
+      /value="northstar\.app:entity\.custom_fees"/u,
+      'the credit form offers an invoice recognized over months',
+    );
+    assert.match(deferred[3]!, /custom_other/u);
+    assert.match(
+      deferred[3]!,
+      /<strong>Fees &amp; &lt;charges&gt;<\/strong> is not offered here: its revenue is recognized over months\./u,
+    );
+    assert.match(deferred[2]!, /custom_fees/u, 'a payment is still offered');
+    const none = render('properties', {
+      ...base,
+      receiptChoices: [{ ...receiptChoices[1]!, recognized: true }],
+    });
+    assert.doesNotMatch(none, /previewCreditRole/u);
+    assert.match(none, /is not offered here: its revenue is recognized/u);
     const credited = {
       ...base,
       receiptChoices,

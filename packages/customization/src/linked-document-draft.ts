@@ -1489,6 +1489,7 @@ export function staffSettlementTargets(
     partyLabel: string;
     direction: 'receivable' | 'payable';
     stock: boolean;
+    recognized: boolean;
   }[] = [];
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
@@ -1522,6 +1523,8 @@ export function staffSettlementTargets(
       partyLabel: party.label,
       direction: item.direction,
       stock: !!item.posting.counterRole.stockLines,
+      // Its lines' revenue may still be deferred over the coming months.
+      recognized: !!item.posting.counterRole.recognition,
     });
   }
   const key = (label: string) =>
@@ -1587,6 +1590,10 @@ export function draftSettlement(
   if (!target || (requiredDirection && target.direction !== requiredDirection))
     return null;
   const { creditRole } = receipt;
+  // A credit posts its whole amount now. The remaining months of an invoice
+  // recognized over time are reduced only through the link that names it
+  // (recognition.creditsRelationId), which this change does not make.
+  if (creditRole !== undefined && target.recognized) return null;
   if (
     creditRole !== undefined &&
     staffCreditRoleLabel(target.direction, creditRole) === undefined

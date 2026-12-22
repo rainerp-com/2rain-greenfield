@@ -13,6 +13,7 @@ export function savedChargeDifferences({
   order,
   otherQuantities = [],
   issuedElsewhere,
+  uncountedBills = [],
 }: ChargeSourceValues): string[] {
   const messages: string[] = [];
   const read = (value: string, scale: number) =>
@@ -125,15 +126,30 @@ export function savedChargeDifferences({
         decimalDisplayText(issued, 9) +
         ' ' +
         charge.unit +
-        ' of this receipt line. ' +
-        decimalDisplayText(left, 9) +
-        ' ' +
-        charge.unit +
-        ' left to bill.',
+        ' of this receipt line.' +
+        // What is left is known only when every type of bill was counted.
+        (uncountedBills.length
+          ? ''
+          : ' ' +
+            decimalDisplayText(left, 9) +
+            ' ' +
+            charge.unit +
+            ' left to bill.'),
     );
   }
+  const named = uncountedBills.filter((label) => label !== null);
+  if (named.length)
+    messages.push(
+      'Not counted here: ' +
+        named.join(', ') +
+        '. More of this receipt line may already be billed there.',
+    );
+  if (uncountedBills.includes(null))
+    messages.push(
+      'Bills you cannot read are not counted here. More of this receipt line may already be billed.',
+    );
   // Said only when every other issued bill of this line could be read.
-  if (issuedElsewhere && total + issued < received)
+  if (issuedElsewhere && !uncountedBills.length && total + issued < received)
     messages.push(
       'This charge leaves ' +
         decimalDisplayText(received - issued - total, 9) +

@@ -26,6 +26,7 @@ import {
   pinCompiledPostings,
   preparePatchForRecording,
   staffLineReferenceTargets,
+  staffSettlementTargets,
   type CustomizationPatch,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
@@ -84,7 +85,6 @@ const base = apply(
     ),
   ),
 );
-const readable = staffLineReferenceTargets(base);
 const supplierCredit = {
   target: bill,
   label: 'Supplier credit',
@@ -156,7 +156,7 @@ test('a credit note never takes cash, stock or the other direction’s account',
         creditRole: role(account),
       }),
       null,
-      account,
+      `a credit note was drafted against ${account}, which nobody may choose here`,
     );
   // Without an account it stays the payment it always was.
   const { creditRole: _none, ...payment } = supplierCredit;
@@ -167,7 +167,57 @@ test('a credit note never takes cash, stock or the other direction’s account',
   assert.equal(posting.defaultRoleId, role('cash'));
 });
 
-async function aiDraft(selection: Json) {
+// The same customer bill once its lines' revenue is recognized over months.
+const deferring = apply(
+  {
+    ...base,
+    openItemPostings: (base.openItemPostings as Json[]).filter(
+      (rule) => rule.openItemEntityId !== invoice,
+    ),
+  },
+  recorded({
+    kind: 'declareOpenItemPosting',
+    entity: invoice,
+    defaultRoleId: role('revenue'),
+    allowedRoleIds: [role('revenue')],
+    lineChoosesAccount: false,
+    recognizeOverTime: 'periods',
+  }),
+);
+
+test('no credit note is drafted for an invoice recognized over months', async () => {
+  const offered = staffSettlementTargets(
+    deferring,
+    staffLineReferenceTargets(deferring),
+  );
+  assert.deepEqual(
+    offered.map(({ target, recognized }) => [target, recognized]).sort(),
+    [
+      [invoice, true],
+      [bill, false],
+    ].sort(),
+  );
+  assert.equal(
+    draftSettlement(deferring, customerCredit.label, customerCredit),
+    null,
+    'a credit lowers the revenue at once and leaves the remaining months',
+  );
+  const asked = await aiDraft(
+    { kind: 'creditNote', ...customerCredit },
+    deferring,
+  );
+  assert.ok(
+    'status' in asked && asked.status === 'invalid',
+    'the assistant drafts a credit the form does not offer',
+  );
+  // A payment of that invoice, and a credit on a supplier bill, still work.
+  const { creditRole: _none, ...payment } = customerCredit;
+  void _none;
+  assert.ok(draftSettlement(deferring, payment.label, payment));
+  assert.ok(draftSettlement(deferring, supplierCredit.label, supplierCredit));
+});
+
+async function aiDraft(selection: Json, on: Json = base) {
   const answers = [
     {
       name: CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -193,14 +243,14 @@ async function aiDraft(selection: Json) {
     model,
     'Record what a supplier takes off a bill, against expense',
     customizationTargets(
-      normalizeApplicationPackage(base) as unknown as Parameters<
+      normalizeApplicationPackage(on) as unknown as Parameters<
         typeof customizationTargets
       >[0],
     ),
     {
-      definition: normalizeApplicationPackage(base) as unknown as Json,
+      definition: normalizeApplicationPackage(on) as unknown as Json,
       maximumRepairs: 0,
-      receiptReadable: readable,
+      receiptReadable: staffLineReferenceTargets(on),
     },
   );
 }

@@ -24,7 +24,7 @@
       "name": "same-arrival-billed-twice-silent",
       "file": "packages/postgres-provider/src/staff-charge-sources.ts",
       "claim": "A second bill for an arrival that an issued bill already took names that bill before it is issued (the same arrival billed twice): were an issued bill not counted, the second draft would look like a first one.",
-      "original": "            item.states.open,\n",
+      "original": "          item.states.open,\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/owner-clicks-part-purchase.test.ts"],
@@ -70,7 +70,7 @@
         {
           "file": "test/unit/credit-note-draft.test.ts",
           "name": "a credit note never takes cash, stock or the other direction’s account",
-          "expected": "cash"
+          "expected": "a credit note was drafted against cash, which nobody may choose here"
         }
       ]
     },
@@ -89,6 +89,60 @@
           "file": "test/postgres/owner-clicks-part-purchase.test.ts",
           "name": "an owner alone buys an order that arrives in parts, bills and pays it and uses a credit by clicking",
           "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "credit-on-a-recognized-invoice",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A credit note is never designed for an invoice whose revenue is recognized over months: were it, the whole credit would lower revenue now while the remaining months kept adding the full amounts.",
+      "original": "  if (creditRole !== undefined && target.recognized) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/credit-note-draft.test.ts"],
+        "namePattern": "no credit note is drafted for an invoice recognized over months"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-note-draft.test.ts",
+          "name": "no credit note is drafted for an invoice recognized over months",
+          "expected": "a credit lowers the revenue at once and leaves the remaining months"
+        }
+      ]
+    },
+    {
+      "name": "credit-form-offers-a-recognized-invoice",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "The credit note form leaves out an invoice recognized over months and says why.",
+      "original": "receiptChoices.filter((choice) => !choice.recognized)",
+      "replacement": "receiptChoices.filter(() => true)",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries the chosen invoice and receipt terms through save and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries the chosen invoice and receipt terms through save and review",
+          "expected": "the credit form offers an invoice recognized over months"
+        }
+      ]
+    },
+    {
+      "name": "other-bill-type-not-counted",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "What is left to bill of an arrival counts every type of bill that links to it: were only the type of the open bill looked at, an arrival billed on another type would read as unbilled.",
+      "original": "    if (item.direction !== own.direction || item.side !== own.side) return [];\n",
+      "replacement": "    if (item !== own) return [];\n",
+      "test": {
+        "files": ["test/unit/bill-differences.test.ts"],
+        "namePattern": "every type of bill that links to the arrival is looked at"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-differences.test.ts",
+          "name": "every type of bill that links to the arrival is looked at",
+          "expected": "a type of bill for the same arrival is left out without a word"
         }
       ]
     }

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import type { OwnerClicks } from './owner-clicks.js';
 import { openBuilder, saveAndSend } from './owner-clicks-designs.js';
 import { companyToday } from './owner-clicks-journey.js';
+import {
+  PURCHASE_DESIGNS,
+  type ClickedDesign,
+} from './owner-clicks-purchase-designs.js';
 
 /**
  * OWNER-PURCHASE-2. The clicks an order that arrives in parts adds to
@@ -16,6 +20,18 @@ export const CREDIT_DESIGN = {
   entry: 'Supplier credit',
   title:
     'Supplier credit and Use supplier credit: new record types and 8 more changes',
+};
+
+/** A second type of bill for the same arrivals, beside the supplier bill. */
+export const OTHER_BILL_DESIGN = {
+  ...(PURCHASE_DESIGNS.find((design) => design.kind === 'bill') as Extract<
+    ClickedDesign,
+    { kind: 'bill' }
+  >),
+  entry: 'Later bill',
+  name: 'Later bill',
+  title: 'Later bill: new record type and 8 more changes',
+  prefix: 'LB',
 };
 
 export async function clickCreditDesign(o: OwnerClicks) {
@@ -132,8 +148,9 @@ export async function draftBill(
   name: string,
   orderLine: string,
   line: ClickedBillFigures & { readonly delivery: string },
+  type = 'Supplier bill',
 ) {
-  await o.sidebar('Supplier bill');
+  await o.sidebar(type);
   await o.press('New');
   await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
