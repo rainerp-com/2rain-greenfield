@@ -9699,7 +9699,13 @@ async function submitHeldUse(
       return operationDiagnostic(code, 409);
     if (!confirm) return invalid();
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
-    const because = plainRefusalSentence(error);
+    // A step the core refused (it names a key, not a sentence) undid the whole
+    // press: somebody else used the money or paid the document meanwhile.
+    const because =
+      plainRefusalSentence(error) ??
+      (error instanceof Error && /^openItem\.[a-zA-Z]+$/u.test(error.message)
+        ? 'The held money or the document changed since this was reviewed, for example because somebody else used it. Nothing was done. Open the record again to see what is held now.'
+        : null);
     if (because)
       return {
         statusCode: 422,

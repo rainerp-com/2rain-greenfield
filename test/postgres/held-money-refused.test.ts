@@ -121,9 +121,12 @@ test('one press uses held money: all of its steps, or none, and never twice', as
         1,
         'two people used the same held money',
       );
-      assert.ok(
-        answers.every((one) => one.status < 500),
-        'the second press broke instead of being refused',
+      const loser = answers.find((one) => one.status !== 303)!;
+      assert.equal(loser.status, 422, 'the second press was not refused');
+      assert.match(
+        loser.html,
+        /changed since this was reviewed[^<]*Nothing was done\./u,
+        'the second press was not refused in words',
       );
       assert.equal((await b.applied(PAYMENT_LINE)).length, uses + 1);
       assert.equal((await b.header(BILL, shared.id)).balance, '0');
