@@ -14,29 +14,33 @@ Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-c
 ## What was built
 1. **Any type collects cost.** `declareJournalCostObject` with `entityId` alone marks the type. The first type still takes the journal, byte for byte as before; the next ones join without it. Offered in "New record with lines", in the boxes for an existing type, on the Customize screen ("Costs on a record type") and to the AI drafter. The review says "No cost already posted to another record moves."
 2. **Invoiced less cost**, per currency, under the invoiced table. A currency that only has a cost keeps its row. When the cost is not shown to the person, no difference is worked out.
-3. **With linked records:** where other cost-collecting types link to this one, a table shows one line for this record, one per linked type with how many records, and one *Together*. A linked cost stays on its own record and is not in the margin; the page says so. A record with two links here counts once, and what links to the linked record in turn is not added.
+3. **With linked records:** where other cost-collecting types link to this one, a table shows one line for this record, one per linked type with how many records, and a last line that adds them. A linked cost stays on its own record and is not in the margin; a record with two links here counts once.
 4. **What may not be read** is "Not shown", and so is every sum it would be part of. A type the person may not open is said to be left out, the same whether or not any record links here.
 5. A page of a type with fields only now shows the invoiced part too; before, only pages with lines or actions did.
 
+## Review round 1 (REVISE b57007b49): what it found, what changed
+- **B1, the total looked complete when it was not.** Beside the table the page now always says, per linked type, "counts only records whose <link name> names this record", and that a record that only books this one, names it on a line or links to a linked record is not counted. It names every type left out, with the reason, read from the release: does not collect cost; the record's own type; reached only through a linked record; books this record but has no link to it. While one is left out, the last line reads "Together, of the records counted here".
+- **Bookings.** Where a linked type can book this record, its records that do not link here are asked for their bookings, by the person's own bookings read: "1 booking of this record names no such link", also when the record names another unit. Three cases give no number, and then no plain "Together": the person may not read bookings; more than 50 records of the type do not link here; a booking has ended (the read then no longer says which unit it was).
+- "Rented unit" is required in the test company, so its ordinary case reads a plain "Together". `cost-many-left-out` keeps it optional and empty.
+- **F1** split in two files. **F2** put backs waiting to post are said for linked records. **F3** the Customize form says that this change alone cannot be sent for review and with what it can; R5 says "set up by us". **F4, F5, N2** worded. **N3** a line table cannot collect costs. **T1** 50 and 51 linked records are tested.
+- **N1** measured: 50 linked records, with nothing posted on them, take about 1.1 s to read.
+
 ## Proof
-- `cost-many` (service and served pages): Requests collect cost and post CAD 15.00; a later design adds Visits and lets Units collect cost; the request's figures are unchanged. The visit costs 2.50 and is invoiced 70.00. Each cost line names one record. The unit shows 15.00 and 2.50, together 70.00 invoiced, 17.50 cost, 52.50; looking adds no ledger entry, movement or denied read.
-- `three-in-one-profit` (clicked, signed in): job 45.00 less 7.50 = 37.50; rental 70.00 less 2.50 = 67.50; the unit 115.00 less 10.00 = 105.00; cost of sales in the trial balance is 10.00. Gaps R4 and R5 are marked closed in THREE-IN-ONE-1's table by this test.
+- `cost-many` (service and served pages): two types collect cost, 15.00 and 2.50; the unit shows both, together 70.00 invoiced, 17.50 cost, 52.50; looking adds no entry, movement or denied read. Then a put back waits, and a type without cost joins: both are said.
+- `cost-many-left-out` (service): all four reasons, bookings with an empty link, with another unit's link, cancelled, out, returned and unreadable; 50 and 51 records.
+- `three-in-one-profit` (clicked): job 45.00 less 7.50 = 37.50, on the job and on its unit. `three-in-one-profit-rental` (clicked): rental 70.00 less 2.50 = 67.50; the unit 115.00 less 10.00 = 105.00; cost of sales is 10.00.
 
 ## Controls (`test/evidence/COST-MANY-1.expected-red.json`, each run red and restored here)
-`cost-many-linked-twice` (a cost counted on two lines), `cost-many-journal-moved` (a design that would move a type's journal), `cost-many-withheld-as-nothing`, `cost-many-unread-type-forgotten`, `cost-many-words-withheld-as-zero`.
+Before: `cost-many-linked-twice`, `cost-many-journal-moved`, `cost-many-withheld-as-nothing`, `cost-many-unread-type-forgotten`, `cost-many-words-withheld-as-zero`. New: `cost-many-left-out-in-silence`, `cost-many-together-reads-complete`, `cost-many-rule-not-said`, `cost-many-booking-not-counted`, `cost-many-ended-booking-called-none`, `cost-many-first-fifty-added-up`.
 
-## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-- PostgreSQL: `cost-many` 1/1 (new, about 110 s), `three-in-one-profit` 1/1 (new: **278 s alone, 356 s with three other jobs beside it**; close to the 300 s limit, about 120 s of it compile and install; database 121 MB). Neighbours: `record-invoiced` 1/1, `stock-issue-cost-object` 10/10, `staff-record-additions` 1/1, `ledger-record-profitability` 7/7, `open-item-line-cost-object` 4/4, `labour-cost` 10/10.
-- Unit core 1038, 931 and 1136, all green (`cost-many` 5 new, `record-invoiced-words` 3 new). `surface-runtime-contract` with the runtime seam 100/100. Architecture: data binding 5/5, state writers 12/12, surface grammar 28/28, hygiene 12 of 13 (`matrix lock and legacy-process waits` needs a real docker, red in earlier lanes too).
-- `tsc` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (5103 entries).
-- **Not verified:** full CI and hosted runners; the five older three-in-one journeys and `owner-clicks-*` (their product pages now carry one more sentence); the other architecture, the compiler, walkthrough and compile-perf suites; browser spec suites; the new Customize form was not clicked in a browser; the pages at a narrow width; the owner's own browser route for making the unit collect cost (the journey installs the configuration).
+@@GATES@@
 
 ## Listed, not built
-- **The unit is named twice on a rental:** once by booking it, once in the ordinary link "Rented unit", which the figures use. Nothing compares the two. Finding rentals by their booking needs a new SQL read, so a migration and an EXECUTE grant to the ERP's login; this brief allows neither without asking. A rental without the link is missing from the unit.
+- **Finding rentals by their booking** needs a new SQL read, so a migration and an EXECUTE grant to the ERP's login; this brief allows neither. With it, ended bookings and more than 50 other rentals could be counted too. Until then a unit in a large fleet reads "of the records counted here".
 - **Manual journals** still name one record type only.
 - **Sending it for review:** marking an existing type that already takes stock changes no storage, and a review of such a change alone is refused today (the box says "Tick it together with another choice"). A type without lines, such as the unit, is marked on the Customize screen or by its drafter, not by a box in the signed-in Builder.
 - More than 50 linked records of one type are said to be too many and nothing is added up. A unit let every week reaches that in a year; adding them in SQL is the next step.
-- Time recorded is not in these figures; the job's own Labour lines still show it. A type linked to itself is left out. Credit notes are not taken off.
+- Time recorded is not in these figures; the job's own Labour lines still show it. Credit notes are not taken off.
 
 ## For the owner: should the margin itself include what was invoiced?
 - **A. As now:** the margin is what is posted to the record; invoiced and the difference stand beside it.
@@ -44,7 +48,7 @@ Branch `packet/COST-MANY-1` from `packet/BATCH-253`, then merged `claude/older-c
 
 ## Test it yourself
 1. `export PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`, PostgreSQL as in the lane brief.
-2. `node --import tsx --test test/postgres/cost-many.test.ts` (2 minutes), then `test/postgres/three-in-one-profit.test.ts` (4 to 5 minutes).
+2. `node --import tsx --test test/postgres/cost-many.test.ts` and `test/postgres/cost-many-left-out.test.ts` (2 minutes each), then `three-in-one-profit` and `three-in-one-profit-rental` (3 to 4 minutes each).
 3. In the ERP: make two record types with *Record the cost of taken stock on each record*. Take stock on one record of each: each page shows its own *Profit and loss*, and the other's does not change.
 
 ## Decisions

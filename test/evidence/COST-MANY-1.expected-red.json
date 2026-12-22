@@ -6,10 +6,12 @@
       "name": "cost-many-linked-twice",
       "claim": "A record that links twice to the same record counts once, so its cost never stands on two lines or twice in a sum. The mutant keeps one entry per link.",
       "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
-      "original": "          if (!ids.includes(linkedId)) ids.push(linkedId);\n",
-      "replacement": "          if (linkedId !== '') ids.push(linkedId);\n",
+      "original": "          if (!ids.includes(recordId) && !left.includes(recordId))\n            ids.push(recordId);\n",
+      "replacement": "          if (!left.includes(recordId)) ids.push(recordId);\n",
       "test": {
-        "files": ["test/postgres/cost-many.test.ts"]
+        "files": [
+          "test/postgres/cost-many.test.ts"
+        ]
       },
       "kills": [
         {
@@ -26,7 +28,9 @@
       "original": "                  }))\n                : null,\n",
       "replacement": "                  }))\n                : [],\n",
       "test": {
-        "files": ["test/postgres/cost-many.test.ts"]
+        "files": [
+          "test/postgres/cost-many.test.ts"
+        ]
       },
       "kills": [
         {
@@ -40,10 +44,12 @@
       "name": "cost-many-unread-type-forgotten",
       "claim": "Records of a type its reader may not open are said to be left out. The mutant leaves the type out of the answer in silence.",
       "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
-      "original": "      figures.push(await figuresOf(view, company, type, record.recordId));\n",
-      "replacement": "      figures.push(\n        ...[await figuresOf(view, company, type, record.recordId)].filter(\n          (one) => one.status !== 'withheld',\n        ),\n      );\n",
+      "original": "      figures.push(await figuresOf(view, company, type, record));\n",
+      "replacement": "      figures.push(\n        ...[await figuresOf(view, company, type, record)].filter(\n          (one) => one.status !== 'withheld',\n        ),\n      );\n",
       "test": {
-        "files": ["test/postgres/cost-many.test.ts"]
+        "files": [
+          "test/postgres/cost-many.test.ts"
+        ]
       },
       "kills": [
         {
@@ -60,7 +66,9 @@
       "original": "    binding.bindingVersion !== 'documentPosting/v1'\n",
       "replacement": "    binding.bindingVersion === undefined\n",
       "test": {
-        "files": ["test/unit/cost-many.test.ts"]
+        "files": [
+          "test/unit/cost-many.test.ts"
+        ]
       },
       "kills": [
         {
@@ -77,13 +85,129 @@
       "original": "      cost: type.cost,\n",
       "replacement": "      cost: type.cost ?? [],\n",
       "test": {
-        "files": ["test/unit/record-invoiced-words.test.ts"]
+        "files": [
+          "test/unit/record-invoiced-words.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/record-invoiced-words.test.ts",
           "name": "COST-MANY-1: a linked figure that may not be read is not shown, nor any sum of it",
           "expected": "a withheld linked cost is shown as an amount"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-left-out-in-silence",
+      "claim": "A linked type that is not counted is named, so a total never looks complete without it. The mutant forgets the types that link here and do not collect cost.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "    else if (!collecting.has(from) && !posts) leftOut.set(from, 'noCost');\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/cost-many-left-out.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "a linked type is left out without being named"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-together-reads-complete",
+      "claim": "While a linked type is left out, the last line is no plain \"Together\". The mutant ignores the types left out.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "    !figures.leftOut.length &&\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/record-invoiced-words.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "COST-MANY-1: a linked type that is left out is named with its reason, and nothing reads as complete",
+          "expected": "a total that leaves a type out reads as complete"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-rule-not-said",
+      "claim": "The page says which records count. The mutant drops the sentences.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      ...countedWords(figures, label, linkLabel),\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/record-invoiced-words.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "COST-MANY-1: the page always says which records count",
+          "expected": "the page does not say which records it counts"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-booking-not-counted",
+      "claim": "A booking of the record by a record that does not link to it is counted in words. The mutant finds none.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "            known: said.filter((id) => id === record.recordId).length,\n",
+      "replacement": "            known: 0,\n",
+      "test": {
+        "files": [
+          "test/postgres/cost-many-left-out.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "a booking with an empty link is left out in silence"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-ended-booking-called-none",
+      "claim": "An ended booking does not say what it booked, so the answer is not certain. The mutant calls it none.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "            certain: said.every((id) => !!id),\n",
+      "replacement": "            certain: true,\n",
+      "test": {
+        "files": [
+          "test/postgres/cost-many-left-out.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "an ended booking with an empty link is said to be none"
+        }
+      ]
+    },
+    {
+      "name": "cost-many-first-fifty-added-up",
+      "claim": "More linked records than are read give no figure. The mutant stops there and adds those up.",
+      "file": "packages/postgres-provider/src/record-linked-figures-read.ts",
+      "original": "        if (ids.length > MAXIMUM_LINKED_RECORDS) return null;\n",
+      "replacement": "        if (ids.length > MAXIMUM_LINKED_RECORDS)\n          return ids.slice(0, MAXIMUM_LINKED_RECORDS);\n",
+      "test": {
+        "files": [
+          "test/postgres/cost-many-left-out.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-many-left-out.test.ts",
+          "name": "COST-MANY-1: a unit names what its linked figures leave out, and adds up 50 records or none",
+          "expected": "more linked records than are read give a figure"
         }
       ]
     }

@@ -15,7 +15,7 @@ import type { OwnerClicks } from '../helpers/owner-clicks.js';
 import {
   agreeRental,
   bookUnit,
-  buy,
+  buyTogether,
   handOver,
   invitePerson,
   issueDraftInvoice,
@@ -49,20 +49,8 @@ test('a rental shows its own profit, and its unit shows it beside a repair', asy
       await newItem(o, { sku: 'LOADER', name: 'Compact loader' });
       await newParty(o, 'S-01', 'Supplier A');
       await newParty(o, 'C-01', 'Customer A');
-      await buy(o, {
-        name: 'Lot 1',
-        item: 'Seal kit',
-        quantity: '10',
-        cost: '2.5',
-      });
-      await buy(o, {
-        name: 'Lot 2',
-        item: 'Compact loader',
-        quantity: '1',
-        cost: '5000',
-      });
       await newFleetUnit(o, UNIT, 'Compact loader');
-      mark('company, stock and unit');
+      mark('company and unit');
 
       // The rental names its unit and one kit that goes out with it.
       await o.sidebar('Rental orders');
@@ -90,8 +78,14 @@ test('a rental shows its own profit, and its unit shows it beside a repair', asy
       await approver.home();
       await agreeRental(o, approver, rental);
       mark('approver invited, rental agreed');
-      // Booked before the job, whose clicks fill the wait for the booked minute.
+      // Booked before the goods arrive and before the job: that work fills the
+      // wait for the booked minute.
       const opens = await bookUnit(o, UNIT, rental.address);
+      await buyTogether(o, 'Lot 1', [
+        { item: 'Seal kit', quantity: '10', cost: '2.5' },
+        { item: 'Compact loader', quantity: '1', cost: '5000' },
+      ]);
+      await o.visit(rental.address);
       await task(o, 'Take supplies from stock');
       await o.press('Open supplies slip');
       await o.press('Take from stock');

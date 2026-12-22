@@ -459,35 +459,55 @@ export async function takeParts(
   return slip;
 }
 
+interface Bought {
+  readonly item: string;
+  readonly quantity: string;
+  readonly cost: string;
+}
+
 /** Bought and received at cost: a purchase order, then its goods receipt. */
 export async function buy(
   o: OwnerClicks,
-  lot: {
+  lot: Bought & {
     readonly name: string;
-    readonly item: string;
-    readonly quantity: string;
-    readonly cost: string;
     /** Received at; noon yesterday unless said. */
     readonly receivedAt?: () => Promise<string>;
   },
 ) {
-  const line = 'Goods of ' + lot.name;
-  const search = lot.item.split(' ')[0]!;
+  return buyTogether(o, lot.name, [lot], lot.receivedAt);
+}
+
+/** The same for several items on one order and one receipt. */
+export async function buyTogether(
+  o: OwnerClicks,
+  name: string,
+  items: readonly Bought[],
+  receivedAt?: () => Promise<string>,
+) {
+  const lines = items.map((item, index) => ({
+    ...item,
+    at: `Line ${String(index + 1)}`,
+    description:
+      'Goods of ' + name + (index ? `, line ${String(index + 1)}` : ''),
+    search: item.item.split(' ')[0]!,
+  }));
   await ownList(o, 'Purchase orders');
   await o.press('New');
-  await o.fill('Name', lot.name);
+  await o.fill('Name', name);
   await o.fill('Currency', 'CAD');
   await o.choose('Location', 'North', 'North depot');
   await o.choose('Supplier', 'Supplier', 'Supplier A');
-  await o.fill('Line 1 description', line);
-  await o.fill('Line 1 ordered', lot.quantity);
-  await o.fill('Line 1 unit', 'EA');
-  await o.fill('Line 1 unit price', lot.cost);
-  await o.fill(
-    'Line 1 amount',
-    (Number(lot.quantity) * Number(lot.cost)).toFixed(2),
-  );
-  await o.choose('Line 1 product', search, lot.item);
+  for (const line of lines) {
+    await o.fill(`${line.at} description`, line.description);
+    await o.fill(`${line.at} ordered`, line.quantity);
+    await o.fill(`${line.at} unit`, 'EA');
+    await o.fill(`${line.at} unit price`, line.cost);
+    await o.fill(
+      `${line.at} amount`,
+      (Number(line.quantity) * Number(line.cost)).toFixed(2),
+    );
+    await o.choose(`${line.at} product`, line.search, line.item);
+  }
   await o.press('Save draft');
   await o.press('Open');
   await o.press('Confirm Open');
@@ -495,24 +515,26 @@ export async function buy(
 
   await ownList(o, 'Goods receipts');
   await o.press('New');
-  await o.fill('Name', 'Delivery of ' + lot.name);
+  await o.fill('Name', 'Delivery of ' + name);
   await o.fill('Currency', 'CAD');
   const yesterday = new Date(Date.now() - 86_400_000);
   await o.fill(
     'Received at',
-    lot.receivedAt
-      ? await lot.receivedAt()
+    receivedAt
+      ? await receivedAt()
       : yesterday.toISOString().slice(0, 10) + 'T12:00',
   );
   await o.choose('Location', 'North', 'North depot');
-  await o.choose('Purchase order', 'Lot', lot.name);
-  await o.fill('Line 1 description', line);
-  await o.fill('Line 1 received', lot.quantity);
-  await o.fill('Line 1 unit cost', lot.cost);
-  await o.fill('Line 1 unit', 'EA');
-  await o.choose('Line 1 product', search, lot.item);
-  await o.choose('Line 1 stock location', 'North', 'North depot');
-  await o.choose('Line 1 origin', 'Goods', line);
+  await o.choose('Purchase order', 'Lot', name);
+  for (const line of lines) {
+    await o.fill(`${line.at} description`, line.description);
+    await o.fill(`${line.at} received`, line.quantity);
+    await o.fill(`${line.at} unit cost`, line.cost);
+    await o.fill(`${line.at} unit`, 'EA');
+    await o.choose(`${line.at} product`, line.search, line.item);
+    await o.choose(`${line.at} stock location`, 'North', 'North depot');
+    await o.choose(`${line.at} origin`, 'Goods', line.description);
+  }
   await o.press('Save draft');
   const receipt = o.record();
   await o.press('Mark ready');

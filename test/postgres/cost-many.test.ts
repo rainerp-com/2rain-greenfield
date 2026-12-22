@@ -325,7 +325,11 @@ test(
           );
           assert.ok(slip);
           await books.enable(stock.issueOperationId);
-          const confirm = async (operationId: string, recordId: string) => {
+          const confirm = async (
+            operationId: string,
+            recordId: string,
+            before?: () => Promise<unknown>,
+          ) => {
             const reviewed = await runtime.entry.run(manager, (view) =>
               runtime.operationGateway.prepareIssueConfirmation(
                 view,
@@ -334,6 +338,7 @@ test(
                 COMPANY,
               ),
             );
+            await before?.();
             const done = await runtime.entry.run(manager, (view) =>
               runtime.operationGateway.invoke(
                 view,
@@ -524,7 +529,14 @@ test(
           const back = await invoke(local(stock.putBackOperationId), {
             recordId: slip.recordId,
           });
-          await confirm(stock.returnOperationId, back.readBack!.recordId);
+          await books.enable(stock.returnOperationId);
+          // Its cost account is closed once it was reviewed: the journal waits.
+          await confirm(stock.returnOperationId, back.readBack!.recordId, () =>
+            pool.query(
+              "UPDATE platform.ledger_accounts SET active=false WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND kind_role_id='northstar.ledger:role.cost_of_sales'",
+              scope,
+            ),
+          );
           const waiting = await linkedOf(UNIT, unit);
           assert.deepEqual(waiting?.rows, shown.rows);
           assert.match(

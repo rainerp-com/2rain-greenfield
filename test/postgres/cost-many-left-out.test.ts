@@ -4,7 +4,8 @@
  *
  * Lets and Fixes collect cost beside Units. A let books a unit and may name it
  * in a link that can stay empty; a fix names only a let; a check names a unit
- * and does not collect cost; a unit may be part of another unit.
+ * and does not collect cost; a unit may be part of another unit; a trip only
+ * books one.
  *
  * - Each type that is left out is named with its reason.
  * - A booking of the unit by a let that does not link to it is counted while
@@ -46,7 +47,7 @@ function release() {
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const chain: unknown[] = [
-    ...['Units', 'Lets', 'Fixes', 'Checks'].map((label) => ({
+    ...['Units', 'Lets', 'Fixes', 'Checks', 'Trips'].map((label) => ({
       kind: 'addRecordType',
       label,
       companyOwnership: 'entityOwned',
@@ -93,22 +94,25 @@ function release() {
   });
   chain.push(
     resource,
-    draftBookingSlot(
-      resources,
-      bookingOwnerTargets(before),
-      {
-        kind: 'declareBookingSlot',
-        bookingSlot: {
-          action: 'declare',
-          ownerEntityId: entity('lets'),
-          resourceEntityId: entity('units'),
-          role: 'unit',
-          roleLabel: 'Unit',
-          fulfilment: 'tracked',
-          maxBackdateDays: 1,
+    // A trip books a unit too, and has no link that names it.
+    ...['lets', 'trips'].map((local) =>
+      draftBookingSlot(
+        resources,
+        bookingOwnerTargets(before),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(local),
+            resourceEntityId: entity('units'),
+            role: 'unit',
+            roleLabel: 'Unit',
+            fulfilment: 'tracked',
+            maxBackdateDays: 1,
+          },
         },
-      },
-      [resource],
+        [resource],
+      ),
     ),
   );
   const authored = apply();
@@ -184,6 +188,7 @@ test('COST-MANY-1: a unit names what its linked figures leave out, and adds up 5
       [
         { entityId: entity('checks'), reason: 'noCost' },
         { entityId: entity('fixes'), reason: 'chain' },
+        { entityId: entity('trips'), reason: 'booksOnly' },
         { entityId: entity('units'), reason: 'itself' },
       ],
       'a linked type is left out without being named',

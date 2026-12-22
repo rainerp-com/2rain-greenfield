@@ -13,7 +13,7 @@ import { netByRole } from '../helpers/from-blank-journey.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import type { OwnerClicks } from '../helpers/owner-clicks.js';
 import {
-  buy,
+  buyTogether,
   issueDraftInvoice,
   newFleetUnit,
   newItem,
@@ -42,18 +42,10 @@ test('a job shows its own profit, and the unit it repaired shows it too', async 
       await newItem(o, { sku: 'LOADER', name: 'Compact loader' });
       await newParty(o, 'S-01', 'Supplier A');
       await newParty(o, 'C-01', 'Customer A');
-      await buy(o, {
-        name: 'Lot 1',
-        item: 'Seal kit',
-        quantity: '10',
-        cost: '2.5',
-      });
-      await buy(o, {
-        name: 'Lot 2',
-        item: 'Compact loader',
-        quantity: '1',
-        cost: '5000',
-      });
+      await buyTogether(o, 'Lot 1', [
+        { item: 'Seal kit', quantity: '10', cost: '2.5' },
+        { item: 'Compact loader', quantity: '1', cost: '5000' },
+      ]);
       await newFleetUnit(o, UNIT, 'Compact loader');
       mark('company, stock and unit');
 

@@ -8,6 +8,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import {
   applyCustomizationPatches,
   costObjectMember,
   costObjectTargets,
@@ -131,4 +135,49 @@ test('Customize offers the types that do not collect costs, and the review says 
   );
   assert.match(lines, /Each Lets record can collect costs/u);
   assert.match(lines, /No cost already posted to another record moves/u);
+});
+
+test('a line table cannot collect costs beside its record', () => {
+  const lined = applied(one, {
+    kind: 'addLineTable',
+    entity: LET,
+    label: 'Extras',
+    fields: [{ label: 'Note', type: 'text', required: true }],
+  });
+  const refused = apply(lined, {
+    kind: 'declareJournalCostObject',
+    entityId: LET + '_lines',
+  });
+  assert.notEqual(refused.status, 'applied', 'a line collects its own cost');
+  assert.match(JSON.stringify(refused), /A line belongs to its record/u);
+});
+
+test('the form says that this change alone cannot be sent for review, and with what it can', async () => {
+  const targets = customizationTargets(one as never);
+  const { html } = await renderCustomizeScreen(
+    {
+      targets: () => Promise.resolve(targets),
+      status: () =>
+        Promise.resolve({
+          rollbackAvailable: false,
+          activeChain: [],
+          activeFence: 1,
+          upgrades: [],
+          upgradeRefusal: null,
+          activeReleaseId: 'r',
+          patches: [],
+        }),
+    } as unknown as CustomizeScreenService,
+    'http://local/?customize',
+    null,
+  );
+  const form = /data-customize-form="collectCosts">([\s\S]*?)<\/form>/u.exec(
+    html,
+  )?.[1];
+  assert.ok(form, 'the form is not on the screen');
+  assert.match(form, /This change alone cannot be sent for review today/u);
+  assert.match(
+    form,
+    /in one change with an invoice for the lines of the same/u,
+  );
 });

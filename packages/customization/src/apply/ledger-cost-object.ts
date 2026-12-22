@@ -1,7 +1,7 @@
 import { COST_OBJECT_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../../canonical-model/src/ledger-document-posting.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { linkTarget } from './editor.js';
+import { isLineEntity, linkTarget } from './editor.js';
 import { type Json, type Outcome, list, nextOrder, refusal } from './shared.js';
 
 /** Persist the target, source and relation choices by ID so a replay cannot
@@ -117,6 +117,9 @@ function collectCosts(authored: Json, entityId: string): Outcome | null {
     refusal('CUSTOMIZE_POSTING_CONFLICT', message);
   if (!linkTarget(authored, entityId)?.companyOwned)
     return reject('The cost object needs a company-scoped record read.');
+  // An invoice line is raised from one record; a line beside it would be two.
+  if (isLineEntity(authored, entityId))
+    return reject('A line belongs to its record, which collects the costs.');
   const types = (authored.costObjects ??= []) as Json[];
   if (types.some((type) => type.entityId === entityId))
     return reject('This record type already collects costs.');
