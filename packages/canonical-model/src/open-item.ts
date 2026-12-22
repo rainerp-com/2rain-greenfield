@@ -346,10 +346,42 @@ const creditorBinding = z.strictObject({
   invoiceRelationId: id,
   lineRelationId: id,
   lines: lineBinding,
+  numberFieldId: id,
   stateFieldId: id,
   live: z.array(id).length(3),
 });
 export type OpenItemCreditor = z.infer<typeof creditorBinding>;
+const applicationBinding = z.strictObject({
+  entityId: id,
+  sourceRelationId: id,
+  targetRelationId: id,
+  amountFieldId: id,
+});
+/**
+ * CREDIT-PART-1 (review B1): one way a posted credit note of any kind is used
+ * on an invoice type that has line credits. What is used counts against what
+ * the invoice billed; the rest names the credit note and tells whether it is
+ * used at all. Money received is never one.
+ */
+const creditUseBinding = z.strictObject({
+  application: applicationBinding,
+  credit: z.strictObject({
+    entityId: id,
+    counterpartyRelationId: id,
+    currencyFieldId: id,
+    numberFieldId: id,
+    balanceFieldId: id,
+    stateFieldId: id,
+    open: id,
+  }),
+});
+export type OpenItemCreditUse = z.infer<typeof creditUseBinding>;
+/** The counter accounts of money received: every other posted credit side
+ * document takes something off what was billed. */
+const RECEIVED_MONEY_ROLES: ReadonlySet<string> = new Set([
+  'northstar.ledger:role.cash',
+  'northstar.ledger:role.undeposited_funds',
+]);
 
 /** One item type as the core reads it: field and relation IDs, no columns. */
 const itemBinding = z.strictObject({
@@ -363,11 +395,13 @@ const itemBinding = z.strictObject({
         counterpartyRelationId: id,
         currencyFieldId: id,
         documentDateFieldId: id,
+        totalFieldId: id,
         stateFieldId: id,
         live: z.array(id).length(3),
         lines: lineBinding,
       }),
       creditors: z.array(creditorBinding).min(1).max(64),
+      uses: z.array(creditUseBinding).max(128),
     })
     .optional(),
   posting: z
@@ -419,12 +453,6 @@ const ledger = z
   .array(z.strictObject({ entityId: id, relationId: id, amountFieldId: id }))
   .max(128);
 export type OpenItemLedger = z.infer<typeof ledger>;
-const applicationBinding = z.strictObject({
-  entityId: id,
-  sourceRelationId: id,
-  targetRelationId: id,
-  amountFieldId: id,
-});
 
 const issueV1 = z.strictObject({
   bindingVersion: z.literal('openItem.issue/v1'),
@@ -444,6 +472,12 @@ const applyEnds = {
   sourceLedger: ledger,
   targetLedger: ledger,
 };
+/** CREDIT-PART-1 (review B1): on the apply of a credit note to an invoice type
+ * that has line credits, all that counts against what the invoice billed. */
+const creditedTarget = {
+  creditors: z.array(creditorBinding).min(1).max(64).optional(),
+  creditUses: z.array(creditUseBinding).max(128).optional(),
+};
 
 /** The compiled key an issue, apply, void or unapply operation carries. */
 export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
@@ -460,6 +494,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
       })
       .optional(),
     ...applyEnds,
+    ...creditedTarget,
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.void/v1'),
@@ -494,6 +529,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
     apply: z.strictObject({
       bindingVersion: z.literal('openItem.apply/v1'),
       ...applyEnds,
+      ...creditedTarget,
     }),
   }),
   // OPEN-ITEM-TARGET-CONTRACT-1: the same two legs, read the other way: the
@@ -509,6 +545,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
     apply: z.strictObject({
       bindingVersion: z.literal('openItem.apply/v1'),
       ...applyEnds,
+      ...creditedTarget,
     }),
   }),
 ]);
@@ -662,6 +699,13 @@ function draftOnly(
     precondition.value.value === draft
   );
 }
+
+/** CREDIT-PART-1 (review B1): a posted credit note, not money received. */
+const countsAsCredit = (source: OpenItemTypeBinding) =>
+  source.posting !== undefined &&
+  source.posting.counterRole.allowedRoleIds.some(
+    (role) => !RECEIVED_MONEY_ROLES.has(role),
+  );
 
 /**
  * Binds every open-item declaration of a revision. A revision without them
@@ -1502,6 +1546,7 @@ export function bindOpenItems(
 
   // CREDIT-PART-1: bound once every item type is, since a credit names another.
   const creditors = new Map<string, OpenItemCreditor[]>();
+  const creditUses = new Map<string, OpenItemCreditUse[]>();
   for (const item of items) {
     if (!item.credits) continue;
     const own = bound.get(item.entityId)!;
@@ -1579,11 +1624,15 @@ export function bindOpenItems(
       invoiceRelationId,
       lineRelationId,
       lines: own.lines,
+      numberFieldId: own.numberFieldId,
       stateFieldId: own.stateFieldId,
       live: live(own),
     });
     creditors.set(invoice.entityId, list);
-    // The list is shared, so it is whole for every credit type of the invoice.
+    const uses = creditUses.get(invoice.entityId) ?? [];
+    creditUses.set(invoice.entityId, uses);
+    // Both lists are shared: whole for every credit type of the invoice once
+    // every credit type and every application is bound.
     const binding: OpenItemTypeBinding = {
       ...own,
       credits: {
@@ -1594,11 +1643,13 @@ export function bindOpenItems(
           counterpartyRelationId: invoice.counterpartyRelationId,
           currencyFieldId: invoice.currencyFieldId,
           documentDateFieldId: invoice.posting!.documentDateFieldId,
+          totalFieldId: invoice.totalFieldId,
           stateFieldId: invoice.stateFieldId,
           live: live(invoice),
           lines: invoice.lines,
         },
         creditors: list,
+        uses,
       },
     };
     bound.set(item.entityId, binding);
@@ -1823,7 +1874,35 @@ export function bindOpenItems(
         );
     }
     pending.push({ application, source, target });
+    if (countsAsCredit(source))
+      creditUses.get(target.entityId)?.push({
+        application: {
+          entityId: application.entityId,
+          sourceRelationId: application.sourceRelationId,
+          targetRelationId: application.targetRelationId,
+          amountFieldId: application.amountFieldId,
+        },
+        credit: {
+          entityId: source.entityId,
+          counterpartyRelationId: source.counterpartyRelationId,
+          currencyFieldId: source.currencyFieldId,
+          numberFieldId: source.numberFieldId,
+          balanceFieldId: source.balanceFieldId,
+          stateFieldId: source.stateFieldId,
+          open: source.states.open,
+        },
+      });
   }
+  const creditedOf = (
+    source: OpenItemTypeBinding,
+    target: OpenItemTypeBinding,
+  ) =>
+    creditors.has(target.entityId) && countsAsCredit(source)
+      ? {
+          creditors: creditors.get(target.entityId)!,
+          creditUses: creditUses.get(target.entityId)!,
+        }
+      : {};
   // Each item type's ledger: every application type naming it at one end.
   const ledgerOf = (entityId: string): OpenItemLedger =>
     pending.flatMap(({ application, source, target }) => [
@@ -1862,6 +1941,7 @@ export function bindOpenItems(
     operationBindings.set(application.applyOperationId, {
       bindingVersion: 'openItem.apply/v1',
       ...ends,
+      ...creditedOf(source, target),
     });
     if (application.unapplyOperationId !== undefined)
       operationBindings.set(application.unapplyOperationId, {
@@ -1933,6 +2013,7 @@ export function bindOpenItems(
         target,
         sourceLedger: ledgerOf(source.entityId),
         targetLedger: ledgerOf(target.entityId),
+        ...creditedOf(source, target),
       },
     });
   }
@@ -1964,6 +2045,7 @@ export function bindOpenItems(
         target,
         sourceLedger: ledgerOf(source.entityId),
         targetLedger: ledgerOf(target.entityId),
+        ...creditedOf(source, target),
       },
     });
   }

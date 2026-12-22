@@ -1,23 +1,15 @@
-// postgres-suite: postgres-209 (estimate 300 s)
+// postgres-suite: postgres-209 (estimate 200 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
-  publishCustomerCredit,
-  publishThroughReview,
-} from '../helpers/staff-customer-credit.js';
-import {
-  BILL,
-  CREDIT,
-  CREDIT_LINE,
-  heldMoneyBench,
-  PAYMENT_LINE,
-  RECEIPT,
-} from '../helpers/staff-held-money.js';
+  creditBench,
+  publishBillCredit,
+} from '../helpers/staff-credit-lines.js';
+import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import { BILL, CREDIT, CREDIT_LINE } from '../helpers/staff-held-money.js';
 import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
-import { field } from '../helpers/staff-preview-client.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 
 // CREDIT-PART-1: a customer invoice of CAD 35 and CAD 65 is credited in part.
@@ -31,115 +23,11 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         f,
         passkeyPlanningSession,
       );
-      const { visit, builder, handle } = session;
+      const model = await publishBillCredit(session);
       const ns = 'northstar.app:';
-      const model = await publishThroughReview(
-        session,
-        new URLSearchParams({
-          _csrf: csrf(handle),
-          previewBase: field((await visit(builder)).html, 'previewBase'),
-          previewLabel: 'Bill credit',
-          previewReceiptTarget: ns + 'entity.' + BILL,
-          previewReceiptPrefix: 'CN',
-          previewApplication: 'Use bill credit',
-          previewCreditRole: 'northstar.openitem:credit.invoice_lines',
-          previewType: 'text',
-        }),
-        'line credit',
-      );
-      const b = await heldMoneyBench(f, session, model.permissions);
-      const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
-      const customer = await b.create('party', { number: 'C-01', name: 'A' });
-      const other = await b.create('party', { number: 'C-02', name: 'B' });
-      const line = async (
-        type: string,
-        parent: string,
-        amount: string,
-        relations: Record<string, string> = {},
-        number = 1,
-      ) => {
-        const recordId = randomUUID();
-        await b.invoke(
-          await b.request(type + '_lines_create', {
-            recordId,
-            legalEntityId: f.company,
-            values: {
-              [ns + 'field.' + type + '_lines_amount']: amount,
-              [ns + 'field.' + type + '_lines_line_number']: String(number),
-            },
-            relations: {
-              [ns + 'relation.' + type + '_lines_parent']: parent,
-              ...relations,
-            },
-          }),
-        );
-        return recordId;
-      };
-      const bill = async (party: string, ...amounts: string[]) => {
-        const id = await b.create(
-          BILL,
-          { name: 'Goods', ...b.terms },
-          { customer: party },
-        );
-        const lines: string[] = [];
-        for (const [at, amount] of amounts.entries())
-          lines.push(await line(BILL, id, amount, {}, at + 1));
-        await b.issue(BILL, id);
-        return { id, lines };
-      };
-      const credit = async (
-        invoice: { id: string },
-        taken: readonly (readonly [string, string])[],
-        extra: { party?: string; day?: string } = {},
-      ) => {
-        const id = await b.create(
-          CREDIT,
-          {
-            name: 'Goods back',
-            ...b.terms,
-            ...(extra.day && { document_date: extra.day }),
-          },
-          { customer: extra.party ?? customer, invoice: invoice.id },
-        );
-        for (const [at, [billed, amount]] of taken.entries())
-          await line(
-            CREDIT,
-            id,
-            amount,
-            { [ns + 'relation.' + CREDIT + '_lines_invoice_line']: billed },
-            at + 1,
-          );
-        return id;
-      };
-      const review = (id: string) =>
-        b.entry.run({}, (view) =>
-          b.operationGateway.prepareIssueConfirmation(
-            view,
-            ns + 'operation.' + CREDIT + '_action_issue',
-            id,
-            f.company,
-          ),
-        );
-      const refusedAs = async (id: string, words: RegExp, what: string) => {
-        const before = await b.ledger();
-        await assert.rejects(review(id), words, what);
-        assert.deepEqual(await b.ledger(), before, 'a refusal posted');
-      };
-      /** The accounts of a record's own entry, by code and side. */
-      const accounts = async (record: string) =>
-        (
-          await f.pool.query<{ leg: string }>(
-            `SELECT a.account_code || ' ' || l.side || ' ' || l.amount AS leg
-               FROM platform.ledger_entries x
-               JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-               JOIN platform.ledger_accounts a
-                 ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)
-                   =(l.tenant_id,l.environment_id,l.company_id,l.account_id)
-              WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
-                AND x.reason_code='openItem.issue' ORDER BY 1`,
-            [...scope, record],
-          )
-        ).rows.map((row) => row.leg);
+      const c = await creditBench(f, session, model.permissions);
+      const { b, bill, credit, review, refusedAs, accounts, customer, other } =
+        c;
 
       const invoice = await bill(customer, '35', '65');
       const [goods, work] = invoice.lines as [string, string];
@@ -283,37 +171,6 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         /Void the credit note first/u,
         'a credited invoice was voided',
       );
-
-      // ---- the account map moved since: the credit still goes back to 4000
-      const {
-        rows: [later],
-      } = await f.pool.query<{ id: string }>(
-        `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label)
-         VALUES ($1,$2,$3,gen_random_uuid(),'4100','northstar.ledger:role.revenue','Later sales') RETURNING account_id AS id`,
-        scope,
-      );
-      await f.pool.query(
-        `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
-         VALUES ($1,$2,$3,'northstar.ledger:role.revenue',$4)`,
-        [...scope, later!.id],
-      );
-
-      // ---- a paid invoice: the credit stays the customer's
-      const receipt = await b.receive(customer, '100');
-      await b.apply(receipt.id, invoice.id, '100');
-      assert.equal((await b.header(BILL, invoice.id)).balance, '0');
-      const paid = await credit(invoice, [[work, '65']]);
-      const kept = await b.issue(CREDIT, paid, (words) =>
-        assert.match(words, /owes nothing now, so the whole credit stays/u),
-      );
-      assert.equal(kept.balance, '65');
-      assert.deepEqual(
-        await accounts(paid),
-        ['1100 C 6500', '4000 D 6500'],
-        'the credit did not go back to the account the invoice was booked on',
-      );
-      assert.equal((await b.header(RECEIPT, receipt.id)).balance, '0');
-      assert.equal((await b.applied(PAYMENT_LINE)).length, 1);
     },
     { drafts: true },
   );

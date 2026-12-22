@@ -12,9 +12,17 @@
 --  * every credit line names a line of that invoice, and this credit plus every
 --    credit issued before it (of every credit type on that invoice type, void
 --    ones left out) takes at most what the line was billed;
+--  * every credit counts, whatever its kind: this credit, the other line credits
+--    of the invoice and every other credit note used on it take together at most
+--    what the invoice billed (`creditors` and `uses` on the binding). The review
+--    names them from the same plan, so its digest changes when one is added;
 --  * each leg goes back to the account of the invoice's own entry, whatever the
 --    account map says now; an invoice with no entry cannot be credited in books
---    that have started.
+--    that have started, nor one booked on several accounts (the entry does not
+--    say which line went where) or on an account no longer in use.
+-- The other order is held to the same total: a credit note applied to an invoice
+-- that has line credits is checked by a deferred trigger on its confirmed grant,
+-- under the row lock the application holds on the invoice to commit.
 -- No table, role, grant or permission.
 
 -- The stored names of one record type: its table, and one column per field or link.
@@ -28,6 +36,37 @@ DECLARE header jsonb; names jsonb; links jsonb; BEGIN
     FROM jsonb_array_elements(storage->'relations') r
     WHERE r->>'sourceEntityId' = entity AND r#>>'{relationColumn,physicalName}' IS NOT NULL;
   RETURN jsonb_build_object('table', header->>'physicalTableName', 'at', names || links); END $$;
+
+-- Every credit note that takes something off one invoice, once each: a line
+-- credit issued for it with its whole amount, used or not, and any other credit
+-- note with what is used on it. `own` is the credit being issued, left out.
+CREATE FUNCTION north_star_internal.open_item_invoice_credits(creditors jsonb, uses jsonb, storage jsonb, company uuid, invoice uuid, own uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  one jsonb; head jsonb; line jsonb; found jsonb; credits jsonb := '[]'; BEGIN
+  FOR one IN SELECT c FROM jsonb_array_elements(creditors) c LOOP
+    head := north_star_internal.open_item_credit_names(storage, one->>'entityId');
+    line := north_star_internal.open_item_credit_names(storage, one#>>'{lines,entityId}');
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''entity'',$5,''record'',k,''amount'',v) ORDER BY k),''[]'') FROM (
+      SELECT h.record_id AS k, sum(l.%I)::text AS v FROM north_star_module.%I h JOIN north_star_module.%I l
+        ON (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)=(l.tenant_id,l.environment_id,l.legal_entity_id,l.%I)
+      WHERE (h.tenant_id,h.environment_id,h.legal_entity_id,h.%I)=($1,$2,$3,$4) AND h.record_id IS DISTINCT FROM $6
+        AND h.archived_at IS NULL AND l.archived_at IS NULL AND h.%I = ANY ($7) GROUP BY 1) s',
+      line#>>ARRAY['at', one#>>'{lines,amountFieldId}'], head->>'table', line->>'table', line#>>ARRAY['at', one#>>'{lines,relationId}'],
+      head#>>ARRAY['at', one->>'invoiceRelationId'], head#>>ARRAY['at', one->>'stateFieldId'])
+      INTO found USING t, e, company, invoice, one->>'entityId', own, ARRAY(SELECT jsonb_array_elements_text(one->'live'));
+    credits := credits || found; END LOOP;
+  FOR one IN SELECT u FROM jsonb_array_elements(uses) u LOOP
+    line := north_star_internal.open_item_credit_names(storage, one#>>'{application,entityId}');
+    EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''entity'',$5,''record'',k,''amount'',v) ORDER BY k),''[]'') FROM (
+      SELECT a.%1$I AS k, sum(a.%2$I)::text AS v FROM north_star_module.%3$I a
+      WHERE (a.tenant_id,a.environment_id,a.legal_entity_id,a.%4$I)=($1,$2,$3,$4) AND a.archived_at IS NULL
+        AND a.%1$I IS DISTINCT FROM $6 AND NOT $7 @> jsonb_build_array(jsonb_build_object(''record'',a.%1$I)) GROUP BY 1) s',
+      line#>>ARRAY['at', one#>>'{application,sourceRelationId}'], line#>>ARRAY['at', one#>>'{application,amountFieldId}'],
+      line->>'table', line#>>ARRAY['at', one#>>'{application,targetRelationId}'])
+      INTO found USING t, e, company, invoice, one#>>'{credit,entityId}', own, credits;
+    credits := credits || found; END LOOP;
+  RETURN credits; END $$;
 
 ALTER FUNCTION north_star_internal.open_item_post_facts(jsonb,jsonb,uuid,uuid) RENAME TO open_item_post_scheduled_facts;
 CREATE FUNCTION north_star_internal.open_item_post_facts(binding jsonb, storage jsonb, item_id uuid, company uuid)
@@ -80,13 +119,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'sameParty', (billed->>(other#>>ARRAY['at', invoice->>'counterpartyRelationId']))
       IS NOT DISTINCT FROM (head->>(own#>>ARRAY['at', item->>'counterpartyRelationId'])),
     'sameCurrency', (billed->>(other#>>ARRAY['at', invoice->>'currencyFieldId'])) IS NOT DISTINCT FROM (facts->>'currency'),
-    'day', billed->(other#>>ARRAY['at', invoice->>'documentDateFieldId']), 'lines', lines, 'prior', prior)); END $$;
+    'day', billed->(other#>>ARRAY['at', invoice->>'documentDateFieldId']), 'lines', lines, 'prior', prior,
+    'billed', billed->>(other#>>ARRAY['at', invoice->>'totalFieldId']),
+    'otherCredits', north_star_internal.open_item_invoice_credits(credits->'creditors', credits->'uses', storage, company,
+      (billed->>'record_id')::uuid, item_id))); END $$;
 
 ALTER FUNCTION north_star_internal.open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb) RENAME TO open_item_post_scheduled_plan;
 CREATE FUNCTION north_star_internal.open_item_post_plan(binding jsonb, company uuid, item_id uuid, facts jsonb, components jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  invoice jsonb := facts->'creditedInvoice'; plan jsonb; over record; entry uuid; legs jsonb := '[]'; leg jsonb; booked uuid[]; BEGIN
+  invoice jsonb := facts->'creditedInvoice'; plan jsonb; over record; entry uuid; legs jsonb := '[]'; leg jsonb; booked uuid[]; retired text; own numeric; others numeric; BEGIN
   IF NOT (binding->'item') ? 'credits' THEN
     RETURN north_star_internal.open_item_post_scheduled_plan(binding, company, item_id, facts, components); END IF;
   IF invoice IS NULL OR (invoice->>'found')::boolean IS DISTINCT FROM true OR (invoice->>'live')::boolean IS DISTINCT FROM true THEN
@@ -106,24 +148,64 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(invoice->'lines') l GROUP BY l->>'line') s
     WHERE s.taken + s.prior > s.billed ORDER BY s.billed - s.prior LIMIT 1;
   IF FOUND THEN RAISE EXCEPTION 'openItemPost.creditOverLine: % % %', facts->>'currency', over.remaining, over.taken; END IF;
-  plan := north_star_internal.open_item_post_scheduled_plan(binding, company, item_id, facts - 'creditedInvoice', components);
-  IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
+  SELECT sum((l->>'taken')::numeric) INTO own FROM jsonb_array_elements(invoice->'lines') l;
+  SELECT coalesce(sum((c->>'amount')::numeric), 0) INTO others FROM jsonb_array_elements(invoice->'otherCredits') c;
+  IF own + others > (invoice->>'billed')::numeric IS NOT FALSE THEN
+    RAISE EXCEPTION 'openItemPost.creditOverInvoice: % % %', facts->>'currency',
+      greatest((invoice->>'billed')::numeric - others, 0), own; END IF;
   SELECT x.entry_id INTO entry FROM platform.ledger_entries x
     WHERE (x.tenant_id,x.environment_id,x.company_id,x.source_type_id,x.record_id,x.reason_code)=
       (t,e,company,binding#>>'{item,credits,invoice,entityId}',(invoice->>'recordId')::uuid,'openItem.issue')
       AND x.entry_kind = 'posting';
+  SELECT a.account_code || ' ' || a.label INTO retired FROM platform.ledger_lines l
+    JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
+    WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,entry) AND NOT a.active ORDER BY a.account_code LIMIT 1;
+  IF retired IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.creditAccountRetired: %', retired; END IF;
+  plan := north_star_internal.open_item_post_scheduled_plan(binding, company, item_id, facts - 'creditedInvoice', components);
+  IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
   IF entry IS NULL THEN RAISE EXCEPTION 'openItemPost.creditInvoiceNotPosted'; END IF;
+  -- The entry holds one amount per account and names no invoice line.
+  IF (SELECT count(DISTINCT (l.role_id, l.account_id)) FROM platform.ledger_lines l
+      WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,entry)) <> 2 THEN
+    RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
   FOR leg IN SELECT value FROM jsonb_array_elements(plan->'legs') LOOP
     SELECT array_agg(DISTINCT l.account_id) INTO booked FROM platform.ledger_lines l
       WHERE (l.tenant_id,l.environment_id,l.entry_id,l.role_id)=(t,e,entry,leg->>'roleId')
         AND l.qualifier IS NOT DISTINCT FROM leg->>'qualifier' AND l.side <> leg->>'side';
-    IF coalesce(cardinality(booked), 0) <> 1 THEN RAISE EXCEPTION 'openItemPost.creditInvoiceNotPosted'; END IF;
+    IF coalesce(cardinality(booked), 0) <> 1 THEN RAISE EXCEPTION 'openItemPost.creditInvoiceAccounts'; END IF;
     legs := legs || jsonb_build_array(leg || jsonb_build_object('accountId', booked[1])); END LOOP;
-  plan := (plan - 'postingDigest') || jsonb_build_object('legs', legs, 'creditedInvoice', invoice->'recordId');
+  plan := (plan - 'postingDigest') || jsonb_build_object('legs', legs, 'creditedInvoice', invoice->'recordId',
+    'otherCredits', invoice->'otherCredits');
   RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
+-- A credit note used on an invoice that has line credits: the same total, checked
+-- once its application lines are written, by commit at the latest.
+CREATE FUNCTION north_star_internal.open_item_verify_credits() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE binding jsonb; storage jsonb; names jsonb; line jsonb; doc record; taken numeric; BEGIN
+  IF NEW.capability_id IS DISTINCT FROM 'northstar.openitem:capability.open_item_apply' THEN RETURN NULL; END IF;
+  binding := north_star_internal.open_item_post_binding(NEW.release_id, NEW.operation_id, NEW.capability_id);
+  IF NOT binding ? 'creditors' THEN RETURN NULL; END IF;
+  storage := north_star_internal.ledger_release_projection(NEW.release_id, 'northstar.compiler:projection-family.storage-target');
+  names := north_star_internal.open_item_credit_names(storage, binding#>>'{target,entityId}');
+  FOR line IN SELECT l FROM jsonb_array_elements(NEW.input#>'{arguments,lines}') l LOOP
+    EXECUTE format('SELECT legal_entity_id AS company, %I::numeric AS billed, %I::text AS currency FROM north_star_module.%I
+      WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)', names#>>ARRAY['at', binding#>>'{target,totalFieldId}'],
+      names#>>ARRAY['at', binding#>>'{target,currencyFieldId}'], names->>'table')
+      INTO doc USING NEW.tenant_id, NEW.environment_id, (line->>'target')::uuid;
+    SELECT coalesce(sum((c->>'amount')::numeric), 0) INTO taken FROM jsonb_array_elements(
+      north_star_internal.open_item_invoice_credits(binding->'creditors', binding->'creditUses', storage, doc.company,
+        (line->>'target')::uuid, NULL)) c;
+    IF taken > doc.billed IS NOT FALSE THEN
+      RAISE EXCEPTION 'openItemPost.creditUseOverInvoice: % % %', doc.currency,
+        greatest(doc.billed - taken + (line->>'amount')::numeric, 0), line->>'amount'; END IF; END LOOP;
+  RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER open_item_verify_credits AFTER UPDATE ON platform.open_item_approval_grants
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.open_item_verify_credits();
+
 DO $access$ DECLARE routine text; BEGIN
-  FOREACH routine IN ARRAY ARRAY['open_item_credit_names(jsonb,text)', 'open_item_post_facts(jsonb,jsonb,uuid,uuid)',
+  FOREACH routine IN ARRAY ARRAY['open_item_credit_names(jsonb,text)', 'open_item_verify_credits()',
+      'open_item_invoice_credits(jsonb,jsonb,jsonb,uuid,uuid,uuid)', 'open_item_post_facts(jsonb,jsonb,uuid,uuid)',
       'open_item_post_scheduled_facts(jsonb,jsonb,uuid,uuid)', 'open_item_post_plan(jsonb,uuid,uuid,jsonb,jsonb)',
       'open_item_post_scheduled_plan(jsonb,uuid,uuid,jsonb,jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION north_star_internal.%s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine); END LOOP; END $access$;

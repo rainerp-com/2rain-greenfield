@@ -43,6 +43,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -118,6 +119,17 @@ export function creditLineRefusal(error: unknown): string | undefined {
     const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
     return `Only ${currency} ${left} of an invoice line is left to credit, and this credit takes ${taken} of it. Lower the amount, or void an earlier credit first.`;
   }
+  // Review B1: every credit counts together, in either order.
+  if (key === 'creditOverInvoice') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Credits already take the rest of what this invoice billed: only ${currency} ${left} is left to credit, and this credit takes ${taken}. Lower the amount, or first release an earlier credit from the invoice, or void it.`;
+  }
+  if (key === 'creditUseOverInvoice') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `The invoice has credits that already take back lines of it: only ${currency} ${left} of what it billed is left to credit, and this would use ${taken}. Use less, use the credit on another invoice, or refund it.`;
+  }
+  if (key === 'creditAccountRetired')
+    return `The invoice was booked on account ${detail ?? ''}, which is no longer in use, and a credit goes back to that account. Put the account back in use first, or correct the invoice with a journal entry instead.`;
   return key === undefined ? undefined : CREDIT_REFUSALS[key];
 }
 const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
@@ -133,12 +145,20 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
   creditAmountMissing:
     'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditInvoiceAccounts:
+    'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   creditInvoiceNotPosted:
     'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
 };
 /** CREDIT-PART-1: the credit's own void comes first. */
 const INVOICE_CREDITED =
   'A credit note takes back lines of this invoice, so voiding the invoice would take the same revenue back twice. Void the credit note first.';
+
+/** CREDIT-PART-1: said at every line credit's review. */
+const CREDIT_KEEPS_BILLED =
+  'The credited lines stay billed: the same work or goods cannot be billed again from their source unless the invoice itself is voided.';
+/** How many credits one review names; the rest are counted in words. */
+const NAMED_CREDITS = 20;
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
@@ -245,6 +265,13 @@ interface ItemStorage {
     readonly parent: string;
     readonly amount: string;
   };
+}
+
+/** CREDIT-PART-1: one credit note and what it takes off an invoice. */
+interface CountedCredit {
+  readonly entity: string;
+  readonly record: string;
+  readonly amount: string;
 }
 
 interface ItemMove {
@@ -1453,6 +1480,136 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return refused('openItem.recordChanged');
   }
 
+  /**
+   * CREDIT-PART-1 (review B1): the credits that already take something off the
+   * invoice, from the plan the confirmation binds, and the customer's credit
+   * notes used on nothing yet, which only warn. Each is named under the
+   * person's own read rights; one they may not read is said without details.
+   */
+  async #creditWarnings(
+    request: IssueReviewRequest,
+    credits: NonNullable<OpenItemTypeBinding['credits']>,
+    currency: string,
+    used: readonly CountedCredit[],
+    unused: readonly CountedCredit[],
+  ): Promise<string> {
+    const operations = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    );
+    const numbers = new Map([
+      ...credits.creditors.map(
+        (one) => [one.entityId, one.numberFieldId] as const,
+      ),
+      ...credits.uses.map(
+        ({ credit }) => [credit.entityId, credit.numberFieldId] as const,
+      ),
+    ]);
+    const nameOf = async (credit: CountedCredit) => {
+      const queryId = operations.find(
+        (op) =>
+          'openItem' in op &&
+          isOpenItemIssue(op.openItem) &&
+          op.openItem.item.entityId === credit.entity,
+      )?.readBackQueryId;
+      const query =
+        queryId && registeredQueryFromPinnedView(request.view, queryId);
+      if (!query || !query.legalEntityScope) return undefined;
+      // Asked first, so a review writes no denied read into the audit.
+      if (
+        (await this.context.queryGateway.previewEligibility(
+          request.view,
+          query.queryId,
+          request.company,
+        )) !== 'eligible'
+      )
+        return undefined;
+      try {
+        const result = await this.context.queryGateway.invoke(request.view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            [query.legalEntityScope.operand.parameterId]: request.company,
+            recordId: credit.record,
+          },
+        });
+        const number = result.records.find(
+          (row) => row.recordId === credit.record,
+        )?.values[numbers.get(credit.entity) ?? ''];
+        return typeof number === 'string' && number !== ''
+          ? `${number} (${currency} ${credit.amount})`
+          : undefined;
+      } catch (error) {
+        if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+        throw error;
+      }
+    };
+    const list = async (all: readonly CountedCredit[]) => {
+      const named: string[] = [];
+      for (const credit of all.slice(0, NAMED_CREDITS)) {
+        const name = await nameOf(credit);
+        if (name) named.push(name);
+      }
+      const hidden = all.length - named.length;
+      if (hidden > 0)
+        named.push(
+          `${String(hidden)} ${named.length ? 'more' : hidden === 1 ? 'credit' : 'credits'} not shown here`,
+        );
+      return named.join(', ');
+    };
+    return [
+      ...(used.length
+        ? [
+            `Credits already taken off this invoice: ${await list(used)}. All credits together never take more than it billed.`,
+          ]
+        : []),
+      ...(unused.length
+        ? [
+            `This customer also has credit not used on any invoice yet: ${await list(unused)}. If it was given for this invoice, do not credit the same amount again.`,
+          ]
+        : []),
+      CREDIT_KEEPS_BILLED,
+    ].join(' ');
+  }
+
+  /** The customer's issued credit notes with nothing used, one currency. */
+  async #unusedCredits(
+    client: PoolClient,
+    context: IssueReviewRequest['context'],
+    credits: NonNullable<OpenItemTypeBinding['credits']>,
+    company: string,
+    counterparty: string,
+    currency: string,
+  ): Promise<CountedCredit[]> {
+    const found = new Map<string, CountedCredit>();
+    const lined = new Set(credits.creditors.map((one) => one.entityId));
+    for (const { credit } of credits.uses) {
+      // A line credit names its own invoice, so it was not given for this one.
+      if (lined.has(credit.entityId)) continue;
+      const entity = this.#storage.entity(credit.entityId);
+      const { rows } = await client.query<{ record: string; amount: string }>(
+        `SELECT record_id::text AS record, ${this.#storage.column(entity, credit.balanceFieldId)}::text AS amount
+           FROM ${this.#storage.table(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${this.#storage.company(entity)}=$3
+            AND ${this.#storage.relation(entity, credit.counterpartyRelationId)}=$4
+            AND ${this.#storage.column(entity, credit.currencyFieldId)}=$5
+            AND ${this.#storage.column(entity, credit.stateFieldId)}=$6
+            AND archived_at IS NULL
+          ORDER BY record_id`,
+        [
+          context.tenantId,
+          context.environmentId,
+          company,
+          counterparty,
+          currency,
+          credit.open,
+        ],
+      );
+      for (const row of rows)
+        found.set(row.record, { entity: credit.entityId, ...row });
+    }
+    return [...found.values()];
+  }
+
   async #reviewVisibleDraft(
     request: IssueReviewRequest,
   ): Promise<OperationReview | undefined> {
@@ -1522,6 +1679,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       sourceRevision: reviewedSource.sourceRevision,
     };
     const item = this.#storage.item(binding.item);
+    const credits = binding.item.credits;
+    let counted:
+      | {
+          currency: string;
+          used: readonly CountedCredit[];
+          unused: readonly CountedCredit[];
+        }
+      | undefined;
     const review = withTrustedRequestTransaction(
       this.context.pool,
       context,
@@ -1572,6 +1737,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 mapVersion: number;
                 disposition: string;
                 postingDigest: string;
+                otherCredits?: readonly CountedCredit[];
                 recognition?: {
                   lines: {
                     amount: string;
@@ -1596,6 +1762,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ).rows[0]!;
           total = decimal(units(plan.total, scale)!, scale);
           postingDigest = plan.postingDigest;
+          if (credits)
+            counted = {
+              currency,
+              used: plan.otherCredits ?? [],
+              unused: await withModuleRuntimeRole(client, () =>
+                this.#unusedCredits(
+                  client,
+                  context,
+                  credits,
+                  owner,
+                  String(draft.row[unquote(item.counterparty)]),
+                  currency,
+                ),
+              ),
+            };
           if (target && (units(total, scale) ?? 0n) <= 0n)
             return refused('openItem.amountInvalid');
           if (target && plan.disposition !== 'posted')
@@ -1762,7 +1943,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      return await review;
+      const reviewed = await review;
+      if (!reviewed || !credits || !counted) return reviewed;
+      const { currency, used, unused } = counted;
+      return {
+        ...reviewed,
+        summary: `${reviewed.summary} ${await this.#creditWarnings(request, credits, currency, used, unused)}`,
+      };
     } catch (error) {
       const credit = creditLineRefusal(error);
       if (credit) return refused(credit);
@@ -2504,7 +2691,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const amountColumn = lines.amount;
     const scale = binding.source.scale;
     const scope = [request.context.tenantId, request.context.environmentId];
-    return withModuleRuntimeRole(client, async () => {
+    const written = await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
         request,
@@ -2681,6 +2868,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         },
       };
     });
+    // CREDIT-PART-1 (review B1): 0231 checks at commit that all credits of an
+    // invoice stay within what it billed. Asked now, while its refusal can be
+    // said in words, then deferred again for a later step's own grant.
+    if (binding.creditors) {
+      await client
+        .query('SET CONSTRAINTS platform.open_item_verify_credits IMMEDIATE')
+        .catch((error: unknown) => {
+          const credit = creditLineRefusal(error);
+          if (credit) return refused(credit);
+          throw error;
+        });
+      await client.query(
+        'SET CONSTRAINTS platform.open_item_verify_credits DEFERRED',
+      );
+    }
+    return written;
   }
 
   /**

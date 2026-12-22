@@ -33,6 +33,9 @@ export const ORDER = 'custom_dispatch_orders';
 /** CREDIT-PART-1: a credit that takes back lines of a customer bill. */
 export const CREDIT = 'custom_bill_credit';
 export const CREDIT_LINE = 'custom_use_bill_credit';
+/** Its review B1: a credit note with typed lines on the same bill type. */
+export const TYPED = 'custom_goodwill_credit';
+export const TYPED_LINE = 'custom_use_goodwill';
 
 /** The owner proposes a use of the receipt's credit in the Builder form:
  * held for a record type, or (none named) paid back in cash. */
@@ -93,7 +96,7 @@ export async function heldMoneyBench(
       (one) => one.permissionId === ns + 'permission.' + type + '_read',
     );
   for (const id of [
-    ...[HOLD, REFUND, RECEIPT, BILL, CREDIT]
+    ...[HOLD, REFUND, RECEIPT, BILL, CREDIT, TYPED]
       .filter(has)
       .flatMap((type) => [
         type + '_read',
@@ -101,10 +104,10 @@ export async function heldMoneyBench(
         type + '_action_issue',
         type + '_action_void',
       ]),
-    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE, CREDIT_LINE]
+    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE, CREDIT_LINE, TYPED_LINE]
       .filter(has)
       .flatMap((type) => [type + '_read', type + '_create', type + '_archive']),
-    ...[BILL, CREDIT]
+    ...[BILL, CREDIT, TYPED]
       .filter(has)
       .flatMap((type) => [type + '_lines_create', type + '_lines_read']),
     ORDER + '_create',

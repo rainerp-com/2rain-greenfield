@@ -9277,6 +9277,11 @@ async function creditUse(
     words:
       'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.',
   };
+  // Never "owes nothing" for an invoice whose balance was not read.
+  const unread = {
+    words:
+      'What the invoice owes could not be read here, so it is not lowered by this credit: use the credit from its page afterwards, or refund it.',
+  };
   const recordId = String(input.recordId);
   const args = input.arguments as { readonly total?: unknown };
   const route = paymentRoute(detail);
@@ -9295,8 +9300,8 @@ async function creditUse(
       company,
       surfaces,
     );
-    const read =
-      access && (await readPayment(view, gateways, route, company, recordId));
+    if (!access) return apart;
+    const read = await readPayment(view, gateways, route, company, recordId);
     const linked =
       read &&
       (await gateways.queryGateway.invoke(view, {
@@ -9311,24 +9316,28 @@ async function creditUse(
     const invoice =
       linked?.records[0]?.relationLabels?.[credits.invoiceRelationId]?.recordId;
     const currency = read?.current.values[currencyFieldId];
-    if (!access || !read || !invoice || typeof currency !== 'string')
-      return apart;
-    const rows = await paymentTargets(
-      view,
-      gateways,
-      access,
-      route,
-      company,
-      read.party,
-      currency,
-    );
-    if (!rows) return apart;
-    const owed = rows.find((row) => row.recordId === invoice);
-    if (!owed)
+    if (!read || !invoice || typeof currency !== 'string') return unread;
+    const { target } = route.item;
+    const documents = await scopedPaymentRows(view, gateways, access, company, {
+      relationId: target.counterpartyRelationId,
+      recordId: read.party,
+    });
+    const balance = documents?.find((row) => row.recordId === invoice)?.values[
+      target.balanceFieldId
+    ];
+    if (!documents || typeof balance !== 'string') return unread;
+    if (openItemUnits(balance, scale) === 0n)
       return {
         words:
           'The invoice owes nothing now, so the whole credit stays the customer’s: refund it or use it on another invoice.',
       };
+    const owed = openBalanceRows(
+      target,
+      currency,
+      access.list.binding.displayFieldId,
+      documents,
+    ).find((row) => row.recordId === invoice);
+    if (!owed) return unread;
     const amount =
       openItemUnits(owed.balance, scale) < openItemUnits(args.total, scale)
         ? owed.balance
@@ -9366,7 +9375,7 @@ async function creditUse(
   } catch (error) {
     if (operationMessageRef(error).code === 'OPERATION_RELEASE_MOVED')
       throw error;
-    return apart;
+    return unread;
   }
 }
 

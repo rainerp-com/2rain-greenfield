@@ -1,0 +1,128 @@
+// postgres-suite: postgres-210 (estimate 200 s)
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { unseatOwner } from '../helpers/staff-books-start.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  creditBench,
+  publishBillCredit,
+} from '../helpers/staff-credit-lines.js';
+import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
+import { BILL, CREDIT, TYPED } from '../helpers/staff-held-money.js';
+import { passkeyPlanningSession } from '../helpers/staff-planning-session.js';
+
+// CREDIT-PART-1, review B1: a credit note with typed lines and a credit of
+// invoice lines count together. In either order, all credits of an invoice
+// take at most what it billed, and the review names what is already there.
+test('typed and line credits together never take more than the invoice billed, in either order', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { session } = await publishCustomerCredit(
+        f,
+        passkeyPlanningSession,
+      );
+      await publishBillCredit(session, true);
+      const model = await publishBillCredit(session);
+      const c = await creditBench(f, session, model.permissions);
+      const { b, customer } = c;
+      const words = async (id: string) => (await c.review(id)).review.summary;
+      const lines = (
+        invoice: { lines: readonly string[] },
+        ...amounts: string[]
+      ) => amounts.map((amount, at) => [invoice.lines[at]!, amount] as const);
+
+      // ---- a typed credit used on nothing warns and is not counted
+      const first = await c.bill(customer, '35', '65');
+      const whole = await c.typed('100');
+      const again = await c.credit(first, lines(first, '35', '65'));
+      assert.match(
+        await words(again),
+        /also has credit not used on any invoice yet: GC-0*1 \(CAD 100\.00\)\. If it was given for this invoice, do not credit the same amount again\./u,
+        'an unused credit of the customer was not named',
+      );
+
+      // ---- 100 typed and used, then 100 by line: refused
+      await c.useTyped(whole.id, first.id, '100');
+      assert.equal((await b.header(BILL, first.id)).balance, '0');
+      await c.refusedAs(
+        again,
+        /only CAD 0(?:\.00)? is left to credit, and this credit takes 100\.00/u,
+        'an invoice credited by a typed credit was credited again',
+      );
+
+      // ---- 40 typed, then 60 by line: allowed, and not one cent more
+      const second = await c.bill(customer, '35', '65');
+      const part = await c.typed('40');
+      await c.useTyped(part.id, second.id, '40');
+      await c.refusedAs(
+        await c.credit(second, lines(second, '35', '25.01')),
+        /only CAD 60\.00 is left to credit, and this credit takes 60\.01/u,
+        'one cent more than was billed was credited by line',
+      );
+      const rest = await c.credit(second, lines(second, '35', '25'));
+      await b.issue(CREDIT, rest, (shown) => {
+        assert.match(
+          shown,
+          /Credits already taken off this invoice: GC-0*2 \(CAD 40\.00\)\./u,
+          'the review did not name the typed credit',
+        );
+        assert.doesNotMatch(shown, /not used on any invoice yet/u);
+        assert.match(shown, /owes by CAD 60\.00, from CAD 60\.00\./u);
+        assert.match(shown, /The credited lines stay billed/u);
+      });
+      assert.equal((await b.header(BILL, second.id)).balance, '0');
+
+      // ---- 60 by line, then 40 typed: allowed, and not one cent more
+      const third = await c.bill(customer, '35', '65');
+      const uses = (await b.applied('custom_use_bill_credit')).map((u) => u.id);
+      const lined = await c.credit(third, lines(third, '35', '25'));
+      await b.issue(CREDIT, lined);
+      await c.release(lined, uses);
+      assert.equal((await b.header(BILL, third.id)).balance, '100');
+      const late = await c.typed('50');
+      const books = await b.ledger();
+      await assert.rejects(
+        c.useTyped(late.id, third.id, '40.01'),
+        /only CAD 40\.00 of what it billed is left to credit, and this would use 40\.01/u,
+        'a typed credit took more than the line credits left',
+      );
+      assert.equal((await b.header(BILL, third.id)).balance, '100');
+      await c.useTyped(late.id, third.id, '40');
+      assert.equal((await b.header(BILL, third.id)).balance, '60');
+      await assert.rejects(
+        c.useTyped(late.id, third.id, '0.01'),
+        /only CAD 0(?:\.00)? of what it billed is left/u,
+      );
+      assert.deepEqual(await b.ledger(), books, 'a use of a credit posted');
+
+      // ---- a typed credit used between the review and the confirmation
+      const fourth = await c.bill(customer, '35', '65');
+      const open = await c.review(await c.credit(fourth, lines(fourth, '35')));
+      const between = await c.typed('20');
+      await c.useTyped(between.id, fourth.id, '20');
+      const before = await b.ledger();
+      await assert.rejects(
+        c.confirm(open),
+        /openItemPost\.previewChanged/u,
+        'a credit was confirmed on a review that missed an earlier credit',
+      );
+      assert.deepEqual(await b.ledger(), before);
+
+      // ---- a credit this person may not read is said without its details
+      const fifth = await c.credit(fourth, lines(fourth, '35'));
+      assert.match(await words(fifth), /GC-0*4 \(CAD 20\.00\)/u);
+      await unseatOwner(
+        f.pool,
+        f.realm,
+        'northstar.app:permission.' + TYPED + '_read',
+      );
+      const hidden = await words(fifth);
+      assert.match(
+        hidden,
+        /taken off this invoice: 1 credit not shown here\./u,
+      );
+      assert.doesNotMatch(hidden, /GC-/u, 'an unreadable credit was named');
+    },
+    { drafts: true },
+  );
+});
