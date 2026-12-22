@@ -35,15 +35,22 @@ Blank company, deployed processes, the two known hosting debts. Without the box 
 - The assignment terms on Decisions list the mark by its ID; the words are on the role's approval.
 - The rule in the draft step (`undelegablePermission`) has no red of its own; the two database rules have.
 
-## Controls (`test/evidence/SHARED-NAMES-1.expected-red.json`, 14, @@CTL@@)
+## Controls (`test/evidence/SHARED-NAMES-1.expected-red.json`, 14, each run red and restored here)
 shared-names-needs-the-mark, -same-role, -same-role-on-a-page, -not-the-companies, -only-reads, -under-a-ceiling, -asked-for, -field-limit, -hidden-field-searched, -author-rule, -author-rule-at-request, -holder-count, -preview-loss, -says-customers.
 **Re-pointed, not run again here.** To 0233, 16: admit-off-needs-owner, admit-approver-needs-owner, builder-pending-competing, builder-review-direct-alias, builder-review-upgrade, lcr3-unmark-terms-author-holds, second-approver-replayed-patch-authored, staff-review-without-storage-any-kind, role-submitted-after-author-lost-permission, role-reviewable-after-author-lost-permission, role-without-storage-not-reviewable, inserter-checks-author, lapsed-review-leaves-decisions, review-request-grant-lost, review-request-session-revoked, withdrawn-review-offered. New text in the same place, 2: role-usable-in-another-company, role-draft-delegation-check-removed.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16 through fake-docker, vendored zone data)
-@@GATES@@
+- **New files, green.** PostgreSQL: `shared-names` 9 (last code), `shared-names-role` 1, clicked `owner-clicks-shared-names` 1 (451 s alone, last run before the names page's renderer was moved within its file). It is over 300 s and not split: it carries one company through three versions of one role. Unit `shared-names` 4.
+- **PostgreSQL files on the changed paths, green:** shared-list-names 6, staff-review-requests 1, by-name-narrows-holders 1, staff-company-memberships 18, staff-review-approval-change 1, staff-approval-draft 1, permission-by-name 1, staff-published-assignment parts 1 and 3 (the three refusals of part 1 unchanged), named-approver-standing 1, workflow-engine-transition 7, owner-clicks-repair 1. They ran before the names question was routed by release.
+- Unit, whole suite: 3490 of 3493. The three reds were this packet's (routing by release, the button list, shard packing); fixed, each file green since. Integration: semantic-gateways 52, surface-data-binding 172, legal-entity-scope 12; surface-runtime-contract 92.
+- Architecture: @@ARCH@@
+- Typecheck, eslint, prettier, `regen-shared --check`, `check:app-release`, `check:release-lineage`, `check-expected-red` (5123 entries): clean. `db/schema.snapshot.json` regenerated (233 migrations).
+- **Not verified:** full CI, browser spec suites, compiler, agent and contract suites, other PostgreSQL files, phone width, the fresh-tenant replay snapshot, a drafter run with a real model (none is allowed), and that a workflow's own role gets no names (the approver's side is tested).
+
+## Tests and files of others touched
+`learn-tour` lists one more button. `owner-clicks-designs.ts`: the box, a changed role, and a second version with the first one's title. `record-invoiced` moved shard by the packing command. `staff-published-assignment-part-1` is unchanged: its role is Admin, which cannot carry the box; the marked role is in the new files. Shards 154, 206, 207 are provisional.
 
 ## Test it yourself
 1. As the owner, on Customize, "Staff role": type the technician's role name, tick its permissions and "Sees the names of items, contacts and locations shared by every company". Read the preview, save, send, approve on Decisions, and assign the role again.
 2. As the technician, open a job: the customer and the part have names. Open Contacts: names only.
 3. Or run (about 6 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/owner-clicks-shared-names.test.ts`.
-
