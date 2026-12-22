@@ -43,7 +43,11 @@ const pad = (value: string | number) => String(value).padStart(2, '0');
 /** 31 February parses, but as another day. */
 export const isCalendarDate = (iso: string) => {
   const day = new Date(`${iso}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(iso);
+  return (
+    /^\d{4}-\d{2}-\d{2}$/u.test(iso) &&
+    !Number.isNaN(day.getTime()) &&
+    day.toISOString().startsWith(iso)
+  );
 };
 
 /** Month words of the languages business papers here come in, by month. */
@@ -80,11 +84,15 @@ const DAY_MONTH_YEAR =
 const MONTH_DAY_YEAR =
   /(?<!\p{L})(\p{L}{3,12})\.?\s{1,3}(\d{1,2})(?:st|nd|rd|th)?,?\s{1,3}(\d{4})(?!\d|[./-]\d)/giu;
 
+const RANGE =
+  /\d(?:st|nd|rd|th|\.)?\s?(?:[-–—/+&]|to|and|until|bis|und|et|au|y|e|en|tot)\s?$/iu;
+
 function datesIn(quote: string, value: string): Stated[] {
   const found: Stated[] = [];
   const add = (
     year: string,
     days: readonly (readonly [month: string | number, day: string])[],
+    at = 0,
   ) => {
     // Two digits do not state a century: the value's own, and never certain.
     const full =
@@ -96,7 +104,10 @@ function datesIn(quote: string, value: string): Stated[] {
     const readings = distinct(
       days.map(([month, day]) => `${full}-${pad(month)}-${pad(day)}`),
     ).filter(isCalendarDate);
-    if (readings.length > 0) found.push({ readings, sure: year.length === 4 });
+    // "3 to 4 April 2026" states two days, and only one of them in full.
+    const range = RANGE.test(quote.slice(Math.max(0, at - 12), at));
+    if (readings.length > 0)
+      found.push({ readings, sure: year.length === 4 && !range });
   };
   for (const [, year, , month, day] of quote.matchAll(ISO_DATE))
     add(year!, [[month!, day!]]);
@@ -105,10 +116,13 @@ function datesIn(quote: string, value: string): Stated[] {
       [second!, first!],
       [first!, second!],
     ]);
-  for (const [, day, word, year] of quote.matchAll(DAY_MONTH_YEAR))
+  for (const { index, 1: day, 2: word, 3: year } of quote.matchAll(
+    DAY_MONTH_YEAR,
+  ))
     add(
       year!,
       monthsNamed(word!).map((month) => [month, day!]),
+      index,
     );
   for (const [, word, day, year] of quote.matchAll(MONTH_DAY_YEAR))
     add(
@@ -191,7 +205,7 @@ function proveMoment(quote: string, value: string): QuoteProof {
 }
 
 /** "007.50" and "7.5" are one number. */
-const plain = (number: string) => {
+export const plainNumber = (number: string) => {
   const [whole = '', fraction = ''] = number.replace('-', '').split('.');
   const digits = whole.replace(/^0+(?=\d)/u, '');
   const rest = fraction.replace(/0+$/u, '');
@@ -221,15 +235,17 @@ function numbersIn(quote: string): Stated[] {
     const pieces = distinct([token, ...token.split(/\s/u)]);
     return pieces.flatMap((piece, index) => {
       const sizes = distinct([
-        ...(POINTS.test(piece) ? [plain(piece.replace(/[,'’\s]/gu, ''))] : []),
+        ...(POINTS.test(piece)
+          ? [plainNumber(piece.replace(/[,'’\s]/gu, ''))]
+          : []),
         ...(COMMAS.test(piece)
-          ? [plain(piece.replace(/[.'’\s]/gu, '').replace(',', '.'))]
+          ? [plainNumber(piece.replace(/[.'’\s]/gu, '').replace(',', '.'))]
           : []),
       ]);
       const signed = index <= 1 && negative;
       const readings = distinct([
-        ...sizes.map((size) => (signed ? plain(`-${size}`) : size)),
-        ...(bracketed ? sizes.map((size) => plain(`-${size}`)) : []),
+        ...sizes.map((size) => (signed ? plainNumber(`-${size}`) : size)),
+        ...(bracketed ? sizes.map((size) => plainNumber(`-${size}`)) : []),
       ]);
       return readings.length > 0 ? [{ readings, sure: true }] : [];
     });
@@ -243,7 +259,7 @@ function proveNumber(
   fits: (reading: string) => boolean,
 ): QuoteProof {
   const holding = numbersIn(quote).filter((one) =>
-    one.readings.includes(plain(value)),
+    one.readings.includes(plainNumber(value)),
   );
   if (holding.length === 0) return ABSENT;
   return holding.some((one) => one.readings.length === 1)
@@ -253,6 +269,13 @@ function proveNumber(
 
 const escaped = (text: string) =>
   text.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&');
+
+/**
+ * Words that turn a statement round ("Not urgent", "No repair needed") and a
+ * box nobody ticked ("[ ] Survey"): the quote then names a value it may deny.
+ */
+const DENIED =
+  /(?<!\p{L})(?:not|no|non|none|never|without|neither|nor|excluding|except|nicht|kein\p{L}*|ohne|nie|pas|sans|aucune?|sin|ning[uú]n\p{L}*|senza|niet|geen|zonder|sem|não|ikke|inte|ej|uden|utan|nie|bez|не|без|değil)(?!\p{L})|n['’]t(?!\p{L})|\[\s*\]|\(\s*\)|\[?_{2,}\]?|[☐□▢⬜❏❑◻○◯]/iu;
 
 /** The option whose own label the quote states, longest label first. */
 function proveChoice(
@@ -279,6 +302,8 @@ function proveChoice(
   }
   if (named.length === 0) return check();
   if (!named.includes(value)) return ABSENT;
+  // What stands around the label: an option called "No repair" denies nothing.
+  if (named.length === 1 && DENIED.test(rest)) return check();
   return named.length === 1
     ? PROVEN
     : check(
@@ -286,16 +311,47 @@ function proveChoice(
       );
 }
 
-/** Yes or no as the whole answer: "Paid: yes", never the "No." of a number. */
+/**
+ * Yes or no as the whole answer: "Paid: yes", never the "No." of a number, and
+ * never one of two printed words: "Paid: Yes | No" is a form nobody filled in.
+ */
 function proveYesNo(quote: string, value: string): QuoteProof {
-  const answer = /(?:^|[:=?|]\s*)(yes|true|no|false)$/iu.exec(quote)?.[1];
-  if (!answer) return check();
-  return /^(?:yes|true)$/iu.test(answer) === (value === 'true')
+  const answer = /(?:^|[:=?]\s*)(yes|true|no|false)$/iu.exec(quote);
+  if (!answer?.[1] || DENIED.test(quote.slice(0, answer.index))) return check();
+  return /^(?:yes|true)$/iu.test(answer[1]) === (value === 'true')
     ? PROVEN
     : ABSENT;
 }
 
-const squeezed = (text: string) => text.toLowerCase().replace(/[\s,'’]/gu, '');
+const spaced = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/['’]/gu, '')
+    .replace(/[\s,]+/gu, ' ')
+    .trim();
+
+/** "Ann" is not stated by "Annette", nor "Room 1" by "Room 12" or "Room 1.5". */
+function proveText(quote: string, value: string): QuoteProof {
+  const wanted = spaced(value);
+  const words = spaced(quote);
+  if (!wanted) return ABSENT;
+  const edge = (a: string, b: string) =>
+    /[\p{L}\p{N}]/u.test(a) && /[\p{L}\p{N}]/u.test(b);
+  for (let at = words.indexOf(wanted); at >= 0;) {
+    const end = at + wanted.length;
+    if (
+      !edge(words[at - 1] ?? '', wanted[0]!) &&
+      !edge(wanted.at(-1)!, words[end] ?? '') &&
+      !(/\d$/u.test(wanted) && /^[.,:/-]\d/u.test(words.slice(end, end + 2))) &&
+      !(/^\d/u.test(wanted) && /\d[.,:/-]$/u.test(words.slice(0, at).slice(-2)))
+    )
+      return PROVEN;
+    at = words.indexOf(wanted, at + 1);
+  }
+  return words.replaceAll(' ', '').includes(wanted.replaceAll(' ', ''))
+    ? check()
+    : ABSENT;
+}
 
 /**
  * What the quote proves about a value the field already admitted. `fits` says
@@ -325,6 +381,6 @@ export function quoteProof(
     case 'quantityFieldType':
       return proveNumber(quote, value, fits);
     default:
-      return squeezed(quote).includes(squeezed(value)) ? PROVEN : ABSENT;
+      return proveText(quote, value);
   }
 }

@@ -37,9 +37,17 @@ export type FileTableCell =
    * XLSX: the stored IEEE double in shortest round-trip decimal form, never
    * the display text and never in exponent form. CSV: the cell exactly as
    * written ("12.50" stays "12.50"). `percent`: the cell is formatted as a
-   * percentage and `text` is the stored fraction (15 % is "0.15").
+   * percentage and `text` is the stored fraction (15 % is "0.15"). `format`:
+   * what the XLSX number format writes beside the digits ("USD", "kg", "in
+   * thousands"). `written`: the CSV cell before its decimal comma was read.
    */
-  | { readonly kind: 'number'; readonly text: string; readonly percent?: true }
+  | {
+      readonly kind: 'number';
+      readonly text: string;
+      readonly percent?: true;
+      readonly format?: string;
+      readonly written?: string;
+    }
   /** yyyy-mm-dd, or yyyy-mm-ddThh:mm:ss when the cell holds a time of day. */
   | { readonly kind: 'date'; readonly iso: string }
   | { readonly kind: 'boolean'; readonly value: boolean };

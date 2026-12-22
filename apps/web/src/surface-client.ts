@@ -1763,9 +1763,12 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const where = from.fileName + (from.page ? ', page ' + from.page : '') + (from.cell ? ', sheet ' + from.sheet + ', cell ' + from.cell : '');
       const words = '“' + item.snippet + '” — ' + where;
       const readings = item.readings || [];
-      const advice = item.check === 'percent' ? '. The file shows a percentage; it was filled as a fraction.'
+      const notes = item.notes || [];
+      const doubts = [readings.join(' or '), ...notes].filter(Boolean).join('; ');
+      const advice = (notes.length ? '. ' + notes.join('; ') : '') + (item.check === 'percent' ? '. The file shows a percentage; it was filled as a fraction.'
         : readings.length ? '. This can be read as ' + readings.join(' or ') + '. Compare it with the file.'
-        : item.check ? '. Read by the assistant: compare it with the file.' : '';
+        : item.check === 'cell' ? '. Compare it with the file.'
+        : item.check ? '. Read by the assistant: compare it with the file.' : '');
       // A long list of choices is typed in words, not as the option's id.
       const value = element.list ? item.shown : item.value;
       const free = taken || redrawn || ours.has(element) || valueOf(element) === '';
@@ -1791,12 +1794,12 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       if (details) details.open = true;
       if (!free) {
         // The person's own value stays; the file's is offered beside it.
-        button.textContent = 'File says: ' + item.shown;
+        button.textContent = 'File says: ' + item.shown + (item.check ? ' (check this' + (doubts ? ': ' + doubts : '') + ')' : '');
         button.addEventListener('click', () => { mark(item, true); undo.hidden = false; });
         return 'offered';
       }
       wrap.dataset.filled = item.check ? 'check' : 'sure';
-      button.textContent = readings.length ? 'Check this: ' + readings.join(' or ') : item.check ? 'Check this' : 'From file';
+      button.textContent = item.check ? 'Check this' + (doubts ? ': ' + doubts : '') : 'From file';
       button.setAttribute('aria-expanded', 'false');
       button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
       return 'filled';
@@ -1876,7 +1879,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         else sessionStorage.removeItem(KEPT);
       } catch { /* The marks still hold for a form redrawn on this page. */ }
     });
-    if (kept && kept.key === key) {
+    // An edit that was SAVED draws the same form again: its values are the
+    // record's now. Only a page that says no to the save gives marks back.
+    const refused = !prefix || document.querySelector('[data-form-error-summary], [data-form-validation-refusal], [data-move-refusal]');
+    if (kept && kept.key === key && refused) {
       for (const { item, had } of kept.marks) mark(item, false, { had });
       if (ours.size) {
         undo.hidden = false;

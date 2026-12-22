@@ -11,7 +11,16 @@
  *
  * Nothing here reads a database, calls a provider, keeps a file or writes.
  */
-import { isCalendarDate, quoteProof } from './file-quote.js';
+import {
+  numberNotes,
+  openReadings,
+  otherRowNotes,
+  quoteNotes,
+  totalNotes,
+  writtenAs,
+  type CellPlace,
+} from './file-cell.js';
+import { isCalendarDate, plainNumber, quoteProof } from './file-quote.js';
 import type { FileTable, FileTableCell, FileTables } from './file-table.mjs';
 
 /** What one fill takes. The request, the intake and the page read these. */
@@ -108,6 +117,10 @@ export interface FillField {
   readonly maximumLength: number | null;
   readonly precision: number | null;
   readonly scale: number | null;
+  /** The field's one currency (ISO code), when it has a fixed one. */
+  readonly currency: string | null;
+  /** The unit its figures count in, as the form shows it. */
+  readonly unit: string | null;
   /** Enum option ids with their labels. */
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly allowedTexts: readonly string[] | null;
@@ -184,6 +197,8 @@ export function fillSystemPrompt(
       ? [
           'A spreadsheet file is shown as text, one row per line, each cell as <column><row>=<value>.',
           'For a value from a spreadsheet: cell is its reference as <sheet number>!<column><row> (for example 1!B7), page is 0, and value is the cell as shown; the app copies the value from that cell itself.',
+          'When a number can be read two ways (1.200 is 1.2 or 1200), value is the reading you mean, with "." for decimals.',
+          'Values from one table belong to one row; a total row is not one of its records.',
           'For a value from a PDF or a photo: cell is "".',
         ]
       : []),
@@ -209,7 +224,7 @@ function describeKind(field: FillField): string {
     case 'exactDecimalFieldType':
     case 'moneyFieldType':
     case 'quantityFieldType':
-      return `number, digits and "." only${field.scale !== null ? `, at most ${String(field.scale)} decimals` : ''}`;
+      return `number, digits and "." only${field.scale !== null ? `, at most ${String(field.scale)} decimals` : ''}${field.currency || field.unit ? `, in ${field.currency ?? field.unit!}` : ''}`;
     default:
       return field.allowedTexts?.length
         ? `one of: ${field.allowedTexts.map((t) => `"${t}"`).join(', ')}`
@@ -233,10 +248,12 @@ export interface FieldProposal {
   };
   /**
    * Why a person must compare it with the file: the AI read a number or an
-   * identifier by eye, or its quote does not prove the value; or the cell is a
-   * percentage, filled as its fraction.
+   * identifier by eye, or its quote does not prove the value; the cell is a
+   * percentage, filled as its fraction; or the sheet does not prove the cell.
    */
-  readonly check?: 'readByAi' | 'percent';
+  readonly check?: 'readByAi' | 'percent' | 'cell';
+  /** What the file says that differs, or leaves open, in short phrases. */
+  readonly notes?: readonly string[];
   /** Every way the quoted words can be read, when there is more than one. */
   readonly readings?: readonly string[];
 }
@@ -251,7 +268,12 @@ export type UnsureReason =
   | 'notAccepted';
 
 export type ProposalOutcome =
-  | { readonly kind: 'proposal'; readonly proposal: FieldProposal }
+  | {
+      readonly kind: 'proposal';
+      readonly proposal: FieldProposal;
+      /** The spreadsheet cell it was copied from. */
+      readonly place?: CellPlace;
+    }
   | {
       readonly kind: 'unsure';
       readonly fieldId: string;
@@ -377,6 +399,7 @@ export function admitProposal(
     (reading) => admitValue(field, reading) !== null,
   );
   if (proof.kind === 'absent') return unsure('notInSnippet');
+  const notes = isNumberKind(field) ? quoteNotes(field, snippet) : [];
   const page =
     file.contentType === 'application/pdf' &&
     typeof o.page === 'number' &&
@@ -399,6 +422,7 @@ export function admitProposal(
       ...(proof.kind === 'check' && proof.readings.length > 0
         ? { readings: proof.readings }
         : {}),
+      ...(notes.length > 0 ? { notes } : {}),
     },
   };
 }
@@ -442,8 +466,9 @@ export function cellFieldValue(
     case 'empty':
       return null;
     case 'number': {
+      // Words take the cell as written: article "12.345" stays "12.345".
       if (field.kind === 'textFieldType' || field.kind === 'enumFieldType')
-        return take(cell.text);
+        return take(writtenAs(cell));
       if (!isNumberKind(field)) return null;
       const exact = take(cell.text);
       if (exact) return exact;
@@ -494,7 +519,12 @@ function cellDisplay(cell: FileTableCell): string | null {
     case 'text':
       return JSON.stringify(cell.text);
     case 'number':
-      return cell.percent ? `${cell.text} (percent as a fraction)` : cell.text;
+      return [
+        cell.text,
+        cell.percent ? ' (percent as a fraction)' : '',
+        cell.format ? ` (shown with "${cell.format.slice(0, 40)}")` : '',
+        cell.written ? ` (written ${cell.written})` : '',
+      ].join('');
     case 'date':
       return cell.iso;
     case 'boolean':
@@ -512,7 +542,22 @@ function admitCell(
   const row = located?.table.rows.find((r) => r.row === located.row);
   const cell = located ? row?.cells[located.column - 1] : undefined;
   if (!located || !cell) return { kind: 'dropped' };
-  const taken = cellFieldValue(field, cell);
+  const { table } = located;
+  const open = isNumberKind(field)
+    ? openReadings(file.tables!.format, located)
+    : null;
+  const readings = [
+    ...new Set((open ?? []).filter((one) => admitValue(field, one) !== null)),
+  ];
+  const meant = plainNumber(String(o.value ?? '').trim());
+  // Of two readings only the person can say which is right. The reader's is
+  // filled, marked, and only when it is one the cell can have.
+  if (readings.length > 1 && !readings.includes(meant))
+    return { kind: 'unsure', fieldId: field.fieldId, reason: 'unsure' };
+  const taken =
+    open && readings.length > 0
+      ? { value: readings.length > 1 ? meant : readings[0]! }
+      : cellFieldValue(field, cell);
   if (taken === null)
     return cell.kind === 'empty'
       ? { kind: 'dropped' }
@@ -521,7 +566,15 @@ function admitCell(
     return { kind: 'unsure', fieldId: field.fieldId, reason: taken.reason };
   if (o.confidence !== 'sure')
     return { kind: 'unsure', fieldId: field.fieldId, reason: 'unsure' };
-  const { table } = located;
+  const notes = [
+    ...(open && readings.length === 1
+      ? [`written ${writtenAs(cell).slice(0, 30)} in the file`]
+      : []),
+    ...(isNumberKind(field)
+      ? numberNotes(field, file.fileName, located)
+      : totalNotes(located)),
+  ];
+  const percent = cell.kind === 'number' && cell.percent === true;
   const header =
     table.headerRow === null
       ? undefined
@@ -531,6 +584,7 @@ function admitCell(
   const label = header?.kind === 'text' ? ` (${header.text.trim()})` : '';
   return {
     kind: 'proposal',
+    place: located,
     proposal: {
       fieldId: field.fieldId,
       label: field.label,
@@ -546,9 +600,13 @@ function admitCell(
         sheet: table.sheet,
         cell: located.ref,
       },
-      ...(cell.kind === 'number' && cell.percent
+      ...(percent
         ? { check: 'percent' as const }
-        : {}),
+        : notes.length > 0 || readings.length > 1
+          ? { check: 'cell' as const }
+          : {}),
+      ...(readings.length > 1 ? { readings } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
     },
   };
 }
@@ -654,6 +712,7 @@ export function admitReply(
   if (!Array.isArray(objects))
     throw new FileReadRefusal(502, 'The file could not be read. Try again.');
   const filled = new Map<string, FieldProposal>();
+  const places = new Map<string, CellPlace>();
   const unsure = new Map<string, UnsureReason>();
   for (const object of objects as unknown[]) {
     const outcome = admitProposal(fields, files, object);
@@ -666,9 +725,26 @@ export function admitReply(
     const earlier = filled.get(proposal.fieldId);
     if (earlier && earlier.value !== proposal.value)
       unsure.set(proposal.fieldId, 'filesDisagree');
-    else if (!earlier) filled.set(proposal.fieldId, proposal);
+    else if (!earlier) {
+      filled.set(proposal.fieldId, proposal);
+      if (outcome.place) places.set(proposal.fieldId, outcome.place);
+    }
   }
-  for (const fieldId of unsure.keys()) filled.delete(fieldId);
+  for (const fieldId of unsure.keys()) {
+    filled.delete(fieldId);
+    places.delete(fieldId);
+  }
+  // Seen together: a value from another row than the rest of the form.
+  const from = [...places];
+  otherRowNotes(from.map(([, place]) => place)).forEach((notes, index) => {
+    const proposal = filled.get(from[index]![0])!;
+    if (notes.length > 0)
+      filled.set(proposal.fieldId, {
+        ...proposal,
+        check: proposal.check ?? 'cell',
+        notes: [...notes, ...(proposal.notes ?? [])],
+      });
+  });
   return {
     // Form order, so the page reads top to bottom.
     fields: fields.flatMap((f) => filled.get(f.fieldId) ?? []),

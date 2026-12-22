@@ -20,6 +20,7 @@
 import { Buffer } from 'node:buffer';
 import { TextDecoder } from 'node:util';
 import { crc32, inflateRawSync } from 'node:zlib';
+import { numberReadings, numberStyle } from './file-words.mjs';
 
 /** What one spreadsheet may hold. A caller may pass other limits. */
 export const FILE_TABLE_LIMITS = Object.freeze({
@@ -393,6 +394,8 @@ function readCsv(buffer, limits) {
   put();
   // Typing, column by column: '.' decimals, unless a whole column is
   // consistently written 1.234,56 (then that column's numbers are converted).
+  // `numberStyle` alone says what a column proves: a currency, a sign or a
+  // unit beside a number does not hide its comma ("3,50 €").
   const european = new Set();
   const ambiguous = new Set();
   const columns = new Map();
@@ -402,30 +405,32 @@ function readCsv(buffer, limits) {
       list.push(value.trim());
       columns.set(c, list);
     }
+  // A dot is a decimal point only where nothing in the file speaks against it:
+  // beside a decimal comma anywhere, or in a file that is not separated by
+  // commas (as such files are) unless its own column proves it, "1.200" may be
+  // twelve hundred.
+  const styles = new Map();
+  let commas = false;
+  for (const [c, values] of columns) {
+    styles.set(c, numberStyle(values));
+    commas ||= values.some((v) => numberStyle([v]) === 'comma');
+  }
+  const dotted = new Set();
   for (const [c, values] of columns) {
     const numeric = values.filter((v) => /^[-+]?[\d.,]*\d[\d.,]*$/u.test(v));
     // "1,200" alone may be twelve hundred or one point two: only a value that
-    // can be read one way ("3,5", "1.234,56") proves the column. Without such
-    // proof, and in every comma-separated file, the values stay text.
+    // can be read one way proves the column. Without such proof, and in every
+    // comma-separated file, the values stay text.
     if (
       separator !== ',' &&
-      numeric.some((v) => EURO_PROOF.test(v)) &&
+      styles.get(c) === 'comma' &&
       numeric.every((v) => EURO.test(v))
     )
       european.add(c);
     else if (separator !== ',' && numeric.some((v) => v.includes(',')))
       ambiguous.add(c);
+    if (commas || (separator !== ',' && styles.get(c) !== 'dot')) dotted.add(c);
   }
-  // The same doubt about a dot: where the file writes decimal commas, or is
-  // not separated by commas (as such files are), "1.200" may be twelve hundred.
-  // Only a column that proves its own decimal points is read by them.
-  const commaDecimals =
-    separator !== ',' ||
-    [...columns.values()].some((list) => list.some((v) => EURO_PROOF.test(v)));
-  const dotted = new Set();
-  if (commaDecimals)
-    for (const [c, values] of columns)
-      if (!values.some((v) => DOT_PROOF.test(v))) dotted.add(c);
   const grid = new Map();
   for (const [r, cells] of raw) {
     const out = new Map();
@@ -435,7 +440,7 @@ function readCsv(buffer, limits) {
         csvCell(
           value,
           european.has(c),
-          ambiguous.has(c) || (dotted.has(c) && value.includes('.')),
+          ambiguous.has(c) || (dotted.has(c) && readsTwoWays(value)),
         ),
       );
     grid.set(r, out);
@@ -448,10 +453,17 @@ function readCsv(buffer, limits) {
   };
 }
 
-/** Reads one way only: a comma not followed by exactly three digits, or both marks. */
-const EURO_PROOF = /^-?(?:\d{1,3}(?:\.\d{3})+,\d+|\d+,(?:\d{1,2}|\d{4,}))$/u;
-/** A dot that cannot group thousands: "1.25", "0.500", "1234.500". */
-const DOT_PROOF = /^-?(?:\d+\.(?:\d{1,2}|\d{4,})|(?:0|[1-9]\d{3,})\.\d{3})$/u;
+/** "1.200": 1.2 under one style, twelve hundred under the other. */
+function readsTwoWays(value) {
+  const read = numberReadings(value);
+  return (
+    read !== null &&
+    read.dot !== null &&
+    read.comma !== null &&
+    Number(read.dot) !== Number(read.comma)
+  );
+}
+
 const EURO = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/u;
 const PLAIN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u;
 
@@ -461,7 +473,9 @@ function csvCell(value, european, ambiguous) {
   if (european && EURO.test(v)) {
     const text = v.replaceAll('.', '').replace(',', '.');
     if (PLAIN.test(text) || /^-?0\.\d+$/u.test(text))
-      return { kind: 'number', text };
+      return text === v
+        ? { kind: 'number', text }
+        : { kind: 'number', text, written: v };
   }
   // Exactly as written: "12.50" stays "12.50". A leading zero ("007") is an
   // identifier, kept as text.
@@ -893,7 +907,10 @@ const BUILTIN_DATES = new Set([
 ]);
 const BUILTIN_PERCENTS = new Set([9, 10]);
 
-/** Per cell style index: 'date', 'percent' or null. */
+/** Built-in formats that draw the reader's own currency sign (ECMA-376 18.8.30). */
+const BUILTIN_CURRENCIES = new Set([5, 6, 7, 8, 42, 44]);
+
+/** Per cell style index: its kind ('date', 'percent' or null) and its words. */
 function cellStyles(zip, rels) {
   const rel = [...rels.values()].find((r) => /\/styles$/u.test(r.type));
   const xml = zipText(zip, rel?.target ?? 'xl/styles.xml');
@@ -909,7 +926,8 @@ function cellStyles(zip, rels) {
       else if (name === 'cellXfs') inCellXfs = true;
       else if (name === 'xf' && inCellXfs) {
         const id = Number(attrs.numFmtId ?? 0);
-        out.push(formatKind(id, custom.get(id)));
+        const code = custom.get(id);
+        out.push({ kind: formatKind(id, code), words: formatWords(id, code) });
       }
     },
     (name) => {
@@ -936,6 +954,38 @@ function formatKind(id, code) {
   if (/general/iu.test(bare)) return null;
   if (/[dmyhs]/iu.test(bare.replace(/E[+-]/gu, ''))) return 'date';
   return null;
+}
+
+/**
+ * What a number format writes beside the digits, in words: a currency sign or
+ * code, a unit, and "in thousands" for a format that hides three digits. The
+ * stored number carries none of it, so a reader must be told.
+ */
+function formatWords(id, code) {
+  if (code === undefined) return BUILTIN_CURRENCIES.has(id) ? '$' : '';
+  const words = [];
+  const bare = code
+    .slice(0, 255)
+    // [$USD-409] draws "USD"; [Red], [>100] and [h] draw nothing.
+    .replace(/\[(\$?)([^\]]*)\]/gu, (_, money, inside) => {
+      if (money) words.push(inside.replace(/-[0-9A-F]+$/iu, ''));
+      return '';
+    })
+    .replace(/"([^"]*)"/gu, (_, text) => {
+      words.push(text);
+      return '';
+    })
+    .replace(/[_*]./gu, '')
+    .replace(/(?:\\.)+/gu, (text) => {
+      words.push(text.replaceAll('\\', ''));
+      return '';
+    });
+  words.push(...(bare.match(/\p{Sc}/gu) ?? []));
+  const hidden = /[0#?](,+)(?![0#?,])/u.exec(bare)?.[1].length ?? 0;
+  if (hidden > 0) words.push(hidden === 1 ? 'in thousands' : 'in millions');
+  return [...new Set(words.map((word) => word.trim()))]
+    .filter((word) => /[\p{L}\p{Sc}\d]/u.test(word))
+    .join(' ');
 }
 
 function readSheet(xml, sheet, index, strings, styles, date1904, limits) {
@@ -1090,13 +1140,16 @@ function cellValue(cell, strings, styles, date1904) {
       const text = plainDecimal(number);
       if (text === null) return { kind: 'text', text: value };
       const style = styles[cell.style] ?? null;
-      if (style === 'date') {
+      if (style?.kind === 'date') {
         const iso = serialToIso(number, date1904);
         if (iso !== null) return { kind: 'date', iso };
       }
-      return style === 'percent'
-        ? { kind: 'number', text, percent: true }
-        : { kind: 'number', text };
+      return {
+        kind: 'number',
+        text,
+        ...(style?.kind === 'percent' && { percent: true }),
+        ...(style?.words && { format: style.words }),
+      };
     }
   }
 }

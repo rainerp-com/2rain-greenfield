@@ -97,8 +97,16 @@ test('a CSV is read by code: separator, quotes, BOM, header row and exact number
 
 test('a CSV column written 1.234,56 throughout is read as numbers; a mixed column stays text', () => {
   const tables = csv('Name;Amount;Mixed\nA;1.234,56;1,5\nB;7,25;2.5\nC;12;3\n');
-  assert.deepEqual(cell(tables, 1, 'B2'), { kind: 'number', text: '1234.56' });
-  assert.deepEqual(cell(tables, 1, 'B3'), { kind: 'number', text: '7.25' });
+  assert.deepEqual(cell(tables, 1, 'B2'), {
+    kind: 'number',
+    text: '1234.56',
+    written: '1.234,56',
+  });
+  assert.deepEqual(cell(tables, 1, 'B3'), {
+    kind: 'number',
+    text: '7.25',
+    written: '7,25',
+  });
   assert.deepEqual(cell(tables, 1, 'B4'), { kind: 'number', text: '12' });
   assert.deepEqual(
     cell(tables, 1, 'C2'),
@@ -704,6 +712,8 @@ const field = (over: Partial<FillField>): FillField => ({
   maximumLength: null,
   precision: 18,
   scale: 2,
+  currency: null,
+  unit: null,
   options: [],
   allowedTexts: null,
   ...over,
@@ -795,8 +805,11 @@ test('C7: a spreadsheet value is copied from the cell the model names, never fro
     cell: 'B2',
   });
   assert.equal(proposal?.snippet, 'Payments!B2 (Amount): 1234.5');
-  // Read by code: not marked "read by the AI".
-  assert.equal(proposal?.check, undefined);
+  // Copied by code, but which of the two payments is meant is a guess.
+  assert.equal(proposal?.check, 'cell');
+  assert.ok(
+    proposal?.notes?.includes('row 2 (PAY-7), one of 2 rows with values'),
+  );
 });
 
 test('C7: without a cell the model’s spreadsheet value is dropped', () => {
@@ -946,6 +959,7 @@ test('a thousands separator is never read as a decimal point', () => {
   assert.deepEqual(cell(csv('Qty;x\n1.200;a\n3,5;b\n'), 1, 'A2'), {
     kind: 'number',
     text: '1200',
+    written: '1.200',
   });
 });
 
@@ -1024,4 +1038,270 @@ test('a character reference to nothing is refused', () => {
       ).code,
       'unsafeXml',
     );
+});
+
+// --------------------------------------------------------------------------
+// Review round 2: a number is certain only with positive proof
+// --------------------------------------------------------------------------
+
+const FEE = {
+  fieldId: 'northstar.app:field.custom_visit_fee',
+  label: 'Monthly fee',
+  currency: 'CAD',
+};
+const WEIGHT = {
+  fieldId: 'northstar.app:field.custom_visit_weight',
+  label: 'Weight',
+  kind: 'quantityFieldType',
+  scale: 3,
+  unit: 'kg',
+} as const;
+const file = (bytes: Buffer, format: 'csv' | 'xlsx', fileName = 'visit') => ({
+  ...SHEET_FILE,
+  bytes,
+  fileName: `${fileName}.${format}`,
+  tables: readFileTables(bytes, format),
+});
+type Said = readonly [over: Partial<FillField>, cell: string, value?: string];
+/** The page's words for each value: its mark, or why the field stays empty. */
+const shownFor = (source: FileReadInput, ...said: readonly Said[]) => {
+  const fields = said.map(([over], index) =>
+    field({ ...over, fieldId: `${over.fieldId ?? 'f'}_${String(index)}` }),
+  );
+  const got = admitReply(
+    fields,
+    [source],
+    JSON.stringify({
+      fields: said.map(([, at, value = ''], index) => ({
+        key: `f${String(index + 1)}`,
+        value,
+        confidence: 'sure',
+        file: 1,
+        cell: `1!${at}`,
+      })),
+    }),
+  );
+  return fields.map(({ fieldId }) => {
+    const filled = got.fields.find((one) => one.fieldId === fieldId);
+    if (!filled)
+      return (
+        got.unsure.find((one) => one.fieldId === fieldId)?.reason ?? 'unread'
+      );
+    return filled.check
+      ? `${filled.value}: Check this: ${[...(filled.readings ?? []), ...(filled.notes ?? [])].join('; ')}`
+      : `${filled.value}: From file`;
+  });
+};
+const table = (text: string, ...said: readonly Said[]) =>
+  shownFor(file(Buffer.from(text), 'csv'), ...said);
+
+test('an amount in another currency than the field’s is never shown as certain', () => {
+  const other = 'the file says USD, this field is in CAD';
+  for (const text of [
+    'Site,Monthly fee (USD)\nA,100.00\n',
+    'Site,monthly_fee_usd\nA,100.00\n',
+    'Site,Fee,Currency\nA,100.00,USD\n',
+    'Site,Fee,Devise\nA,100.00,usd\n',
+    'All amounts in US dollars,\nSite,Fee\nA,100.00\n',
+  ])
+    assert.equal(
+      table(text, [FEE, text.startsWith('All') ? 'B3' : 'B2'])[0],
+      `100.00: Check this: ${other}`,
+      'an amount in another currency was shown as certain',
+    );
+  assert.match(
+    table('Site,Fee,Currency\nA,100.00,\n', [FEE, 'B2'])[0]!,
+    /its currency is not stated/u,
+  );
+  // A field with no currency of its own cannot be compared either.
+  assert.equal(
+    table('Site,Fee (CAD)\nA,100.00\n', [{ ...FEE, currency: null }, 'B2'])[0],
+    '100.00: Check this: the file says CAD',
+  );
+  // The proof: one heading, one row, the field's own currency.
+  for (const text of [
+    'Site,Monthly fee\nA,100.00\n',
+    'Site,Monthly fee (CAD)\nA,100.00\n',
+    'Site,Fee,Currency\nA,100.00,CAD\n',
+  ])
+    assert.equal(table(text, [FEE, 'B2'])[0], '100.00: From file', text);
+});
+
+/** One amount in one row, under a heading, with this number format. */
+const formatted = (code: string | null, over: Partial<FillField> = FEE) => {
+  const source = file(
+    xlsx({
+      numFmts: code === null ? [] : [{ id: 170, code }],
+      cellXfs: [0, code === null ? 44 : 170],
+      sheets: oneSheet([
+        { r: 1, cells: [str('A1', 'Site'), str('B1', over.label ?? '')] },
+        { r: 2, cells: [str('A2', 'A'), num('B2', '100', ' s="1"')] },
+      ]),
+    }),
+    'xlsx',
+  );
+  return { source, shown: shownFor(source, [over, 'B2'])[0]! };
+};
+
+test('a currency, unit or scale in an Excel number format is kept and named', () => {
+  for (const code of [
+    '[$USD] #,##0.00',
+    '"US$"#,##0.00',
+    '#,##0.00\\ \\U\\S\\D',
+  ])
+    assert.equal(
+      formatted(code).shown,
+      '100: Check this: the file says USD, this field is in CAD',
+      'an Excel currency format was thrown away',
+    );
+  for (const code of ['$#,##0.00', '[$$-409]#,##0.00', null])
+    assert.equal(
+      formatted(code).shown,
+      '100: Check this: the file says $, this field is in CAD',
+      'an Excel currency format was thrown away',
+    );
+  assert.match(
+    formatted('#,##0,').shown,
+    /counts in thousands/u,
+    'a figure in thousands was shown as certain',
+  );
+  assert.match(formatted('0.0" lb"', WEIGHT).shown, /says lb, .* in kg$/u);
+  for (const code of ['[$CAD] #,##0.00', '#,##0.00;[Red]-#,##0.00', '0.00'])
+    assert.equal(formatted(code).shown, '100: From file', code);
+  assert.equal(formatted('0.0" kg"', WEIGHT).shown, '100: From file');
+  // The reader and the person's source text see it too.
+  const { source } = formatted('[$USD] #,##0.00');
+  const [, part] = fileReadParts([source]);
+  assert.match((part as { text: string }).text, /B2=100 \(shown with "USD"\)/u);
+});
+
+test('another unit or a scale is never shown as certain', () => {
+  for (const heading of [
+    'Weight (lb)',
+    'Weight lbs',
+    'weight_lb',
+    'Weight in pounds',
+  ])
+    assert.match(
+      table(`Site,${heading}\nA,100.5\n`, [WEIGHT, 'B2'])[0]!,
+      /^100\.5: Check this: the file says (?:lbs?|pounds), this field is in kg$/u,
+      'a figure in another unit was shown as certain',
+    );
+  assert.match(
+    table('Site,Weight,Unit\nA,100.5,lb\n', [WEIGHT, 'B2'])[0]!,
+    /says lb/u,
+  );
+  assert.equal(
+    table('Site,Weight (kg)\nA,100.5\n', [WEIGHT, 'B2'])[0],
+    '100.5: From file',
+  );
+  for (const text of [
+    "Site,Fee ('000)\nA,100.50\n",
+    'Site,Fee (thousands)\nA,100.50\n',
+    'Site,Fee kCAD\nA,100.50\n',
+    'Site,Fee\nA,100.50\nAmounts in thousands,\n',
+  ])
+    assert.match(
+      table(text, [FEE, 'B2'])[0]!,
+      /Check this: .*the file counts in/u,
+      'a figure in thousands was shown as certain',
+    );
+  assert.match(
+    table('Site,Fee (incl. tax)\nA,100.00\n', [FEE, 'B2'])[0]!,
+    /the file says incl\. tax/u,
+  );
+});
+
+test('a number that could come from another row names its row', () => {
+  const rows = 'Site,Fee\nA,100\nB,200\nTotal,300\n';
+  assert.equal(
+    table(rows, [FEE, 'B3'])[0],
+    '200: Check this: row 3 (B), one of 3 rows with values',
+    'one of several rows was shown as certain',
+  );
+  assert.match(
+    table(rows, [FEE, 'B4'])[0]!,
+    /^300: Check this: row 4 is a total; row 4 \(Total\)/u,
+    'a total was shown as a record',
+  );
+  assert.equal(
+    table('100.00,200.00\n', [FEE, 'A1'])[0],
+    '100.00: Check this: no heading says what it is',
+  );
+});
+
+test('a value from another row than the rest of the form is named, whatever its kind', () => {
+  const text = {
+    kind: 'textFieldType',
+    maximumLength: 80,
+    label: 'Site',
+  } as const;
+  const rows = 'Site,Town,Note\nA,York,x\nB,Hull,y\n';
+  const apart = 'a value from another row was shown as certain';
+  assert.deepEqual(
+    table(rows, [text, 'A2'], [text, 'B2'], [text, 'C3']),
+    [
+      'A: From file',
+      'York: From file',
+      'y: Check this: row 3 (B), other fields came from row 2 (A)',
+    ],
+    apart,
+  );
+  // No row holds more than another: neither is proved.
+  assert.deepEqual(
+    table(rows, [text, 'A2'], [text, 'B3']).map((one) => one.includes('Check')),
+    [true, true],
+    apart,
+  );
+  // Names on the left and values beside them: one thing on many rows.
+  assert.deepEqual(
+    table('Field,Value\nSite,A\nTown,York\n', [text, 'B2'], [text, 'B3']),
+    ['A: From file', 'York: From file'],
+  );
+});
+
+test('a dotted thousand names both readings unless its own column proves one', () => {
+  const guess = 'an ambiguous 1.200 was read as 1.2';
+  const both = /^1\.2: Check this: 1\.2; 1200/u;
+  for (const [text, at] of [
+    // The two files of the review, and the same with other signs and units.
+    ['Artikel,Gewicht,Preis\nStahl,1.200,"3,50 €"\n', 'B2'],
+    ['Feld;Wert\nRevision;2.1\nGewicht;1.200\nPreis;3,50 €\n', 'B3'],
+    ['Feld;Wert\nZeit;9.30\nGewicht;1.200\n', 'B3'],
+    ['Artikel,Gewicht,Preis\nStahl,1.200,"3,50 EUR"\n', 'B2'],
+    ['Artikel,Gewicht,Preis\nStahl,1.200,"+3,50"\n', 'B2'],
+    ['Artikel,Gewicht,Preis\nStahl,1.200,"1,5 kg"\n', 'B2'],
+    ['Artikel,Gewicht,Preis\nStahl,1.200,"1.234,56 EUR"\n', 'B2'],
+    ['Item,Kg\nBolt,1.200\n', 'B2'],
+  ] as const)
+    assert.match(table(text, [WEIGHT, at, '1.200'])[0]!, both, guess);
+  const german = 'Artikel;Gewicht\nStahl;1.200\n';
+  assert.match(table(german, [WEIGHT, 'B2', '1200'])[0]!, /^1200: Check/u);
+  // The reader may only choose between the two.
+  assert.equal(table(german, [WEIGHT, 'B2', '12'])[0], 'unsure');
+  // A field that can take one of them still says how it was written.
+  assert.match(
+    table(german, [{ ...WEIGHT, kind: 'integerFieldType' }, 'B2'])[0]!,
+    /^1200: Check this: written 1\.200 in the file/u,
+  );
+  // A number with one reading is read, even beside decimal commas.
+  assert.deepEqual(cell(csv('Item,Kg,Price\nBolt,12.50,"3,50 €"\n'), 1, 'B2'), {
+    kind: 'number',
+    text: '12.50',
+  });
+  // Proved by its own column, of one kind of thing: one reading.
+  assert.doesNotMatch(
+    table('Item,Kg,Bin\nA,1.200,x\nB,1.25,y\n', [WEIGHT, 'B2'])[0]!,
+    /1200/u,
+  );
+});
+
+test('a text field takes a number as the file writes it', () => {
+  assert.equal(
+    table('Artikel;Preis\n12.345;3,50\n12.346;4,50\n1,5;2,50\n', [
+      { kind: 'textFieldType', maximumLength: 80, label: 'Article' },
+      'A2',
+    ])[0],
+    '12.345: From file',
+  );
 });

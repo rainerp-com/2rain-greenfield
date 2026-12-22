@@ -30,6 +30,12 @@ export const visitPatches = [
       { label: 'Name', type: 'text', required: true },
       { label: 'Visit date', type: 'date' },
       { label: 'Fee', type: 'decimal', scale: 2 },
+      {
+        label: 'Deposit',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+      },
+      { label: 'Weight', type: 'quantity', scale: 2, unit: 'kg' },
       { label: 'Notes', type: 'text' },
       { label: 'Bank account', type: 'text' },
       {

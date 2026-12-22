@@ -190,7 +190,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
           ].map((match) => match[1]!.replaceAll('&#58;', ':'));
           assert.deepEqual(
             [...marked].sort(),
-            ['fee', 'kind', 'name', 'notes', 'visit_date']
+            ['deposit', 'fee', 'kind', 'name', 'notes', 'visit_date', 'weight']
               .map(visitField)
               .sort(),
             'the form offered a field the person may not fill from a file',
@@ -221,6 +221,45 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             item.html,
             new RegExp(`data-fillable="${id}"`, 'u'),
             'a file could choose another record',
+          );
+        },
+      );
+
+      await t.test(
+        'a spreadsheet’s figures are compared with the currency and unit of the form',
+        async () => {
+          reply = (request) => [
+            value(request, 'Name', '', { cell: '1!A2' }),
+            value(request, 'Deposit', '100.00', { cell: '1!B2' }),
+            value(request, 'Weight', '5.5', { cell: '1!C2' }),
+          ];
+          const sheet = (heading: string) =>
+            post({}, [
+              {
+                name: 'visit.csv',
+                type: 'text/csv',
+                bytes: Buffer.from(`${heading}\nRoof,100.00,5.5\n`),
+              },
+            ]);
+          const marks = ({ answer }: Awaited<ReturnType<typeof sheet>>) =>
+            answer.fields.map((entry) => [entry.value, entry.notes ?? null]);
+          assert.deepEqual(
+            marks(await sheet('Name,Deposit (USD),Weight (lb)')),
+            [
+              ['Roof', null],
+              ['100.00', ['the file says USD, this field is in CAD']],
+              ['5.5', ['the file says lb, this field is in kg']],
+            ],
+            'another currency or unit than the form’s was not named',
+          );
+          assert.match(asked.at(-1)!.system, /Deposit \| number.*, in CAD/u);
+          assert.deepEqual(
+            marks(await sheet('Name,Deposit (CAD),Weight (kg)')),
+            [
+              ['Roof', null],
+              ['100.00', null],
+              ['5.5', null],
+            ],
           );
         },
       );
@@ -503,6 +542,43 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             await box('notes').fill('Other notes');
             await tab.locator('[data-record-form-save]').click();
             await tab.getByText('Dated visit, typed').first().waitFor();
+            assert.equal(await tab.locator('[data-fill-mark]').count(), 0);
+          });
+        },
+      );
+
+      await t.test(
+        'an edit that was saved carries no marks and is not called unsaved',
+        async () => {
+          await browse(async (tab) => {
+            await tab.goto(
+              realm.erpOrigin +
+                '/?' +
+                new URLSearchParams({
+                  surface: FORM,
+                  record: saved,
+                  [SCOPE]: company,
+                }),
+            );
+            reply = (request) => [
+              value(request, 'Fee', '75.50', { snippet: 'Fee 75.50' }),
+            ];
+            const status = tab.locator('[data-fill-status]');
+            await tab.locator('[data-fill-input]').setInputFiles({
+              name: 'visit.pdf',
+              mimeType: 'application/pdf',
+              buffer: textPdf(['Fee 75.50']),
+            });
+            await status.filter({ hasText: 'Filled 1 field' }).waitFor();
+            await tab.locator('[data-record-form-save]').click();
+            await tab.locator('[data-operation-intent="update"]').waitFor();
+            const fee = tab.locator(`[name="value:${visitField('fee')}"]`);
+            assert.equal(Number(await fee.inputValue()), 75.5);
+            assert.doesNotMatch(
+              (await status.textContent())!,
+              /Not saved yet/u,
+              'a saved edit was called unsaved',
+            );
             assert.equal(await tab.locator('[data-fill-mark]').count(), 0);
           });
         },

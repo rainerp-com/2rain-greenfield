@@ -31,6 +31,8 @@ const field = (over: Partial<FillField>): FillField => ({
   maximumLength: 120,
   precision: null,
   scale: null,
+  currency: null,
+  unit: null,
   options: [],
   allowedTexts: null,
   ...over,
@@ -249,6 +251,85 @@ test('a choice, yes/no or time is certain only in the file\u2019s own words', ()
       '03/04/2026 14:30',
     ),
     ['Check this', '3 April 2026 14:30', '4 March 2026 14:30'],
+  );
+});
+
+test('two printed words, a denial or an empty box prove nothing', () => {
+  const kind = {
+    kind: 'enumFieldType',
+    options: [
+      { id: 'urgent', label: 'Urgent' },
+      { id: 'repair', label: 'Repair' },
+      { id: 'survey', label: 'Survey' },
+      { id: 'none', label: 'No repair' },
+    ],
+  } as const;
+  const yes = { kind: 'booleanFieldType' } as const;
+  const guess = 'a denied or unanswered choice was shown as certain';
+  for (const [over, value, quote] of [
+    [yes, 'false', 'Paid: Yes | No'],
+    [yes, 'true', 'Paid: No | Yes'],
+    [yes, 'true', '[ ] Paid: yes'],
+    [kind, 'urgent', 'Not urgent'],
+    [kind, 'survey', 'No survey needed'],
+    [kind, 'survey', '[ ] Survey'],
+    [kind, 'survey', '☐ Survey'],
+    [kind, 'survey', 'Survey isn\u2019t needed'],
+  ] as const)
+    assert.deepEqual(marked(over, value, quote), ['Check this'], guess);
+  assert.equal(marked(kind, 'none', 'No repair'), 'From file');
+  assert.equal(marked(kind, 'survey', '[x] Survey'), 'From file');
+});
+
+test('part of a word or number is not certain text', () => {
+  const text = { kind: 'textFieldType' } as const;
+  for (const [value, quote] of [
+    ['Ann', 'Annette Smith'],
+    ['Room 1', 'Room 12'],
+    ['Room 1', 'Room 1.5'],
+    ['CAD', 'Cadillac'],
+  ] as const)
+    assert.deepEqual(
+      marked(text, value, quote),
+      ['Check this'],
+      'part of a word was shown as certain',
+    );
+  for (const [value, quote] of [
+    ['Ann', 'Contact: Ann.'],
+    ['Room 1', 'Room 1, Room 12'],
+    ['5 Main St York', '5 Main St, York'],
+    ['O\u2019Brien', "Mr O'Brien"],
+  ] as const)
+    assert.equal(marked(text, value, quote), 'From file', quote);
+  assert.equal(marked(text, 'Ann', 'Bob'), 'notInSnippet');
+  assert.deepEqual(marked(DATE, '2026-04-04', '3 to 4 April 2026'), [
+    'Check this',
+  ]);
+  assert.equal(admitValue(field(DATE), '2026-03'), null);
+});
+
+test('a number read by eye names the other currency, unit or scale beside it', () => {
+  const notes = (over: Partial<FillField>, value: string, snippet: string) =>
+    admitReply(
+      [field({ kind: 'moneyFieldType', scale: 2, precision: 18, ...over })],
+      [FILE],
+      JSON.stringify({ fields: [said({ key: 'f1', value, snippet })] }),
+    ).fields[0]?.notes;
+  assert.deepEqual(notes({ currency: 'CAD' }, '100.00', 'Fee USD 100.00'), [
+    'the file says USD, this field is in CAD',
+  ]);
+  assert.deepEqual(notes({ unit: 'kg' }, '100', 'Weight 100 lb'), [
+    'the file says lb, this field is in kg',
+  ]);
+  assert.deepEqual(notes({}, '100', 'Fee 100 thousand'), [
+    'the file counts in thousand',
+  ]);
+  assert.equal(notes({ currency: 'CAD' }, '100', 'Fee 100 CAD'), undefined);
+  assert.match(
+    fillSystemPrompt('Job', [
+      field({ kind: 'moneyFieldType', scale: 2, currency: 'CAD' }),
+    ]),
+    /at most 2 decimals, in CAD/u,
   );
 });
 

@@ -6922,6 +6922,7 @@ function describeFillFields(
     if (!field || !isFillableKind(field.fieldKind)) return [];
     const help = (declared.get(fieldId) as { help?: unknown } | undefined)
       ?.help;
+    const logical = presentedField(view, fieldId)?.logical;
     return [
       {
         fieldId,
@@ -6931,6 +6932,16 @@ function describeFillFields(
         maximumLength: field.bounds.maximumLength,
         precision: field.bounds.precision,
         scale: field.bounds.scale,
+        // What the form draws beside the box; a currency each record names
+        // for itself is not known before the save.
+        currency:
+          logical?.logicalType === 'money' && logical.currency?.kind === 'fixed'
+            ? logical.currency.currencyCode
+            : null,
+        unit:
+          logical?.logicalType === 'quantity'
+            ? (logical.unit?.label ?? null)
+            : null,
         // The words the form offers; its reader maps them back to the option.
         options: field.enumOptionIds.map((id) => ({
           id,
