@@ -11,6 +11,7 @@ import {
   checkStaffPostingReview,
   checkStaffVoidReview,
   issueOnStaffTargetPage,
+  paymentReleasePage,
   releaseOnStaffPaymentPage,
 } from './staff-payment-form.js';
 import { planGrant, type planningSession } from './staff-planning-session.js';
@@ -83,18 +84,20 @@ export async function heldMoneyBench(
 ) {
   const { handle } = session;
   const grant = planGrant(f, permissions);
+  // A design without the refund type has nothing of it to grant.
+  const refunds = permissions.some(
+    (one) => one.permissionId === ns + 'permission.' + REFUND + '_read',
+  );
   for (const id of [
-    ...[HOLD, REFUND, RECEIPT, BILL].flatMap((type) => [
+    ...[HOLD, ...(refunds ? [REFUND] : []), RECEIPT, BILL].flatMap((type) => [
       type + '_read',
       type + '_create',
       type + '_action_issue',
       type + '_action_void',
     ]),
-    ...[HOLD_LINE, REFUND_LINE, PAYMENT_LINE].flatMap((type) => [
-      type + '_read',
-      type + '_create',
-      type + '_archive',
-    ]),
+    ...[HOLD_LINE, ...(refunds ? [REFUND_LINE] : []), PAYMENT_LINE].flatMap(
+      (type) => [type + '_read', type + '_create', type + '_archive'],
+    ),
     BILL + '_lines_create',
     BILL + '_lines_read',
     ORDER + '_create',
@@ -316,6 +319,45 @@ export async function heldMoneyBench(
     await submitted.retry();
     assert.deepEqual(await ledger(), after, 'a second void posted');
   };
+  /**
+   * CREDIT-PART-1: the one-press use of a held amount, on the receipt's page:
+   * review it and return the confirmation, sent by `confirm` as often as
+   * asked to the server that signed it.
+   */
+  const reviewHeldUse = async (
+    source: string,
+    applicationId: string,
+    to?: { readonly target: string; readonly amount: string },
+  ) => {
+    const { appliedPage, forms, sendOn, diagnostic } = paymentReleasePage(
+      f,
+      session,
+      RECEIPT,
+      source,
+      HOLD_LINE,
+      'held',
+    );
+    const shown = await session.visit(appliedPage);
+    const [offered, ...more] = forms(shown.html).filter(
+      (one) => one.fields.get('heldApplicationId') === applicationId,
+    );
+    assert.ok(offered && !more.length, 'no one-press use of the held amount');
+    if (to) {
+      offered.fields.set('balanceTarget', to.target);
+      offered.fields.set('balanceAmount', to.amount);
+    }
+    const reviewed = await session.visit(appliedPage, offered.fields);
+    const [confirm] = forms(reviewed.html);
+    return {
+      status: reviewed.status,
+      html: reviewed.html,
+      code: diagnostic(reviewed.html),
+      confirm: () => {
+        assert.equal(confirm?.fields.get('paymentAction'), 'heldUse');
+        return sendOn(reviewed.instance)(confirm!.fields);
+      },
+    };
+  };
   const apply = async (source: string, target: string, amount: string) =>
     invoke(
       await request(PAYMENT_LINE + '_create', {
@@ -399,6 +441,7 @@ export async function heldMoneyBench(
     use,
     review,
     release,
+    reviewHeldUse,
     voidHold,
     apply,
     setAside,

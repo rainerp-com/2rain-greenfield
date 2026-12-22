@@ -68,6 +68,10 @@ import {
   isStaffRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -341,6 +345,7 @@ interface Applied {
 
 class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
+  readonly joinsConfirmedSteps = true;
   readonly #prepared = new WeakMap<Authorization, Prepared>();
   readonly #storage: Storage;
 
@@ -585,11 +590,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // The company is the STORED company of the source and of every target,
     // never an input (prior rule 3): a principal of one company naming
     // another company's records is decided for the records' company.
-    const company = await withTrustedRequestTransaction(
+    // CREDIT-PART-1: one of several confirmed steps reads in their one
+    // transaction, on what the steps before it wrote, and cannot make that
+    // transaction read only.
+    const joined = recordWriterAttempt(this.context.pool, request.context);
+    const company = await withRecordWrite(
       this.context.pool,
       request.context,
       async (client) => {
-        await client.query('SET TRANSACTION READ ONLY');
+        if (!joined) await client.query('SET TRANSACTION READ ONLY');
         const resolved = await withModuleRuntimeRole(client, async () => {
           const stored = async (item: ItemStorage, ids: readonly string[]) =>
             (
@@ -768,8 +777,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         : null);
     if (!this.context.approvalPool || !grant || !human)
       return refused('openItem.approvalRequired');
+    // CREDIT-PART-1: an approval given for several steps at once is bound to
+    // the one transaction they run in (0105), so no step is ever used alone.
+    const attempt = recordWriterAttempt(this.context.pool, request.context);
     await this.context.approvalPool.query(
-      'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -783,6 +795,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request.idempotencyKey,
         JSON.stringify(request.input),
         request.channel,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     const binding = prepared.binding;
@@ -815,6 +828,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           }
         : undefined;
+    // A combined operation is already one confirmation of its own.
+    if (leg && attempt) return refused();
     if (leg)
       await this.context.approvalPool.query(
         'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',

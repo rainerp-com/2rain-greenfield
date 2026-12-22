@@ -164,7 +164,9 @@ import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { joinOrOpenReadSnapshot } from './request-context.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
+import type { TrustedRequestContext } from '@north-star/runtime';
 import {
+  commitConfirmedSteps,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -1141,6 +1143,14 @@ export class PostgresModuleRuntimeInterpreter
       );
     }
     return result;
+  }
+
+  runTogether<T>(
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return commitConfirmedSteps(this.pool, context, attemptId, work);
   }
 
   async recordNonAccepted(
