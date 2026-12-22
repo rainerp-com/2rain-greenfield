@@ -28,6 +28,7 @@ import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock, VISIT_LINES } from '../helpers/unit-stock-fixture.js';
 import {
   unitStockWorld,
+  writableColumns,
   type UnitStockWorld,
 } from '../helpers/unit-stock-world.js';
 
@@ -269,15 +270,17 @@ test('an order never overtakes a booking being made: "try again", and nothing is
   await reserve(sale, u.item, s.from, '1');
 });
 
-test('an owner-built record cannot hold for its lines what a booking holds: its move is refused in the same words', async () => {
-  const { from, item } = await fiveOneBooked();
+/** An owner-built record with one line of `item` for each quantity. */
+const jobFor = async (item: string, from: string, quantities: string[]) => {
   const { recordId } = await world.create('custom_visit', { name: 'Parts' });
-  const line = async (quantity: string, number: string) =>
-    world.invoke(`${VISIT_LINES}_create`, {
-      recordId: randomUUID(),
+  const lines: string[] = [];
+  for (const [index, quantity] of quantities.entries()) {
+    lines.push(randomUUID());
+    await world.invoke(`${VISIT_LINES}_create`, {
+      recordId: lines[index]!,
       legalEntityId: COMPANY,
       values: {
-        [`${NS}:field.${VISIT_LINES}_line_number`]: number,
+        [`${NS}:field.${VISIT_LINES}_line_number`]: String(index + 1),
         [`${NS}:field.${VISIT_LINES}_qty`]: quantity,
       },
       relations: {
@@ -286,15 +289,161 @@ test('an owner-built record cannot hold for its lines what a booking holds: its 
         [`${NS}:relation.${VISIT_LINES}_take_from`]: from,
       },
     });
-  const begin = async () =>
-    world.invoke('custom_visit_action_begin', {
-      recordId,
-      expectedRevision: (await world.read('custom_visit', recordId)).revision,
-    });
-  await line('4', '1');
-  await line('1', '2');
-  await assert.rejects(begin(), refused(BOOKED, { reserved: '5' }));
+  }
+  return {
+    recordId,
+    /** The move that holds its lines. */
+    begin: async () =>
+      world.invoke('custom_visit_action_begin', {
+        recordId,
+        expectedRevision: (await world.read('custom_visit', recordId)).revision,
+      }),
+    /** Take so much of its first line, on a slip of its own. */
+    take: async (quantity: string) => {
+      const slip = await world.invoke(`${VISIT_LINES}_stock_draft_take`, {
+        recordId,
+        quantities: [{ lineId: lines[0]!, quantity }],
+      });
+      const confirm = await work.reviewed(
+        `${NS}:operation.${VISIT_LINES}_stock_slip_take`,
+        slip.readBack!.recordId,
+      );
+      await confirm();
+    },
+  };
+};
+/** Five on hand and nothing booked yet; `book` books one of them. */
+const fiveOnHand = async () => {
+  const [from, out] = [await u.location('Yard'), await u.location('Out')];
+  const item = await work.newItem();
+  await work.receive(item, from);
+  await work.takeOut(item, from, '15');
+  const book = async () => u.confirmedVisit(await u.unitOf(from, out, item));
+  return { from, item, book };
+};
+
+test('an owner-built record cannot hold for its lines what a booking holds: its move is refused in the same words', async () => {
+  const { from, item } = await fiveOneBooked();
+  const job = await jobFor(item, from, ['4', '1']);
+  await assert.rejects(job.begin(), refused(BOOKED, { reserved: '5' }));
   assert.deepEqual(await figures(item), [['Yard', '5', '1', '0', '4']]);
+});
+
+test('an owner-built record takes all it held before the booking, though more is promised than there is', async () => {
+  const { from, item, book } = await fiveOnHand();
+  const job = await jobFor(item, from, ['2']);
+  await job.begin();
+  await reserve(await order(item, '3'), item, from, '3');
+  await book();
+  assert.deepEqual(await figures(item), [['Yard', '5', '1', '5', '0']]);
+  await job.take('2');
+  assert.deepEqual(await figures(item), [['Yard', '3', '1', '3', '0']]);
+  // Nobody else's take is excused by it: the three left are the order's.
+  await assert.rejects(work.takeOut(item, from, '1'), {
+    code: 'FULFILLMENT_RESERVATION_SHORTAGE',
+  });
+});
+
+test('an owner-built record that holds everything takes a part and keeps the rest, never the booked unit itself', async () => {
+  const { from, item, book } = await fiveOnHand();
+  const job = await jobFor(item, from, ['5']);
+  await job.begin();
+  await book();
+  await job.take('3');
+  assert.deepEqual(await figures(item), [['Yard', '2', '1', '2', '0']]);
+  await assert.rejects(
+    job.take('2'),
+    refused(BOOKED, { booked: '1', onHandAfter: '0' }),
+  );
+  assert.deepEqual(await figures(item), [['Yard', '2', '1', '2', '0']]);
+});
+
+test('a hold turned into one of the same size or smaller is not judged again; one that grows is', async () => {
+  const { from, item, book } = await fiveOnHand();
+  const job = await jobFor(item, from, ['2']);
+  await job.begin();
+  await reserve(await order(item, '3'), item, from, '3');
+  await book();
+  const [held, kept] = [u.table('reservation'), u.table('reservation_balance')];
+  const name = (entity: string, field: string) =>
+    pg.escapeIdentifier(
+      u.storage.entities
+        .find((e) => e.entityId === `${NS}:entity.${entity}`)!
+        .columns.find((c) => c.canonicalFieldId === `${NS}:field.${field}`)!
+        .physicalName,
+    );
+  const of = pg.escapeIdentifier(
+    u.storage.relations.find(
+      (r) => r.relationId === `${NS}:relation.reservation_balance_reservation`,
+    )!.relationColumn.physicalName,
+  );
+  const left = name(
+    'reservation_balance',
+    'reservation_balance_remaining_quantity',
+  );
+  /** Release the job's hold and hold `quantity` anew, in one transaction. No
+   * press makes a hold grow today, so the rows are written here. */
+  const turnInto = async (quantity: string) => {
+    const db = await admin.connect();
+    try {
+      await db.query('BEGIN');
+      const before = await db.query<{ id: string }>(
+        `UPDATE ${held} SET ${name('reservation', 'reservation_state')}=$2
+          WHERE ${name('reservation', 'reservation_held_for_record')}=$1 RETURNING record_id::text AS id`,
+        [job.recordId, `${NS}:option.reservation_state_released`],
+      );
+      assert.equal(before.rowCount, 1);
+      const [old, made] = [before.rows[0]!.id, randomUUID()];
+      const copy = async (table: string, where: string, changes: object) => {
+        const columns = await writableColumns(db, table);
+        await db.query(
+          `INSERT INTO ${table} (${columns}) SELECT ${columns} FROM
+             (SELECT (jsonb_populate_record(r,$2::jsonb)).* FROM ${table} r WHERE ${where}=$1) made`,
+          [old, JSON.stringify(changes)],
+        );
+      };
+      const plain = (identifier: string) => identifier.slice(1, -1);
+      await copy(held, 'record_id', {
+        record_id: made,
+        [plain(name('reservation', 'reservation_number'))]: made,
+        [plain(name('reservation', 'reservation_state'))]:
+          `${NS}:option.reservation_state_active`,
+        [plain(name('reservation', 'reservation_quantity'))]: quantity,
+      });
+      await copy(kept, of, {
+        record_id: randomUUID(),
+        [plain(of)]: made,
+        [plain(left)]: quantity,
+      });
+      await db.query(`UPDATE ${kept} SET ${left}=0 WHERE ${of}=$1`, [old]);
+      await db.query(
+        'SET CONSTRAINTS platform.reservation_stock_keep IMMEDIATE',
+      );
+      await db.query(
+        `INSERT INTO platform.record_creation_occurrences (tenant_id,environment_id,writer_xid,request_id,action_id,record_type,record_id,company_id)
+         SELECT tenant_id,environment_id,pg_current_xact_id(),gen_random_uuid(),'test',$2,record_id,legal_entity_id FROM ${held} WHERE record_id=$1`,
+        [made, `${NS}:entity.reservation`],
+      );
+    } finally {
+      await db.query('ROLLBACK');
+      db.release();
+    }
+  };
+  await turnInto('2');
+  await turnInto('1');
+  await assert.rejects(turnInto('3'), { message: 'stock.heldByBooking' });
+});
+
+test('a booked unit is not shipped, also when an order reserved it before the booking', async () => {
+  const s = await u.stockedUnit();
+  const sale = await order(u.item, '1');
+  const held = await reserve(sale, u.item, s.from, '1');
+  await u.confirmedVisit(s.unit);
+  await assert.rejects(
+    shipReserved(world, sale, held, u.item, '1', s.from),
+    refused(BOOKED, { booked: '1', onHandAfter: '0' }),
+  );
+  assert.deepEqual(await u.sides(s), [1, 0], 'nothing moved');
 });
 
 test('more units than one page reads are still summed whole, and only the booked one is held', async () => {

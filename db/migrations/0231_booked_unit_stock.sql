@@ -32,6 +32,9 @@ DECLARE known text:=current_setting('north_star.booked_stock_plan',true); plan j
         'item',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_item\_id'),'place',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_location\_id'),
         'state',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_state'),
         'left',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_balance\_remaining\_quantity'),
+        'quantity',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_quantity'),
+        'for',(SELECT name FROM col WHERE field LIKE '%:field.reservation\_held\_for\_record'),
+        'released',split_part(held.id,':',1)||':option.reservation_state_released',
         'live',(SELECT jsonb_agg(split_part(held.id,':',1)||':option.reservation_state_'||live) FROM unnest(ARRAY['active','partially_consumed','consumed']) live))
       FROM ent held JOIN ent kept ON kept.id=held.id||'_balance'
       JOIN rel link ON link.id=split_part(held.id,':',1)||':relation.reservation_balance_reservation' WHERE held.id LIKE '%:entity.reservation')) INTO answer;
@@ -80,11 +83,14 @@ $$;
 -- What is held, on hand and reserved of one item at one place, at commit. Held 0:
 -- bookings have no say here, and the other two are not read. used: this very
 -- transaction used up a reservation here (a shipment of what an order reserved).
+-- turned: it let go what an owner-built record held here, and what it takes from
+-- here and holds here anew is together no more than that. A slip of such a record
+-- releases its hold and holds the rest again, so nothing new is promised.
 CREATE FUNCTION north_star_internal.booking_stock_left(t uuid,e uuid,r uuid,c uuid,root regclass,cols jsonb,item uuid,place uuid,
-  OUT held bigint,OUT on_hand numeric,OUT reserved numeric,OUT used boolean)
+  OUT held bigint,OUT on_hand numeric,OUT reserved numeric,OUT used boolean,OUT turned boolean)
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE plan jsonb:=north_star_internal.booked_stock_plan(t,e,r); link jsonb; k jsonb:=plan->'reservation'; BEGIN
-  held:=0; reserved:=0; used:=false;
+DECLARE plan jsonb:=north_star_internal.booked_stock_plan(t,e,r); link jsonb; k jsonb:=plan->'reservation'; own text:='false'; let_go numeric; anew numeric; taken numeric; BEGIN
+  held:=0; reserved:=0; used:=false; turned:=false;
   -- Never "is anything booked yet" here: the first booking may be in flight.
   IF plan->'links'='[]' AND NOT EXISTS (SELECT FROM platform.inventory_document_grants a JOIN platform.booking_commitments f
       ON (f.tenant_id,f.environment_id,f.booking_id::text)=(a.tenant_id,a.environment_id,a.reviewed#>>'{custody,bookingId}')
@@ -100,14 +106,23 @@ DECLARE plan jsonb:=north_star_internal.booked_stock_plan(t,e,r); link jsonb; k 
     EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'stock.bookingChanging'; END; END LOOP;
   SELECT count(*) INTO held FROM north_star_internal.booking_stock_held(t,e,r,c,item,place) h;
   IF held=0 THEN RETURN; END IF;
-  EXECUTE format('SELECT coalesce(sum(m.%I),0) FROM %s m WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%I,m.%I)=($1,$2,$3,$4,$5)
-    AND m.archived_at IS NULL',cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId') INTO on_hand USING t,e,c,item,place;
   -- age(xmin)<=0: written by this transaction. Others are kept out by the stock locks.
-  IF k<>'null' THEN EXECUTE format('SELECT coalesce(sum(b.%I),0),coalesce(bool_or(age(b.xmin)<=0),false) FROM north_star_module.%I h
-      JOIN north_star_module.%I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
-      WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%I::text,h.%I::text)=($4::text,$5::text)
-        AND h.archived_at IS NULL AND h.%I=ANY($6)',k->>'left',k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place',k->>'state')
-    INTO reserved,used USING t,e,c,item,place,ARRAY(SELECT jsonb_array_elements_text(k->'live')); END IF; END $$;
+  EXECUTE format('SELECT coalesce(sum(m.%1$I),0),coalesce(-sum(m.%1$I) FILTER (WHERE m.%1$I<0 AND age(m.xmin)<=0),0) FROM %2$s m
+    WHERE (m.tenant_id,m.environment_id,m.legal_entity_id,m.%3$I,m.%4$I)=($1,$2,$3,$4,$5) AND m.archived_at IS NULL',
+    cols->>'quantityDelta',root,cols->>'itemId',cols->>'locationId') INTO on_hand,taken USING t,e,c,item,place;
+  IF k='null' THEN RETURN; END IF;
+  -- The coverage row says when a hold was let go: a later move may still rewrite
+  -- the reason of a hold released long ago.
+  IF k->>'for' IS NOT NULL THEN own:=format('h.%I IS NOT NULL AND age(b.xmin)<=0',k->>'for'); END IF;
+  EXECUTE format('SELECT coalesce(sum(b.%1$I) FILTER (WHERE h.%2$I=ANY($6)),0),coalesce(bool_or(age(b.xmin)<=0) FILTER (WHERE h.%2$I=ANY($6)),false),
+      coalesce(sum(h.%3$I) FILTER (WHERE h.%2$I=$7 AND %4$s),0),coalesce(sum(b.%1$I) FILTER (WHERE h.%2$I=ANY($6) AND %4$s),0)
+      FROM north_star_module.%5$I h
+      JOIN north_star_module.%6$I b ON (b.tenant_id,b.environment_id,b.legal_entity_id,b.%7$I)=(h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE (h.tenant_id,h.environment_id,h.legal_entity_id)=($1,$2,$3) AND (h.%8$I::text,h.%9$I::text)=($4::text,$5::text)
+        AND h.archived_at IS NULL AND (h.%2$I=ANY($6) OR h.%2$I=$7 AND age(h.xmin)<=0)',k->>'left',k->>'state',k->>'quantity',own,
+      k->>'tab',k->>'kept',k->>'of',k->>'item',k->>'place')
+    INTO reserved,used,let_go,anew USING t,e,c,item,place,ARRAY(SELECT jsonb_array_elements_text(k->'live')),k->>'released';
+  turned:=let_go>0 AND taken+anew<=let_go; END $$;
 
 CREATE FUNCTION north_star_internal.booking_stock_refuse(refusal text,item uuid,place uuid,held bigint,on_hand numeric,reserved numeric) RETURNS void
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -117,8 +132,9 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 -- At commit, for one movement that took stock away: what is left must still cover
 -- the units held there, and what orders reserve there beside them. A unit's own
 -- hand-over and return are exempt (they are the booking), and so is a count, which
--- records what is really there. Stock an order reserved leaves as before: it was
--- not free, so it takes nothing free away.
+-- records what is really there. Stock an order reserved, or a record held, leaves
+-- as before: it was not free, so it takes nothing free away. It never takes the
+-- booked units themselves.
 CREATE FUNCTION north_star_internal.booking_stock_keep(moved jsonb,root regclass) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id')::uuid; c uuid:=(moved->>'legal_entity_id')::uuid;
@@ -133,7 +149,7 @@ DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id'):
   s:=north_star_internal.booking_stock_left(t,e,r,c,root,cols,item,place);
   IF s.held=0 THEN RETURN; END IF;
   IF s.on_hand<s.held THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBooking',item,place,s.held,s.on_hand,s.reserved); END IF;
-  IF NOT s.used AND s.on_hand<s.held+s.reserved
+  IF NOT s.used AND NOT s.turned AND s.on_hand<s.held+s.reserved
     THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBookingAndOrders',item,place,s.held,s.on_hand,s.reserved); END IF; END $$;
 
 -- A reservation made now, by a sales order or by an owner-built record, may not
@@ -141,7 +157,8 @@ DECLARE t uuid:=(moved->>'tenant_id')::uuid; e uuid:=(moved->>'environment_id'):
 -- tables this schema owns: its change document, or the creation it recorded. Only a
 -- reservation whose coverage this transaction wrote is judged, so one made earlier
 -- stays, and can be released. What a put-back brings back is held again
--- for its own record: that takes nothing free.
+-- for its own record: that takes nothing free. Nor does the rest of a hold that its
+-- own slip took a part of (turned): no more is held than before.
 CREATE FUNCTION north_star_internal.reservation_stock_keep() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; r uuid; plan jsonb; k jsonb; fact record; made record; s record; back boolean; BEGIN
@@ -158,7 +175,7 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; r uuid; plan jsonb; k
       INTO back USING t,e,made.c,made.item,made.place;
     IF back THEN CONTINUE; END IF;
     s:=north_star_internal.booking_stock_left(t,e,r,made.c,format('north_star_module.%I',fact.tab)::regclass,fact.cols,made.item,made.place);
-    IF s.held>0 AND s.on_hand-s.reserved<s.held
+    IF s.held>0 AND NOT s.turned AND s.on_hand-s.reserved<s.held
       THEN PERFORM north_star_internal.booking_stock_refuse('stock.heldByBooking',made.item,made.place,s.held,s.on_hand,s.reserved); END IF; END LOOP;
   RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER reservation_stock_keep AFTER INSERT ON platform.trust_business_change_documents
