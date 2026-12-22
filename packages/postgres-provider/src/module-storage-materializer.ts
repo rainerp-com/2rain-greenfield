@@ -878,9 +878,7 @@ export class PostgresModuleStorageMaterializer {
       await client.query('BEGIN');
       await setMaterializerScope(client, context);
       const roots = await loadLiveRoots(client, context);
-      const accounted: AccountedRoot[] = [];
-      for (const releaseId of roots)
-        accounted.push(await loadAccountedRoot(client, context, releaseId));
+      const accounted = await accountedRootsOf(client, context, roots);
       const result = await verifyCatalogOnClient(
         client,
         await loadAccountedRoots(client, context, accounted),
@@ -7494,8 +7492,13 @@ async function loadAccountedRoots(
         tenantId: scope.tenant_id,
       };
       await setMaterializerScope(client, context);
-      for (const releaseId of await loadLiveRoots(client, context))
-        accounted.push(await loadAccountedRoot(client, context, releaseId));
+      accounted.push(
+        ...(await accountedRootsOf(
+          client,
+          context,
+          await loadLiveRoots(client, context),
+        )),
+      );
     }
   } finally {
     await setMaterializerScope(client, restoreContext);
@@ -7505,38 +7508,42 @@ async function loadAccountedRoots(
 
 type StorageScope = Pick<TrustedRequestContext, 'environmentId' | 'tenantId'>;
 
-/** One root of the company whose scope is set. */
-async function loadAccountedRoot(
+/** The given roots of the company whose scope is set. */
+async function accountedRootsOf(
   client: PoolClient,
   scope: StorageScope,
-  releaseId: string,
-): Promise<AccountedRoot> {
-  const storage = await loadVerifiedReleaseStorage(
-    client,
-    scope.tenantId,
-    scope.environmentId,
-    releaseId,
-  );
+  releaseIds: readonly string[],
+): Promise<AccountedRoot[]> {
   // A release that is or ever was live ran its whole plan: nothing of it is
   // optional.
-  const live = await client.query(
-    `SELECT 1
-       FROM north_star_internal.module_storage_read_active_release_pointer($1, $2) AS pointer
-      WHERE pointer.release_id = $3
-     UNION ALL
-     SELECT 1
-       FROM north_star_internal.module_storage_read_ever_active_releases($1, $2) AS active
-      WHERE active.release_id = $3
-      LIMIT 1`,
-    [scope.tenantId, scope.environmentId, releaseId],
+  const live = new Set(
+    (
+      await client.query<{ release_id: string }>(
+        `SELECT release_id
+           FROM north_star_internal.module_storage_read_active_release_pointer($1, $2)
+         UNION
+         SELECT release_id
+           FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)`,
+        [scope.tenantId, scope.environmentId],
+      )
+    ).rows.map((row) => row.release_id),
   );
-  return {
-    pending:
-      live.rowCount === 0
-        ? await pendingRootObjects(client, releaseId, storage)
-        : NOTHING_PENDING,
-    target: storage.target,
-  };
+  const accounted: AccountedRoot[] = [];
+  for (const releaseId of releaseIds) {
+    const storage = await loadVerifiedReleaseStorage(
+      client,
+      scope.tenantId,
+      scope.environmentId,
+      releaseId,
+    );
+    accounted.push({
+      pending: live.has(releaseId)
+        ? NOTHING_PENDING
+        : await pendingRootObjects(client, releaseId, storage),
+      target: storage.target,
+    });
+  }
+  return accounted;
 }
 
 /**

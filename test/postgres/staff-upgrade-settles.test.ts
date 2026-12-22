@@ -27,6 +27,7 @@ import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src
 import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { approveSubmittedField } from '../helpers/staff-decision-checks.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
 import { firstCompany } from '../helpers/staff-second-company.js';
@@ -153,9 +154,17 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         ).some((root) => root.release_id === target);
 
       // Approved; its go-live runs its storage, fails, and is given up.
-      const { attempt } = await review.approve(
+      const { attempt } = await approveSubmittedField(
+        pool,
+        {
+          host: '127.0.0.1',
+          port: Number(new URL(review.databaseUrl('postgres')).port),
+          database: 'postgres',
+        },
+        realm,
         preparation as never,
         randomUUID(),
+        { upgrade: true },
       );
       const failing = {
         failures: new Map(),
@@ -207,39 +216,36 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         'an upgrade that can still be approved again was closed',
       );
 
-      // 3. The other change goes live.
+      // 3. The other change goes live. N4: while a storage step of the upgrade
+      // runs (its runner holds the generation's lock), a pass leaves it alone.
       await company.approve(second);
-      assert.deepEqual(await company.activations(), ['SWAPPED_VERIFIED']);
-      const settle = (scope: { tenantId: string; environmentId: string }) =>
-        upgrade().then(({ generation_id }) =>
-          scoped<{ released: boolean }>(
-            scope,
-            'SELECT platform.staff_review_generation_released($1,$2,NULL,$3) AS released',
-            [tenantId, environmentId, generation_id],
-          ).then((rows) => rows[0]!.released),
-        );
-      assert.equal(
-        await settle({ tenantId: randomUUID(), environmentId: randomUUID() }),
-        false,
-        "another company closed this company's upgrade",
-      );
-      assert.notEqual((await upgrade()).state, 'EXPIRED');
-      // N4: while a storage step of it runs, the settle leaves it alone.
       const running = await pool.connect();
       try {
         await running.query(
           `SELECT pg_advisory_lock(hashtext('north-star:module-storage-generation:v1'), hashtext($1))`,
           [(await upgrade()).generation_id],
         );
+        assert.deepEqual(await company.activations(), ['SWAPPED_VERIFIED']);
         assert.equal(
-          await settle(realm),
-          false,
+          (await upgrade()).state,
+          'READY_TO_SWAP',
           'a generation whose storage steps are running was closed',
         );
       } finally {
         await running.query('SELECT pg_advisory_unlock_all()');
         running.release();
       }
+      const { generation_id: generation } = await upgrade();
+      await scoped(
+        { tenantId: randomUUID(), environmentId: randomUUID() },
+        'SELECT platform.staff_review_generation_released($1,$2,NULL,$3)',
+        [tenantId, environmentId, generation],
+      );
+      assert.equal(
+        (await upgrade()).state,
+        'READY_TO_SWAP',
+        "another company closed this company's upgrade",
+      );
       assert.deepEqual(await company.pass(), []);
       assert.equal(
         (await upgrade()).state,
@@ -252,6 +258,13 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         await ownerSession(f),
       )(previewPaths(f).builder);
       assert.equal(page.status, 200);
+      // Its approval was given up, so the owner reads that while the live
+      // fence is the approval's; no advice sends them to Decisions any more.
+      assert.doesNotMatch(
+        page.html,
+        /have it approved again on Decisions/u,
+        'the page still offers an upgrade that can never go live',
+      );
 
       // 4. The live change's own storage is left alone, and the next review
       // is prepared.

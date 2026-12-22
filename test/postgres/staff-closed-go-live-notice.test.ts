@@ -178,21 +178,21 @@ test('an approved change the worker closed says so in plain words, and a settled
       // D2.1. A choice field is approved; before it goes live, a staff role
       // approved on the same base does.
       const ramp = await approved(choiceField('Ramp state', 'entity.location'));
-      const role = await approved({
-        kind: 'saveStaffRole',
-        role: {
-          roleKey: 'closed-notice-reader',
-          label: 'closed notice reader',
-          applicationPermissions: [
-            `${ns}permission.inventory_transaction_read`,
-          ],
-        },
-      });
       const late = await approved({
         kind: 'saveStaffRole',
         role: {
           roleKey: 'overtaken-reader',
           label: 'overtaken reader',
+          applicationPermissions: [
+            `${ns}permission.inventory_transaction_read`,
+          ],
+        },
+      });
+      const role = await approved({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: 'closed-notice-reader',
+          label: 'closed notice reader',
           applicationPermissions: [
             `${ns}permission.inventory_transaction_read`,
           ],
