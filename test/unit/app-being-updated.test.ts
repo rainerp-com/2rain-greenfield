@@ -5,6 +5,7 @@ import {
   createSurfaceRuntimeServer,
   type SurfaceRuntimeServerOptions,
 } from '../../apps/web/src/app-server.js';
+import type { SurfaceRuntimeGateways } from '../../apps/web/src/surface-runtime.js';
 import {
   AuthenticatedRequestEntryAdapter,
   type AuthenticatedIdentity,
@@ -28,7 +29,8 @@ async function open(
   failure: Error | 'signed out',
   pageFailed: SurfaceRuntimeServerOptions['pageFailed'],
   path = '/?surface=x&task=1',
-  form?: Readonly<Record<string, string>>,
+  /** Sent as the signed-in person's form; absent, the page is read. */
+  form?: Record<string, string>,
 ) {
   const server = createSurfaceRuntimeServer(
     new AuthenticatedRequestRuntimeEntryAdapter(
@@ -47,28 +49,37 @@ async function open(
         readCurrentVersion: async () => ({ policyVersion: '1' }),
       },
     ),
-    form ? ({ fieldPreview: true, designDraft: true } as never) : undefined,
+    {
+      activationSettings: async () => {
+        throw new Error('unreachable: no view is issued');
+      },
+      fieldPreview: {},
+      designDraft: {},
+      withdrawReview: async () => {
+        throw new Error('unreachable: no view is issued');
+      },
+    } as unknown as SurfaceRuntimeGateways,
     undefined,
     undefined,
     {
       ...(pageFailed && { pageFailed }),
+      readSnapshot: (work: (finish: () => Promise<void>) => unknown) =>
+        work(async () => {}),
       ...(form && {
-        readSnapshot: (work) => work(async () => {}),
         staffTransport: async () => ({
           csrf: 'token',
-          identityOrigin: 'https://staff.invalid',
+          identityOrigin: 'https://sign-in.invalid',
         }),
       }),
-    },
+    } as SurfaceRuntimeServerOptions,
   );
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
-    const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     const response = await fetch(
-      origin + path,
+      `http://127.0.0.1:${String((server.address() as AddressInfo).port)}${path}`,
       form && {
         method: 'POST',
-        headers: { origin },
+        headers: { 'sec-fetch-site': 'same-origin' },
         body: new URLSearchParams({ ...form, _csrf: 'token' }),
       },
     );
@@ -122,13 +133,6 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
   assert.equal(unsure.status, 500);
   assert.match(unsure.html, /Your app is not available/u);
 
-  const refused = await open(
-    new RequestRuntimeViewRefusalError('UNSUPPORTED_RUNTIME_CAPABILITY'),
-    async () => false,
-  );
-  assert.equal(refused.status, 500);
-  assert.match(refused.html, /Your app could not be opened/u);
-
   // Signed out: the probe is not asked, whatever it would say.
   let asked = 0;
   const signedOut = await open('signed out', async () => {
@@ -140,38 +144,71 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
   assert.equal(asked, 0);
 });
 
-// BATCH-252: the booked record and price rule forms (RENTAL-FORMS-1) answer on
-// their own branch, written without the probe; joined, they use it too.
-test('a booked record form a go-live interrupted says so, and a real refusal keeps its words', async () => {
-  const form = {
-    previewBase: 'a'.repeat(64),
-    designKind: 'bookedRecord',
-    previewLabel: 'Visit',
-    designParty: 'northstar.app:entity.party',
-    designPartyLabel: 'Customer',
-    designBooked: '',
-    designBookedLabel: 'Tool',
-  };
-  const told: string[] = [];
-  const updating = await open(
-    new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD'),
-    async (failed) => {
-      told.push(failed.where);
-      return true;
-    },
-    '/?surface=x',
-    form,
-  );
-  assert.equal(updating.status, 503);
-  assert.match(updating.html, /This app is being updated/u);
-  assert.deepEqual(told, ['customize']);
-
+test('a refused release keeps its own page when no go-live caused it', async () => {
   const refused = await open(
-    new Error('refused'),
+    new RequestRuntimeViewRefusalError('UNSUPPORTED_RUNTIME_CAPABILITY'),
     async () => false,
-    '/?surface=x',
-    form,
   );
-  assert.equal(refused.status, 403);
-  assert.doesNotMatch(refused.html, /being updated/u);
+  assert.equal(refused.status, 500);
+  assert.match(refused.html, /Your app could not be opened/u);
+});
+
+test('the go-live settings, Withdraw and Customize say the same, and keep their refusal otherwise', async () => {
+  const id = '50000000-0000-4000-8000-000000000005';
+  for (const [where, path, form, back] of [
+    ['go-live settings', '/?customize=activation', undefined, null],
+    [
+      'withdraw a review',
+      '/?customize=withdraw-review',
+      { withdrawReview: id },
+      '/?customize=withdraw-review',
+    ],
+    [
+      'customize',
+      '/?surface=x&task=1',
+      {
+        previewBase: 'a'.repeat(64),
+        previewLabel: 'Shelf note',
+        previewType: 'text',
+      },
+      '/?surface=x',
+    ],
+    // BATCH-252: the booked record and price rule forms (RENTAL-FORMS-1)
+    // answer on their own branch; joined, they use the probe too.
+    [
+      'customize',
+      '/?surface=x&task=1',
+      {
+        previewBase: 'a'.repeat(64),
+        designKind: 'bookedRecord',
+        previewLabel: 'Visit',
+        designParty: 'northstar.app:entity.party',
+        designPartyLabel: 'Customer',
+        designBooked: '',
+        designBookedLabel: 'Tool',
+      },
+      '/?surface=x',
+    ],
+  ] as const) {
+    for (const updating of [true, false]) {
+      const told: string[] = [];
+      const page = await open(
+        new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD'),
+        async (failed) => {
+          told.push(failed.where);
+          return updating;
+        },
+        path,
+        form,
+      );
+      assert.deepEqual(told, [where]);
+      assert.equal(page.status, updating ? 503 : 403, where);
+      assert.equal(/being updated/u.test(page.html), updating, where);
+      if (updating)
+        assert.ok(
+          page.html.includes(`data-try-again href="${back ?? path}"`),
+          where,
+        );
+    }
+  }
 });

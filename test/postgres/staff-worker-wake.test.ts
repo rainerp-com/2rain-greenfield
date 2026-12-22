@@ -2,8 +2,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import {
+  ACTIVATION_INVALIDATION_EVENT_CODE,
+  ACTIVATION_INVALIDATION_EVENT_VERSION,
+  type MintedUuid,
+  type ReleaseActivationInvalidationEvent,
+} from '../../packages/platform-runtime/src/index.js';
 import { goLiveProbe } from '../../packages/postgres-provider/src/go-live-probe.js';
 import { ReadSnapshotPolicyChangedError } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  PostgresRequestRuntimeViewService,
+  RequestRuntimeViewLoadError,
+} from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { releaseScopeLockKey } from '../../packages/postgres-provider/src/verification-leftovers.js';
 import { RequestRuntimeViewRefusalError } from '../../packages/runtime/src/request-runtime-view.js';
@@ -117,9 +127,17 @@ test('an approval wakes the staff worker, two workers run a request once, and a 
         ).rows;
 
       // 1. The request wakes both workers; one of them prepares it, once.
+      // A second claim shows at once as a second attempt, while either runs.
       const first = await send('Shelf note');
       const prepared = await eventually(
-        async () => (await request(first))[0]?.status === 'PREPARED',
+        async () => {
+          const row = (await request(first))[0];
+          assert.ok(
+            (row?.attempts ?? 0) <= 1,
+            'one waiting request was claimed by both staff workers',
+          );
+          return row?.status === 'PREPARED';
+        },
         'the woken workers did not prepare the review',
         120,
       );
@@ -321,6 +339,79 @@ test('an approval wakes the staff worker, two workers run a request once, and a 
         );
       assert.equal(log.length, 6);
       assert.match(log[4]!, /^ERP_PAGE_FAILED .*42501/u);
+
+      // 7. The loader names a moved release only after it read two different
+      // ones. A pointer that stands still below a release this process already
+      // heard of (a database restored under a running ERP) is no go-live, and
+      // its page would otherwise say "being updated" for ever.
+      const loading = async (service: PostgresRequestRuntimeViewService) => {
+        const failure: unknown = await service.load(actor).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        assert.ok(failure instanceof RequestRuntimeViewLoadError);
+        return {
+          code: failure.code,
+          updating: await ask(
+            new RequestRuntimeViewRefusalError(failure.code),
+            null,
+          ),
+        };
+      };
+      const restored = new PostgresRequestRuntimeViewService(review.runtime);
+      const { pointer } = await restored.load(actor);
+      const id = '00000000-0000-4000-8000-000000000001' as MintedUuid;
+      const ahead: ReleaseActivationInvalidationEvent = {
+        activationAttemptId: id,
+        deduplicationKey: 'go-live-wait-1',
+        environmentId: actor.environmentId as MintedUuid,
+        eventCode: ACTIVATION_INVALIDATION_EVENT_CODE,
+        fence: 1_000_000,
+        historyId: id,
+        newReleaseId: id,
+        oldReleaseId: null,
+        outboxId: id,
+        pointerId: pointer.pointerId as MintedUuid,
+        schemaVersion: ACTIVATION_INVALIDATION_EVENT_VERSION,
+        tenantId: actor.tenantId as MintedUuid,
+      };
+      await assert.rejects(restored.consumeInvalidation(actor, ahead), {
+        code: 'INVALIDATION_AHEAD_OF_AUTHORITY',
+      });
+      assert.deepEqual(
+        await loading(restored),
+        { code: 'INVALIDATION_AHEAD_OF_AUTHORITY', updating: false },
+        'a pointer that stands still was called an update',
+      );
+      // Every re-read finds a newer release than the one just loaded.
+      let moves = 0;
+      const moving = Object.create(review.runtime) as typeof review.runtime;
+      moving.connect = (async () => {
+        const client = await review.runtime.connect();
+        return new Proxy(client, {
+          get(target, name) {
+            const value: unknown = Reflect.get(target, name, target);
+            if (typeof value !== 'function') return value;
+            if (name !== 'query')
+              return (value as (...args: unknown[]) => unknown).bind(target);
+            return async (...args: unknown[]) => {
+              const result = (await (
+                value as (...args: unknown[]) => Promise<unknown>
+              ).apply(target, args)) as { rows?: Record<string, unknown>[] };
+              for (const row of result.rows ?? [])
+                if ('physical_fence' in row && !('artifact_kind' in row)) {
+                  row.fence = String(Number(row.fence) + ++moves);
+                }
+              return result;
+            };
+          },
+        });
+      }) as typeof moving.connect;
+      assert.deepEqual(
+        await loading(new PostgresRequestRuntimeViewService(moving)),
+        { code: 'POINTER_CHANGED_DURING_LOAD', updating: true },
+      );
+      assert.ok(moves > 1);
     },
     { drafts: true, deployed: true },
   );
