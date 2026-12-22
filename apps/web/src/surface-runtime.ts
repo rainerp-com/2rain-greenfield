@@ -202,8 +202,10 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
 } from './component-registry.js';
-import type { StaffSavedDesign } from './staff-design-set-screen.js';
-import type { StaffDesignSetResult } from '../../../packages/postgres-provider/src/staff-design-set.js';
+import type {
+  StaffDesignSetResult,
+  StaffSavedDesign,
+} from './staff-design-set-screen.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
 import { LEDGER_STYLES, RESOURCE_TIMELINE_STYLES } from './ledger-styles.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';

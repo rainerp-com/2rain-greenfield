@@ -1,4 +1,4 @@
-import type { StaffDesignSetResult } from '../../../packages/postgres-provider/src/staff-design-set.js';
+import type { ChangeSetPreview } from '../../../packages/customization/src/change-set-preview.js';
 import { escapeHtml } from './html.js';
 
 /** One of the author's saved designs, as Customize lists it. */
@@ -8,6 +8,20 @@ export interface StaffSavedDesign {
   /** The saved designs it is built on, in order. */
   readonly on: readonly string[];
 }
+
+/** What the design-set provider answers. */
+export type StaffDesignSetResult =
+  | { readonly status: 'refused'; readonly message: string }
+  | { readonly status: 'submitted'; readonly titles: readonly string[] }
+  | {
+      readonly status: 'preview';
+      readonly titles: readonly string[];
+      /** The reviewer's text, word for word. */
+      readonly text: string;
+      readonly effects?: ChangeSetPreview;
+      readonly token?: string;
+      readonly withheld?: string;
+    };
 
 /**
  * STAFF-PUBLISH-SET-1: several of a person's own saved designs as one review.

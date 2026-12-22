@@ -94,10 +94,10 @@ import {
   type ReuseProposal,
 } from '../../../packages/customization/src/record-type-reuse.js';
 import type { ReuseReport } from '../../../packages/customization/src/record-type-reuse-schema.js';
-import type { StaffDesignSetResult } from '../../../packages/postgres-provider/src/staff-design-set.js';
 import {
   designSetPage,
   type DesignSetForm,
+  type StaffDesignSetResult,
 } from './staff-design-set-screen.js';
 import { NO_EFFECT_DETECTED } from '../../../packages/customization/src/change-set-preview.js';
 import {
