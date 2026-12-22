@@ -458,6 +458,8 @@ export interface CompiledNavigationTree {
 export interface CompiledSurfaceOperationBinding {
   /** Bound to the payment record, reachable only through its allocation form. */
   readonly paymentApplication?: {
+    /** DEPOSIT-HOLD-1: the target holds money for a record. */
+    readonly holds?: true;
     readonly definition: RegisteredOperationDefinition;
     readonly item: Extract<
       OpenItemOperationBinding,
@@ -749,6 +751,9 @@ function bindSurfaceData(
   // The application types a target issue writes. Their correction is the
   // target's void, so their unapply is never offered on the payment either.
   const pairedApplications = new Set<string>();
+  // The apply operations of money held for a record: released here, never
+  // applied here (the hold's own issue does that).
+  const held = new Set<string>();
   if (surface.surfaceRole === 'record' && query.queryType === 'get') {
     for (const op of operationCatalog) {
       if (
@@ -756,9 +761,15 @@ function bindSurfaceData(
         'openItem' in op &&
         isOpenItemTargetIssue(op.openItem) &&
         // DEPOSIT-HOLD-1: a hold pays nobody. Its money goes back to the
-        // credit by releasing the applied amount here, then voiding the
-        // hold; a refund paid cash out, so its application stays closed.
-        !holdsMoney(op.openItem)
+        // credit by releasing the held amount here, then voiding the hold;
+        // a refund paid cash out, so its application stays closed.
+        holdsMoney(op.openItem)
+      ) {
+        held.add(op.openItem.applyOperationId);
+      } else if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem)
       ) {
         paired.add(op.openItem.applyOperationId);
         pairedApplications.add(op.openItem.apply.application.entityId);
@@ -785,6 +796,9 @@ function bindSurfaceData(
         ? Object.freeze({
             definition: value,
             item,
+            ...(held.has(operation.operationId)
+              ? { holds: true as const }
+              : {}),
             ...paymentUnapplyFor(operationCatalog, item, pairedApplications),
           })
         : null;

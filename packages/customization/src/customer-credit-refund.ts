@@ -269,20 +269,31 @@ export function heldRecordTargets(
       (item) => item.entityId,
     ),
   );
+  // Stock slips and their returns belong to the server's stock operations.
+  const stockRecords = new Set(
+    (base.operations ?? []).flatMap((op) => {
+      const binding = op.lineStock;
+      if (!binding) return [];
+      const hosts: string[] = [binding.slip.host, binding.return.host];
+      return base.relations
+        .filter((r) => hosts.includes(r.relationId))
+        .map((r) => r.sourceEntity.targetId);
+    }),
+  );
   return distinctStaffReferences(
     readable
       .filter(
         ({ target }) =>
           isTenantId(target) &&
           !money.has(target) &&
+          !stockRecords.has(target) &&
           base.entities.some(
             (e) =>
               e.entityId === target &&
               e.lifecycle !== 'retired' &&
               e.companyOwnership === 'entityOwned',
           ) &&
-          // A person creates it: records the server writes (stock slips) are
-          // not something money is held for.
+          // A person creates it.
           base.operations.some(
             (op) =>
               op.effect.kind === 'createRecordEffect' &&

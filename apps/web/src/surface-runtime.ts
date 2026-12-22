@@ -6271,7 +6271,13 @@ const balancesUnavailable =
 
 // Resolve the one ordinary application from the pinned release. A form
 // cannot choose an operation, a party, a company or the direction of payment.
-function paymentRoute(detail: CompiledSurfaceDataBinding) {
+// DEPOSIT-HOLD-1: `held` names a held-money application instead; it is only
+// ever released, so it never hides or replaces the ordinary one.
+function paymentRoute(
+  detail: CompiledSurfaceDataBinding,
+  held?: CompiledSurfaceDataBinding['operations'][number],
+) {
+  const holds = held?.paymentApplication?.holds;
   const get = detail.query;
   if (
     get.queryType !== 'get' ||
@@ -6280,9 +6286,12 @@ function paymentRoute(detail: CompiledSurfaceDataBinding) {
     get.legalEntityScope?.cardinality !== 'exactlyOne'
   )
     return null;
-  const candidates = detail.operations.filter((op) => op.paymentApplication);
-  const operation = candidates[0];
-  if (candidates.length !== 1 || !operation?.paymentApplication) return null;
+  const candidates = detail.operations.filter(
+    (op) => op.paymentApplication && op.paymentApplication.holds === holds,
+  );
+  const operation = held ? candidates.find((op) => op === held) : candidates[0];
+  if ((!held && candidates.length !== 1) || !operation?.paymentApplication)
+    return null;
   return {
     operation,
     operationId: operation.operationId,
@@ -6291,6 +6300,13 @@ function paymentRoute(detail: CompiledSurfaceDataBinding) {
     scope: get.legalEntityScope.operand.parameterId,
   };
 }
+/** DEPOSIT-HOLD-1: one route per type of held money this receipt can fund. */
+const heldRoutes = (detail: CompiledSurfaceDataBinding) =>
+  detail.operations.flatMap((op) => {
+    if (!op.paymentApplication?.holds) return [];
+    const route = paymentRoute(detail, op);
+    return route ? [route] : [];
+  });
 type PaymentRoute = NonNullable<ReturnType<typeof paymentRoute>>;
 type PaymentGateways = Pick<
   SurfaceRuntimeGateways,
@@ -6473,6 +6489,9 @@ export function appliedPaymentLines(
   currency: string,
   documents: readonly SemanticRecordDto[],
   records: readonly SemanticRecordDto[],
+  /** DEPOSIT-HOLD-1: applied through this payment's other application types,
+   * read whole, so the lines and it must still make the exact sum. */
+  elsewhere = 0n,
 ) {
   const { application, source, target } = item;
   const visible = new Map(
@@ -6488,7 +6507,7 @@ export function appliedPaymentLines(
   const seen = new Set<string>();
   const numbers = new Map<string, string>();
   const rows: { recordId: string; number: string; amount: string }[] = [];
-  let total = 0n;
+  let total = elsewhere;
   try {
     for (const record of records) {
       const link = record.relationLabels?.[application.targetRelationId];
@@ -6570,9 +6589,31 @@ async function verifiedApplications(
       },
     ],
   );
-  return (
-    records &&
-    appliedPaymentLines(route.item, applied, currency, visible, records)
+  if (!records) return null;
+  let elsewhere = 0n;
+  for (const other of route.item.sourceLedger) {
+    if (other.entityId === application.entityId) continue;
+    const list = paymentList(view, surfaces, other.entityId);
+    const rows =
+      list &&
+      (await scopedPaymentRows(view, gateways, list, company, {
+        relationId: other.relationId,
+        recordId: record.recordId,
+      }));
+    if (!rows) return null;
+    for (const row of rows) {
+      const amount = row.values[other.amountFieldId];
+      if (row.archived || typeof amount !== 'string') return null;
+      elsewhere += openItemUnits(amount, source.scale);
+    }
+  }
+  return appliedPaymentLines(
+    route.item,
+    applied,
+    currency,
+    visible,
+    records,
+    elsewhere,
   );
 }
 
@@ -6614,12 +6655,19 @@ async function appliedPaymentDetails(
               record.recordId,
               route.scope,
               company,
-              'applied',
+              route.holds ? 'held' : 'applied',
             ),
           )
         : null;
+    const title = route.holds ? 'Held amounts' : 'Applied amounts';
+    if (!rows.length)
+      return `<section aria-label="${title}"><h2>${title}</h2><p>None now.</p></section>`;
     return (
-      '<section aria-label="Applied amounts"><h2>Applied amounts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th>' +
+      `<section aria-label="${title}"><h2>${title}</h2>` +
+      (route.holds
+        ? '<p>This money is held for a record and owed back. Release it, then void the hold it was for. After that it can be refunded or applied to an invoice.</p>'
+        : '') +
+      '<table><thead><tr><th scope="col">Document</th><th scope="col">Amount applied</th>' +
       (release ? '<th scope="col">Correction</th>' : '') +
       '</tr></thead><tbody>' +
       rows
@@ -6679,7 +6727,8 @@ async function openBalances(
   surfaces: readonly CompiledSurfaceDefinition[],
   show: string | null,
 ): Promise<string> {
-  const route = paymentRoute(detail);
+  const holds = heldRoutes(detail);
+  const route = paymentRoute(detail) ?? holds[0];
   if (!route) return '';
   const { source } = route.item;
   const currency = record.values[source.currencyFieldId];
@@ -6693,7 +6742,24 @@ async function openBalances(
     typeof applied === 'string' &&
     /^[0-9]+(?:\.[0-9]+)?$/u.test(applied) &&
     /[1-9]/u.test(applied);
-  if (hasApplications && show === 'applied')
+  if (hasApplications && show === 'held' && holds.length)
+    return (
+      await Promise.all(
+        holds.map((held) =>
+          appliedPaymentDetails(
+            view,
+            gateways,
+            held,
+            company,
+            record,
+            surfaces,
+            currency,
+            surfaceId,
+          ),
+        ),
+      )
+    ).join('');
+  if (hasApplications && show === 'applied' && !route.holds)
     return appliedPaymentDetails(
       view,
       gateways,
@@ -6704,20 +6770,19 @@ async function openBalances(
       currency,
       surfaceId,
     );
+  const linkTo = (mode: 'applied' | 'held', text: string) =>
+    '<a href="' +
+    escapeHtml(
+      paymentPath(surfaceId, record.recordId, route.scope, company, mode),
+    ) +
+    '">' +
+    text +
+    '</a>';
   const link = hasApplications
-    ? '<a href="' +
-      escapeHtml(
-        paymentPath(
-          surfaceId,
-          record.recordId,
-          route.scope,
-          company,
-          'applied',
-        ),
-      ) +
-      '">Show applied amounts</a>'
+    ? (route.holds ? '' : linkTo('applied', 'Show applied amounts')) +
+      (holds.length ? linkTo('held', 'Show held amounts') : '')
     : '';
-  if (!available) return link;
+  if (!available || route.holds) return link;
   try {
     const access = await paymentAccess(
       view,
@@ -7042,7 +7107,9 @@ async function submitUnapply(
   const invalid = () => operationDiagnostic('OPERATION_INPUT_INVALID', 422);
   const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const stale = () => operationDiagnostic('OPERATION_CONFIRMATION_STALE', 422);
-  const route = paymentRoute(detail);
+  const route = selectedOperation.paymentApplication?.holds
+    ? paymentRoute(detail, selectedOperation)
+    : paymentRoute(detail);
   const unapply = route?.unapply;
   const companies = legalEntitySelectionForSurface(detail, url);
   const company = companies.length === 1 ? companies[0] : null;
@@ -7102,7 +7169,7 @@ async function submitUnapply(
       recordId,
       route.scope,
       company,
-      'applied',
+      route.holds ? 'held' : 'applied',
     );
     if (confirm) {
       await gateways.operationMediation.resolveConfirmationGrant(view, grant);
