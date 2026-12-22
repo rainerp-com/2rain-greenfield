@@ -1,0 +1,206 @@
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+} from '../../packages/customization/src/index.js';
+import { firstPartyAuthored } from './customization-fixture.js';
+import {
+  change,
+  entity,
+  field,
+  pricedChanges,
+  pricedDocument,
+  pricingChange,
+  relation,
+  type PricedKind,
+} from './line-pricing-fixture.js';
+import { rentalApplication } from './line-totals-fixture.js';
+
+/**
+ * PRICED-SUPPLY-1: orders whose lines Bill puts onto invoices, all made of
+ * Customize changes (names are test cases only). `priced_order` prices its
+ * own lines; `plain_order` keeps a typed Amount beside the same columns.
+ * `priced_invoice` and `short_invoice` price their lines; `taxed_invoice` is
+ * taxed with a typed Amount, `taxed_priced` is taxed and priced.
+ */
+const renamed = (value: unknown, from: PricedKind, to: string, label: string) =>
+  JSON.parse(
+    JSON.stringify(value)
+      .replaceAll(from, to)
+      .replaceAll(
+        from === 'priced_order' ? 'Priced order' : 'Priced invoice',
+        label,
+      )
+      .replaceAll(
+        '"PI"',
+        JSON.stringify(to.replaceAll('_', '').slice(0, 7).toUpperCase()),
+      ),
+  ) as unknown;
+
+const invoice = (local: string, label: string, taxed: boolean) =>
+  change({
+    kind: 'changeSet',
+    patches: [
+      ...(renamed(
+        pricedDocument('priced_invoice'),
+        'priced_invoice',
+        local,
+        label,
+      ) as unknown[]),
+      ...(taxed
+        ? [
+            {
+              kind: 'declareDocumentTax',
+              schemaVersion: 'v6',
+              entity: entity(local),
+            },
+          ]
+        : []),
+    ],
+  });
+const priced = (local: string) =>
+  change(
+    renamed(pricingChange('priced_invoice'), 'priced_invoice', local, local),
+  );
+
+export const RULE_COPIES = ['percent_off', 'amount_off', 'no_charge'] as const;
+export const ALL_COPIES = [
+  'item',
+  'quantity',
+  'unit_price',
+  ...RULE_COPIES,
+] as const;
+
+/** "Bill" from an order's lines onto an invoice, copying the named columns. */
+export function billOrder(
+  order: string,
+  document: string,
+  copies: readonly string[] = ALL_COPIES,
+  lines: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const copy = copies.map((name) => ({
+    from: field(`${order}_lines_${name}`),
+    to: field(`${document}_lines_${name}`),
+  }));
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: `Bill onto ${document.replaceAll('_', ' ')}`,
+    source: entity(order),
+    target: {
+      kind: 'bill',
+      document: entity(document),
+      counterparty: relation(`${order}_account`),
+      currency: { fieldId: field(`${order}_currency`) },
+      lines: {
+        kind: 'relation',
+        relation: relation(`${order}_lines_parent`),
+        amount: field(`${order}_lines_amount`),
+        ...(copy.length && { copy }),
+        ...lines,
+      },
+      earned: { kind: 'pressDay' },
+    },
+  };
+}
+
+/**
+ * Orders whose discount column has another name than the invoice's.
+ * `named_order` keeps a typed Amount and no rules, so nothing says that
+ * “Rebate percent” is a discount. `mixed_order` has a second amount, Net,
+ * priced from it: its own rules say so.
+ */
+const RENAMED = [
+  ['named_order', 'Named order', []],
+  ['mixed_order', 'Mixed order', ['Net']],
+] as const;
+const otherNames = ([local, label, extra]: (typeof RENAMED)[number]) =>
+  change({
+    kind: 'changeSet',
+    patches: JSON.parse(
+      JSON.stringify(
+        renamed(pricedDocument('priced_order'), 'priced_order', local, label),
+      )
+        .replaceAll('Percent off', 'Rebate percent')
+        .replace(/(\{"label":"Amount",[^{}]*\{[^{}]*\}\})/u, (amount) =>
+          [
+            amount,
+            ...extra.map((name) => amount.replace('"Amount"', `"${name}"`)),
+          ].join(','),
+        ),
+    ) as unknown[],
+  });
+const net = () => {
+  const at = (name: string) => field(`mixed_order_lines_${name}`);
+  return change({
+    ...pricingChange('priced_order'),
+    entity: entity('mixed_order_lines'),
+    value: {
+      kind: 'derived',
+      fieldId: at('net'),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: at('quantity') },
+        right: { kind: 'field', fieldId: at('unit_price') },
+      },
+      pricing: { percentOffFieldId: at('rebate_percent') },
+    },
+  });
+};
+
+/** The record types, no Bill button yet. */
+export const supplyTypes = () => [
+  ...RENAMED.map(otherNames),
+  net(),
+  ...pricedChanges(['priced_order', 'priced_invoice']),
+  change({
+    kind: 'changeSet',
+    patches: renamed(
+      pricedDocument('priced_order'),
+      'priced_order',
+      'plain_order',
+      'Plain order',
+    ),
+  }),
+  invoice('short_invoice', 'Short invoice', false),
+  priced('short_invoice'),
+  invoice('taxed_invoice', 'Taxed invoice', true),
+  invoice('taxed_priced', 'Taxed priced', true),
+  priced('taxed_priced'),
+];
+
+const TAX = { taxCode: { code: 'TEST-GST' } };
+/** Every Bill button the PostgreSQL journey presses. */
+export const supplyButtons = () => [
+  billOrder('priced_order', 'priced_invoice'),
+  billOrder('plain_order', 'priced_invoice'),
+  billOrder('priced_order', 'short_invoice', [
+    'item',
+    'quantity',
+    'unit_price',
+  ]),
+  billOrder('priced_order', 'taxed_invoice', ['item'], TAX),
+  billOrder('plain_order', 'taxed_priced', ALL_COPIES, TAX),
+  billOrder('named_order', 'priced_invoice', [
+    'item',
+    'quantity',
+    'unit_price',
+  ]),
+];
+
+export const applyTo = (on: unknown, members: readonly unknown[]) =>
+  applyCustomizationPatches(on as never, members.map(change), undefined, true);
+
+export function supplyAuthored(members: readonly unknown[] = supplyButtons()) {
+  const result = applyTo(firstPartyAuthored, [
+    ...supplyTypes(),
+    ...members.map(change),
+  ]);
+  if (result.status !== 'applied') throw new Error(JSON.stringify(result));
+  return result.authored;
+}
+
+export function supplyApplication() {
+  const authored = supplyAuthored();
+  return rentalApplication(authored, customPermissionBindings(authored));
+}

@@ -171,6 +171,7 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import { pressNotes } from './press-notes.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -5484,6 +5485,7 @@ async function submitSurfaceRuntimeIntentInContext(
     label: operation.label,
     record: result.readBack,
     trustLinked: result.trust !== null,
+    press: pressNotes(result.capabilityResult),
   };
   const request = new URL(requestUrl, 'http://surface-runtime.local');
   const pageRecordId = request.searchParams.get('record');

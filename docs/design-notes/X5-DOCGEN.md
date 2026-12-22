@@ -259,7 +259,7 @@ source RP-4 ──press "Bill repair lines"──► docgen capability (one tran
    that only withdraws succeeds and says what it removed (`Removed Hose from the open invoice for RO-3; nothing new to
    bill.`). Nothing to draft, withdraw or name refuses `generate.nothingToDraft` and writes nothing. The gate applies to
    drafting only: a withdraw runs in any state, so a stale or removed line never strands an invoice (A3, A4).
-   **A press always commits its withdrawals (N2).** A stale line whose re-draft refuses (`roleMissing`,
+   **Changed by PRICED-SUPPLY-1 (orchestrator ruling, 2026-12-22): a line that cannot be drafted again stays on its draft, which issue refuses, instead of being withdrawn.** **A press always commits its withdrawals (N2).** A stale line whose re-draft refuses (`roleMissing`,
    `earnedDayMissing`, a negative amount, `counterpartyDiffers`) is withdrawn and named in the result; only the new
    draft part is refused. So RP-4 corrected from Acme to Beta after billing takes its lines off RO-3's Acme invoice,
    and the rent issues.
@@ -436,7 +436,7 @@ Acceptance (one control per claim; a one-line mutation restored after):
 | D13 | 1-3 | Drafter offers only catalog IDs | `ai-draft-kinds.test.ts` + docgen draft cases | offer a first-party target → "never offers what apply refuses" |
 | D14 | 1-3 | Discovery flips | `rental-customize-discovery.test.ts` S36, S36b | — (flips by design) |
 | D15 | 2 | A removed source line never strands the invoice | `docgen-bill.test.ts` :: "L1 archived after billing: next press withdraws it, invoice issues at 135.00 + tax" | walk only live source lines in the review → issue still refuses |
-| D15b | 2 | A stale line whose re-draft refuses is still withdrawn (N2) | same :: "RP-4 corrected to Beta after billing: press withdraws, names counterpartyDiffers, RO-3's rent issues" | roll the withdraw back with the refused re-draft → issue still refuses |
+| D15b | 2 | (Changed by PRICED-SUPPLY-1: the line stays on its draft, which cannot issue, and is named; only a removed line is still withdrawn, D15c.) A stale line whose re-draft refuses is still withdrawn (N2) | same :: "RP-4 corrected to Beta after billing: press withdraws, names counterpartyDiffers, RO-3's rent issues" | roll the withdraw back with the refused re-draft → issue still refuses |
 | D16 | 2 | Re-declaring a generation does not re-bill, nor keep old roles or tax on drafts (N3) | same :: "retire, declare again, press: issued lines not drafted"; "re-declared with another tax: draft rows re-drafted" | put the generation id back into the key → 220.00 drafted again; drop the digest comparison → old tax issues |
 | D17 | 2 | A line earned after the invoice day refuses at issue | same :: "Done on 12 Dec, invoice day 10 Dec: issue refuses with the sentence" | pass the press day instead of the line's date → issue succeeds |
 | D18 | 2 | Header edits outside the fence do not freeze; fenced ones and leaving the hold states do (N4, N5) | same :: "RP-4 moved to Closed (a hold state) after billing: issue succeeds"; "customer changed: issue refuses"; "moved to Cancelled: issue refuses, next press withdraws"; "header Done on corrected: re-drafted" | fence the whole header revision → first case refuses; skip the state comparison → Cancelled issues |

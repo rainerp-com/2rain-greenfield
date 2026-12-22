@@ -67,6 +67,12 @@ import {
 import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import {
+  pressNotes,
+  pressNotesHtml,
+  pressOutcomeWords,
+  type PressNotes,
+} from './press-notes.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
 import {
   actionBookingSlot,
@@ -3224,6 +3230,8 @@ interface TaskSession {
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
   receipt: string | null;
+  /** PRICED-SUPPLY-1: what the Task's presses said as they committed. */
+  press?: PressNotes;
   /** Reviewed reference inputs by their labels, for a refusal sentence. */
   labels?: Readonly<Record<string, string>>;
   requestedApproval?: string;
@@ -5543,11 +5551,19 @@ async function submitTaskStage(
         if (result.outcome !== 'succeeded')
           throw new Error('The operation was refused.');
         current.receipt = JSON.stringify(result.trust);
+        const press = pressNotes(result.capabilityResult);
+        current.press = current.press
+          ? {
+              notes: [...current.press.notes, ...press.notes],
+              nothingDrafted:
+                current.press.nothingDrafted && press.nothingDrafted,
+            }
+          : press;
         if (!result.readBack) {
           current.committedWithheld = true;
           return taskDocument(
             () =>
-              `${compositionMessage('COMPOSITION_COMMITTED_WITHHELD', 'status')}<pre>${h(JSON.stringify(result.trust))}</pre>${back}`,
+              `${compositionMessage('COMPOSITION_COMMITTED_WITHHELD', 'status')}${press.notes.length ? '<p data-task-notes-withheld>It also left notes about lines it did not bill or took off. Ask someone who may read this record to check its draft.</p>' : ''}<pre>${h(JSON.stringify(result.trust))}</pre>${back}`,
           );
         }
         // A per-row run's read-back is its row's alone: only that row's later
@@ -5587,7 +5603,7 @@ async function submitTaskStage(
       }
       // Only a wholly verified Task can put its outcome on the record.
       const outcome = () =>
-        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: done`}</h3>${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
+        `<section class="composition-task-result" data-task-result role="status" aria-label="Result" tabindex="-1"><h3>${current.requestedApproval ? 'Approval requested' : `${h(taskLabel(current.action, current.data))}: ${pressOutcomeWords(current.press ?? pressNotes(null))}`}</h3>${pressNotesHtml(current.press ?? pressNotes(null))}${previewInputs(false)}${current.requestedApproval ? '<p><a href="/?recordApprovals">Approval worklist</a></p>' : ''}${journalLeft ? '<p data-task-journal-left>Every step is done. Its progress note could not be cleared, so the record page may still list this task: Finish there closes it without doing anything again.</p>' : ''}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary>${compositionMessage('COMPOSITION_COMPLETE')}${current.receipt ? `<pre>${h(current.receipt)}</pre>` : ''}</details>`;
       return taskDocument(
         () =>
           `${outcome()}<p>Closing this task does not undo submitted work.</p>${back}`,

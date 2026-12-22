@@ -17,6 +17,7 @@ import { z } from 'zod';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
+import { blankDiscounts, pricedBillCopies } from './priced-bill-copies.js';
 import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
@@ -765,6 +766,8 @@ export interface LineBillingTarget {
   readonly lines: string;
   readonly amount: string;
   readonly currency: { fieldId: string } | { code: string };
+  /** PRICED-SUPPLY-1: what a priced document line is priced from. */
+  readonly copy?: readonly { readonly from: string; readonly to: string }[];
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
@@ -797,7 +800,12 @@ export function lineBillingMember(
               describe: t.taken.describe,
             }),
           }
-        : { kind: 'relation', relation: t.lines, amount: t.amount },
+        : {
+            kind: 'relation',
+            relation: t.lines,
+            amount: t.amount,
+            ...(t.copy && { copy: t.copy }),
+          },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
   });
@@ -897,6 +905,27 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             targetOf(f.entity) === header.entityId,
         );
         if (!code) continue;
+        const copy = taken
+          ? []
+          : pricedBillCopies(
+              def,
+              String(table.entityId),
+              String(amount.fieldId),
+              invoice.lines.entityId,
+            );
+        const copied = copy.length
+          ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
+          : '';
+        const blank = blankDiscounts(def, {
+          amountFieldId: String(amount.fieldId),
+          copy,
+        });
+        const names = blank?.fieldIds.map((id) =>
+          String(fields.find((f) => f.fieldId === id)?.label),
+        );
+        const uncopied = names?.length
+          ? ` · ${names.join(', ')} ${names.length > 1 ? 'stay' : 'stays'} blank: ${blank!.after ? 'a line with that discount is refused' : 'a discount on the line is not carried over'}`
+          : '';
         for (const customer of customers) {
           const choice: LineBillingTarget = {
             source: String(header.entityId),
@@ -905,7 +934,8 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}`,
+            ...(copy.length && { copy }),
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${uncopied}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),
@@ -949,6 +979,7 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     t.currency,
     // Only a taken choice adds to the key: every other key keeps its text.
     ...(t.taken ? ['taken', t.taken.describe ?? ''] : []),
+    ...(t.copy ? [t.copy] : []),
   ]);
 export function draftLineBilling(
   targets: readonly LineBillingTarget[],

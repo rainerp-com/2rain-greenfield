@@ -1,0 +1,49 @@
+import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-runtime-view.js';
+import { escapeHtml } from './html.js';
+
+/**
+ * PRICED-SUPPLY-1: what a press said when it succeeded. An engine that drafts
+ * lines (bill, collect) commits with sentences about lines it left out, took
+ * off or could not bill; they are stored with the press's receipt
+ * (`capabilityResult.notes`), so a repeated request says them again. A page
+ * that only said "done" would hide them.
+ */
+export interface PressNotes {
+  readonly notes: readonly string[];
+  /** The engine counts what it drafts, and this press drafted nothing. */
+  readonly nothingDrafted: boolean;
+}
+
+const NONE: PressNotes = Object.freeze({ notes: [], nothingDrafted: false });
+
+export function pressNotes(
+  result: ImmutableJsonValue | undefined | null,
+): PressNotes {
+  if (!result || typeof result !== 'object' || Array.isArray(result))
+    return NONE;
+  const { notes, drafted } = result as Readonly<
+    Record<string, ImmutableJsonValue>
+  >;
+  return {
+    notes: Array.isArray(notes)
+      ? notes.filter((note): note is string => typeof note === 'string')
+      : [],
+    nothingDrafted: drafted === 0,
+  };
+}
+
+/** What stands after the Task's name: never "done" when nothing was drafted. */
+export const pressOutcomeWords = (press: PressNotes): string =>
+  press.nothingDrafted
+    ? 'nothing new was drafted'
+    : press.notes.length
+      ? 'done, with notes'
+      : 'done';
+
+/** The notes as a list; empty when the press said nothing. */
+export const pressNotesHtml = (press: PressNotes): string =>
+  press.notes.length
+    ? `<ul data-task-notes>${press.notes
+        .map((note) => `<li>${escapeHtml(note)}</li>`)
+        .join('')}</ul>`
+    : '';

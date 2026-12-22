@@ -10,6 +10,7 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
+import { blankDiscounts } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
@@ -18,8 +19,16 @@ import {
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
-import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import type {
+  DerivedDecimalDeclaration,
+  DerivedTerm,
+} from '../../canonical-model/src/line-totals-schema.js';
+import {
+  pricingBehind,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import type {
+  DocumentGenerationBillTarget,
   DocumentGenerationDeclaration,
   PostingRuleDeclaration,
 } from '@north-star/canonical-model';
@@ -3288,6 +3297,50 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
 }
 
 /**
+ * PRICED-SUPPLY-1: how a Bill button prices a line of a document with pricing
+ * rules, and what happens to a discount on a taxed document. Empty for a
+ * button that does neither, so earlier previews keep their words.
+ */
+function pricedBillWords(
+  to: DiffDefinition,
+  bill: DocumentGenerationBillTarget,
+  document: string,
+  named: (id: string) => string,
+): string {
+  const def = to as unknown as VersionedNormalizedApplicationPackage;
+  const lines = bill.lines;
+  // BILL-TAKEN-1: what was taken never goes onto a document that prices it.
+  if (lines.kind === 'taken') return '';
+  const priced = blankDiscounts(def, lines);
+  const discounted =
+    pricingBehind(
+      (
+        to as unknown as {
+          derivedDecimals?: readonly DerivedDecimalDeclaration[];
+        }
+      ).derivedDecimals ?? [],
+      lines.amountFieldId,
+    ).length > 0;
+  return (
+    (priced
+      ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
+        `${named(lines.amountFieldId)} is the amount ${discounted ? 'after' : 'before'} discount and must agree with it; a line that does not is refused. ` +
+        priced.fieldIds
+          .map(
+            (id) => `Nothing is copied into ${named(id)}, so it stays blank. `,
+          )
+          .join('') +
+        (priced.fieldIds.length && !priced.after
+          ? 'A discount on the source line is not carried over; the line is billed before that discount. '
+          : '')
+      : '') +
+    (lines.taxCode && (priced || discounted)
+      ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
+      : '')
+  );
+}
+
+/**
  * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
  * already has, or the cost of its takes. The approver reads what the author
  * was told; a type made in the same change has no older records.
@@ -3526,6 +3579,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+      pricedBillWords(to, target, document, named) +
       'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`

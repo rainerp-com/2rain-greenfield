@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "packet": "PRICED-SUPPLY-1",
+  "entries": [
+    {
+      "name": "priced-supply-bills-discounted-amount",
+      "claim": "A billed line on a priced document stores and posts the amount after its discount, never the gross.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          if (documentAmount?.pricing && amount !== null) {",
+      "replacement": "          if (documentAmount === null && amount !== null) {",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "plain_order: each billed line stores its discounted amount"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-amounts-must-agree",
+      "claim": "A source amount that does not agree with the document's own pricing is refused, so a discount the button can see is never left out or taken twice.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "  if (source.discounted ? !same(amount) : !gross.some(same))",
+      "replacement": "  if (source.discounted ? !same : !gross)",
+      "test": {
+        "files": [
+          "test/postgres/priced-supply.test.ts",
+          "test/unit/priced-supply.test.ts"
+        ],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page|an amount that does not agree is refused, never billed at either figure)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "an amount that does not agree is refused, never billed at either figure",
+          "expected": "81 after its discount"
+        },
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "a missed discount is refused"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-discounted-gross-refused",
+      "claim": "A button cannot copy an already discounted amount as the price a second discount is taken from.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "      if (pricingBehind(source, from).length)",
+      "replacement": "      if (pricingBehind(source, from).length < 0)",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(an already discounted amount is never the price a discount is taken from)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "an already discounted amount is never the price a discount is taken from",
+          "expected": "already has its discount taken off"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-taxed-discount-refused",
+      "claim": "A line with a discount is never taxed by a rule the owner has not chosen.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            issue.tax &&\n            (takesDiscount",
+      "replacement": "            issue.tax === null &&\n            (takesDiscount",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "a priced order line on a taxed invoice"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-collect-refused",
+      "claim": "Collect, which writes quantity x price itself, never fills a priced document's lines without their rules.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (pricedLineEntities(def).has(docLines.entityId))\n    return `${invoice.label}",
+      "replacement": "  if (pricedLineEntities(def).has(docLines.relationId))\n    return `${invoice.label}",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(collect writes quantity x price itself, so it refuses a priced document)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "collect writes quantity x price itself, so it refuses a priced document",
+          "expected": "Priced invoice"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-reader-rung",
+      "claim": "A runtime that would bill a priced line before its discount refuses the release.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_PRICED_SURFACE_READER",
+      "replacement": "          ? DOCGEN_SURFACE_READER",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a priced bill takes its own reader rung; another bill keeps its rung)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a priced bill takes its own reader rung; another bill keeps its rung",
+          "expected": "declares the priced bill rung"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-taxed-copied-discount-refused",
+      "claim": "A discount copied onto a taxed document that prices its own lines is refused too, from a source without rules.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "              (documentAmount?.pricing &&\n                takesDiscount(",
+      "replacement": "              (documentAmount === null &&\n                takesDiscount(",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(Bill takes a discount once onto a priced invoice, and the journal equals the page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "Bill takes a discount once onto a priced invoice, and the journal equals the page",
+          "expected": "a discount copied onto a taxed priced invoice"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-refused-line-kept",
+      "claim": "A line that cannot be billed again stays on its draft invoice, so the invoice never issues without it.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "if (refusals.length && row.kept) {",
+      "replacement": "if (refusals.length < 0 && row.kept) {",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press never takes a line off a draft without saying so, on the page and in the receipt)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press never takes a line off a draft without saying so, on the page and in the receipt",
+          "expected": "a refused line stays on its draft"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-unfenced-line-goes",
+      "claim": "A drafted line that issue would still accept (only the button's rules changed) is not kept beside a refusal.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            kept: moved || !shown,",
+      "replacement": "            kept: true,",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press never takes a line off a draft without saying so, on the page and in the receipt)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press never takes a line off a draft without saying so, on the page and in the receipt",
+          "expected": "a line drafted under earlier rules goes, and is named"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-page-shows-notes",
+      "claim": "What a press left out or took off an invoice is on the page the person sees after it.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "${pressNotesHtml(current.press ?? pressNotes(null))}",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press never takes a line off a draft without saying so, on the page and in the receipt)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press never takes a line off a draft without saying so, on the page and in the receipt",
+          "expected": "the page says which line went"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-nothing-drafted-not-done",
+      "claim": "A press that drafted nothing never reads done.",
+      "file": "apps/web/src/press-notes.ts",
+      "original": "    nothingDrafted: drafted === 0,",
+      "replacement": "    nothingDrafted: drafted === null,",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press never takes a line off a draft without saying so, on the page and in the receipt)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press never takes a line off a draft without saying so, on the page and in the receipt",
+          "expected": "nothing drafted is never"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-known-discount-copied",
+      "claim": "A button never bills an amount before a discount its source line's own rules name without copying that discount.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "      if (!bill.copy.some((m) => m.from === from && m.to === to))",
+      "replacement": "      if (!bill.copy.some((m) => m.from !== from || m.to === to))",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a discount the source line itself knows is copied, or the button is refused naming both fields)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a discount the source line itself knows is copied, or the button is refused naming both fields",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-blank-listed",
+      "claim": "The listed choice says which discount stays blank and that it is not carried over.",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "original": "        const uncopied = names?.length\n",
+      "replacement": "        const uncopied = names === null\n",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a discount column with another name is said to stay blank, in the list and in the approved text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a discount column with another name is said to stay blank, in the list and in the approved text",
+          "expected": "Rebate|Named order"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-blank-approved",
+      "claim": "The approver reads that a discount left blank is not carried over.",
+      "file": "packages/customization/src/render.ts",
+      "original": "(priced.fieldIds.length && !priced.after",
+      "replacement": "(priced.fieldIds.length < 0 && !priced.after",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a discount column with another name is said to stay blank, in the list and in the approved text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a discount column with another name is said to stay blank, in the list and in the approved text",
+          "expected": "stays blank"
+        }
+      ]
+    }
+  ]
+}

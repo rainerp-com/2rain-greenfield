@@ -12,6 +12,14 @@ import {
   type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
+import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
+import {
+  DISCOUNT_ON_TAXED_BILL,
+  priceSuppliedLine,
+  pricingBehind,
+  takesDiscount,
+} from '../../canonical-model/src/priced-supply.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -74,10 +82,12 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    re-drafted); a draft row whose line is gone (A4) or whose source left the
  *    hold states (N5) is withdrawn; an issued row whose line moved is named
  *    (`alreadyInvoiced`), never re-drafted;
- * 3. a press always commits its withdrawals (N2): when the draft part
- *    refuses (a blank role or earned day, a negative amount, or the gate),
- *    the withdrawals still commit and the refusals are named in the result;
- *    a zero or blank amount is skipped and named (N6);
+ * 3. a line that must go is withdrawn whatever else the press says (N2), and
+ *    named. When the draft part refuses (a blank role or earned day, an
+ *    amount that does not agree, the gate) nothing is drafted, and a stale
+ *    row that issue refuses anyway stays on its draft (PRICED-SUPPLY-1): the
+ *    invoice waits instead of losing the line. A zero or blank amount is
+ *    skipped and named (N6);
  * 4. write: the draft header (reused when a live draft holds this source's
  *    rows for the same customer, currency and company; else a new one),
  *    then the source lines and header FOR SHARE at the revisions read (W1:
@@ -103,6 +113,27 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
+
+/**
+ * The refusals of one press as the page can show them (plain-refusals.ts
+ * takes at most 600 characters): the last one says what happens to the lines
+ * already drafted, so it is always kept, and what is left out is counted.
+ */
+export function oneSentenceEach(refusals: readonly string[]): string {
+  const whole = refusals.join(' ');
+  if (whole.length <= REFUSAL_CHARACTERS) return whole;
+  const last = refusals.at(-1)!;
+  const said: string[] = [];
+  let room = REFUSAL_CHARACTERS - last.length - 40;
+  for (const refusal of refusals.slice(0, -1)) {
+    room -= refusal.length + 1;
+    if (room < 0) break;
+    said.push(refusal);
+  }
+  const left = refusals.length - 1 - said.length;
+  return [...said, `${String(left)} more like this.`, last].join(' ');
+}
+const REFUSAL_CHARACTERS = 600;
 
 const STALE = 'Something changed while you were billing; try again.';
 
@@ -167,6 +198,32 @@ function billKey(
     sourceId,
     lineId,
   ]);
+}
+
+/**
+ * PRICED-SUPPLY-1: the pinned derivations of one line type, as its own create
+ * operation computes them (empty when nothing on the line is computed;
+ * undefined when the release has no such operation to read them from).
+ */
+function lineDerivations(
+  operationPayload: unknown,
+  entityId: string,
+): readonly CompiledDerivedField[] | undefined {
+  for (const op of parsePinnedOperationCatalog(operationPayload))
+    if (
+      op.effect.kind === 'createRecordEffect' &&
+      op.effect.entity.targetId === entityId
+    )
+      return (
+        (
+          op as {
+            inputContract?: {
+              derivedFields?: readonly CompiledDerivedField[];
+            };
+          }
+        ).inputContract?.derivedFields ?? []
+      );
+  return undefined;
 }
 
 /**
@@ -339,7 +396,26 @@ export async function executeBill(
   );
   const earnedFieldId =
     bill.earned.kind === 'field' ? bill.earned.fieldId : undefined;
+  // PRICED-SUPPLY-1: the document's own pricing (run once by this press), and
+  // the rules already behind the source amount (is it after its discount?).
+  const operations = r.view.projections.operation.payload;
+  const documentLines = lineDerivations(operations, item.lines!.entityId);
+  // Never bill onto a line whose own rules cannot be read.
+  if (!documentLines) throw unbound();
+  const documentAmount = documentLines.find(
+    (d) => d.fieldId === item.lines!.amountFieldId,
+  );
+  const sourceRules = pricingBehind(
+    lineDerivations(operations, lineEntity.entityId) ?? [],
+    bill.lines.kind === 'relation'
+      ? bill.lines.amountFieldId
+      : bill.lines.priceFieldId,
+  );
+  const sourceRuleFields = [...new Set(sourceRules.flatMap(pricingFieldIds))];
   const lineCells: readonly (readonly [string, string])[] = [
+    ...sourceRuleFields.map(
+      (id, k) => [`rule${String(k)}`, column(lineEntity, id)] as const,
+    ),
     ...(bill.lines.kind === 'relation'
       ? [['amount', column(lineEntity, bill.lines.amountFieldId)] as const]
       : taken!.lineCells),
@@ -538,6 +614,15 @@ export async function executeBill(
             cell.key === fenceNow[k]!.key && cell.value === fenceNow[k]!.value,
         );
       const withdraw: string[] = [];
+      /**
+       * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
+       * refuses the row as it stands, so it can wait on its draft while its
+       * line cannot be drafted again. `shown`: it is on a live draft.
+       */
+      const stale = new Map<
+        string,
+        { rowId: string; kept: boolean; shown: boolean; name: string }
+      >();
       const notes: string[] = [];
       const refusals: string[] = [];
       const covered = new Set<string>();
@@ -551,9 +636,9 @@ export async function executeBill(
         // The billed unit: the source line, or the slip line it claims.
         const unitId = row.quantity_line_id ?? lineId;
         const unit = takenById.get(unitId);
+        const out = unit?.out ?? '0';
         const returned =
-          row.quantity !== null &&
-          compareDecimal(row.quantity, unit?.out ?? '0') > 0;
+          row.quantity !== null && compareDecimal(row.quantity, out) > 0;
         const now = states.get(row.line_id);
         // A draft row found in no line of this invoice type is on another
         // type's draft: it keeps its claim, never released on a guess.
@@ -561,9 +646,7 @@ export async function executeBill(
           covered.add(unitId);
           if (returned)
             cameBack.set(lineId, {
-              back: plainDecimal(
-                subtractDecimal(row.quantity!, unit?.out ?? '0'),
-              ),
+              back: plainDecimal(subtractDecimal(row.quantity!, out)),
               documentId: row.item_id,
             });
           if (!row.issued) continue;
@@ -593,26 +676,42 @@ export async function executeBill(
           notes.push(`Removed ${nameOf(line)} from its open invoice.`);
           continue;
         }
-        const stale =
+        if (returned && compareDecimal(out, '0') <= 0) {
+          // The customer has none of it: nothing to wait for on the draft.
+          withdraw.push(row.line_id);
+          notes.push(
+            `${lineWords(line)} taken on ${unit?.slipName ?? 'a slip'} came back and was taken off its draft bill.`,
+          );
+          continue;
+        }
+        const shown =
+          !!now && !now.archived && !now.documentArchived && now.documentDraft;
+        // What issue compares itself (openItem.lineSourceChanged).
+        const moved =
           String(row.sources[0]?.revision) !== line.revision ||
+          (!!taken &&
+            (returned ||
+              String(row.sources[1]?.revision) !== unit?.revision)) ||
+          row.header_fence.some((cell) =>
+            fenceNow.some((f) => f.key === cell.key && f.value !== cell.value),
+          ) ||
+          now?.revision !== Number(row.line_revision);
+        if (
+          moved ||
+          !shown ||
           !sameFence(row.header_fence) ||
           row.declaration_digest !== digest ||
-          !now ||
-          now.archived ||
-          now.documentArchived ||
-          !now.documentDraft ||
-          now.revision !== Number(row.line_revision) ||
           (!!taken &&
-            (!unit ||
-              String(row.sources[1]?.revision) !== unit.revision ||
-              row.quantity === null ||
-              !sameDecimal(row.quantity, unit.out)));
-        if (stale) {
-          withdraw.push(row.line_id);
-          if (returned)
-            notes.push(
-              `${lineWords(line)} taken on ${unit?.slipName ?? 'a slip'} came back and was taken off its draft bill.`,
-            );
+            (row.quantity === null || !sameDecimal(row.quantity, out)))
+        ) {
+          stale.set(unitId, {
+            rowId: row.line_id,
+            kept: moved || !shown,
+            shown,
+            name: unit
+              ? `${lineWords(line)} taken on ${unit.slipName}`
+              : nameOf(line),
+          });
         } else covered.add(unitId);
       }
       // 3. What to draft: every live line with no live row (new or stale).
@@ -631,6 +730,7 @@ export async function executeBill(
         readonly taken?: TakenUnit | undefined;
       })[] = [];
       let skipped = 0;
+      const unbilled: { unitId: string; words: string }[] = [];
       const pending: {
         line: (typeof read.lines)[number];
         unit?: TakenUnit;
@@ -694,11 +794,39 @@ export async function executeBill(
             refusals.push(`${nameOf(line)} has no price to bill.`);
             continue;
           }
-          const amount = unit
+          let amount = unit
             ? priced === 'invalid'
               ? undefined
               : priced
             : cents(line.cells.amount ?? null);
+          const copied = (bill.lines.copy ?? []).map((m, k) => ({
+            fieldId: m.to as string,
+            value: blank(line.cells[`copy${String(k)}`]),
+          }));
+          // PRICED-SUPPLY-1: the document's rules price the line, once.
+          if (!unit && documentAmount?.pricing && amount !== null) {
+            const priced = priceSuppliedLine(
+              documentLines,
+              documentAmount.fieldId,
+              Object.fromEntries(copied.map((c) => [c.fieldId, c.value])),
+              {
+                amount: line.cells.amount!,
+                discounted: sourceRules.length > 0,
+              },
+            );
+            if (priced.kind === 'refused') {
+              refusals.push(`${nameOf(line)} ${priced.reason}`);
+              continue;
+            }
+            amount = cents(priced.amount);
+            for (const [fieldId, value] of Object.entries(priced.computed))
+              copied.push({ fieldId, value });
+          }
+          if (unit && describeFieldId)
+            copied.push({
+              fieldId: describeFieldId,
+              value: takenDescription(unit, describeLength),
+            });
           if (amount === undefined) {
             refusals.push(
               unit
@@ -709,15 +837,31 @@ export async function executeBill(
           }
           if (amount === null || amount === 0n) {
             skipped += 1;
-            notes.push(
-              `${nameOf(line)} is ${amount === null ? 'blank' : '0.00'} and was not billed.`,
-            );
+            unbilled.push({
+              unitId: unit?.id ?? line.record_id,
+              words: `${nameOf(line)} is ${amount === null ? 'blank' : '0.00'} and was not billed`,
+            });
             continue;
           }
           if (amount < 0n) {
             refusals.push(
               `${nameOf(line)} has a negative amount; a credit is not billed here.`,
             );
+            continue;
+          }
+          // Tax on a discount is the owner's decision: refused until made.
+          if (
+            issue.tax &&
+            (takesDiscount(sourceRules, (id) =>
+              blank(line.cells[`rule${String(sourceRuleFields.indexOf(id))}`]),
+            ) ||
+              (documentAmount?.pricing &&
+                takesDiscount(
+                  [documentAmount.pricing],
+                  (id) => copied.find((c) => c.fieldId === id)?.value ?? null,
+                )))
+          ) {
+            refusals.push(`${nameOf(line)} ${DISCOUNT_ON_TAXED_BILL}`);
             continue;
           }
           const role = bill.lines.role;
@@ -779,22 +923,7 @@ export async function executeBill(
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
-            ...((bill.lines.copy?.length || (unit && describeFieldId)) && {
-              cells: [
-                ...(bill.lines.copy ?? []).map((m, k) => ({
-                  fieldId: m.to,
-                  value: blank(line.cells[`copy${String(k)}`]),
-                })),
-                ...(unit && describeFieldId
-                  ? [
-                      {
-                        fieldId: describeFieldId,
-                        value: takenDescription(unit, describeLength),
-                      },
-                    ]
-                  : []),
-              ],
-            }),
+            ...(copied.length && { cells: copied }),
             sourceLine: line.record_id,
             sourceRevision: Number(line.revision),
             earned: earned ?? undefined,
@@ -811,10 +940,31 @@ export async function executeBill(
             if (!notes.includes(note)) notes.push(note);
           }
         }
-      // N2: a refused draft part drafts nothing; the withdrawals commit.
+      // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
+      const waiting: string[] = [];
+      for (const row of stale.values())
+        if (refusals.length && row.kept) {
+          if (row.shown) waiting.push(row.name);
+        } else {
+          withdraw.push(row.rowId);
+          if (refusals.length)
+            notes.push(
+              `${row.name} was taken off its open invoice, because the rules of this button changed since it was drafted.`,
+            );
+        }
+      for (const { unitId, words } of unbilled)
+        notes.push(
+          !refusals.length && stale.get(unitId)?.shown
+            ? `${words}; its earlier line was taken off the open invoice.`
+            : `${words}.`,
+        );
+      if (waiting.length)
+        refusals.push(
+          `${waiting.length === 1 ? `${waiting[0]!} stays` : `${String(waiting.length)} lines of ${recordName} stay`} on ${waiting.length === 1 ? 'its' : 'their'} open invoice as ${waiting.length === 1 ? 'it was' : 'they were'}. That invoice cannot be issued until this is corrected and the button is pressed again.`,
+        );
       if (!lines.length && !withdraw.length) {
-        if (refusals.length) refused(refusals.join(' '));
+        if (refusals.length) refused(oneSentenceEach(refusals));
         // N6: every live line is zero or blank.
         if (!taken && skipped && skipped === read.lines.length)
           refused(

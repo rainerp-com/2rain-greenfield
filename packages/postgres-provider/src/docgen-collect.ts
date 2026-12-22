@@ -773,6 +773,8 @@ export async function executeCollect(
       const held: string[] = [];
       const covered = new Set<string>();
       const withdraw: string[] = [];
+      /** Records whose line here is withdrawn to be drafted again. */
+      const replaced: Candidate[] = [];
       const notes: string[] = [];
       for (const row of supplied) {
         const source = row.sources[0];
@@ -829,7 +831,8 @@ export async function executeCollect(
           now.revision !== Number(row.line_revision);
         if (stale) {
           withdraw.push(row.line_id);
-          if (!candidate) {
+          if (candidate) replaced.push(candidate);
+          else {
             covered.add(key);
             notes.push(
               'Removed a line whose record is no longer billable on this invoice.',
@@ -906,6 +909,10 @@ export async function executeCollect(
       }
       // A refused draft part drafts nothing; the withdrawals commit.
       const lines = refusals.length ? [] : drafts;
+      // PRICED-SUPPLY-1: a line taken off and not drafted again is named.
+      for (const c of replaced)
+        if (!lines.some((line) => line.candidate === c))
+          notes.push(`${nameOf(c)} was taken off this invoice.`);
       if (!lines.length && !withdraw.length) {
         if (refusals.length) refused(refusals.join(' '));
         if (skipped && skipped === pending.length)
