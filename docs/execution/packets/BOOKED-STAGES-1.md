@@ -45,10 +45,10 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - PENDING_CONTROLS
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (alone on the machine, 21 minutes, 762 MB; one earlier run beside other suites stopped on a 20 s page timeout), booked-stages-lock 5/0, booked-stages 5/0, owner-clicks-booked-stages 1/0, signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, document-templates 9/0 and 1 skipped (it needs the production build).
+- PostgreSQL, passed/failed: owner-clicks-contract 1/0 (alone on the machine, 21 minutes, 762 MB; one earlier run beside other suites stopped on a 20 s page timeout), booked-stages-lock 5/0, booked-stages 5/0, owner-clicks-booked-stages 1/0, signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, document-templates 10/0 (at 05dec4e59, with the production build, so nothing is skipped).
 - Unit, all 284 files: no failure left. Two first failures were real and are fixed: the language ledger did not name the new setting, and the test shards were not packed.
 - Architecture, 38 files: 7 failures, all from the sandbox: 4 container guards, 1 lock deadline, 2 leases.
-- Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, `expected-red validate` (5150 entries): clean. No schema change of its own.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, shard packing, `expected-red validate` (5150 entries): clean; production build, `check:app-release` and `check:demo-release` at 05dec4e59: clean. No schema change of its own.
 
 ## Not verified
 Full CI. Run on the joined tree at ba4ab52e4 (B1's fix in, before 35d158917), 15 PostgreSQL files of the joined packets, 0 failed: owner-clicks-deposit, -unit-stock, -repair, -approval-form, -approval-people, -second-approver, staff-owner-seat-journey, staff-owner-document-grants, named-approver-standing, staff-approval-draft, staff-review-approval-change, staff-review-requests, rate-price-form, charge-so-far, staff-signin. owner-clicks-rental and contract-sign-browser passed at 568d3c78a.
