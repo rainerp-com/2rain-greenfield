@@ -261,6 +261,42 @@
           "expected": "stays blank"
         }
       ]
+    },
+    {
+      "name": "priced-supply-other-amounts-discount",
+      "claim": "A discount on another amount of the order line (a supplier's) is never offered as the customer's.",
+      "file": "packages/canonical-model/src/priced-supply.ts",
+      "original": "      entered.every((id) => price.has(id))",
+      "replacement": "      entered.every((id) => price.size > 0 || price.has(id))",
+      "test": {
+        "files": ["test/unit/priced-supply.test.ts"],
+        "namePattern": "^(a discount on another amount of the line is never the billed amount's discount)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/priced-supply.test.ts",
+          "name": "a discount on another amount of the line is never the billed amount's discount",
+          "expected": "the supplier's discount is not offered to the customer"
+        }
+      ]
+    },
+    {
+      "name": "priced-supply-note-asks-reader",
+      "claim": "A sentence that names a line, a person or an amount is written only for somebody who may read that record type.",
+      "file": "packages/runtime/src/press-notes.ts",
+      "original": "    if (sentence.about.every((type) => readable.has(type))) return [sentence];",
+      "replacement": "    if (sentence.about.every((type) => type !== '')) return [sentence];",
+      "test": {
+        "files": ["test/postgres/priced-supply.test.ts"],
+        "namePattern": "^(a press names a line or a record only to a person who may read that type)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/priced-supply.test.ts",
+          "name": "a press names a line or a record only to a person who may read that type",
+          "expected": "a refusal names no hidden line"
+        }
+      ]
     }
   ]
 }

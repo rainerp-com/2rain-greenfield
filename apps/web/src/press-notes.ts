@@ -6,7 +6,9 @@ import { escapeHtml } from './html.js';
  * lines (bill, collect) commits with sentences about lines it left out, took
  * off or could not bill; they are stored with the press's receipt
  * (`capabilityResult.notes`), so a repeated request says them again. A page
- * that only said "done" would hide them.
+ * that only said "done" would hide them. The engine returns them as the person
+ * may read them; a page that kept a result longer than its own request asks
+ * again first (`readablePressNotes`).
  */
 export interface PressNotes {
   readonly notes: readonly string[];
@@ -31,6 +33,15 @@ export function pressNotes(
     nothingDrafted: drafted === 0,
   };
 }
+
+/** The presses of one Task together: nothing drafted only when none did. */
+export const joinedPressNotes = (presses: readonly PressNotes[]): PressNotes =>
+  presses.length
+    ? {
+        notes: presses.flatMap(({ notes }) => notes),
+        nothingDrafted: presses.every(({ nothingDrafted }) => nothingDrafted),
+      }
+    : NONE;
 
 /** What stands after the Task's name: never "done" when nothing was drafted. */
 export const pressOutcomeWords = (press: PressNotes): string =>

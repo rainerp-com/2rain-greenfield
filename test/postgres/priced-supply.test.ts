@@ -12,7 +12,9 @@
  * - the discount stays readable on the invoice line;
  * - an amount that does not agree with the invoice's own pricing is refused
  *   and nothing is drafted;
- * - a discounted line is refused on a taxed invoice; one without is billed.
+ * - a discounted line is refused on a taxed invoice; one without is billed;
+ * - a press names a line, a record or an amount only to a person who may read
+ *   that type, when it is said and again when it is shown later.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -29,11 +31,22 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { BUSINESS_CALENDAR, COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import { field, ns } from '../helpers/line-pricing-fixture.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgres,
+} from '../helpers/postgres.js';
+import {
+  BILLABLE,
+  billableTypes,
+  collectBillable,
+} from '../helpers/billable-fixture.js';
 import { supplyApplication } from '../helpers/priced-supply-fixture.js';
 
 const table = (type: string) =>
@@ -333,10 +346,14 @@ async function openSupplyWorld(pool: Pool, runtime: Runtime, database: string) {
 /** The composed application with the supply record types, books and one customer. */
 async function withSupplyWorld(
   label: string,
-  run: (w: Awaited<ReturnType<typeof openSupplyWorld>>) => Promise<void>,
+  run: (
+    w: Awaited<ReturnType<typeof openSupplyWorld>>,
+    runtime: Runtime,
+  ) => Promise<void>,
+  more: readonly unknown[] = [],
 ) {
-  const compiledApplication = supplyApplication();
-  await withEphemeralPostgres(label, async ({ pool, connection }) => {
+  const compiledApplication = supplyApplication(more);
+  const database = async ({ pool, connection }: EphemeralPostgres) => {
     const runtime = await createComposedApplicationRuntime({
       compiledApplication,
       databaseUrl: `postgresql://${connection.user}@${connection.host}:${connection.port}/${connection.database}`,
@@ -352,11 +369,15 @@ async function withSupplyWorld(
     try {
       await run(
         await openSupplyWorld(pool, runtime, String(connection.database)),
+        runtime,
       );
     } finally {
       await runtime.close();
     }
-  });
+  };
+  await (more.length
+    ? withEphemeralPostgres(label, database, LINEAGE_INSTALL_VOLUME)
+    : withEphemeralPostgres(label, database));
 }
 
 test(
@@ -748,4 +769,244 @@ test(
         assert.deepEqual(await now('priced_invoice', bill.documentId), []);
       }
     }),
+);
+
+test(
+  'a press names a line or a record only to a person who may read that type',
+  { timeout: 900_000 },
+  () =>
+    withSupplyWorld(
+      'priced-supply-readers',
+      async (w, runtime) => {
+        const { pool, world, scope, day, order } = w;
+        /** Takes a read right away from everybody; gives it back. */
+        const withoutRead = async (type: string, run: () => Promise<void>) => {
+          const grants = (
+            await pool.query<Record<string, unknown>>(
+              `DELETE FROM platform.current_policy_permission_grants
+                WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 RETURNING *`,
+              [scope[0], scope[1], `${ns}permission.custom_${type}_read`],
+            )
+          ).rows;
+          assert.ok(grants.length, `${type} had a read right to take away`);
+          try {
+            await run();
+          } finally {
+            for (const grant of grants)
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants
+                 SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants, $1)`,
+                [JSON.stringify(grant)],
+              );
+          }
+        };
+        const invoke = async (
+          operation: string,
+          head: { recordId: string; revision: number },
+          idempotencyKey = randomUUID(),
+        ) => {
+          try {
+            const result = await world.invoke(
+              operation,
+              { recordId: head.recordId, expectedRevision: head.revision },
+              { idempotencyKey },
+            );
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return JSON.stringify(result.capabilityResult);
+          } catch (error) {
+            return (error as Error).message;
+          }
+        };
+        const stored = async (action: string) =>
+          JSON.stringify(
+            (
+              await pool.query(
+                `SELECT mutation_result FROM platform.semantic_operation_receipts
+                  WHERE tenant_id=$1 AND action_id=$2 ORDER BY recorded_at DESC LIMIT 1`,
+                [scope[0], `${ns}operation.${action}`],
+              )
+            ).rows[0],
+          );
+
+        // Bill, by a person who may read the order but not its lines.
+        const bill = 'custom_plain_order_priced_invoice_generate';
+        const A = { item: 'Open work', quantity: '1', unit_price: '20' };
+        const secret = {
+          item: 'Secret work',
+          quantity: '2',
+          unit_price: '50',
+          gross: '90',
+        };
+        const free = { ...secret, gross: '100', no_charge: true };
+        const named = /Secret work|\b(?:90|100|0\.00)\b/u;
+        const wrong = await order('plain_order', [secret]);
+        const partly = await order('plain_order', [
+          { ...A, gross: '20' },
+          free,
+        ]);
+        await withoutRead('plain_order_lines', async () => {
+          const refused = await invoke(bill, wrong);
+          assert.doesNotMatch(refused, named, 'a refusal names no hidden line');
+          assert.match(
+            refused,
+            /A line of this record cannot be billed as it stands\. Ask someone who may read the lines of this record\./u,
+          );
+          const said = await invoke(bill, partly);
+          assert.match(said, /"drafted":1/u);
+          assert.match(said, /A line of this record was not billed\./u);
+          assert.doesNotMatch(said, named, 'a note names no hidden line');
+          assert.doesNotMatch(
+            await stored(bill),
+            named,
+            'nor does the receipt',
+          );
+        });
+        // A right taken away after the press: the stored note is not shown.
+        {
+          const head = await order('plain_order', [
+            { ...A, gross: '20' },
+            free,
+          ]);
+          const key = randomUUID();
+          assert.match(await invoke(bill, head, key), /Secret work on /u);
+          await withoutRead('plain_order_lines', async () => {
+            const again = await invoke(bill, head, key);
+            assert.match(again, /A line of this record was not billed\./u);
+            assert.doesNotMatch(
+              again,
+              named,
+              'a repeated press shows a stored note only to a reader',
+            );
+          });
+          assert.match(await invoke(bill, head, key), /Secret work on /u);
+        }
+
+        // The assistant tells the same, and asks again when it is repeated.
+        {
+          const head = await order('plain_order', [
+            { ...A, gross: '20' },
+            free,
+          ]);
+          const agent = new OperationsAgentSession({
+            immediateEdits: firstPartyImmediateEdits(),
+            autoApproveReversible: true,
+            runtime,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            companyId: COMPANY,
+            businessCalendar: BUSINESS_CALENDAR,
+            approve: () => Promise.resolve(true),
+          });
+          const call = async (tool: string, input: unknown) => {
+            const answer = await agent.call(tool, input);
+            const text = JSON.stringify(answer.content);
+            assert.equal(answer.isError, false, text);
+            return text;
+          };
+          await call('erp_discover', {
+            mode: 'resolve',
+            canonicalIds: [`${ns}entity.custom_plain_order`],
+            search: String(head.values[field('plain_order_name')]),
+          });
+          const planned = await call('erp_plan', {
+            intents: [
+              {
+                operationId: `${ns}operation.${bill}`,
+                target: { recordId: head.recordId },
+              },
+            ],
+          });
+          const planId = /"planId":"([^"]+)"/u.exec(planned)?.[1];
+          assert.ok(planId, planned);
+          const execute = () =>
+            call('erp_execute', { planId, executionIdempotencyKey: 'once' });
+          assert.match(await execute(), /Secret work on /u);
+          await withoutRead('plain_order_lines', async () => {
+            const again = await execute();
+            assert.match(again, /A line of this record was not billed\./u);
+            assert.doesNotMatch(
+              again,
+              /Secret work/u,
+              'the assistant repeats a note only to a reader',
+            );
+          });
+        }
+
+        // Collect, by a person who may read the invoice but not time entries.
+        const f = BILLABLE.field;
+        const client = await world.invoke('custom_client_create', {
+          recordId: randomUUID(),
+          values: { [f('client_name')]: 'Acme' },
+          relations: {},
+        });
+        const acme = client.readBack!.recordId;
+        const billable = async (
+          type: 'time_entry' | 'delivery',
+          name: string,
+          values: Record<string, string>,
+        ) => {
+          const made = await world.create(
+            `custom_${type}`,
+            { name, currency: 'CAD', ...values },
+            { client: acme },
+          );
+          const moved = await world.invoke(
+            `custom_${type}_action_${type === 'delivery' ? 'deliver' : 'approve'}`,
+            { recordId: made.recordId, expectedRevision: made.revision },
+          );
+          assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+        };
+        const invoice = () =>
+          world.create(
+            'custom_invoice',
+            {
+              name: 'Statement',
+              currency: 'CAD',
+              period_from: day,
+              period_to: day,
+            },
+            { client: acme },
+          );
+        await billable('delivery', 'Van', {
+          qty: '1',
+          rate: '10',
+          delivered_on: day,
+        });
+        await billable('time_entry', 'Sam Lee private', {
+          hours: '0',
+          rate: '40',
+          worked_on: day,
+        });
+        const collect = 'custom_invoice_collect_generate';
+        const person = /Sam Lee|Kim Roy|0\.00/u;
+        const first = await invoice();
+        await withoutRead('time_entry', async () => {
+          const page = words(await w.pressPage('invoice', 'collect', first));
+          assert.match(page, /: done, with notes/u);
+          assert.match(page, /A record of this customer was not billed\./u);
+          assert.doesNotMatch(page, person, 'the page names no hidden record');
+          assert.doesNotMatch(await stored(collect), person);
+        });
+        // One without a price stops the press; the refusal names nobody.
+        await billable('time_entry', 'Kim Roy private', {
+          hours: '2',
+          worked_on: day,
+        });
+        await withoutRead('time_entry', async () => {
+          const refused = words(
+            await w.pressPage('invoice', 'collect', await invoice()),
+          );
+          assert.match(
+            refused,
+            /A record of this customer cannot be billed as it stands\./u,
+          );
+          assert.doesNotMatch(refused, person, 'nor does a refusal');
+        });
+        // A reader is told which one.
+        assert.match(
+          words(await w.pressPage('invoice', 'collect', await invoice())),
+          /Kim Roy private \(time entry\) has no price/u,
+        );
+      },
+      [...billableTypes(), collectBillable()],
+    ),
 );

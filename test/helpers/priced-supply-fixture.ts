@@ -252,7 +252,8 @@ export function supplyAuthored(members: readonly unknown[] = supplyButtons()) {
   return result.authored;
 }
 
-export function supplyApplication() {
-  const authored = supplyAuthored();
+/** `more`: other Customize changes installed beside the supply types. */
+export function supplyApplication(more: readonly unknown[] = []) {
+  const authored = supplyAuthored([...supplyButtons(), ...more]);
   return rentalApplication(authored, customPermissionBindings(authored));
 }
