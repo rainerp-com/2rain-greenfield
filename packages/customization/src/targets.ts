@@ -580,6 +580,56 @@ export function journalCostObjectTargets(definition: {
   });
 }
 
+type RecordTypeSource = {
+  readonly entities: readonly Json[];
+  readonly relations?: readonly Json[];
+};
+
+const eligible = (entityId: string) =>
+  isTenantId(entityId) ||
+  (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
+    (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
+  );
+
+/** Each line table's record type and the link to it. */
+const lineParents = (definition: RecordTypeSource) =>
+  new Map(
+    (definition.relations ?? [])
+      .filter(
+        (r) => r.ownership === 'parentScopedChild' && r.lifecycle !== 'retired',
+      )
+      .map((r) => [
+        (r.sourceEntity as Json).targetId,
+        {
+          entityId: String((r.targetEntity as Json).targetId),
+          relationId: String(r.relationId),
+        },
+      ]),
+  );
+
+/**
+ * CUSTOMIZE-OPEN-1: the record types a person may change, alone. A page that
+ * needs one type's label reads this and not `customizationTargets`, which
+ * works out what every kind of change could be pointed at (3 s with ten
+ * record types).
+ */
+export function customizableRecordTypes(
+  definition: RecordTypeSource,
+): CustomizationTargets['recordTypes'] {
+  const parents = lineParents(definition);
+  return definition.entities
+    .filter((entity) => eligible(String(entity.entityId)))
+    .map((entity) => ({
+      entityId: String(entity.entityId),
+      label: String(entity.label),
+      tenantAuthored: isTenantId(String(entity.entityId)),
+      ...(parents.has(entity.entityId)
+        ? { parent: parents.get(entity.entityId)! }
+        : {}),
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
+
 export function customizationTargets(definition: {
   readonly customerLinks?:
     | readonly {
@@ -631,41 +681,14 @@ export function customizationTargets(definition: {
   readonly stateMachines?: readonly Json[];
   readonly surfaces: readonly Json[];
 }): CustomizationTargets {
-  const eligible = (entityId: string) =>
-    isTenantId(entityId) ||
-    (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-      (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
-    );
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
       String(entity.label),
     ]),
   );
-  const parents = new Map(
-    (definition.relations ?? [])
-      .filter(
-        (r) => r.ownership === 'parentScopedChild' && r.lifecycle !== 'retired',
-      )
-      .map((r) => [
-        (r.sourceEntity as Json).targetId,
-        {
-          entityId: String((r.targetEntity as Json).targetId),
-          relationId: String(r.relationId),
-        },
-      ]),
-  );
-  const recordTypes = definition.entities
-    .filter((entity) => eligible(String(entity.entityId)))
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-      tenantAuthored: isTenantId(String(entity.entityId)),
-      ...(parents.has(entity.entityId)
-        ? { parent: parents.get(entity.entityId)! }
-        : {}),
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label));
+  const parents = lineParents(definition);
+  const recordTypes = customizableRecordTypes(definition);
   const recordQueryIds = new Set(
     definition.surfaces
       .filter(
