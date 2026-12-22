@@ -240,7 +240,7 @@ const states = (...names: string[]) =>
 /** The states a record is edited in; null when it is edited in all. */
 const editedIn = (d: Row) => {
   const limit = editLimitOf(operation(d, update).precondition);
-  return limit.kind === 'none' ? null : (limit as { states: string[] }).states;
+  return limit.kind === 'none' ? null : (limit.states ?? []);
 };
 const ruleIds = (d: Row) =>
   rows(d, 'formulaRules')
@@ -254,8 +254,7 @@ const retireSlot = (retireRules?: readonly string[]) =>
     ...(retireRules && { retireRules }),
   }) as unknown as CustomizationPatch;
 const closing = {
-  kind: 'declareLifecycle',
-  extend: true,
+  kind: 'extendLifecycle',
   entity: order,
   states: [{ label: 'Closed' }, { label: 'Checked' }],
   transitions: [
@@ -292,21 +291,14 @@ test('the limit goes when the slot and its rule are retired, and a rule left beh
   assert.equal(editedIn(off), null, 'the record stayed frozen');
   assert.deepEqual(ruleIds(off), []);
   assert.equal(
-    (
-      compileDocuments(normalized([whole, retireSlot()]) as never) as {
-        message?: string;
-      } | null
-    )?.message,
-    'A move waits for the signature slot “Customer signature”, so the slot cannot be retired.',
+    refused(retireSlot() as unknown as Row, [whole]),
+    'A move waits for the signature slot “Customer signature”; retire that rule in the same change.',
   );
   assert.equal(
-    compileDocuments(
-      normalized([whole, retireSlot(ruleIds(live))]) as never,
-    ) !== null &&
-      'message' in
-        (compileDocuments(
-          normalized([whole, retireSlot(ruleIds(live))]) as never,
-        ) as object),
+    'message' in
+      (compileDocuments(
+        normalized([whole, retireSlot(ruleIds(live))]) as never,
+      ) ?? {}),
     false,
   );
   assert.equal(

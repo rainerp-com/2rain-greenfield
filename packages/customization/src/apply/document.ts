@@ -302,23 +302,26 @@ export function retireSignatureSlot(
     if (kept.length) authored.customerLinks = kept;
     else delete authored.customerLinks;
   }
-  // SIGNED-MOVE-1: the rules that wait for the slot go with it, named like its
-  // links; one left behind is refused at compile. Their edit limit goes too.
-  if (patch.retireRules) {
-    const entityId = String(slot.entityId);
-    const waiting = new Set(
-      rulesWaitingFor(authored as never, entityId, patch.fieldId).map(
-        ({ ruleId }) => ruleId,
-      ),
+  // SIGNED-MOVE-1: the rules that wait for the slot go with it, each named
+  // like its links, and the edit limit they brought goes too.
+  const entityId = String(slot.entityId);
+  const waiting = rulesWaitingFor(authored as never, entityId, patch.fieldId);
+  const named = new Set<string>(patch.retireRules);
+  if (![...named].every((id) => waiting.some(({ ruleId }) => ruleId === id)))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      'Choose only rules on an action that wait for this signature slot.',
     );
-    if (!patch.retireRules.every((ruleId) => waiting.has(ruleId)))
-      return refusal(
-        'CUSTOMIZE_SIGNATURE_CONFLICT',
-        'Choose only rules on an action that wait for this signature slot.',
-      );
+  if (waiting.some(({ ruleId }) => !named.has(String(ruleId))))
+    return refusal(
+      'CUSTOMIZE_SIGNATURE_CONFLICT',
+      `A move waits for the signature slot “${String(slot.label)}”; retire that rule in the same change.`,
+    );
+  if (named.size) {
     const kept = list(authored, 'formulaRules').filter(
-      ({ ruleId }) => !patch.retireRules!.includes(String(ruleId)),
+      ({ ruleId }) => !named.has(String(ruleId)),
     );
+    // The package lists rules only when it has one.
     if (kept.length) authored.formulaRules = kept;
     else delete authored.formulaRules;
     settleSignedTerms(authored, entityId);

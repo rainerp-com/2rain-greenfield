@@ -9,12 +9,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
+import { draftSlotRetire } from '../../packages/customization/src/signature-slot-draft.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const GUARD = 'MODULE_TRANSITION_GUARD_REFUSED';
-const WAITS = `${GUARD}: Accept waits for the customer's signature on this version.`;
+const WAITS = `${GUARD}: Accept waits for the customer's signature on this version. If it was signed before the last change or move, void that signature, make a new PDF and ask again.`;
 const EDIT_LOCKED = 'MODULE_OPERATION_PRECONDITION_REFUSED';
 
 function design(local: string, label: string, lined: boolean) {
@@ -210,10 +211,10 @@ test(
         );
 
       const { request, sign, voidSignature } = signerOf(f);
-      const create = async (local: Local, name: string) =>
+      const create = async (local: string, name: string) =>
         (await f.world.create(local, { name }, { customer: f.morgan }))
           .recordId;
-      const revisionOf = async (local: Local, record: string) =>
+      const revisionOf = async (local: string, record: string) =>
         (await f.world.read(local, record)).revision;
       const attempt = async (operation: string, input: object) => {
         try {
@@ -226,12 +227,12 @@ test(
             : `${String(code)}: ${message}`;
         }
       };
-      const move = async (local: Local, record: string, action: string) =>
+      const move = async (local: string, record: string, action: string) =>
         attempt(`${local}_action_${action}`, {
           recordId: record,
           expectedRevision: await revisionOf(local, record),
         });
-      const rename = async (local: Local, record: string, name: string) =>
+      const rename = async (local: string, record: string, name: string) =>
         attempt(`${local}_update`, {
           recordId: record,
           expectedRevision: await revisionOf(local, record),
@@ -359,11 +360,20 @@ test(
             'editable in the first state',
           );
           await move(PLAIN, record, 'offer');
-          assert.match(
+          assert.equal(
             await rename(PLAIN, record, 'Changed while offered'),
-            new RegExp(EDIT_LOCKED, 'u'),
-            'terms changed after the first state',
+            'succeeded',
+            'editable until the move that waits',
           );
+          await signCurrent(PLAIN, record);
+          // An edit in the same stage after signing asks for a new signature.
+          const early = (await section(PLAIN, record)).outcomes.at(-1)!;
+          assert.equal(
+            await rename(PLAIN, record, 'Changed after signing'),
+            'succeeded',
+          );
+          assert.equal(await move(PLAIN, record, 'accept'), WAITS, 'edited');
+          await voidSignature(linkOf(PLAIN), record, early.outcomeId);
           await signCurrent(PLAIN, record);
           assert.equal(await move(PLAIN, record, 'accept'), 'succeeded');
           assert.match(
@@ -372,6 +382,11 @@ test(
             'terms changed after Accept',
           );
           assert.equal(await move(PLAIN, record, 'close'), 'succeeded');
+          assert.match(
+            await rename(PLAIN, record, 'Changed after close'),
+            new RegExp(EDIT_LOCKED, 'u'),
+            'terms changed after Close',
+          );
           const line = await section(PLAIN, record);
           assert.equal(line.status, 'complete');
           assert.equal(line.changedSince, false, 'moves read as changed terms');
@@ -403,6 +418,59 @@ test(
             await move(LINED, record, 'accept_at_once'),
             'succeeded',
             'two signed lines',
+          );
+        },
+      );
+
+      // Review B1: the type and its records come first, the signature later.
+      await t.test(
+        'a slot alone freezes no record; its rule fixes the accepted ones, and retiring both frees them',
+        async () => {
+          const WORK = 'custom_work_order';
+          const work = design(WORK, 'Work Order', false);
+          const at = (index: number) => work.patches.at(index)!;
+          await f.live({
+            kind: 'changeSet',
+            patches: work.patches.slice(0, -2),
+          });
+          const offered = await create(WORK, 'Work in progress');
+          const accepted = await create(WORK, 'Work accepted');
+          assert.equal(await move(WORK, offered, 'offer'), 'succeeded');
+          assert.equal(
+            await move(WORK, accepted, 'accept_at_once'),
+            'succeeded',
+          );
+          const edits = async () => [
+            await rename(WORK, offered, 'Edited ' + randomUUID()),
+            await rename(WORK, accepted, 'Edited ' + randomUUID()),
+          ];
+          await f.live(at(-2));
+          assert.deepEqual(
+            await edits(),
+            ['succeeded', 'succeeded'],
+            'a slot froze records already past the first stage',
+          );
+          await f.live(at(-1));
+          const [first, second] = await edits();
+          assert.equal(first, 'succeeded', 'the rule froze a stage before it');
+          assert.match(
+            second!,
+            new RegExp(EDIT_LOCKED, 'u'),
+            'an accepted record can still change',
+          );
+          const { signatureSlots } = await f.customize.service.targets();
+          await f.live(
+            draftSlotRetire({}, signatureSlots ?? [], work.slot) as object,
+          );
+          assert.deepEqual(
+            await edits(),
+            ['succeeded', 'succeeded'],
+            'the records stayed frozen after the slot was retired',
+          );
+          const unsigned = await create(WORK, 'Work without a signature');
+          assert.equal(
+            await move(WORK, unsigned, 'accept_at_once'),
+            'succeeded',
           );
         },
       );

@@ -239,16 +239,17 @@ export function editLimitChanges(
       !(decided(to, entityId) && !decided(from, entityId))
     )
       return [];
-    const all = rows(machineOf(to, entityId)!.states as unknown[]).map((s) =>
-      String(s.stateId),
-    );
-    const closed = (limit: EditLimit) =>
-      limit.kind === 'none'
-        ? []
-        : limit.states
-          ? all.filter((state) => !limit.states!.includes(state))
-          : null;
-    const [wasClosed, isClosed] = [closed(was), closed(is)];
+    // Each side over its own states: a new state was not closed before.
+    const closed = (source: SignedTermsSource, limit: EditLimit) => {
+      if (limit.kind === 'none') return [];
+      const { states } = limit;
+      return states
+        ? rows(machineOf(source, entityId)?.states as unknown[])
+            .map((state) => String(state.stateId))
+            .filter((state) => !states.includes(state))
+        : null;
+    };
+    const [wasClosed, isClosed] = [closed(from, was), closed(to, is)];
     if (!wasClosed || !isClosed) return [];
     const type = String(entity.label);
     const locked = isClosed.filter((state) => !wasClosed.includes(state));
