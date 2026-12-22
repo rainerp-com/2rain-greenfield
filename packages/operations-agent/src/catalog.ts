@@ -393,7 +393,7 @@ export function operationContract(
             'documentSend' in operation && operation.documentSend
               ? operation.documentSend.action === 'sent'
                 ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
-                : 'required: {"reason": "why it was not sent after all"}'
+                : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
               : 'operation-specific arguments object (optional)',
         }
       : {}),

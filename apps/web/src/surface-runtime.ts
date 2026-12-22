@@ -32,19 +32,24 @@ import {
   DOCUMENT_SEND_REFUSALS,
   DOCUMENT_SEND_TO_MAXIMUM,
   DOCUMENT_SEND_WAYS,
-  type DocumentSend,
   type DocumentSendAction,
+  type DocumentSending,
 } from '../../../packages/canonical-model/src/document-send.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import {
+  CARRIED_IN_SENDING,
+  documentDay,
   howSent,
+  NO_SENDING,
   NOT_SENT_STATE,
   readSendForm,
   recordedBy,
   sendOperation,
   sendingState,
+  sendReview,
   sentTexts,
   standingSend,
+  takeBack,
   type DocumentSendGateway,
   type ListSending,
   type SendingState,
@@ -3933,22 +3938,25 @@ async function listSending(
 export function documentSendPanel(input: {
   readonly state: SendingState;
   /** Null: what was recorded could not be read. */
-  readonly sends: readonly DocumentSend[] | null;
+  readonly sending: DocumentSending | null;
   readonly may: Readonly<Record<DocumentSendAction, boolean>>;
   readonly path: string;
   readonly revision: number;
-  /** The company's own day, offered as the day it was sent. */
-  readonly today: string;
+  /** Today, and whether that is the company's own day: only then is it offered. */
+  readonly today: SendingToday;
+  /** The document's own date: it was not sent before that. */
+  readonly documentDay: string | null;
   readonly print: { readonly href: string; readonly label: string } | null;
 }): string {
-  const { sends, state } = input;
+  const { sending, state, today } = input;
   const section = (body: string) =>
     `<section class="panel" aria-label="Sent" data-document-sent="${escapeHtml(state)}"><h2>Sent</h2>${body}</section>`;
   if (state === 'draft' || state === 'unknown') return '';
-  if (sends === null)
+  if (sending === null)
     return section(
       '<p>Whether this document was sent cannot be shown now. Try again.</p>',
     );
+  const { sends } = sending;
   const now = standingSend(sends);
   if (state === 'void' && !sends.length) return '';
   const hidden = (action: DocumentSendAction) =>
@@ -3956,7 +3964,9 @@ export function documentSendPanel(input: {
   const fact = now
     ? `<p data-sent-fact>Sent on ${escapeHtml(now.sentOn)}, ${escapeHtml(howSent(now))}, to ${escapeHtml(now.sentTo)}. Recorded by ${escapeHtml(recordedBy(now.recordedBy))} on ${escapeHtml(now.recordedOn)}.</p>`
     : state === 'issued'
-      ? '<p data-not-sent><strong>Not sent yet.</strong> The app does not send it for you. Send it, then record it here.</p>'
+      ? sending.carriedIn
+        ? `<p data-carried-in>${CARRIED_IN_SENDING}. If you send it again, you can record that here.</p>`
+        : '<p data-not-sent><strong>Not sent yet.</strong> The app does not send it for you. Send it, then record it here.</p>'
       : '<p>Not sent.</p>';
   const voided =
     state === 'void' && now
@@ -3969,7 +3979,7 @@ export function documentSendPanel(input: {
   const mark =
     state === 'issued' && !now
       ? input.may.sent
-        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<div class="form-fields"><label><span>Sent on</span><input type="date" name="sentOn" value="${escapeHtml(input.today)}" max="${escapeHtml(input.today)}" required></label><label><span>How it was sent</span><select name="way" required><option value="">Choose</option>${Object.entries(
+        ? `<form method="post" action="${escapeHtml(input.path)}">${hidden('sent')}<div class="form-fields"><label><span>Sent on</span><input type="date" name="sentOn"${today.own ? ` value="${escapeHtml(today.day)}" max="${escapeHtml(today.day)}"` : ''}${input.documentDay ? ` min="${escapeHtml(input.documentDay)}"` : ''} required></label><label><span>How it was sent</span><select name="way" required><option value="">Choose</option>${Object.entries(
             DOCUMENT_SEND_WAYS,
           )
             .map(
@@ -3978,12 +3988,12 @@ export function documentSendPanel(input: {
             )
             .join(
               '',
-            )}</select></label><label><span>Sent to</span><input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
+            )}</select></label><label><span>Sent to</span><input name="sentTo" maxlength="${String(DOCUMENT_SEND_TO_MAXIMUM)}" autocomplete="off" required></label></div>${today.own ? '' : `<p data-no-calendar>This company’s own day is not known here (it may have no business calendar yet), so enter the day yourself. By UTC it is ${escapeHtml(today.day)} now; where you are it may be another day.</p>`}<button type="submit">${DOCUMENT_SEND_LABEL.sent}</button></form>`
         : '<p>Only somebody who may issue this document can record that it was sent.</p>'
       : '';
   const undo =
     now && input.may.notSent
-      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
+      ? `<details><summary>${DOCUMENT_SEND_LABEL.notSent}</summary><form method="post" action="${escapeHtml(input.path)}">${hidden('notSent')}<input type="hidden" name="sendNo" value="${String(now.sendNo)}"><div class="form-fields"><label><span>Why it was not sent</span><input name="reason" maxlength="${String(DOCUMENT_SEND_REASON_MAXIMUM)}" autocomplete="off" required></label></div><button type="submit">Review ${DOCUMENT_SEND_LABEL.notSent.toLowerCase()}</button></form></details>`
       : '';
   const earlier = sends.filter((send) => send.withdrawn !== null);
   const history = earlier.length
@@ -4025,10 +4035,16 @@ async function documentSentPanel(
   printUrl.searchParams.set('print', 'document');
   return documentSendPanel({
     state,
-    sends: await read(view, record.entityId, [company], [record.recordId]).then(
-      (sends) => sends.get(record.recordId) ?? [],
+    sending: await read(
+      view,
+      record.entityId,
+      [company],
+      [record.recordId],
+    ).then(
+      (sendings) => sendings.get(record.recordId) ?? NO_SENDING,
       () => null,
     ),
+    documentDay: documentDay(mark.documentSend, record),
     may: {
       sent: await may(mark.operationId),
       notSent: await may(undo.operationId),
@@ -4050,17 +4066,25 @@ const sentPath = (
 ) =>
   '/?' + new URLSearchParams({ surface, record, [scope]: company }).toString();
 
-/** The company's own day; without its calendar, the UTC day. */
+interface SendingToday {
+  readonly day: string;
+  /** False: the company has no calendar, and this is the UTC day. */
+  readonly own: boolean;
+}
+
 async function sendingToday(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   company: string,
-): Promise<string> {
+): Promise<SendingToday> {
   const now = gateways.clock?.() ?? new Date();
   const days = await gateways
     .companyCivilDays?.(view, company, now, [0])
     .catch(() => undefined);
-  return days?.get(0)?.day ?? now.toISOString().slice(0, 10);
+  const day = days?.get(0)?.day;
+  return day
+    ? { day, own: true }
+    : { day: now.toISOString().slice(0, 10), own: false };
 }
 
 /**
@@ -4098,13 +4122,16 @@ async function submitDocumentSend(
     statusCode: 422,
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not recorded · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"><h1>Not recorded</h1><p role="alert">${escapeHtml(message)}</p><a class="secondary-action" href="${escapeHtml(path)}">Back to record</a></main></body></html>`,
   });
-  const form = readSendForm(submission);
+  let form = readSendForm(submission);
   if (!form) return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendInput']!);
-  const input = {
+  const inputOf = ({
+    expectedRevision,
+    arguments: said,
+  }: NonNullable<typeof form>) => ({
     recordId,
-    expectedRevision: form.expectedRevision,
-    arguments: { ...form.arguments },
-  };
+    expectedRevision,
+    arguments: { ...said },
+  });
   try {
     if (
       (await gateways.operationGateway.previewTaskEligibility(
@@ -4115,6 +4142,7 @@ async function submitDocumentSend(
     )
       return denied();
     if (form.confirm) {
+      const input = inputOf(form);
       const grant = submission.confirmationGrant ?? '';
       await gateways.operationMediation.resolveConfirmationGrant(view, grant);
       const releaseKey = gateways.operationMediation.assertConfirmationGrant(
@@ -4156,6 +4184,35 @@ async function submitDocumentSend(
           state === 'void' ? 'openItem.sendVoid' : 'openItem.sendDraft'
         ]!,
       );
+    // The database decides again behind the document's lock; saying it here
+    // spares the person a confirmation that could only be refused.
+    let standing = null;
+    if (action === 'sent') {
+      const { sentOn } = form.arguments;
+      const dated = documentDay(operation.documentSend, record);
+      if (dated && String(sentOn) < dated)
+        return refusedPage(
+          DOCUMENT_SEND_REFUSALS['openItem.sendBeforeDocument']!,
+        );
+      const today = await sendingToday(view, gateways, company);
+      if (today.own && String(sentOn) > today.day)
+        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendFuture']!);
+    } else {
+      const sendings = await gateways.documentSends?.(
+        view,
+        record.entityId,
+        [company],
+        [recordId],
+      );
+      standing = standingSend(sendings?.get(recordId)?.sends ?? []);
+      if (!standing)
+        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendNone']!);
+      form = takeBack(form, standing);
+      if (!form)
+        return refusedPage(DOCUMENT_SEND_REFUSALS['openItem.sendChanged']!);
+    }
+    const input = inputOf(form);
+    const review = sendReview(form, standing);
     const confirmation =
       await gateways.operationMediation.renderConfirmationGrant(
         view,
@@ -4175,7 +4232,12 @@ async function submitDocumentSend(
         sendAction: 'confirm',
         sendKind: action,
         expectedRevision: String(form.expectedRevision),
-        ...form.arguments,
+        ...Object.fromEntries(
+          Object.entries(form.arguments).map(([name, value]) => [
+            name,
+            String(value),
+          ]),
+        ),
       },
       confirmation,
       path,
@@ -4185,8 +4247,8 @@ async function submitDocumentSend(
           action === 'sent'
             ? `Record that this ${entityLabel(surface).toLowerCase()} was sent? The app sends nothing itself.`
             : `Record that this ${entityLabel(surface).toLowerCase()} was not sent after all? What was recorded before stays in its history.`,
-        columns: form.columns,
-        rows: [form.row],
+        columns: review.columns,
+        rows: [review.row],
       },
     );
   } catch (error) {
@@ -4197,7 +4259,7 @@ async function submitDocumentSend(
     if (code === 'OPERATION_CONFIRMATION_STALE') return stale();
     if (code === 'OPERATION_RELEASE_MOVED')
       return operationDiagnostic(code, 409);
-    if (!form.confirm) return invalid();
+    if (submission.sendAction !== 'confirm') return invalid();
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503);
   }
 }

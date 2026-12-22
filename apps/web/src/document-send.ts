@@ -7,10 +7,12 @@ import {
   DOCUMENT_SEND_WAYS,
   DocumentNotSentArguments,
   DocumentSentArguments,
+  documentSendNamed,
   isDocumentSendWay,
   type DocumentSend,
   type DocumentSendAction,
   type DocumentSendOperationBinding,
+  type DocumentSending,
 } from '../../../packages/canonical-model/src/document-send.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import { documentSendOf } from '../../../packages/runtime/src/document-send-operations.js';
@@ -26,7 +28,16 @@ export type DocumentSendGateway = (
   entityId: string,
   companies: readonly string[],
   recordIds: readonly string[],
-) => Promise<ReadonlyMap<string, readonly DocumentSend[]>>;
+) => Promise<ReadonlyMap<string, DocumentSending>>;
+
+/** Nothing recorded, and issued here. */
+export const NO_SENDING: DocumentSending = Object.freeze({
+  sends: Object.freeze([]),
+  carriedIn: false,
+});
+/** Said of a document taken over at cut-over that nobody marked here. */
+export const CARRIED_IN_SENDING =
+  'Taken over from your old system; sending is not recorded here';
 
 /** One of the two operations of this record type, or null. */
 export const sendOperation = (
@@ -49,7 +60,10 @@ export const howSent = (send: DocumentSend) =>
       ? 'another way'
       : `by ${DOCUMENT_SEND_WAYS[send.way].toLowerCase()}`;
 export const recordedBy = (name: string | null) =>
-  name ?? 'somebody no longer listed';
+  name || 'a person without a staff name';
+/** The send a person takes back, as they read it before confirming. */
+export const takenBackWords = (send: DocumentSend) =>
+  `Sent ${howSent(send)} on ${send.sentOn} to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)}`;
 
 export type SendingState = 'draft' | 'issued' | 'void' | 'unknown';
 export function sendingState(
@@ -63,15 +77,41 @@ export function sendingState(
   return binding.states.issued.includes(state) ? 'issued' : 'unknown';
 }
 
-/** A posted form: which operation, its exact input, and what review says. */
-export function readSendForm(submission: Readonly<Record<string, string>>): {
+/** The record's own date, where its page shows one. */
+export function documentDay(
+  binding: DocumentSendOperationBinding,
+  record: Pick<SemanticRecordDto, 'values'>,
+): string | null {
+  const value =
+    binding.documentDateFieldId && record.values[binding.documentDateFieldId];
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/u.test(value)
+    ? value.slice(0, 10)
+    : null;
+}
+
+/** A posted form: which operation and its exact input. */
+export interface SendForm {
   readonly action: DocumentSendAction;
   readonly confirm: boolean;
   readonly expectedRevision: number;
-  readonly arguments: Readonly<Record<string, string>>;
-  readonly columns: readonly string[];
-  readonly row: readonly string[];
-} | null {
+  /** An undo's first form names the send only by its number (`takeBack`). */
+  readonly arguments: Readonly<Record<string, string | number>>;
+}
+/** The undo of exactly this send, for review; null: it no longer stands. */
+export function takeBack(
+  form: SendForm,
+  standing: DocumentSend,
+): SendForm | null {
+  return form.arguments.sendNo === standing.sendNo
+    ? {
+        ...form,
+        arguments: { ...form.arguments, ...documentSendNamed(standing) },
+      }
+    : null;
+}
+export function readSendForm(
+  submission: Readonly<Record<string, string>>,
+): SendForm | null {
   const action = submission.sendKind;
   const confirm = submission.sendAction === 'confirm';
   const revision = submission.expectedRevision ?? '';
@@ -81,8 +121,11 @@ export function readSendForm(submission: Readonly<Record<string, string>>): {
     !/^[1-9]\d{0,14}$/u.test(revision)
   )
     return null;
+  const said = ['sentOn', 'way', 'sentTo'];
   const names =
-    action === 'sent' ? (['sentOn', 'way', 'sentTo'] as const) : ['reason'];
+    action === 'sent'
+      ? said
+      : ['reason', 'sendNo', ...(confirm ? [...said, 'recordedBy'] : [])];
   const allowed = [
     'sendAction',
     'sendKind',
@@ -92,29 +135,50 @@ export function readSendForm(submission: Readonly<Record<string, string>>): {
   ];
   if (Object.keys(submission).some((key) => !allowed.includes(key)))
     return null;
+  if (action === 'notSent' && !/^[1-9]\d{0,6}$/u.test(submission.sendNo ?? ''))
+    return null;
   const parsed = (
-    action === 'sent' ? DocumentSentArguments : DocumentNotSentArguments
+    action === 'sent'
+      ? DocumentSentArguments
+      : confirm
+        ? DocumentNotSentArguments
+        : DocumentNotSentArguments.pick({ reason: true, sendNo: true })
   ).safeParse(
-    Object.fromEntries(names.map((name) => [name, submission[name]])),
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        name === 'sendNo' ? Number(submission[name]) : submission[name],
+      ]),
+    ),
   );
   if (!parsed.success) return null;
-  const values = parsed.data as Readonly<Record<string, string>>;
   return {
     action,
     confirm,
     expectedRevision: Number(revision),
-    arguments: values,
-    ...(action === 'sent'
-      ? {
-          columns: ['Sent on', 'How', 'To'],
-          row: [
-            values.sentOn!,
-            isDocumentSendWay(values.way) ? DOCUMENT_SEND_WAYS[values.way] : '',
-            values.sentTo!,
-          ],
-        }
-      : { columns: ['Why it was not sent'], row: [values.reason!] }),
+    arguments: parsed.data,
   };
+}
+
+/** What the person reads before confirming. */
+export function sendReview(
+  form: SendForm,
+  standing: DocumentSend | null,
+): { readonly columns: readonly string[]; readonly row: readonly string[] } {
+  const { sentOn, way, sentTo, reason } = form.arguments;
+  return form.action === 'sent'
+    ? {
+        columns: ['Sent on', 'How', 'To'],
+        row: [
+          String(sentOn),
+          isDocumentSendWay(way) ? DOCUMENT_SEND_WAYS[way] : '',
+          String(sentTo),
+        ],
+      }
+    : {
+        columns: ['Take back', 'Why it was not sent'],
+        row: [standing ? takenBackWords(standing) : '', String(reason)],
+      };
 }
 
 /** Shadows no declared column: those carry a namespaced identity. */
@@ -134,18 +198,21 @@ export interface ListSending {
 export function sentTexts(
   binding: DocumentSendOperationBinding,
   records: readonly SemanticRecordDto[],
-  sends: ReadonlyMap<string, readonly DocumentSend[]>,
+  sendings: ReadonlyMap<string, DocumentSending>,
 ): Record<string, string | null> {
   return Object.fromEntries(
     records.map((record) => {
       const state = sendingState(binding, record);
-      const now = standingSend(sends.get(record.recordId) ?? []);
+      const sending = sendings.get(record.recordId) ?? NO_SENDING;
+      const now = standingSend(sending.sends);
       return [
         record.recordId,
         now
           ? `${now.sentOn}, ${howSent(now)}${state === 'void' ? '; voided after' : ''}`
           : state === 'issued'
-            ? 'Not sent yet'
+            ? sending.carriedIn
+              ? CARRIED_IN_SENDING
+              : 'Not sent yet'
             : null,
       ];
     }),

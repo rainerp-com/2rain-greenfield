@@ -262,7 +262,12 @@ export function holdsMoney(
     { bindingVersion: 'openItem.issueApply/v2' }
   >,
 ): boolean {
-  const role = binding.issue.item.posting?.counterRole;
+  return isHeldMoney(binding.issue.item);
+}
+
+/** The document itself records money held: it goes to nobody. */
+export function isHeldMoney(item: OpenItemTypeBinding): boolean {
+  const role = item.posting?.counterRole;
   return (
     role?.allowedRoleIds.length === 1 &&
     role.allowedRoleIds[0] === HELD_MONEY_ROLE

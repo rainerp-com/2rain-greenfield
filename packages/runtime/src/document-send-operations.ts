@@ -14,6 +14,7 @@ import {
   type DocumentSendOperationBinding,
 } from '../../canonical-model/src/document-send.js';
 import {
+  isHeldMoney,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   type OpenItemTypeBinding,
@@ -36,11 +37,14 @@ function issuedItem(
 
 /**
  * Documents we give to a customer. A supplier's bill is the supplier's own
- * paper: nobody here sends it, and "Not sent yet" on it would be false. A
- * design may say otherwise, either way (`sending`).
+ * paper and money held for a record is an internal one: nobody sends either,
+ * and "Not sent yet" on it would be false. A design may say otherwise, either
+ * way (`sending`).
  */
 const isSentByUs = (item: OpenItemTypeBinding) =>
-  item.sending ? item.sending === 'marked' : item.direction === 'receivable';
+  item.sending
+    ? item.sending === 'marked'
+    : item.direction === 'receivable' && !isHeldMoney(item);
 
 export function documentSendOperations(
   operations: readonly RegisteredOperationDefinition[],
@@ -62,6 +66,7 @@ export function documentSendOperations(
         issueOperationId: issue.operationId,
         entityId: item.entityId,
         stateFieldId: item.stateFieldId,
+        documentDateFieldId: item.posting?.documentDateFieldId ?? null,
         states: Object.freeze({
           draft: item.states.draft,
           void: item.states.void,

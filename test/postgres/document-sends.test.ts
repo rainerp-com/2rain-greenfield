@@ -16,6 +16,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import {
   DOCUMENT_SEND_REFUSALS,
   DOCUMENT_SEND_SUFFIX,
+  documentSendNamed,
 } from '../../packages/canonical-model/src/document-send.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
@@ -172,13 +173,76 @@ test(
                 options,
               ),
             );
-          const takeBack = async (recordId: string, reason: string) =>
-            outcome(
+          /** What the page reads: the send that stands now, if any. */
+          const standing = async (recordId: string) => {
+            const sendings = await runtime.entry.run(MANAGER, (view) =>
+              runtime.documentSends(view, NOTE, [COMPANY], [recordId]),
+            );
+            return sendings
+              .get(recordId)
+              ?.sends.find(({ withdrawn }) => withdrawn === null);
+          };
+          const NOBODY = {
+            sendNo: 1,
+            sentOn: FACT.sentOn,
+            way: 'email',
+            sentTo: FACT.sentTo,
+            recordedBy: '',
+          };
+          const takeBack = async (
+            recordId: string,
+            reason: string,
+            named?: ImmutableJsonValue,
+          ) => {
+            const now = await standing(recordId);
+            return outcome(
               world.invoke(NOT_SENT, {
                 recordId,
                 expectedRevision: (await read(recordId)).revision,
-                arguments: { reason },
+                arguments: {
+                  reason,
+                  ...((named ??
+                    (now ? documentSendNamed(now) : NOBODY)) as object),
+                },
               }),
+            );
+          };
+          const recordPath = (recordId: string) =>
+            `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_detail`, record: recordId, [GET_SCOPE]: COMPANY }).toString()}`;
+          /** A page of the running application, as the manager's browser has it. */
+          const page = async (
+            path: string,
+            form?: Readonly<Record<string, string>>,
+          ) => {
+            const response = await fetch(app.baseUrl + path, {
+              headers: {
+                cookie: MANAGER.headers.cookie,
+                origin: app.baseUrl,
+                'sec-fetch-site': 'same-origin',
+              },
+              redirect: 'manual',
+              ...(form
+                ? { method: 'POST', body: new URLSearchParams(form) }
+                : {}),
+            });
+            return { status: response.status, html: await response.text() };
+          };
+          /** The hidden inputs of a page's one form, as a browser posts them. */
+          const hidden = (html: string) =>
+            Object.fromEntries(
+              [
+                ...html.matchAll(
+                  /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                ),
+              ].map(([, name, value]) => [
+                name!,
+                value!
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&#39;', "'")
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&'),
+              ]),
             );
           const facts = async (recordId: string) =>
             (
@@ -327,6 +391,118 @@ test(
           );
 
           await t.test(
+            'a confirmation takes back only the send it showed, never a later true one',
+            async () => {
+              const id = await issued();
+              assert.equal(
+                await mark(id, { ...FACT, sentTo: 'the wrong address' }),
+                'succeeded',
+              );
+              const first = documentSendNamed((await standing(id))!);
+              // Ann reads send 1 and stops at the confirm page.
+              const review = await page(recordPath(id), {
+                sendAction: 'review',
+                sendKind: 'notSent',
+                expectedRevision: String((await read(id)).revision),
+                sendNo: '1',
+                reason: 'Wrong address',
+              });
+              assert.equal(review.status, 200, review.html);
+              assert.match(
+                review.html,
+                /Sent by email on 2026-06-03 to the wrong address, recorded by /u,
+              );
+              const ann = hidden(review.html);
+              assert.equal(ann.sendNo, '1');
+              // Bob takes it back, sends the invoice again and records it.
+              assert.equal(await takeBack(id, 'Wrong address'), 'succeeded');
+              assert.equal(
+                await mark(id, { ...FACT, way: 'post' }),
+                'succeeded',
+              );
+              const stands = [
+                [1, 'Wrong address'],
+                [2, null],
+              ];
+              const now = async () =>
+                (await facts(id)).map(({ n, reason }) => [n, reason]);
+              const late = await page(recordPath(id), ann);
+              assert.deepEqual(
+                await now(),
+                stands,
+                'a confirmation took back a send it never showed',
+              );
+              assert.equal(late.status, 422);
+              assert.match(
+                late.html,
+                /This was already changed by somebody else\./u,
+              );
+              // Directly, for send 1 and for send 2 under other words.
+              for (const named of [
+                first,
+                { ...first, sendNo: 2 },
+                { ...first, sendNo: 2, way: 'post', sentTo: 'Somebody' },
+              ])
+                assert.match(
+                  await takeBack(id, 'Wrong address', named),
+                  /openItem\.sendChanged/u,
+                );
+              assert.deepEqual(await now(), stands);
+              assert.equal(await takeBack(id, 'It came back'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'no page or state offers either action as an ordinary button',
+            async () => {
+              const open = await issued('Offered open');
+              const marked = await issued('Offered marked');
+              assert.equal(await mark(marked), 'succeeded');
+              const gone = await issued('Offered void');
+              await voided(gone);
+              const { recordId: early } = await draft('Offered draft');
+              const list = `/?${new URLSearchParams({ surface: `${NS}surface.custom_fee_note_list`, [LIST_SCOPE]: COMPANY }).toString()}`;
+              for (const [state, path, own, form] of [
+                ['draft', recordPath(early), ISSUE, null],
+                [
+                  'open',
+                  recordPath(open),
+                  'custom_fee_note_action_void',
+                  'sent',
+                ],
+                [
+                  'marked',
+                  recordPath(marked),
+                  'custom_fee_note_action_void',
+                  'notSent',
+                ],
+                ['void', recordPath(gone), null, null],
+                ['list', list, null, null],
+              ] as const) {
+                const { status, html } = await page(path);
+                assert.equal(status, 200, state);
+                // The page does carry its ordinary actions.
+                if (own)
+                  assert.ok(
+                    html.includes(`data-operation-id="${NS}operation.${own}"`),
+                    state,
+                  );
+                assert.ok(
+                  !/\.mark_(?:not_)?sent/u.test(html),
+                  'an ordinary button offers a sending action: ' + state,
+                );
+                assert.deepEqual(
+                  [...html.matchAll(/name="sendKind" value="(\w+)"/gu)].map(
+                    ([, kind]) => kind,
+                  ),
+                  form ? [form] : [],
+                  state,
+                );
+              }
+            },
+          );
+
+          await t.test(
             'a draft and a voided document are refused; a void after sending keeps the fact',
             async () => {
               const { recordId } = await draft();
@@ -360,11 +536,18 @@ test(
                 await mark(id, { ...FACT, sentOn: later }),
                 /openItem\.sendFuture/u,
               );
+              for (const sentOn of ['0026-06-03', '0000-01-01', '1999-12-31'])
+                assert.match(
+                  await mark(id, { ...FACT, sentOn }),
+                  /openItem\.sendDay\b/u,
+                );
               for (const wrong of [
                 { ...FACT, sentOn: '2026-02-31' },
                 { ...FACT, way: 'pigeon' },
                 { ...FACT, sentTo: ' ' },
                 { ...FACT, sentTo: 'A\u202eB' },
+                { ...FACT, sentTo: '\u200b' },
+                { ...FACT, sentTo: 'A\u00adB' },
                 { ...FACT, sentTo: 'x'.repeat(201) },
                 { sentOn: FACT.sentOn, way: FACT.way },
                 { ...FACT, by: 'somebody else' },
@@ -640,6 +823,56 @@ test(
           );
 
           await t.test(
+            'the assistant takes back the send it shows, not one the model names',
+            async () => {
+              const id = await issued('Assistant undo');
+              const shown: string[] = [];
+              const agent = new OperationsAgentSession({
+                runtime,
+                companyId: COMPANY,
+                personHeaders: { cookie: 'northstar-demo-actor=manager' },
+                immediateEdits: [],
+                approve: (card) => {
+                  shown.push(JSON.stringify(card));
+                  return Promise.resolve(true);
+                },
+              });
+              await agent.call('erp_query', {
+                queryId: 'custom_fee_note_get',
+                arguments: { recordId: id },
+              });
+              const plan = async (args: ImmutableJsonValue) =>
+                agent.call('erp_plan', {
+                  intents: [
+                    { operationId: NOT_SENT, target: id, arguments: args },
+                  ],
+                });
+              assert.match(
+                JSON.stringify(await plan({ reason: 'x' })),
+                /not marked as sent/u,
+              );
+              assert.equal(await mark(id), 'succeeded');
+              await plan({ reason: 'x', sendNo: 1 });
+              assert.equal(shown.length, 0);
+              const planned = await plan({ reason: 'It bounced' });
+              assert.equal(shown.length as number, 1, JSON.stringify(planned));
+              const card = shown.join();
+              for (const said of [FACT.sentOn, FACT.sentTo, 'It bounced'])
+                assert.ok(card.includes(said), card);
+              const { planId } = planned.content as { planId?: string };
+              const executed = await agent.call('erp_execute', {
+                planId: planId ?? randomUUID(),
+                executionIdempotencyKey: 'take-back',
+              });
+              assert.deepEqual(
+                (await facts(id)).map(({ reason }) => reason),
+                ['It bounced'],
+                JSON.stringify(executed),
+              );
+            },
+          );
+
+          await t.test(
             'clicked: not sent yet, mark, the list, not sent after all, void',
             async () => {
               const id = await issued('Clicked');
@@ -724,6 +957,10 @@ test(
                 await panel
                   .getByRole('button', { name: 'Review not sent after all' })
                   .click();
+                assert.match(
+                  await page.locator('main').innerText(),
+                  /Sent by post on 2026-06-03 to Ann <Harbour>, recorded by /u,
+                );
                 await page
                   .getByRole('button', { name: 'Confirm not sent after all' })
                   .click();

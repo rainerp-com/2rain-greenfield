@@ -41,6 +41,8 @@ export interface DocumentSendOperationBinding {
   readonly issueOperationId: string;
   readonly entityId: string;
   readonly stateFieldId: string;
+  /** The document's own date, where its posting rule names one. */
+  readonly documentDateFieldId: string | null;
   readonly states: {
     readonly draft: string;
     readonly void: string;
@@ -49,6 +51,10 @@ export interface DocumentSendOperationBinding {
   };
 }
 
+/** Characters nobody sees. The two joiners shape names in some scripts. */
+const HIDDEN =
+  /[\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+const JOINERS = /[\u200c\u200d]/gu;
 /** One line of plain text: nothing that could hide or reorder what it says. */
 const line = (maximum: number) =>
   z
@@ -56,9 +62,10 @@ const line = (maximum: number) =>
     .trim()
     .min(1)
     .max(maximum)
-    .regex(
-      /^[^\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+$/u,
-    );
+    .refine((value) => {
+      const seen = value.replace(JOINERS, '');
+      return seen.trim() !== '' && !HIDDEN.test(seen);
+    });
 export const DOCUMENT_SEND_TO_MAXIMUM = 200;
 export const DOCUMENT_SEND_REASON_MAXIMUM = 500;
 
@@ -67,8 +74,27 @@ export const DocumentSentArguments = z.strictObject({
   way: z.enum(['email', 'post', 'byHand', 'other']),
   sentTo: line(DOCUMENT_SEND_TO_MAXIMUM),
 });
+/**
+ * Taking a send back names WHICH send, in the words the person reads before
+ * confirming. 0237 compares every one with the standing send behind the
+ * document's lock, so nobody takes back a send they did not see.
+ */
 export const DocumentNotSentArguments = z.strictObject({
   reason: line(DOCUMENT_SEND_REASON_MAXIMUM),
+  sendNo: z.int().min(1).max(1_000_000),
+  sentOn: z.iso.date(),
+  way: z.enum(['email', 'post', 'byHand', 'other']),
+  sentTo: z.string().min(1).max(DOCUMENT_SEND_TO_MAXIMUM),
+  /** Empty: recorded by a person without a staff name. */
+  recordedBy: z.string().max(1000),
+});
+/** What an undo of this send carries, beside its reason. */
+export const documentSendNamed = (send: DocumentSend) => ({
+  sendNo: send.sendNo,
+  sentOn: send.sentOn,
+  way: send.way,
+  sentTo: send.sentTo,
+  recordedBy: send.recordedBy ?? '',
 });
 
 /** One recorded send, and what took it back if anything did. */
@@ -78,12 +104,21 @@ export interface DocumentSend {
   readonly way: DocumentSendWay;
   readonly sentTo: string;
   readonly recordedBy: string | null;
+  /** The company's own day, or the UTC day and then it says so. */
   readonly recordedOn: string;
   readonly withdrawn: {
     readonly reason: string;
     readonly recordedBy: string | null;
     readonly recordedOn: string;
   } | null;
+}
+
+/** What is known about sending one document. */
+export interface DocumentSending {
+  /** Newest first. */
+  readonly sends: readonly DocumentSend[];
+  /** Taken over from an old system at cut-over: its Issue was not here. */
+  readonly carriedIn: boolean;
 }
 
 /** What a refusal says to a person, on the page and to the assistant alike. */
@@ -96,10 +131,15 @@ export const DOCUMENT_SEND_REFUSALS: Readonly<Record<string, string>> =
     'openItem.sendAlready':
       'This document is already marked as sent. Open it again to see who recorded it.',
     'openItem.sendNone': 'This document is not marked as sent.',
+    'openItem.sendChanged':
+      'This was already changed by somebody else. Open the document again to see what is recorded now.',
     'openItem.sendFuture':
       'The day it was sent cannot be later than today in this company.',
+    'openItem.sendBeforeDocument':
+      'The day it was sent cannot be before the document’s own date.',
+    'openItem.sendDay': 'Check the year of the day it was sent.',
     'openItem.sendInput':
-      'Enter the day it was sent, how, and to whom, or a reason.',
+      'Enter the day it was sent, how, and to whom, or a reason, in plain text without hidden characters.',
     'openItem.sendNotPermitted':
       'Only somebody who may issue this document can record that it was sent.',
     'openItem.recordChanged':

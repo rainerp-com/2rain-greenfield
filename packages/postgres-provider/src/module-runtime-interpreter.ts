@@ -14497,12 +14497,12 @@ async function listSharedRecords(
       `${band.value} = ANY(${parameter(values, [...kept.values])}::text[])`,
     );
   }
-  // MARK-SENT-1: issued, standing, and with no send that still counts. The
+  // MARK-SENT-1: issued, standing, and still waiting (0237 decides). The
   // row's own company scope above is the only company this reads in.
   if (notSent)
     predicates.push(
       `${qualified(sourceAlias, notSent.stateColumn)} = ANY(${parameter(values, [...notSent.issued])}::text[])`,
-      `NOT EXISTS (SELECT 1 FROM north_star_internal.open_items_sent(${parameter(values, entity.entityId)}) sent WHERE sent.record_id = ${qualified(sourceAlias, 'record_id')})`,
+      `NOT EXISTS (SELECT 1 FROM north_star_internal.open_items_not_waiting(${parameter(values, entity.entityId)}) done WHERE done.record_id = ${qualified(sourceAlias, 'record_id')})`,
     );
   appendListBeforePredicates(
     selectedColumns,

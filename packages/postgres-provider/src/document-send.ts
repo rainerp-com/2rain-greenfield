@@ -22,6 +22,7 @@ import {
   DocumentSentArguments,
   isDocumentSendWay,
   type DocumentSend,
+  type DocumentSending,
 } from '../../canonical-model/src/document-send.js';
 import { OPEN_ITEM_EVENT_SCHEMA_VERSION } from '../../canonical-model/src/open-item.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -376,7 +377,7 @@ export type DocumentSendReader = (
   entityId: string,
   companies: readonly string[],
   recordIds: readonly string[],
-) => Promise<ReadonlyMap<string, readonly DocumentSend[]>>;
+) => Promise<ReadonlyMap<string, DocumentSending>>;
 
 export function documentSendReader(pool: Pool): DocumentSendReader {
   return (view, entityId, companies, recordIds) =>
@@ -384,11 +385,15 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
-        const found = new Map<string, DocumentSend[]>();
+        const found = new Map<
+          string,
+          { sends: DocumentSend[]; carriedIn: boolean }
+        >();
         if (!recordIds.length) return found;
         const { rows } = await client.query<{
           record_id: string;
-          send_no: number;
+          send_no: number | null;
+          carried_in: boolean;
           sent_on: string;
           way: string;
           sent_to: string;
@@ -402,9 +407,11 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
           [entityId, companies, recordIds],
         );
         for (const row of rows) {
+          const sends = found.get(row.record_id)?.sends ?? [];
+          found.set(row.record_id, { sends, carriedIn: row.carried_in });
+          if (row.send_no === null) continue;
           if (!isDocumentSendWay(row.way))
             throw new Error('a recorded send has an unknown way');
-          const sends = found.get(row.record_id) ?? [];
           sends.push({
             sendNo: row.send_no,
             sentOn: row.sent_on,
@@ -421,7 +428,6 @@ export function documentSendReader(pool: Pool): DocumentSendReader {
                     recordedOn: row.withdrawn_on!,
                   },
           });
-          found.set(row.record_id, sends);
         }
         return found;
       },

@@ -6,7 +6,7 @@
       "name": "document-marked-twice",
       "claim": "A document has at most one standing send: a second person is told it is already marked.",
       "file": "db/migrations/0237_open_item_sends.sql",
-      "original": "  IF live IS NOT NULL THEN RAISE EXCEPTION 'openItem.sendAlready'; END IF;\n",
+      "original": "  IF live.send_no IS NOT NULL THEN RAISE EXCEPTION 'openItem.sendAlready'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/document-sends.test.ts"]
@@ -57,8 +57,8 @@
       "name": "taken-back-send-still-counts",
       "claim": "A send that was taken back no longer counts, so the document is on Issued, not sent again.",
       "file": "db/migrations/0237_open_item_sends.sql",
-      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n",
-      "replacement": "      AND NOT EXISTS (SELECT FROM (SELECT * FROM platform.open_item_send_withdrawals LIMIT 0) w\n",
+      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id",
+      "replacement": "      AND NOT EXISTS (SELECT FROM (SELECT * FROM platform.open_item_send_withdrawals LIMIT 0) w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id",
       "test": {
         "files": ["test/postgres/document-sends.test.ts"]
       },
@@ -67,6 +67,74 @@
           "file": "test/postgres/document-sends.test.ts",
           "name": "undo is a fact of its own, with a reason; then it can be sent again",
           "expected": "a document whose send was taken back is missing from Issued, not sent"
+        }
+      ]
+    },
+    {
+      "name": "sending-action-as-ordinary-button",
+      "claim": "Mark as sent and Not sent after all are offered only by the Sent panel, never as an ordinary button.",
+      "file": "apps/web/src/surface-contract.ts",
+      "original": "    if (operation.capabilityId === DOCUMENT_SEND_CAPABILITY) continue;\n",
+      "replacement": "    void DOCUMENT_SEND_CAPABILITY;\n",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "no page or state offers either action as an ordinary button",
+          "expected": "an ordinary button offers a sending action: draft"
+        }
+      ]
+    },
+    {
+      "name": "unseen-send-taken-back",
+      "claim": "A confirmation takes back only the send the person read; a later true one stands.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "    IF args - 'reason' IS DISTINCT FROM jsonb_build_object('sendNo',live.send_no,'sentOn',live.sent_on::text,'way',live.way,\n        'sentTo',live.sent_to,'recordedBy',coalesce(live.recorded_by_name,'')) THEN RAISE EXCEPTION 'openItem.sendChanged'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-sends.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "a confirmation takes back only the send it showed, never a later true one",
+          "expected": "a confirmation took back a send it never showed"
+        }
+      ]
+    },
+    {
+      "name": "carried-in-counts-as-not-sent",
+      "claim": "A document taken over from an old system is not on Issued, not sent.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "      AND c.mode = 'create' $$;",
+      "replacement": "      AND c.mode = 'create' AND false $$;",
+      "test": {
+        "files": ["test/postgres/document-sends-carried.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends-carried.test.ts",
+          "name": "a document taken over is not waiting; one adopted and one issued here are",
+          "expected": "a document taken over from the old system counts as not sent"
+        }
+      ]
+    },
+    {
+      "name": "sent-before-the-document",
+      "claim": "No send is recorded before the document’s own date.",
+      "file": "db/migrations/0237_open_item_sends.sql",
+      "original": "  IF day < document_day THEN RAISE EXCEPTION 'openItem.sendBeforeDocument'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-sends-carried.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-sends-carried.test.ts",
+          "name": "the day it was sent is not before the document’s own date",
+          "expected": "a document was recorded as sent before its own date"
         }
       ]
     }
