@@ -465,6 +465,13 @@ export class PostgresModuleStorageMaterializer {
         target.target,
         retired.backfilledColumns,
       );
+      const liveNames = physicalNames(accountedBeforeTarget);
+      const onceLive = await loadOnceLiveStorage(
+        client,
+        command.context,
+        new Set([pointer.release_id, command.targetReleaseId]),
+        liveNames,
+      );
       const inertPreparation = await planInertPreparation(
         client,
         target.target,
@@ -482,7 +489,12 @@ export class PostgresModuleStorageMaterializer {
             inertPreparation,
           );
         } catch (error) {
-          throw notConvergedRefusal(error, element, inertPreparation);
+          throw onceLiveRefusal(
+            notConvergedRefusal(error, element, inertPreparation, onceLive),
+            element,
+            onceLive,
+            liveNames,
+          );
         }
         await appendApplication(client, command, element, 'APPLIED', null);
       }
@@ -500,8 +512,9 @@ export class PostgresModuleStorageMaterializer {
         target,
         transition,
       );
-      const verification = await verifyCatalogOnClient(
+      const verification = await verifyCatalogWithHistory(
         client,
+        command.context,
         await loadAccountedRoots(client, command.context, [
           { pending: NOTHING_PENDING, target: source.target },
           {
@@ -514,7 +527,26 @@ export class PostgresModuleStorageMaterializer {
           },
         ]),
         retired,
+        new Set([pointer.release_id, command.targetReleaseId]),
+        liveNames,
       );
+      const reused = reusesOnceLive(
+        verification.drift,
+        onceLive,
+        accountedBeforeTarget,
+      );
+      if (
+        reused.length > 0 &&
+        verification.drift.every(
+          (entry) =>
+            reused.includes(entry) || / objects may be left by /u.test(entry),
+        )
+      ) {
+        throw failure(
+          'INERT_STORAGE_CONFLICT',
+          `a design that was live before and is no longer (rolled back, for example) already stored this name with another shape, and what it stored is kept; give the new field or record type another label (${verification.drift.join('; ')})`,
+        );
+      }
       const collisions = verification.drift.filter((entry) =>
         entry.startsWith(INERT_STORAGE_CONFLICT_DRIFT),
       );
@@ -526,7 +558,8 @@ export class PostgresModuleStorageMaterializer {
       }
       const taken = rulesOnlyThisDesignNames(
         verification.drift,
-        retired,
+        retired.inFlight ?? [],
+        retired.failedAttemptObjects ?? new Set(),
         accountedBeforeTarget,
       );
       if (
@@ -547,7 +580,7 @@ export class PostgresModuleStorageMaterializer {
       if (stuck.length > 0) {
         throw failure(
           'INERT_STORAGE_CONFLICT',
-          `a change that never went live already stored this record type and it cannot be brought up to date (${stuck.map(([, reason]) => reason).join('; ')}); give the record type, or the field whose kind changed, another label (${verification.drift.join('; ')})`,
+          `${whoStored(onceLive, stuck[0]![0])} already stored this record type and it cannot be brought up to date (${stuck.map(([, reason]) => reason).join('; ')}); give the record type, or the field whose kind changed, another label (${verification.drift.join('; ')})`,
         );
       }
       if (verification.drift.length > 0) {
@@ -789,19 +822,21 @@ export class PostgresModuleStorageMaterializer {
       await beginLocked(client);
       await setMaterializerScope(client, command.context);
       await assertApprovedAttempt(client, command, generation.preparation_id);
-      const verification = await verifyCatalogOnClient(
+      const past = new Set([
+        generation.source_release_id,
+        generation.target_release_id,
+      ]);
+      const verification = await verifyCatalogWithHistory(
         client,
+        command.context,
         // The release going live is complete by now: nothing of its own is
         // optional, whatever its step rows say.
         await loadAccountedRoots(client, command.context, [
           { pending: NOTHING_PENDING, target: source.target },
           { pending: NOTHING_PENDING, target: target.target },
         ]),
-        await loadRetiredStorage(
-          client,
-          command.context,
-          new Set([generation.source_release_id, generation.target_release_id]),
-        ),
+        await loadRetiredStorage(client, command.context, past),
+        past,
       );
       if (verification.drift.length > 0) {
         throw failure('CATALOG_DRIFT', verification.drift.join('; '));
@@ -891,10 +926,12 @@ export class PostgresModuleStorageMaterializer {
       await setMaterializerScope(client, context);
       const roots = await loadLiveRoots(client, context);
       const accounted = await accountedRootsOf(client, context, roots);
-      const result = await verifyCatalogOnClient(
+      const result = await verifyCatalogWithHistory(
         client,
+        context,
         await loadAccountedRoots(client, context, accounted),
         await loadRetiredStorage(client, context, new Set(roots)),
+        new Set(roots),
       );
       if (result.drift.length > 0) {
         throw failure('CATALOG_DRIFT', result.drift.join('; '));
@@ -1826,6 +1863,7 @@ function notConvergedRefusal(
   error: unknown,
   element: StorageTransitionElement,
   inert: InertPreparation,
+  onceLive: OnceLiveStorage,
 ): unknown {
   const reason = inert.notConverged.get(element.physicalObjectName);
   const code = (error as { code?: unknown } | null)?.code;
@@ -1833,7 +1871,44 @@ function notConvergedRefusal(
     return error;
   return failure(
     'INERT_STORAGE_CONFLICT',
-    `a change that never went live already stored this record type and it cannot be brought up to date (${reason}); give the record type another label`,
+    `${whoStored(onceLive, element.physicalObjectName)} already stored this record type and it cannot be brought up to date (${reason}); give the record type another label`,
+  );
+}
+
+/** Who left a table no live design names, in words. */
+function whoStored(onceLive: OnceLiveStorage, table: string): string {
+  return onceLive.plans.some(({ names }) => names.has(table))
+    ? 'a design that was live before and is no longer (rolled back, for example)'
+    : 'a change that never went live';
+}
+
+/**
+ * ROLLBACK-DRIFT-1: a choice field a rolled back design left keeps its stored
+ * check, and a record type its stored columns; a new design that names one with
+ * other options or fields is refused in words, never narrowed or converged.
+ */
+function onceLiveRefusal(
+  error: unknown,
+  element: StorageTransitionElement,
+  onceLive: OnceLiveStorage,
+  liveNames: ReadonlySet<string>,
+): unknown {
+  const name = element.physicalObjectName;
+  if (
+    liveNames.has(name) ||
+    !onceLive.plans.some(({ names }) => names.has(name))
+  )
+    return error;
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === '42703' || code === '42804')
+    return failure(
+      'INERT_STORAGE_CONFLICT',
+      `${whoStored(onceLive, name)} already stored this record type with other fields, and what it stored is kept; give the record type another label`,
+    );
+  if (code !== 'ENUM_DOMAIN_NARROWING_REJECTED') return error;
+  return failure(
+    'INERT_STORAGE_CONFLICT',
+    `${whoStored(onceLive, name)} already stored this choice field with other options, and what it stored is kept; give the field another label (${(error as Error).message})`,
   );
 }
 
@@ -3696,9 +3771,15 @@ async function verifyCatalogOnClient(
     retired.inFlightTables,
     retired.failedAttemptObjects,
     retired.inFlight,
+    retired.onceLive,
   );
   // Every readable plan that never went live, a failed go-live's included.
   const neverLive = [...retired.targets, ...(retired.inFlight ?? [])];
+  // ROLLBACK-DRIFT-1: a rolled back design's search segments stay in the key.
+  const pastSearch = [
+    ...neverLive,
+    ...(retired.onceLive?.plans.map((plan) => plan.target) ?? []),
+  ];
 
   const registry = await loadObjectOwnershipRegistry(client);
   for (const object of registry) {
@@ -3916,7 +3997,7 @@ async function verifyCatalogOnClient(
     })),
     (value) => `${value.tableName}.${value.name}`,
     optional.columns,
-    searchKeyAcceptance(roots, neverLive, expectedColumns),
+    searchKeyAcceptance(roots, pastSearch, expectedColumns),
     inert.get('managed column'),
   );
 
@@ -4612,6 +4693,8 @@ interface RetiredStorage {
   /** Fix round 2 (review D5): this company's columns among them that hold
    *  values a failed go-live's backfill wrote. */
   readonly backfilledColumns?: ReadonlySet<string>;
+  /** ROLLBACK-DRIFT-1: plans that were live and no longer are. */
+  readonly onceLive?: OnceLiveStorage;
   /** retired plans that could not be read; named only when something they
    *  may have left is unaccounted */
   readonly unreadable?: readonly string[];
@@ -4633,9 +4716,12 @@ interface InertCatalogCollection {
   /** key -> canonical shapes a retired plan gives a name an accounted root
    *  claims with another shape */
   readonly conflicting: ReadonlyMap<string, ReadonlySet<string>>;
+  /** the same, for a plan that was live and no longer is */
+  readonly onceLiveConflicting: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const INERT_STORAGE_CONFLICT_DRIFT = 'inert storage conflict';
+const ONCE_LIVE_CONFLICT_DRIFT = 'rolled back storage conflict';
 
 const RETIRED_GENERATION_STATES = ['PREPARED', 'EXPIRED'] as const;
 
@@ -4940,6 +5026,204 @@ async function loadRetiredStorage(
     unreadable,
     unreadableObjects: { names: unreadableNames, tables: unreadableTables },
   };
+}
+
+/** ROLLBACK-DRIFT-1: the plans of releases that were live and no longer are. */
+interface OnceLiveStorage {
+  /** every physical name an accounted design had before this change */
+  readonly liveNames: ReadonlySet<string>;
+  readonly plans: readonly {
+    /** the release in words; another company's is never named */
+    readonly label: string;
+    /** what its own go-live applied, by physical name */
+    readonly names: ReadonlySet<string>;
+    readonly target: StorageTargetPayloadV1;
+  }[];
+  /** releases whose plan cannot be read: they explain nothing */
+  readonly unreadable: readonly {
+    readonly label: string;
+    readonly names: ReadonlySet<string>;
+  }[];
+}
+
+/** Every table, column, index, check and foreign key name of these designs. */
+function physicalNames(
+  targets: readonly StorageTargetPayloadV1[],
+): Set<string> {
+  const names = new Set<string>();
+  for (const target of targets) {
+    for (const entity of target.entities) {
+      names.add(entity.physicalTableName);
+      for (const item of [
+        ...entity.columns,
+        ...(entity.foldedColumns ?? []),
+        ...(entity.searchKey ? [entity.searchKey] : []),
+        ...entity.indexes,
+        ...(entity.abiFunctionChecks ?? []),
+        ...(entity.checkConstraints ?? []),
+        ...(entity.dateTimeCaptureChecks ?? []),
+      ])
+        names.add(item.physicalName);
+    }
+    for (const relation of target.relations) {
+      names.add(relation.relationColumn.physicalName);
+      names.add(relation.foreignKey.physicalName);
+    }
+  }
+  return names;
+}
+
+/**
+ * ROLLBACK-DRIFT-1: every company's releases that were live, no longer are and
+ * are no accounted root (after "Roll back the latest change", for one). Their
+ * storage stays: nothing is dropped. With `known`, only releases whose go-live
+ * applied an object under a name not in it are read, so the many past go-lives
+ * whose fields the live design still has cost one query and no plan; without
+ * it, all are read. A plan must be the one its generation recorded.
+ */
+async function loadOnceLiveStorage(
+  client: PoolClient,
+  restoreContext: TrustedRequestContext,
+  accountedReleaseIds: ReadonlySet<string>,
+  liveNames: ReadonlySet<string>,
+  known: ReadonlySet<string> | null = liveNames,
+): Promise<OnceLiveStorage> {
+  const generations = await client.query<{
+    environment_id: string;
+    names: string[];
+    release_id: string;
+    root: Buffer;
+    tenant_id: string;
+  }>(
+    `SELECT generation.tenant_id, generation.environment_id,
+            generation.target_release_id AS release_id,
+            generation.target_manifest_root AS root,
+            array_agg(DISTINCT element.physical_object_name) AS names
+       FROM north_star_internal.module_storage_generations AS generation
+       JOIN north_star_internal.module_storage_element_applications AS step
+         ON step.tenant_id = generation.tenant_id
+        AND step.environment_id = generation.environment_id
+        AND step.generation_id = generation.generation_id
+        AND step.application_state = 'APPLIED'
+       JOIN north_star_internal.module_storage_elements AS element
+         ON element.element_id = step.element_id
+      GROUP BY 1, 2, 3, 4
+     HAVING $1::text[] IS NULL
+         OR NOT (array_agg(element.physical_object_name) <@ $1::text[])
+      ORDER BY 1, 2, 3, 4`,
+    [known === null ? null : [...known]],
+  );
+  const plans: OnceLiveStorage['plans'][number][] = [];
+  const unreadable: OnceLiveStorage['unreadable'][number][] = [];
+  const byScope = new Map<string, typeof generations.rows>();
+  for (const row of generations.rows) {
+    if (accountedReleaseIds.has(row.release_id)) continue;
+    const scope = `${row.tenant_id}/${row.environment_id}`;
+    byScope.set(scope, [...(byScope.get(scope) ?? []), row]);
+  }
+  try {
+    for (const rows of byScope.values()) {
+      const { environment_id: environmentId, tenant_id: tenantId } = rows[0]!;
+      await setMaterializerScope(client, { environmentId, tenantId });
+      const { rows: past } = await client.query<{ release_id: string }>(
+        `SELECT release_id
+           FROM north_star_internal.module_storage_read_ever_active_releases($1, $2)
+         EXCEPT
+         SELECT release_id
+           FROM north_star_internal.module_storage_read_kernel_live_roots($1, $2)`,
+        [tenantId, environmentId],
+      );
+      const pastReleases = new Set(past.map((release) => release.release_id));
+      const own =
+        tenantId === restoreContext.tenantId &&
+        environmentId === restoreContext.environmentId;
+      for (const row of rows) {
+        if (!pastReleases.has(row.release_id)) continue;
+        const label = own
+          ? `release ${row.release_id}, which was live before`
+          : 'a release of another company that was live before';
+        const names = new Set(row.names);
+        const recordedRoot = Buffer.from(row.root).toString('hex');
+        try {
+          const storage = await loadRetiredReleaseStorage(
+            client,
+            tenantId,
+            environmentId,
+            row.release_id,
+            recordedRoot,
+          );
+          if (storage.manifestRoot === recordedRoot) {
+            plans.push({ label, names, target: storage.target });
+            continue;
+          }
+        } catch (error) {
+          if (!(error instanceof ModuleStorageMaterializationError))
+            throw error;
+        }
+        unreadable.push({
+          label: `${label} and whose plan cannot be read`,
+          names,
+        });
+      }
+    }
+  } finally {
+    retiredStorageCache.trim();
+    await setMaterializerScope(client, restoreContext);
+  }
+  return { liveNames, plans, unreadable };
+}
+
+/**
+ * The catalog check beside what releases that were live left. First only the
+ * ones that left a name no accounted design has; when something is still
+ * unexplained (a rolled back design made a live field searchable: no new
+ * name), all of them. What stays unexplained names the releases that touched it.
+ */
+async function verifyCatalogWithHistory(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  roots: readonly AccountedRoot[],
+  retired: RetiredStorage,
+  accountedReleaseIds: ReadonlySet<string>,
+  liveNames: ReadonlySet<string> = physicalNames(
+    roots.map((root) => root.target),
+  ),
+): Promise<CatalogVerification> {
+  let verification: CatalogVerification | undefined;
+  let onceLive: OnceLiveStorage | undefined;
+  for (const known of [liveNames, null]) {
+    const loaded = await loadOnceLiveStorage(
+      client,
+      context,
+      accountedReleaseIds,
+      liveNames,
+      known,
+    );
+    if (onceLive && loaded.plans.length === onceLive.plans.length) break;
+    onceLive = loaded;
+    verification = await verifyCatalogOnClient(client, roots, {
+      ...retired,
+      onceLive,
+    });
+    if (verification.drift.length === 0) return verification;
+  }
+  const changed = verification!.drift.filter((entry) =>
+    /^(?:surplus|altered) /u.test(entry),
+  );
+  const left = [...onceLive!.plans, ...onceLive!.unreadable].filter(
+    ({ names }) =>
+      changed.some((entry) => [...names].some((name) => entry.includes(name))),
+  );
+  if (left.length === 0) return verification!;
+  return Object.freeze({
+    digest: verification!.digest,
+    drift: Object.freeze(
+      [
+        ...verification!.drift,
+        `changed objects may be left by ${[...new Set(left.map(({ label }) => label))].join('; ')}`,
+      ].toSorted(),
+    ),
+  });
 }
 
 interface FailedAttemptStorage {
@@ -5400,20 +5684,37 @@ function buildInertCatalog(
   inFlightTables: ReadonlySet<string> = new Set(),
   failedAttemptObjects: ReadonlySet<string> = new Set(),
   leftBehind: readonly StorageTargetPayloadV1[] = [],
+  onceLive?: OnceLiveStorage,
 ): Map<string, InertCatalogCollection> {
   const accepted = new Map<string, Map<string, Set<string>>>();
   const conflicting = new Map<string, Map<string, Set<string>>>();
-  if (retired.length === 0 && leftBehind.length === 0) return new Map();
+  const onceLiveConflicting = new Map<string, Map<string, Set<string>>>();
+  const past = onceLive?.plans.map((plan) => plan.target) ?? [];
+  if (retired.length + leftBehind.length + past.length === 0) return new Map();
   const live = expectedCatalogCollections(accountedTables, accountedRelations);
   const liveColumns = live.get('managed column') ?? new Map<string, string>();
   /** the current plan's own leftovers that can refuse no live write */
   let harmless: ReadonlySet<string> = new Set();
+  /** ROLLBACK-DRIFT-1: the current plan was live and no longer is */
+  let wasLive = false;
   const add = (
     into: Map<string, Map<string, Set<string>>>,
     label: string,
     key: string,
     shape: string,
   ) => {
+    if (wasLive && into === accepted) {
+      if (
+        !onceLiveMayExplain(label, key, shape, live, harmless, accountedTables)
+      )
+        return;
+    } else if (
+      wasLive &&
+      // A live design's own object is never "another label": it is refused as
+      // changed (`altered`), and named.
+      onceLive?.liveNames.has(lastSegment(key))
+    )
+      return;
     // Fix round 2 (review D1): what a failed go-live left is explained by no
     // retired plan. A name an accounted root claims is compared with that root
     // as before. STORAGE-ON-1: the failed go-live's own plan explains it while
@@ -5432,7 +5733,8 @@ function buildInertCatalog(
     shapes.add(shape);
   };
   const refusedPlans = new Set(retired);
-  for (const target of [...retired, ...leftBehind]) {
+  for (const target of [...retired, ...leftBehind, ...past]) {
+    wasLive = past.includes(target);
     harmless = refusedPlans.has(target)
       ? new Set()
       : new Set([
@@ -5503,7 +5805,8 @@ function buildInertCatalog(
       for (const [key, shape] of items) {
         const claimed = live.get(label)?.get(key);
         if (claimed === undefined) add(accepted, label, key, shape);
-        else if (claimed !== shape) add(conflicting, label, key, shape);
+        else if (claimed !== shape)
+          add(wasLive ? onceLiveConflicting : conflicting, label, key, shape);
       }
     }
   }
@@ -5526,16 +5829,72 @@ function buildInertCatalog(
         shapes.add(canonicalize({ ...column, nullable: true }));
     }
   }
-  const labels = new Set([...accepted.keys(), ...conflicting.keys()]);
+  const labels = new Set([
+    ...accepted.keys(),
+    ...conflicting.keys(),
+    ...onceLiveConflicting.keys(),
+  ]);
   return new Map(
     [...labels].map((label) => [
       label,
       {
         accepted: accepted.get(label) ?? new Map(),
         conflicting: conflicting.get(label) ?? new Map(),
+        onceLiveConflicting: onceLiveConflicting.get(label) ?? new Map(),
       },
     ]),
   );
+}
+
+/**
+ * ROLLBACK-DRIFT-1: what a plan that was live and no longer is may explain. It
+ * ran its whole go-live, so, unlike a plan that never did, it may have
+ * tightened a live table; and people wrote records with it, so nothing it left
+ * is converged over or dropped. Only an object no accounted design names:
+ * - on a table no accounted design names: every object of the plan's own shape
+ *   (nothing live reads or writes that table);
+ * - on a live table: a column every live write may leave empty (optional, or
+ *   generated) with its grants, and the indexes and rules that admit an empty
+ *   value (`harmless`).
+ * A required column, any other rule, policy or trigger on a live table, and
+ * every change to a live design's own object stay unexplained.
+ */
+function onceLiveMayExplain(
+  label: string,
+  key: string,
+  shape: string,
+  live: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  harmless: ReadonlySet<string>,
+  liveTables: ReadonlyMap<string, StorageEntityTarget>,
+): boolean {
+  if (live.get(label)?.has(key)) return false;
+  switch (label) {
+    // A whole table, its partitions and the functions of its rules.
+    case 'managed relation':
+    case 'managed partition bound':
+    case 'managed function':
+    case 'managed function grant':
+      return true;
+    default:
+  }
+  const [table, column] = key.split('.');
+  if (!liveTables.has(table!)) return true;
+  switch (label) {
+    case 'managed column': {
+      const { generatedKind, nullable } = JSON.parse(shape) as {
+        generatedKind: string;
+        nullable: boolean;
+      };
+      return nullable || generatedKind !== '';
+    }
+    case 'managed column grant':
+      return !live.get('managed column')?.has(`${table!}.${column!}`);
+    case 'managed constraint':
+    case 'managed index':
+      return harmless.has(key);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -5612,15 +5971,16 @@ function plainIndexes(plan: StorageTargetPayloadV1): string[] {
   );
 }
 
-/** The drift entries of a preparation that are a failed go-live's rules on a
- *  column only this design names: the design declares other rules for it. */
+/** The drift entries of a preparation that are rules of these plans (a failed
+ *  go-live's, which must be `among` what it applied, or a rolled back
+ *  design's) on a column only this design names: it declares other rules. */
 function rulesOnlyThisDesignNames(
   drift: readonly string[],
-  retired: RetiredStorage,
+  plans: readonly StorageTargetPayloadV1[],
+  among: ReadonlySet<string> | null,
   liveBefore: readonly StorageTargetPayloadV1[],
 ): string[] {
-  const failed = retired.failedAttemptObjects ?? new Set<string>();
-  if (failed.size === 0) return [];
+  if (plans.length === 0 || among?.size === 0) return [];
   const liveColumns = new Set(
     buildExpectedColumns(
       mergeExpectedTables(liveBefore),
@@ -5628,16 +5988,47 @@ function rulesOnlyThisDesignNames(
     ).map((column) => `${column.tableName}.${column.name}`),
   );
   const rules = new Set(
-    (retired.inFlight ?? []).flatMap((plan) => [
-      ...rulesOnUnnamedColumns(plan, liveColumns),
-    ]),
+    plans.flatMap((plan) => [...rulesOnUnnamedColumns(plan, liveColumns)]),
   );
   return drift.filter((entry) => {
     const key =
       /^(?:surplus|altered) managed (?:constraint|index) ([^\s:]+)/u.exec(
         entry,
       )?.[1];
-    return key !== undefined && failed.has(lastSegment(key)) && rules.has(key);
+    return (
+      key !== undefined &&
+      (among?.has(lastSegment(key)) ?? true) &&
+      rules.has(key)
+    );
+  });
+}
+
+/** ROLLBACK-DRIFT-1: the drift entries of a preparation that are this design
+ *  giving another shape to a name only a rolled back design stored: the name
+ *  itself, a rule on its column, or anything of its table. */
+function reusesOnceLive(
+  drift: readonly string[],
+  onceLive: OnceLiveStorage,
+  liveBefore: readonly StorageTargetPayloadV1[],
+): string[] {
+  const rules = rulesOnlyThisDesignNames(
+    drift,
+    onceLive.plans.map((plan) => plan.target),
+    null,
+    liveBefore,
+  );
+  return drift.filter((entry) => {
+    if (entry.startsWith(ONCE_LIVE_CONFLICT_DRIFT) || rules.includes(entry))
+      return true;
+    const table =
+      /^(?:surplus|altered|missing) managed [a-z ]+ ([^\s.:]+)/u.exec(
+        entry,
+      )?.[1];
+    return (
+      table !== undefined &&
+      !onceLive.liveNames.has(table) &&
+      onceLive.plans.some(({ names }) => names.has(table))
+    );
   });
 }
 
@@ -6060,7 +6451,9 @@ function compareCatalogCollection<T>(
       drift.push(
         inert?.conflicting.get(key)?.has(canonicalize(actualValue))
           ? `${INERT_STORAGE_CONFLICT_DRIFT} ${label} ${key}: a change that never went live left it as ${canonicalize(actualValue)}, expected ${canonicalize(expectedValue)}`
-          : `altered ${label} ${key}: expected ${canonicalize(expectedValue)}, actual ${canonicalize(actualValue)}`,
+          : inert?.onceLiveConflicting.get(key)?.has(canonicalize(actualValue))
+            ? `${ONCE_LIVE_CONFLICT_DRIFT} ${label} ${key}: a design that was live before left it as ${canonicalize(actualValue)}, expected ${canonicalize(expectedValue)}`
+            : `altered ${label} ${key}: expected ${canonicalize(expectedValue)}, actual ${canonicalize(actualValue)}`,
       );
     }
   }
