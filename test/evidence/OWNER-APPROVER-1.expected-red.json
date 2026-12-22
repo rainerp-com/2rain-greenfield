@@ -114,7 +114,7 @@
     },
     {
       "name": "own-request-while-another-could",
-      "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right; only the sole owner may (wider grant).",
+      "claim": "Rule 2: the asker never decides their own request while another person holds the Approve right outside the named role; a person in the role is refused by 0232's own condition too (control sole-owner-while-role-stands) (wider grant).",
       "file": "db/migrations/0222_named_approver.sql",
       "original": "     AND north_star_internal.move_approval_holds(s.principal_id, p_permission, p_resource, p_company, p_excluded)",
       "replacement": "     AND false",
@@ -126,12 +126,7 @@
         {
           "file": "test/postgres/named-approver.test.ts",
           "name": "the asker never decides their own request while someone else could; the sole owner may",
-          "expected": "OWNER-APPROVER-1 own-request: the asker decided their own request while the named approver could"
-        },
-        {
-          "file": "test/postgres/named-approver.test.ts",
-          "name": "the named person decides on the record page; a holder who is not named cannot",
-          "expected": "OWNER-APPROVER-1 names: the page does not name who can decide"
+          "expected": "OWNER-APPROVER-1 any-route: the owner decided their own request while another person held the Approve right"
         }
       ]
     },
