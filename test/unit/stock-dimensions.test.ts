@@ -146,7 +146,7 @@ test('the Customize form and the AI drafter offer the entered unit from one cata
   );
   // The AI drafter dispatches declareLineStock to the same function.
   assert.match(
-    lineStockSentence(target, 'quantityOnly', true),
+    lineStockSentence(target, 'quantityOnly', false, true),
     /another unit/u,
   );
   assert.throws(
