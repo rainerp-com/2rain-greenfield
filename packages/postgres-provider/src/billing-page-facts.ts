@@ -1,0 +1,99 @@
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { PoolClient } from 'pg';
+
+import { reading } from '../../canonical-model/src/billing-refusals.js';
+import {
+  draftDocumentStates,
+  type OpenItemIssueBinding,
+} from './open-item-capability-executor.js';
+
+/** Why a record is not billed together with others; null when it may be. */
+export interface PageFact {
+  readonly hold: string | null;
+  readonly touched: string | null;
+}
+
+/**
+ * BILL-AT-CAP-1: the two reasons a list never bills a record by itself,
+ * worked out from what is stored and never kept as a flag, for "Ready to
+ * bill" and for any later press that bills many records.
+ *
+ * - Held: a charge of the record was issued and then freed by a void, or
+ *   stands on a removed draft, under whatever price rule, and nothing was
+ *   drafted for it since. A credit frees no charge, so it holds nothing.
+ * - Touched: a person changed the draft its charges stand on: its header, a
+ *   line, a removed line, or a line they added.
+ */
+export async function billingPageFacts(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  issued: OpenItemIssueBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  page: {
+    readonly company: string;
+    readonly entityId: string;
+    readonly records: readonly string[];
+    readonly zone: string;
+  },
+  lock = false,
+): Promise<ReadonlyMap<string, PageFact>> {
+  const { rows } = await client.query<{
+    record: string;
+    voided: { documentId: string; number: string | null; voidedAt: string }[];
+    drafts: {
+      documentId: string;
+      lineId: string;
+      lineRevision: number;
+      supplied: string[];
+    }[];
+  }>('SELECT * FROM platform.billing_page_facts($1,$2,$3)', [
+    page.company,
+    page.entityId,
+    [...page.records],
+  ]);
+  const documents = await draftDocumentStates(
+    client,
+    storage,
+    issued,
+    scope,
+    [...new Set(rows.flatMap((r) => r.drafts.map((d) => d.documentId)))],
+    lock,
+  );
+  const day = reading(page.zone);
+  return new Map(
+    rows.map(({ record, voided, drafts }) => {
+      const last = voided.at(-1);
+      const removed = drafts.some(
+        (d) => documents.get(d.documentId)?.archived !== false,
+      );
+      const touched = drafts.some((d) => {
+        const document = documents.get(d.documentId);
+        if (!document || document.archived) return false;
+        const line = document.lines.find((l) => l.lineId === d.lineId);
+        return (
+          document.revision !== 1 ||
+          !document.draft ||
+          !line ||
+          line.archived ||
+          line.revision !== d.lineRevision ||
+          document.lines.some(
+            (l) => !l.archived && !d.supplied.includes(l.lineId),
+          )
+        );
+      });
+      return [
+        record,
+        {
+          hold: last
+            ? `Invoice ${last.number ?? 'without a number'} was voided on ${day(last.voidedAt)}, and it was not billed again since.`
+            : removed
+              ? 'Its draft invoice was removed, and it was not billed again since.'
+              : null,
+          touched: touched
+            ? 'A person changed its draft invoice. Open the record and generate its charges there.'
+            : null,
+        },
+      ];
+    }),
+  );
+}

@@ -544,6 +544,8 @@ export type SurfaceDataRenderState =
       readonly ratePrices?: string;
       /** RUNNING-CHARGE-2: what this record has been charged so far. */
       readonly chargeSoFar?: string;
+      /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
+      readonly readyToBill?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;

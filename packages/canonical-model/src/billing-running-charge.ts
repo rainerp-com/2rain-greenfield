@@ -31,8 +31,25 @@ export type ChargeSoFar =
        * when it is, for each rule that bills a period once its price is
        * reached. */
       readonly waits?: readonly string[];
+      /** What "Ready to bill" says beside the amount, when it asked. */
+      readonly due?: DueNow;
     }
   | { readonly status: 'refused'; readonly reason: string };
+
+/**
+ * BILL-AT-CAP-1: the part not billed yet as something to bill now. A held
+ * record is never billed with others: an invoice of it was voided, or its
+ * draft removed, and nobody has billed it again since. A draft a person
+ * changed is left to that person.
+ */
+export interface DueNow {
+  readonly customerId: string;
+  /** Since when the oldest part is due; null when nothing is. */
+  readonly since: string | null;
+  readonly why: readonly string[];
+  readonly hold: string | null;
+  readonly touched: string | null;
+}
 
 /** A page's charges: `withheld` when the viewer may not read the prices or
  * the invoices (the column is left out, never shown as zero). */

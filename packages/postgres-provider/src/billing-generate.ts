@@ -1,4 +1,5 @@
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
@@ -44,6 +45,7 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlanDigest,
   billingPlansIn,
@@ -610,8 +612,9 @@ export async function reviewChargeBinding(
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
-  /** The charge set of the next Generate, against the coverage it finds. */
-  const against = async (coverage: BillingCoverage) => {
+  /** The charge set of the next Generate, against the coverage it finds.
+   * `together`: the periods before it are drafted with it, on one invoice. */
+  const against = async (coverage: BillingCoverage, together = false) => {
     const prior = coverageEvidence(
       coverage,
       current,
@@ -655,9 +658,11 @@ export async function reviewChargeBinding(
         ? chargeReasons(
             plan,
             due.quote,
-            liveCoverage(coverage, current).live.filter(
-              (line) => !storedIds.has(line.lineId),
-            ),
+            together
+              ? []
+              : liveCoverage(coverage, current).live.filter(
+                  (line) => !storedIds.has(line.lineId),
+                ),
           )
         : new Map<string, string>(),
       reviewStatus: outcome.status,
@@ -785,6 +790,82 @@ export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
       })),
     ],
   };
+}
+
+/**
+ * One Generate drafts one closed period, so a record two periods behind takes
+ * two. This follows them all: each next review runs against the coverage the
+ * one before would leave, until one would write nothing. A plan billed from
+ * one period's meter readings stops at that period: the next one's readings
+ * do not exist yet. `onePeriod` admits each next review.
+ */
+export async function untilNothingIsDue(
+  review: Awaited<ReturnType<typeof reviewChargeBinding>>,
+  onePeriod: () => Promise<void>,
+  together = false,
+): Promise<{
+  readonly periods: readonly DraftedPeriod[];
+  readonly next: ReviewedBinding['next'];
+}> {
+  const periods: DraftedPeriod[] = [];
+  let next: ReviewedBinding = review;
+  for (;;) {
+    const coverage = coverageAfter(next);
+    if (next.set.status === 'draft') periods.push({ ...next, set: next.set });
+    if (
+      !coverage ||
+      review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
+    )
+      return { periods, next: next.next };
+    await onePeriod();
+    next = await review.against(coverage, together);
+  }
+}
+export type DraftedPeriod = Omit<ReviewedBinding, 'set'> & {
+  readonly set: Extract<ReviewedBinding['set'], { readonly status: 'draft' }>;
+};
+
+/**
+ * BILL-AT-CAP-1: Generate pressed for a record picked on a list. Then one
+ * transaction drafts everything due, not one period; and it refuses a held
+ * record (unless it is billed again on purpose), a draft a person changed,
+ * and an amount other than the one the person saw. All of it is asked under
+ * the record's own coverage lock, so no other press comes between.
+ */
+export interface ListPress {
+  readonly again: boolean;
+  /** As the list showed it, "1000.00". */
+  readonly amount: string;
+}
+const listPress = new AsyncLocalStorage<ListPress>();
+/** The most unbilled periods one press for a record drafts together. */
+export const MOST_PERIODS = 60;
+
+/** Runs one record's Generate as a press on a list; a refusal comes back in
+ * words, so the other records go on. */
+export async function pressedOnList<T>(
+  press: ListPress,
+  generate: () => Promise<T>,
+): Promise<{ readonly done: T } | { readonly refused: string }> {
+  try {
+    return { done: await listPress.run(press, generate) };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    const message = error instanceof Error ? error.message : '';
+    const why = Object.hasOwn(REASONS, message)
+      ? bindingRefusal(error)
+      : code === 'SEMANTIC_OPERATION_INPUT_INVALID' && / /u.test(message)
+        ? message
+            .replace(/^billing\.[A-Za-z]+: /u, '')
+            .replace(/^Nothing was drafted\. /u, '')
+        : null;
+    return {
+      refused:
+        why === null
+          ? 'This could not be finished. Open the record and look at its invoices before you try again.'
+          : `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`,
+    };
+  }
 }
 
 function generateExecutor(
@@ -1091,9 +1172,59 @@ function generateExecutor(
           )
             refused('billing.sourceChanged');
           if (previews.has(r)) throw new ChargesPreviewed(charges);
-          const drafting = charges.flatMap((c) =>
-            c.set.status === 'draft' ? [{ ...c, set: c.set }] : [],
-          );
+          const press = listPress.getStore();
+          const drafting: DraftedPeriod[] = [];
+          if (press) {
+            const fact = (
+              await billingPageFacts(
+                client,
+                storage,
+                issued,
+                tenantScope,
+                {
+                  company,
+                  entityId: entity.entityId,
+                  records: [recordId],
+                  zone: charges[0]!.plan.bindings!.agreedInterval!.zone,
+                },
+                true,
+              )
+            ).get(recordId);
+            if (!fact) throw unbound();
+            if (fact.hold && !press.again) refused(fact.hold);
+            if (fact.touched) refused(fact.touched);
+            let left = MOST_PERIODS;
+            for (const charge of charges)
+              drafting.push(
+                ...(
+                  await withinHeldStaffSession(r.context, () =>
+                    untilNothingIsDue(
+                      charge,
+                      () =>
+                        left-- > 0
+                          ? Promise.resolve()
+                          : refused(
+                              `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
+                            ),
+                      true,
+                    ),
+                  )
+                ).periods,
+              );
+            const amount = centsText(
+              drafting.reduce(
+                (sum, { set }) =>
+                  set.lines.reduce((s, line) => s + BigInt(line.cents), sum),
+                0n,
+              ),
+            );
+            if (amount !== press.amount)
+              refused(
+                `The amount is ${currency} ${amount} now, not ${currency} ${press.amount}. Look at it again.`,
+              );
+          } else
+            for (const c of charges)
+              if (c.set.status === 'draft') drafting.push({ ...c, set: c.set });
           const status = drafting.length ? 'draft' : 'nothingDue';
           let documentId: string | null = null;
           let afterReceipt;

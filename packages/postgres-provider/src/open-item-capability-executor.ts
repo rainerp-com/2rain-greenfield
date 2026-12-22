@@ -3232,6 +3232,81 @@ export async function suppliedLineStates(
   );
 }
 
+/** BILL-AT-CAP-1: these items as they are stored now, with every line on
+ * them. A supplier never changes a header it wrote, so a later revision is a
+ * person's. `lock` holds the headers still for the write that follows. */
+export async function draftDocumentStates(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  issue: OpenItemIssueBinding,
+  scope: { readonly tenantId: string; readonly environmentId: string },
+  documentIds: readonly string[],
+  lock: boolean,
+): Promise<
+  ReadonlyMap<
+    string,
+    {
+      readonly revision: number;
+      readonly archived: boolean;
+      readonly draft: boolean;
+      readonly lines: readonly {
+        readonly lineId: string;
+        readonly revision: number;
+        readonly archived: boolean;
+      }[];
+    }
+  >
+> {
+  if (!documentIds.length) return new Map();
+  const target = new Storage(storage).item(issue.item);
+  if (!target.lines) return refused('openItem.supplyUnbound');
+  const lines = target.lines;
+  const at = [scope.tenantId, scope.environmentId, [...documentIds]];
+  return withModuleRuntimeRole(client, async () => {
+    const headers = await client.query<{
+      id: string;
+      revision: string;
+      archived: boolean;
+      state: string | null;
+    }>(
+      `SELECT h.record_id::text AS id, h.revision::text, h.archived_at IS NOT NULL AS archived,
+              h.${target.column(issue.item.stateFieldId)}::text AS state
+         FROM ${target.table} h
+        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.record_id = ANY($3::uuid[])
+        ORDER BY h.record_id${lock ? ' FOR SHARE' : ''}`,
+      at,
+    );
+    const rows = await client.query<{
+      item: string;
+      id: string;
+      revision: string;
+      archived: boolean;
+    }>(
+      `SELECT l.${lines.parent}::text AS item, l.record_id::text AS id, l.revision::text, l.archived_at IS NOT NULL AS archived
+         FROM ${lines.table} l
+        WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.${lines.parent} = ANY($3::uuid[])`,
+      at,
+    );
+    return new Map(
+      headers.rows.map((header) => [
+        header.id,
+        {
+          revision: Number(header.revision),
+          archived: header.archived,
+          draft: header.state === issue.item.states.draft,
+          lines: rows.rows
+            .filter((line) => line.item === header.id)
+            .map((line) => ({
+              lineId: line.id,
+              revision: Number(line.revision),
+              archived: line.archived,
+            })),
+        },
+      ]),
+    );
+  });
+}
+
 const factory = (kind: Kind): PostgresCapabilityOperationExecutorFactory =>
   Object.freeze({
     capabilityId: CAPABILITY[kind],

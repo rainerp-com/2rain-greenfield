@@ -149,6 +149,7 @@ import {
   declaredListCsv,
   exportFileName,
   figureBandLabel,
+  moneyText,
   orderedColumns,
   readDeclaredListState,
   viewNeedsProgress,
@@ -158,7 +159,19 @@ import {
   type DeclaredListState,
 } from './list-declaration.js';
 import { withheldListNames } from './withheld-names.js';
-import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
+import {
+  PICK,
+  pressKey,
+  pressRefusal,
+  readReadyPage,
+  READY_TO_BILL,
+  renderReadyPage,
+  type PressOutcome,
+} from './ready-to-bill.js';
+import {
+  RUNNING_CHARGE_PAGE_LIMIT,
+  type SurfaceList,
+} from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
   validationRefusalForOperation,
@@ -657,8 +670,19 @@ export interface ChargeSoFarGateway {
         readonly revision: number;
       }[];
       readonly company: string | null;
+      readonly due?: boolean;
     },
   ): Promise<ChargesSoFar>;
+  /** BILL-AT-CAP-1: the Generate that bills these records, and one record's
+   * press of it from a list of several. */
+  generateFor(
+    view: RuntimeViewContract.RequestRuntimeView,
+    quoteQueryId: string,
+  ): string | null;
+  pressedOnList<T>(
+    press: { readonly again: boolean; readonly amount: string },
+    generate: () => Promise<T>,
+  ): Promise<{ readonly done: T } | { readonly refused: string }>;
 }
 interface RatePriceRow {
   readonly from: string;
@@ -1943,6 +1967,15 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (declaredList && url.searchParams.get(READY_TO_BILL) === '1')
+    return readyToBill(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+    );
   const queryArguments = declaredList
     ? declaredListArguments(declaredList.list, declaredList.state, {
         mode: 'page',
@@ -2002,6 +2035,21 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         gateways.chargesSoFar,
       );
+      if (
+        data.status === 'READY' &&
+        legalEntitySelection.length === 1 &&
+        selection.selected.surfaceRole === 'list' &&
+        gateways.chargesSoFar?.quoteFor(view, binding.query.sourceEntityId)
+      )
+        data = {
+          ...data,
+          readyToBill: readyPath(
+            view,
+            selection.selected,
+            legalEntitySelection,
+            1,
+          ),
+        };
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
@@ -3873,6 +3921,273 @@ async function runningCharges(
   return { charges: Object.freeze(charges) };
 }
 
+const readyPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  legalEntitySelection: readonly string[],
+  page: number,
+) =>
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${READY_TO_BILL}=1${page > 1 ? `&page=${String(page)}` : ''}`;
+
+/** BILL-AT-CAP-1: who may bill here, and what the page reads by. */
+async function readyRoute(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { selected }: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const gateway = gateways.chargesSoFar;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const quoteQueryId = gateway?.quoteFor(view, binding.query.sourceEntityId);
+  const generate =
+    quoteQueryId && gateway && gateway.generateFor(view, quoteQueryId);
+  if (
+    !gateway ||
+    !quoteQueryId ||
+    !generate ||
+    !selected.list ||
+    selected.surfaceRole !== 'list' ||
+    companies.length !== 1
+  )
+    return null;
+  const company = companies[0]!;
+  return {
+    gateway,
+    quoteQueryId,
+    company,
+    list: selected.list,
+    generate,
+    mayBill:
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [generate],
+        company,
+      )) === 'eligible',
+  };
+}
+
+async function readyToBill(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  outcomes: readonly PressOutcome[] = [],
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const route = await readyRoute(view, gateways, selection, binding, url);
+  if (!route)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const context = { view, legalEntitySelection: [route.company] };
+  const page = await readReadyPage(
+    view,
+    {
+      list: route.list,
+      queryId: binding.query.queryId,
+      scopeArguments: legalEntityScopeArguments(binding, url),
+      url,
+      now: gateways.clock?.() ?? new Date(),
+      company: route.company,
+      quoteQueryId: route.quoteQueryId,
+    },
+    gateways.queryGateway,
+    route.gateway,
+  );
+  if (!page)
+    return shell(
+      `<section class="panel" role="alert"><h1>Ready to bill</h1><p>This list shows prices and invoices, and you may not see both. Ask an owner of the business.</p><p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p></section>`,
+      403,
+    );
+  const detail = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+  );
+  return shell(
+    renderReadyPage(
+      selected.label,
+      page,
+      {
+        record: (recordId) =>
+          detail
+            ? surfaceHref(detail, recordId, false, context)
+            : surfaceHref(selected, undefined, false, context),
+        at: (n) => readyPath(view, selected, [route.company], n),
+        list: surfaceHref(selected, undefined, false, context),
+      },
+      route.mayBill,
+      outcomes,
+    ),
+  );
+}
+
+/** One press: each picked record is its own Generate, all or nothing, and a
+ * refused one is named with its reason while the others go through. */
+async function submitReadyToBill(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const route = await readyRoute(view, gateways, selection, binding, url);
+  const { billPress, billKey } = submission;
+  const picked = Object.entries(submission).filter(([key]) =>
+    key.startsWith(PICK),
+  );
+  const again = billPress === 'again';
+  if (
+    !route ||
+    (billPress !== 'pick' && !again) ||
+    !billKey ||
+    !UUID_PATTERN.test(billKey) ||
+    picked.length > (again ? 1 : RUNNING_CHARGE_PAGE_LIMIT) ||
+    picked.some(
+      ([key, amount]) =>
+        !UUID_PATTERN.test(key.slice(PICK.length)) ||
+        !/^\d{1,130}\.\d{2}$/u.test(amount),
+    ) ||
+    Object.keys(submission).some(
+      (key) =>
+        key !== 'billPress' && key !== 'billKey' && !key.startsWith(PICK),
+    )
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  if (!route.mayBill)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === route.generate);
+  const { list, company, gateway } = route;
+  const get = binding.query.sourceEntityId;
+  const read = (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly {
+        readonly queryId: string;
+        readonly queryType: string;
+        readonly lifecycle: string;
+        readonly sourceEntityId: string;
+        readonly readModel?: unknown;
+        readonly legalEntityScope?: {
+          readonly operand: { readonly parameterId: string };
+        };
+      }[];
+    }
+  ).queries.find(
+    (query) =>
+      query.sourceEntityId === get &&
+      query.queryType === 'get' &&
+      query.lifecycle === 'active' &&
+      !query.readModel &&
+      query.legalEntityScope,
+  );
+  if (!operation || !read)
+    return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+  const title = list.columns.find((column) => column.role === 'title')?.field;
+  const outcomes: PressOutcome[] = [];
+  for (const [key, shown] of picked) {
+    const recordId = key.slice(PICK.length);
+    let name = 'A record';
+    const refused = (reason: string) =>
+      outcomes.push({ name, billed: null, reason });
+    try {
+      const { records } = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: read.queryId,
+        arguments: {
+          recordId,
+          [read.legalEntityScope!.operand.parameterId]: company,
+        },
+      });
+      const record = records.find((r) => r.recordId === recordId);
+      const named = title === undefined ? null : record?.values[title];
+      if (typeof named === 'string' && named) name = named;
+      const charges = record
+        ? await gateway.read(view, {
+            quoteQueryId: route.quoteQueryId,
+            records: [{ recordId, revision: record.revision }],
+            company,
+            due: true,
+          })
+        : null;
+      const charge =
+        charges?.status === 'read' ? charges.cells[recordId] : undefined;
+      const why = pressRefusal(charge, shown, again);
+      if (why !== null || !record || charge?.status !== 'charge') {
+        refused(why ?? 'It cannot be read now.');
+        continue;
+      }
+      const input = { recordId, expectedRevision: record.revision };
+      const pressed = await gateway.pressedOnList(
+        { again, amount: shown },
+        () =>
+          gateways.operationGateway.invoke(
+            view,
+            semanticOperationRequestFor(
+              operation,
+              input,
+              operation.confirmation === 'humanRequired'
+                ? gateways.operationMediation.issueOrdinaryGrant(
+                    view,
+                    operation.operationId,
+                    input,
+                  )
+                : null,
+              pressKey(billKey, recordId),
+            ),
+            gateways.operationMediation.issueInvocation(view, 'UI', company),
+          ),
+      );
+      if ('refused' in pressed) refused(pressed.refused);
+      else if (pressed.done.outcome !== 'succeeded')
+        refused('You may not generate its charges.');
+      else
+        outcomes.push({
+          name,
+          billed: `${charge.currency} ${moneyText(shown)}`,
+          reason: '',
+        });
+    } catch {
+      refused(
+        'This could not be finished. Open the record and look at its invoices before you try again.',
+      );
+    }
+  }
+  return readyToBill(
+    view,
+    gateways,
+    selection,
+    binding,
+    url,
+    workspaceContext,
+    picked.length
+      ? outcomes
+      : [
+          {
+            name: 'No record',
+            billed: null,
+            reason: 'Pick the records to bill first.',
+          },
+        ],
+  );
+}
+
 /** RUNNING-CHARGE-2: the same figure on the record's own page. */
 async function chargeSoFarPanel(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -4226,6 +4541,28 @@ async function submitSurfaceRuntimeIntentInContext(
       selection.selected,
       selection.surfaces,
       new URL(requestUrl, 'http://surface-runtime.local'),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, 'billPress')) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return submitReadyToBill(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
       submission,
     );
   }
@@ -6014,7 +6351,11 @@ function renderSelectedSurface(
   const nativeTask =
     selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
     !!selected.popupActions;
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
+  const billing =
+    data.status === 'READY' && data.readyToBill
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
+      : '';
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;

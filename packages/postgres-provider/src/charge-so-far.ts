@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 
 import { billingEvidenceQuery } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import { reading } from '../../canonical-model/src/billing-refusals.js';
 import { liveCoverage } from '../../canonical-model/src/billing-charge-set.js';
 import {
   chargeSoFarOf,
@@ -27,13 +28,17 @@ import { nextDueWords } from '../../customization/src/rate-price-words.js';
 import {
   bindingRefusal,
   chargeGroup,
-  coverageAfter,
+  MOST_PERIODS,
+  pressedOnList,
+  untilNothingIsDue,
+  type DraftedPeriod,
   quoteBindings,
   receivableIssue,
   reviewChargeBinding,
   type CoverageRow,
   type StoredCoverage,
 } from './billing-generate.js';
+import { billingPageFacts } from './billing-page-facts.js';
 import { billingPlansIn } from './billing-quote.js';
 import { readPageRows } from './charge-page.js';
 import {
@@ -61,7 +66,7 @@ const CONCURRENCY = 4;
 /** The most unbilled periods one row is followed through, over all its rules,
  * so one record left unbilled for years cannot hold up the page; past it the
  * row says so. */
-const PERIODS = 60;
+const PERIODS = MOST_PERIODS;
 /** What a page works out: every row's first few periods, then, one row at a
  * time in the page's order, this many more together. A row that finds none
  * left says so: the part worked out by then is never shown. It is no less
@@ -167,35 +172,31 @@ function reasonOf(error: unknown, rule: string | null): string {
   return rule === null ? sentence : `Price rule “${rule}”: ${sentence}`;
 }
 
-/**
- * One Generate drafts one closed period, so a record two periods behind takes
- * two. This follows them all: each next review runs against the coverage the
- * one before would leave, until one would write nothing. A plan billed from
- * one period's meter readings stops at that period: the next one's readings
- * do not exist yet. `onePeriod` admits each next review.
- */
-async function untilNothingIsDue(
-  review: Awaited<ReturnType<typeof reviewChargeBinding>>,
-  onePeriod: () => Promise<void>,
-) {
-  const drafting = [];
-  const reasons: string[] = [];
-  let next: Omit<typeof review, 'against'> = review;
-  for (;;) {
-    const coverage = coverageAfter(next);
-    if (next.set.status === 'draft') {
-      drafting.push(...next.set.lines);
-      reasons.push(...next.reasons.values());
-    }
-    if (
-      !coverage ||
-      review.plan.bindings?.arrearsSource?.kind === 'periodMeter'
-    )
-      return { drafting, reasons, next: next.next };
-    await onePeriod();
-    next = await review.against(coverage);
-  }
+/** Since when a drafted period is due, and why, in words. */
+function dueSince({ due, reviewed }: DraftedPeriod): string | null {
+  if (reviewed.evidence.owed !== undefined)
+    return (
+      due?.quote.timeWindows
+        ?.flatMap((w) => (w.reached ? [w.reached.since] : []))
+        .sort()
+        .at(-1) ?? reviewed.evidence.asOf
+    );
+  if (due?.cycle) return due.cycle.end;
+  const opened =
+    due && 'advance' in due ? due.advance.map((cycle) => cycle.start) : [];
+  return opened.sort()[0] ?? null;
 }
+function whyDue(period: DraftedPeriod): string[] {
+  const { due, plan, reviewed, set, reasons } = period;
+  if (!set.lines.length) return [];
+  const day = reading(plan.bindings!.agreedInterval!.zone);
+  const ended =
+    due?.cycle && reviewed.evidence.owed === undefined
+      ? [`${day(due.cycle.start)} to ${day(due.cycle.end)} has ended.`]
+      : [];
+  return [...ended, ...reasons.values()];
+}
+
 class TooManyPeriodsError extends Error {}
 
 /** The bounded work of one page: `row()` counts one row's periods. */
@@ -284,6 +285,8 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         readonly revision: number;
       }[];
       readonly company: string | null;
+      /** "Ready to bill": also since when, why, and what holds it back. */
+      readonly due?: boolean;
     },
   ): Promise<ChargesSoFar> {
     const { company, records } = input;
@@ -349,6 +352,22 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
     const coverageOf = new Map(
       covered.map((row) => [`${row.record} ${row.plan}`, row]),
     );
+    const facts = input.due
+      ? await withTrustedRequestRead(pool, context, (client) =>
+          billingPageFacts(
+            client,
+            storage,
+            issued,
+            { tenantId: view.tenantId, environmentId: view.environmentId },
+            {
+              company,
+              entityId: entity.entityId,
+              records: [...revisions.keys()],
+              zone: group[0]!.b.agreedInterval!.zone,
+            },
+          ),
+        )
+      : null;
     const draftedPlans = new Set(group.map(({ plan }) => plan.id));
     const work = pageWork();
     const readRow = async (recordId: string): Promise<ChargeSoFar> => {
@@ -389,9 +408,17 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
         const reviews = [];
         for (const review of firsts) {
           rule = group.length > 1 ? review.plan.id : null;
+          const { periods, next } = await untilNothingIsDue(
+            review,
+            row.onePeriod,
+            input.due,
+          );
           reviews.push({
             ...review,
-            ...(await untilNothingIsDue(review, row.onePeriod)),
+            next,
+            periods,
+            drafting: periods.flatMap((period) => period.set.lines),
+            reasons: periods.flatMap((period) => [...period.reasons.values()]),
           });
         }
         const first = reviews[0]!;
@@ -403,7 +430,7 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
           )
         )
           throw new Error('billing.sourceChanged');
-        return chargeSoFarOf(
+        const charge = chargeSoFarOf(
           reviews.map((r) => ({
             live: liveCoverage(r.coverage, r.current).live,
             drafting: r.drafting,
@@ -419,6 +446,22 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
               r.coverage.chargeSets.length === 0,
           })),
         );
+        const fact = facts?.get(recordId);
+        if (charge.status !== 'charge' || !fact) return charge;
+        const billed = reviews
+          .flatMap((r) => r.periods)
+          .filter((period) => period.set.lines.length);
+        return {
+          ...charge,
+          due: {
+            ...fact,
+            customerId: first.customerId,
+            since:
+              billed.flatMap((period) => dueSince(period) ?? []).sort()[0] ??
+              null,
+            why: billed.flatMap(whyDue),
+          },
+        };
       } catch (error) {
         // A page that lost its snapshot has no figure at all.
         if (
@@ -453,6 +496,12 @@ export function chargesSoFar(pool: Pool, queryGateway: SemanticQueryGateway) {
       }
       return null;
     },
+    /** The Generate charges that drafts what this record type owes. */
+    generateFor(view: RequestRuntimeView, quoteQueryId: string): string | null {
+      return generateOf(view, quoteQueryId)?.drafts.generateOperationId ?? null;
+    },
+    /** One record's Generate, pressed on a list of several. */
+    pressedOnList,
     read: (
       view: RequestRuntimeView,
       input: Parameters<typeof readPage>[1],

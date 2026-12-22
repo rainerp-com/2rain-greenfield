@@ -11,9 +11,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
-import { COMPANY } from '../agent/agent-world.js';
-import { previewPosting } from '../helpers/billing-drafts-world.js';
+import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import {
   controls,
   databaseSize,
@@ -38,8 +36,6 @@ const AGREED = '2026-05-04T10:00';
 const REACHED = 15 * DAY + 4 * HOUR;
 const WHY =
   'Whole 28 days, 4 May to 1 Jun: the 28-day price was reached on 19 May. 4 weeks, counted from the hand-over on 4 May, 10:00: 4-week rate 1,000.00, cheaper than 4 x 400.00.';
-const INVOICE = 'custom_hire_invoice';
-const NS = 'northstar.app:';
 
 test(
   'BILL-AT-CAP-1: the whole 28 days are billed once, from the moment their price is reached',
@@ -56,17 +52,7 @@ test(
           const done = await on.post(controls(shown.html, 'confirmationGrant'));
           assert.equal(done.status, 303, words(done.html));
         }
-        // The prices were published before the hires of the test's clock.
-        const client = await pool.connect();
-        try {
-          await client.query('SET session_replication_role = replica');
-          await client.query(
-            "UPDATE platform.billing_rate_tables SET published_at='2026-01-02'",
-          );
-          await client.query('RESET session_replication_role');
-        } finally {
-          client.release();
-        }
+        await publishedEarlier({ pool });
         /** The lines that stand: a draft made anew takes its old one off. */
         const standing = async (on: Awaited<ReturnType<typeof hire>>) => {
           const { rows } = await pool.query<{ line: string }>(
@@ -193,70 +179,13 @@ test(
           'issued on day 15 of the 28, voided, billed once more',
           async () => {
             const { on } = await billedEarly();
-            const scope = await app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) =>
-                Promise.resolve([view.tenantId, view.environmentId, COMPANY]),
-            );
-            await pool.query(
-              "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
-              scope,
-            );
-            await pool.query(
-              'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
-              scope,
-            );
-            for (const [code, role] of [
-              ['1100', 'receivable'],
-              ['4000', 'revenue'],
-            ])
-              await pool.query(
-                'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
-                [...scope, code, 'northstar.ledger:role.' + role],
-              );
+            const books = await hireInvoices({ app, pool, world });
             const [line] = await on.lines();
-            const invoice = line!.invoice;
-            const revision = async (local: string, recordId: string) =>
-              (await world.read(local, recordId)).revision;
-            const invoke = async (
-              operation: string,
-              input: Record<string, unknown>,
-            ) => {
-              const result = await world.invoke(operation, input as never);
-              assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-            };
-            await invoke(INVOICE + '_update', {
-              recordId: invoice,
-              expectedRevision: await revision(INVOICE, invoice),
-              patch: { [`${NS}field.${INVOICE}_document_date`]: '2026-05-19' },
-            });
-            const { postingDigest } = await previewPosting(
-              pool,
-              world,
-              INVOICE + '_action_issue',
-              invoice,
-            );
+            const { invoice } = line!;
             // Dated 12 days before the period ends: nothing in it is unearned.
-            await invoke(INVOICE + '_action_issue', {
-              recordId: invoice,
-              expectedRevision: await revision(INVOICE, invoice),
-              arguments: {
-                total: '1000',
-                postingDigest,
-                lineSetDigest: openItemLineSetDigest([
-                  {
-                    recordId: line!.line,
-                    revision: await revision(INVOICE + '_lines', line!.line),
-                  },
-                ]),
-              },
-            });
+            await books.issue(line!, '2026-05-19', '1000');
             assert.match(await on.generate(), /Nothing new to charge\./u);
-            await invoke(INVOICE + '_action_void', {
-              recordId: invoice,
-              expectedRevision: await revision(INVOICE, invoice),
-              arguments: {},
-            });
+            await books.voidInvoice(invoice);
             assert.deepEqual(await bill(on), [['100000', 28]]);
             const invoices = (await on.lines()).map((l) => l.invoice);
             assert.equal(new Set(invoices).size, 2);
