@@ -178,7 +178,7 @@ test('an approval of a move is reviewed in its exact shape, and only an owner’
       );
       assert.match(
         (await terms(put.preparation!))!.diff,
-        /"Release order": now needs an approval, decided by anyone who may "Approve Release order"/u,
+        /"Release order": now needs an approval, decided by anyone who may "purchase order approve release order"/u,
       );
       const { rows: stored } = await pool.query(
         `SELECT p.transition_plan_digest IS NULL AS unplanned, NOT EXISTS (
