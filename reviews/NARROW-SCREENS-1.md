@@ -1,49 +1,52 @@
-Verdict: REVISE
-14fe65984f600a95d063f8aa3b7f5b321ad08259
+Verdict: ACCEPT
+7d51dca8de0bd4624e7dd592fc6b217caae2c113
 
-Independent review, by reading only (nothing was run). Base `cacd284d7`, six commits. Product change: 29 lines at the end of `apps/web/src/ledger-styles.ts`, one staff stylesheet, two sign-in pages. The direction is right. No migration, grant, permission, posting or booking code is touched, and no existing test, control or limit is weakened (`package.json` only gains the two new shards).
+Round 2, by reading only (nothing was run, no page was drawn). Read: the packet's own commits after `14fe65984` (`f9150cb3f` to `7d51dca8d`). Left out: the BATCH-251L billing work that merge `20103633d` brought in. A trial merge into `origin/packet/BATCH-253` (`6c350416c`) was made in memory.
 
-## Blocking
+## The two blocking defects of round 1
+- **B1, money columns out of view on the page that posts: CLOSED.**
+  - `surface-runtime.ts:7387` gives each review cell its column label. `ledger-styles.ts:1330-1335` shows each row as label and value pairs below 900 px. Nothing scrolls sideways there any more, and long values wrap.
+  - It is one renderer, so it covers stock, journals, transfers, revenue runs and open items (`document-stock-executor.ts:318`, `ledger-capability-executor.ts:752`, `inventory-posting-capability-executor.ts:183`).
+  - Confirm comes after the pairs. The table roles are written out, so a screen reader keeps the headings.
+  - Test: the walk takes stock with cost and asserts each Frozen value is wholly on the screen (`narrow-screens-walk.ts:90-98`). The control `narrow-posting-figures-out-of-view` removes exactly the pair rules. Genuine.
+- **B2, the measurement skipped everything in a Task sheet: CLOSED.**
+  - `measure-narrow.ts:76-96`: the sheet's own width and edges are checked. Only a table wrapper, print table, `pre` or named region that scrolls excuses its content, and nothing does on a confirmation page.
+  - A 900 px figure is planted in the Receive sheet and must be reported (`narrow-screens-walk.ts:70`). The control `narrow-sheet-excuses-its-content` puts the old excuse back. Genuine.
 
-**B1. On a phone the Confirm page that posts stock or journals puts its last columns, the money ones, out of view without the cue every other sideways table has.**
-`ledger-styles.ts:1326` makes the table on the standalone Confirm page a box that scrolls inside itself. That page posts stock, manual journals and transfers (`surface-runtime.ts:7374-7410`).
-- Scenario: a take or receipt that carries cost. `document-stock-executor.ts:318-329` gives it Item, Location, Quantity, Base unit, Cost object, then Unit cost (priced receipts), then Coverage, Frozen value and Uncovered quantity: 8 or 9 columns.
-- The room at 390 px is 390 - 24 (page) - 2 (border) - 32 (card) = 332 px. My estimate from heading words plus 12 px each: the first five columns use about 300 px and all nine need about 550. Unit cost, Coverage, Frozen value and Uncovered quantity then start past the right edge.
-- The person reads "Check the details, then confirm" and can press Confirm on a value they never saw. A heading clipped at the edge is the only hint. A journal with dimensions and a transfer (From, To, Quantity, Unit) have the same shape.
-- The brief asks for wide tables to scroll inside themselves, so the scroll is not the fault: the missing cue is, on a page that posts. Other sideways tables carry `tabindex="0" role="region" aria-label="... scroll for all columns"` (`surface-composition.ts:2166`) and an edge shadow on `.data-table-wrap`. This one has none of these.
-- The walk did not meet it: its fixture takes stock with `costing: 'quantityOnly'` (`line-stock-fixture.ts:158`), the narrowest form, with five columns and no money.
-- Fix: on narrow screens show each row as label and value pairs, as the Task review rows already do. At the least, reuse the labelled, focusable, shaded wrapper. Pairs are better on a page that posts.
-- Test: walk one `withCost` take at 390 px and assert that every cell of the review table lies inside the screen.
+## The other rulings
+- Buttons never break inside a word: CLOSED (`ledger-styles.ts:1321`, checked at `measure-narrow.ts:151-165`, control `narrow-button-word-broken`). One word longer than its whole row can still break; that is right.
+- One refusal and one warning are walked: CLOSED (not enough stock at Confirm; the check ran out).
+- `@@BROWSER@@` is filled in: CLOSED, with one unclear count (note 4).
+- The assistant button over "Back to record", found by the lane, is fixed with room below the card (`ledger-styles.ts:1325`, `:1340`).
 
-**B2. The measured walk cannot see content cut off inside a Task sheet, so claim 1 is not proved for "each confirmation".**
-`measure-narrow.ts`, rule 2, skips an element when its nearest box with `overflow-x` other than `visible` can scroll. The open Task is `dialog:modal` with `overflow-y:auto` (`ledger-styles.ts:826`), and a browser then computes `overflow-x` as `auto` too. The sheet is therefore the "scroller" around everything in it, and `if (scrolls) continue` skips both the "outside" and the "cut off" test for all of it. The sheet itself is never tested, because `scope.querySelectorAll('*')` leaves out the scope. `root.scrollWidth` does not see it either.
-- Scenario: a 600 px figure or refusal in the Receive, Clock in, Take, Hand over or Return sheet runs off the right edge. The test stays green.
-- The same skip hides B1: every cell of a scrolling table is exempt wherever it sits.
-- What does still work in a sheet: button words, target size, names, 16 px text and covered controls.
-- Fix: report the scope when its `scrollWidth` exceeds its `clientWidth`. Accept as a scroller only a box that is meant to scroll sideways (the labelled table region), never a dialog. Report a Confirm table that hides a column.
-- Test: an expected-red control that puts a too-wide figure in a sheet and expects a finding.
+## Is the class closed?
+Yes for the page that posts and for the Task reviews in this packet: a review row on a phone becomes a card with every figure labelled. Three confirm places are still not covered. None posts to the books in a way that hides a figure without a sign, so none blocks.
+1. **"Review lines to add"** (`surface-runtime.ts:3647-3694`, button "Confirm fill"). A bare table in the app shell: no wrapper, no labels, almost no space between columns. With many columns the whole page scrolls sideways. It writes lines, prices included, onto a draft that can still be read and changed. The record says this table "scrolls without a cue"; it has no scroller of its own. Give it the same pairs.
+2. **The assistant's "Yes, do it" card** (`assistant-panel.ts:250-262`). The same stock and journal review as a bare table. The panel lets text break anywhere, so nothing is hidden, but with 8 or 9 columns a figure can split over two lines. It is as narrow on a desktop. Use pairs here too.
+3. **The charge preview of BATCH-253**: see the join notes.
 
-## Non-blocking
-- Finish before joining: line 3 of the record says the gates are green, but the line for the existing browser specs still reads `@@BROWSER@@`. Those specs (`look`, `order-entry` and others) are the evidence that restyling every button, link and field broke nothing already checked. Give real counts, or say they did not run.
-- Buttons can now break in the middle of a word. `ledger-styles.ts:1317` and `:1321` give every button `min-width:44px`, `white-space:normal` and `overflow-wrap:anywhere`, so in a sideways table or a row that cannot wrap it may shrink to 44 px. Example: "Open parts slip" beside a slip name of about 40 letters in the "Parts from stock" panel (`line-stock.ts:1216`) leaves about 24 px for the words. Before, the button kept its width. The walk reports only words that stick out, not broken words. Use `overflow-wrap:break-word`, and stop buttons shrinking in rows.
-- No refusal, error or warning is met by either walk, and "Not walked" does not say so. Add one refused Confirm, for example taking more than is there.
-- The part `form>table` in line 1326 can never match: it asks for a child of the card whose parent is a form. Harmless today, because the review table sits outside the form.
-- `display:block` on a `<table>` can remove its table meaning for some screen readers, so figures lose their column headings. A wrapper avoids it.
-- Text shortened with "..." is exempt from the cut-off rule, and nothing measures text cut at the bottom. Claim 1 should say both.
-- Rule 3 exempts any inline link whose parent holds other text, not only a link in a sentence.
-- Wide screens: the shared rules sit inside `max-width:900px`, so desktop pages keep their look. The staff pages do change at every width (16 px fields, 44 px links, a styled first page); the record says so. A page printed on A4 counts as narrow; the only effect I found is the print page's outer padding, 20 to 12 px.
-- `/auth/staff.css` is a fixed text served before sign-in, GET only, allowed by the existing `style-src 'self'`. No concern.
-- The record rightly reports the raw `{timeClock.myName}` on the clock-in Confirm button. It needs an owner before a customer sees it.
+## Wide layout
+Unchanged. All new layout rules sit inside `max-width:900px`; on wide screens the confirm table only gains roles and labels. The SECTION-BLOCKS golden differs from round 1 only in the stylesheet hash (compared page by page, 10 of 10).
+
+## Non-blocking notes
+1. Printing: `ledger-styles.ts:1325` also matches print pages (`body.standalone.print-page`) when the assistant is mounted, and A4 counts as narrow. The bottom space goes from 12 to 76 px, so a document that just fills its page may print an extra empty page. Use `.standalone:not(.print-page):has(...)`.
+2. The measurement still excuses a sideways table wrapper inside a sheet. No Task review here has one that scrolls on a phone.
+3. `.review-pairs` works only directly under `.standalone__card`. Free the rules from that parent so the three places above can use them.
+4. The record gives 182 browser tests for the first build and 105 for this round, and calls both "the default folder". `playwright.config.ts` leaves out the operations and surfaces specs (order entry, receiving, inventory, the composed journeys, `look`). Read it as: about 77 were not run again after the button rule and the confirm markup changed. The full CI must answer.
+5. The re-pointed control `sale-preview-read-from-page` keeps the same mutation and its text occurs once. The record does not say it ran red again.
 
 ## Controls
-Both are genuine: each removes the rule it names, and each `original` occurs once. They cover only button words and the first sign-in page. Nothing shows red for sideways scrolling, 16 px text, covered controls, or content cut off in a sheet (B2).
+All five are genuine and each `original` occurs once, on this tip and in the trial merge (32 and 40 controls on the touched files checked). No older test was weakened: three tests that read bare `<td>` now also accept attributes, and compare the same values.
 
-## Join notes
-- Shards postgres-189 and postgres-190 are already used on `packet/BATCH-252` and at least ten other lanes. Renumber, then regenerate `package.json`, `ci.yml` and `run-matrix.sh`.
-- `packet/BATCH-251L` has moved on from the base (`ci.yml` only). BATCH-252 does not change the stylesheet or the staff files.
-- OWNER-PRINT-1 may meet the `.standalone` padding rule.
+## Join notes (batch 254)
+- Conflicts with BATCH-253: `package.json`, `.github/workflows/ci.yml`, `scripts/run-matrix.sh` (postgres-189 and -190 are taken; 253 already goes to at least 200) and the SECTION-BLOCKS golden. Renumber, then regenerate; never merge the golden by hand. Any later stylesheet change moves its hash again.
+- `ledger-styles.ts`, `surface-runtime.ts` and the three staff files merge without a conflict. Keep the NARROW-SCREENS-1 block LAST in the shared stylesheet: several of its rules win only by order. FILL-FROM-FILE-2 and AGEING-STATEMENTS-1 also add to that file.
+- **Do at the join:** BATCH-253 brings a new review before Confirm that git will not flag: `surface-composition.ts:4973` in the merged tree, `data-task-step-preview`, the charges about to be drafted (Price rule, From, To, Amount, and "On the draft"). It is a bare table in a sheet, no labels, no wrapper. On a phone its columns run together, and with a long rule name the last ones can go past the sheet's edge. The total is in the sentence above it. Give it the pairs and add it to the walk.
+- AI-IMPORT-S1 adds a bare "Totals" table (in the file / in the records) before its confirm. Same treatment.
+- After the join, search the tests again for exact `<tr>`, `<td>` and `<tbody>` on the confirmation page. In the trial merge none is left that reads that page.
+- Run on GitHub: both narrow-screens files, all browser jobs, `from-blank-sale` with its control, `open-item-issue-confirmation`, `staff-receipt-payable`, the staff settlement journeys, and the five controls.
 
 ## Not verified
-- No page was drawn. The widths in B1 and in the button note are worked out from the style rules and typical letter widths.
-- The peak size of the two test databases (the record says it was not measured), and how a real phone, Safari or a screen reader behaves.
-- Whether the existing browser specs pass on this tip.
+- Real widths and looks; Safari, a real phone, a screen reader, a printed page.
+- That the tests and controls pass or go red as the record says.
+- Pages the record lists as not walked (Customize, assistant, reports, customer links, confirming a decision, dark colours).
