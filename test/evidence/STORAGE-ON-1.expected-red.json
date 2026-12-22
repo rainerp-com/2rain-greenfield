@@ -25,7 +25,7 @@
         {
           "file": "test/postgres/module-storage-undecided-review.test.ts",
           "name": "what was applied and is gone, or is there and wrong, is still refused (C)",
-          "expected": "."
+          "expected": "missing managed constraint"
         },
         {
           "file": "test/postgres/module-storage-undecided-review.test.ts",
@@ -35,7 +35,7 @@
         {
           "file": "test/postgres/module-storage-undecided-review.test.ts",
           "name": "a search key without a live field, or with a field no design names, is refused (E)",
-          "expected": "."
+          "expected": "altered managed column"
         }
       ]
     },
