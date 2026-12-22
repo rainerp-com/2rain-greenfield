@@ -254,6 +254,44 @@ export async function clickRoleDesign(
   );
 }
 
+/**
+ * APPROVAL-FORM-2: the approval of one move (the Builder's "Approval of a
+ * move"): the move and who approves by the words on the page. The preview
+ * must say `sentence`, which the design's reviewer reads too.
+ */
+export async function clickApprovalDesign(
+  o: OwnerClicks,
+  design: {
+    readonly move: string;
+    readonly needed: boolean;
+    readonly who?: string;
+    readonly title: string;
+    readonly sentence: RegExp;
+  },
+) {
+  await openBuilder(o);
+  const form = () => o.form('Preview approval');
+  await o.reveal('Approval of a move');
+  await o.fill('Move', design.move, form());
+  await o.tick(
+    design.needed ? 'It needs an approval' : 'It needs no approval',
+    form(),
+  );
+  await o.fill(
+    'Who approves',
+    design.who ?? 'Anyone who may approve it',
+    form(),
+  );
+  await o.press('Preview approval');
+  assert.match(await o.text(), design.sentence);
+  return saveAndSend(
+    o,
+    design.title,
+    design.title,
+    new RegExp('^' + escaped(design.title) + '$', 'u'),
+  );
+}
+
 /** BUILDER-EXISTING-1: the boxes of "Add to <record type>", by their words. */
 export interface ClickedAdditions {
   readonly type: string;

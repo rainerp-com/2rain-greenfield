@@ -23,6 +23,7 @@ import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import { supplierReturnReview } from '../../../packages/postgres-provider/src/supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
   bankMatchTaskInputReview,
@@ -31,6 +32,7 @@ import {
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
+import { staffApprovalDraft } from '../../../packages/postgres-provider/src/staff-approval-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
@@ -319,6 +321,15 @@ export async function createPilotApplication(options: {
             losses: options.drafting.staffRoleHolderLosses,
           }),
         }),
+        // APPROVAL-FORM-1: the approval of a move, same draft writer.
+        ...(options.drafting && {
+          approvalDraft: staffApprovalDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }
@@ -337,6 +348,7 @@ export async function createPilotApplication(options: {
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
+          supplierReturnReview(pool, queryGateway),
         ),
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
         // signed-in person too; the journal runs on the ERP's own login.

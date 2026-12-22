@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 260 s)
+// postgres-suite: postgres-224 (estimate 260 s)
 /**
  * THREE-IN-ONE-1, distribution: a copy of the configured company (sales,
  * repair and rental in one application, owner-built record types only) buys

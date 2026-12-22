@@ -20,6 +20,7 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  staffCreditRoleLabel,
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../canonical-model/src/record-members.js';
@@ -1367,20 +1368,24 @@ export function openDocument(
   prefix: string,
   side: 'debit' | 'credit' = 'debit',
   direction: 'receivable' | 'payable' = 'receivable',
+  /** A credit note: lined, against this account instead of cash. */
+  creditRole?: string,
 ) {
+  const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
     entity.replace(':entity.', ':' + kind + '.') + '_' + local;
   const field = (local: string) => id('field', local);
   const currency = { kind: 'stored', fieldLabel: 'Currency' };
   const supplier = direction === 'payable';
   const party = supplier ? 'Supplier' : 'Customer';
-  const role = supplier
+  const settled = supplier
     ? side === 'debit'
       ? 'northstar.ledger:role.expense'
       : 'northstar.ledger:role.cash'
     : side === 'debit'
       ? 'northstar.ledger:role.revenue'
       : 'northstar.ledger:role.undeposited_funds';
+  const role = creditRole ?? settled;
   return [
     {
       kind: 'addRecordType',
@@ -1392,9 +1397,7 @@ export function openDocument(
         { label: 'Currency', type: 'currency', required: true },
         { label: 'Number', type: 'text' },
         { label: 'Document date', type: 'date' },
-        ...(side === 'credit'
-          ? [{ label: 'Amount', type: 'money', currency }]
-          : []),
+        ...(lined ? [] : [{ label: 'Amount', type: 'money', currency }]),
         ...['Subtotal', 'Total', 'Applied', 'Balance'].map((label) => ({
           label,
           type: 'money',
@@ -1414,7 +1417,7 @@ export function openDocument(
         { label: 'Void', from: 'Open', to: 'Void' },
       ],
     },
-    ...(side === 'debit'
+    ...(lined
       ? [
           {
             kind: 'addLineTable',
@@ -1441,7 +1444,7 @@ export function openDocument(
       totalField: field('total'),
       appliedField: field('applied'),
       balanceField: field('balance'),
-      ...(side === 'debit'
+      ...(lined
         ? {
             lines: {
               relation: id('relation', 'lines_parent'),
@@ -1486,6 +1489,7 @@ export function staffSettlementTargets(
     partyLabel: string;
     direction: 'receivable' | 'payable';
     stock: boolean;
+    recognized: boolean;
   }[] = [];
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
@@ -1519,6 +1523,8 @@ export function staffSettlementTargets(
       partyLabel: party.label,
       direction: item.direction,
       stock: !!item.posting.counterRole.stockLines,
+      // Its lines' revenue may still be deferred over the coming months.
+      recognized: !!item.posting.counterRole.recognition,
     });
   }
   const key = (label: string) =>
@@ -1547,6 +1553,8 @@ interface SettlementChoice {
   readonly target: string;
   readonly applicationLabel: string;
   readonly prefix: string;
+  /** OWNER-PURCHASE-2: a credit note against this account, not a payment. */
+  readonly creditRole?: string;
 }
 
 // Keep the customer-only builder restricted to incoming funds.
@@ -1581,6 +1589,16 @@ export function draftSettlement(
   ).find((t) => t.target === receipt.target);
   if (!target || (requiredDirection && target.direction !== requiredDirection))
     return null;
+  const { creditRole } = receipt;
+  // A credit posts its whole amount now. The remaining months of an invoice
+  // recognized over time are reduced only through the link that names it
+  // (recognition.creditsRelationId), which this change does not make.
+  if (creditRole !== undefined && target.recognized) return null;
+  if (
+    creditRole !== undefined &&
+    staffCreditRoleLabel(target.direction, creditRole) === undefined
+  )
+    return null;
   const outgoing = target.direction === 'payable';
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
@@ -1598,13 +1616,14 @@ export function draftSettlement(
         receipt.prefix,
         'credit',
         target.direction,
+        creditRole,
       ),
       ...applicationDocument(
         application,
         receipt.applicationLabel.trim(),
         entity,
         target.target,
-        outgoing ? 'Payment' : 'Receipt',
+        creditRole !== undefined ? 'Credit' : outgoing ? 'Payment' : 'Receipt',
         outgoing ? 'Bill' : 'Invoice',
       ),
     ],
@@ -2224,6 +2243,33 @@ export function matchesLinkedDocument(
           matchesPostedChange(
             authored,
             preparePatchForRecording(proposal),
+            patch,
+          )
+        );
+      }
+      // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
+      // from the bill or invoice type, the account and the names.
+      const [, credit, against, use, , target] = rest;
+      if (
+        credit?.kind === 'declareOpenItem' &&
+        credit.side === 'credit' &&
+        against?.kind === 'declareOpenItemPosting' &&
+        use?.kind === 'addRecordType' &&
+        target?.kind === 'addLink'
+      ) {
+        const note = parseCustomizationPatch(
+          draftSettlement(authored, header.label, {
+            target: target.target,
+            applicationLabel: use.label,
+            prefix: credit.numbering.prefix,
+            creditRole: against.defaultRoleId,
+          }),
+        );
+        return (
+          note.status === 'parsed' &&
+          matchesPostedChange(
+            authored,
+            preparePatchForRecording(note.patch),
             patch,
           )
         );

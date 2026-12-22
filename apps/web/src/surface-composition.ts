@@ -162,6 +162,18 @@ import {
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 
+/**
+ * NARROW-SCREENS-1, BATCH-254: the rows a person reads before Confirm. A
+ * table on a wide screen; on a phone each row reads as label and value pairs
+ * (`table.review-pairs` in ledger-styles.ts), so no figure is out of view. The
+ * roles are written out because a table shown as blocks loses its own.
+ */
+export const reviewPairs = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): string =>
+  `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${columns.map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map((row) => `<tr role="row">${row.map((cell, at) => `<td role="cell" data-column-label="${h(columns[at] ?? '')}">${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
 export { displayFieldValue, logicalSuffix } from './field-value-format.js';
 
 const compositionMessage = (
@@ -3218,6 +3230,8 @@ interface TaskSession {
    * confirmation shows what the person entered.
    */
   boundInputs?: Record<string, string>;
+  /** The same for the per-row steps, by row. */
+  boundRowInputs?: Record<string, Record<string, string>>;
   /**
    * A multi-row Task's rows, frozen with the context when the Task started,
    * in the dataset's order, and what was entered on each (per-row inputs).
@@ -3258,6 +3272,10 @@ interface TaskSession {
     readonly rowInputs: Readonly<
       Record<string, Readonly<Record<string, string>>>
     >;
+    /** What the review binds on each row in place of what was typed. */
+    readonly boundRowInputs?: Readonly<
+      Record<string, Readonly<Record<string, string>>>
+    >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
   } | null;
@@ -3286,6 +3304,8 @@ interface TaskJournalFrame {
   readonly scope: string | null;
   readonly inputs: Record<string, string>;
   readonly boundInputs: Record<string, string> | null;
+  /** Absent in a frame written before SUPPLIER-RETURN-1: nothing was bound. */
+  readonly boundRowInputs?: Record<string, Record<string, string>>;
   readonly labels: Readonly<Record<string, string>> | null;
   readonly rowIds: readonly string[];
   readonly rowInputs: Record<string, Record<string, string>>;
@@ -3871,6 +3891,7 @@ async function resumeTask(
       identity: identity(view),
       inputs: { ...frame.inputs },
       ...(frame.boundInputs ? { boundInputs: { ...frame.boundInputs } } : {}),
+      ...(frame.boundRowInputs ? { boundRowInputs: frame.boundRowInputs } : {}),
       ...(frame.labels ? { labels: frame.labels } : {}),
       rowIds: Object.freeze([...frame.rowIds]),
       rowInputs: frame.rowInputs,
@@ -5056,7 +5077,20 @@ async function submitTaskStage(
       // input binds what it resolved, and the review shows what it found.
       const reviewed = gateways.taskInputReview
         ? await gateways.taskInputReview
-            .review(view, current.action, current.data.record.recordId, inputs)
+            .review(
+              view,
+              current.action,
+              current.data.record.recordId,
+              inputs,
+              {
+                company: current.data.scope,
+                rows: includedRows.map((rowId) => ({
+                  rowId,
+                  values: frozenRow(rowId)?.record.values ?? {},
+                  inputs: preparedRows[rowId]!,
+                })),
+              },
+            )
             .catch(() => ({
               kind: 'refused' as const,
               message: 'The inputs could not be reviewed. Try again.',
@@ -5124,7 +5158,7 @@ async function submitTaskStage(
       const stepHtml = stepPreview
         ? `${reviewAgain ? '<div role="alert" data-task-review-changed><p>What this would do has changed since you reviewed it. Nothing was done. Review it again and confirm.</p></div>' : ''}<section data-task-step-preview><p>${h(stepPreview.summary)}</p>${
             stepPreview.rows.length
-              ? `<table><thead><tr>${stepPreview.columns.map((c) => `<th scope="col">${h(c)}</th>`).join('')}</tr></thead><tbody>${stepPreview.rows.map((row) => `<tr>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+              ? reviewPairs(stepPreview.columns, stepPreview.rows)
               : ''
           }</section>`
         : '';
@@ -5161,6 +5195,8 @@ async function submitTaskStage(
             ]),
           ),
         ),
+        ...(reviewed?.kind === 'reviewed' &&
+          reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
       });
       current.prepared = prepared;
@@ -5168,7 +5204,7 @@ async function submitTaskStage(
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${reviewed?.kind === 'reviewed' && reviewed.notice ? `<div role="alert" data-task-review-notice><p>${h(reviewed.notice)}</p></div>` : ''}${stepHtml}${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -5201,6 +5237,12 @@ async function submitTaskStage(
       const prepared = current.prepared!;
       current.rowInputs = Object.fromEntries(
         prepared.rows.map((rowId) => [rowId, { ...prepared.rowInputs[rowId] }]),
+      );
+      current.boundRowInputs = Object.fromEntries(
+        Object.entries(prepared.boundRowInputs ?? {}).map(([rowId, bound]) => [
+          rowId,
+          { ...bound },
+        ]),
       );
       const runs: TaskRun[] = current.action.steps.flatMap(
         (step, index): TaskRun[] =>
@@ -5242,7 +5284,13 @@ async function submitTaskStage(
         : current.data;
       const bound = current.boundInputs ?? current.inputs;
       const values =
-        run.row === null ? bound : { ...bound, ...current.rowInputs[run.row] };
+        run.row === null
+          ? bound
+          : {
+              ...bound,
+              ...current.rowInputs[run.row],
+              ...current.boundRowInputs?.[run.row],
+            };
       const object: Record<string, ImmutableJsonValue> = {};
       for (const binding of step.bindings) {
         let target = object;
@@ -5352,6 +5400,9 @@ async function submitTaskStage(
           scope: current.data.scope,
           inputs: current.inputs,
           boundInputs: current.boundInputs ?? null,
+          ...(current.boundRowInputs
+            ? { boundRowInputs: current.boundRowInputs }
+            : {}),
           labels: current.labels ?? null,
           rowIds: current.rowIds,
           rowInputs: current.rowInputs,
@@ -6399,6 +6450,15 @@ export interface TaskInputReviewGateway {
     action: Action,
     recordId: string,
     inputs: Readonly<Record<string, string>>,
+    /** The page's company and the rows entered, with their values. */
+    context?: {
+      readonly company: string | null;
+      readonly rows: readonly {
+        readonly rowId: string;
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly inputs: Readonly<Record<string, string>>;
+      }[];
+    },
   ): Promise<
     | null
     | {
@@ -6411,9 +6471,22 @@ export interface TaskInputReviewGateway {
          * next page of the same review must match).
          */
         readonly carried?: Readonly<Record<string, string>>;
+        /** Values the per-row steps bind in place of the typed, by row. */
+        readonly rowInputs?: Readonly<
+          Record<string, Readonly<Record<string, string>>>
+        >;
+        /** Said on the review, before the confirmation. */
+        readonly notice?: string;
       }
     | { readonly kind: 'refused'; readonly message: string }
   >;
+  /** What a person is told before confirming one operation on a record. */
+  operationNotice?(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | undefined>;
 }
 
 /**

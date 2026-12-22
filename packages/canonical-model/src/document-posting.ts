@@ -339,6 +339,20 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('originalIssue');
       roles = engine.returnRoles;
+      if ('lines' in b) {
+        const originalLines = issue.data.lines.relation;
+        const problem = partReturnLinesProblem(
+          pkg,
+          b.lines,
+          header.entityId,
+          pkg.relations.find((r) => r.relationId === originalLines)
+            ?.sourceEntity.targetId,
+          issue.data.roles.quantity,
+          engine.roles.quantity,
+          context,
+        );
+        if (problem) return refuse(problem);
+      }
     } else {
       const relation = pkg.relations.find(
         (r) => r.relationId === b.lines.relation && r.lifecycle === 'active',
@@ -546,6 +560,76 @@ export function documentPostingDeclarationProblem(
     )
       return refuse('readBack');
   }
+  return undefined;
+}
+
+/** NaN, which no comparison accepts, for anything but an exact decimal. */
+function scaleOf(field: Field | undefined): number {
+  const type = field?.fieldType as Record<string, unknown> | undefined;
+  return typeof type?.scale === 'number' ? type.scale : Number.NaN;
+}
+
+/** RETURN-PART-1: a return line is a required child of the return, links one
+ * line of the original issue and states an exact quantity. Nothing else about
+ * the movement is read from it. */
+function partReturnLinesProblem(
+  pkg: Pkg,
+  lines: Extract<
+    DocumentPostingBinding,
+    { lines: { entity: string } }
+  >['lines'],
+  headerEntityId: string,
+  originalLineEntityId: string | undefined,
+  originalQuantityId: string | undefined,
+  role: DocumentPostingRole | undefined,
+  context: DocumentPostingContext,
+): string | undefined {
+  const link = (relationId: string) =>
+    pkg.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.lifecycle === 'active' &&
+        r.cardinality === 'manyToOne' &&
+        r.required === true &&
+        r.sourceEntity.targetId === lines.entity &&
+        context.companyScopedRelation(r.relationId),
+    );
+  const parent = link(lines.relation);
+  const original = link(lines.originalLine);
+  if (
+    !pkg.entities.some(
+      (e) => e.entityId === lines.entity && e.lifecycle === 'active',
+    ) ||
+    lines.entity === headerEntityId ||
+    !parent ||
+    parent.ownership !== 'parentScopedChild' ||
+    parent.targetEntity.targetId !== headerEntityId
+  )
+    return 'lines';
+  if (
+    !original ||
+    original.ownership !== 'reference' ||
+    !context.storedLink(original) ||
+    !originalLineEntityId ||
+    original.targetEntity.targetId !== originalLineEntityId
+  )
+    return 'lines.originalLine';
+  const quantity = pkg.fields.find(
+    (f) => f.fieldId === lines.quantity && f.lifecycle === 'active',
+  );
+  if (
+    !role ||
+    !quantity ||
+    quantity.entity.targetId !== lines.entity ||
+    quantity.presence !== 'required' ||
+    !fieldMatches(quantity, role) ||
+    // A finer return could leave a remainder the issue could never state.
+    !(
+      scaleOf(quantity) <=
+      scaleOf(pkg.fields.find((f) => f.fieldId === originalQuantityId))
+    )
+  )
+    return 'lines.quantity';
   return undefined;
 }
 

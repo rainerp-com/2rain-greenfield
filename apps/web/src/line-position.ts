@@ -46,6 +46,7 @@ export function linePositionWords(
     heading,
     columns: [
       'Line',
+      'Unit',
       'Ordered',
       'Taken',
       'Put back',
@@ -55,6 +56,7 @@ export function linePositionWords(
     rows: position.lines.map((line) => ({
       line: `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`,
       cells: [
+        line.unit ?? '—',
         line.ordered,
         line.taken,
         line.putBack,

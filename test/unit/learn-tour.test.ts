@@ -200,7 +200,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
     // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
     // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
-    '<button type="submit">': 26,
+    // OWNER-PURCHASE-2 adds one: Preview credit note.
+    // APPROVAL-FORM-1, -2: + preview, draft and review of a move's approval.
+    '<button type="submit">': 30,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -384,6 +386,18 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     ),
     ['Preview role', 'Save draft', 'Send for review'],
     'the Builder must list three distinct staff role decisions',
+  );
+  // APPROVAL-FORM-2: preview, save and review are separate decisions.
+  const approval = registry.slice(
+    registry.indexOf('export function approvalForm('),
+    registry.indexOf('const designOptions = ('),
+  );
+  assert.deepEqual(
+    [...approval.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview approval', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct approval decisions',
   );
   assert.match(
     registry,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-204 (estimate 150 s)
+// postgres-suite: postgres-221 (estimate 150 s)
 /**
  * COST-MANY-1: more than one record type collects cost in one company.
  *

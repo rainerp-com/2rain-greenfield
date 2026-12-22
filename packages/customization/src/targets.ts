@@ -261,6 +261,16 @@ export interface CustomizationTargets {
     readonly label: string;
   }[];
   /**
+   * OWNER-PURCHASE-2: bill and invoice types a credit note may be applied to,
+   * recomputed by the drafter from the same readable list as the receipts;
+   * never taken from the caller.
+   */
+  readonly creditNotes?: readonly {
+    readonly target: string;
+    readonly label: string;
+    readonly direction: 'receivable' | 'payable';
+  }[];
+  /**
    * BUILDER-EXISTING-1: record types the signed-in author can read that can
    * still gain clocked time, stock cost or a customer invoice, recomputed by
    * the drafter as customerReceipts is; never taken from the caller.
@@ -405,6 +415,17 @@ export interface CustomizationTargets {
     readonly roleKey: string;
     readonly label: string;
     readonly permissions: 'all' | readonly string[];
+  }[];
+  /**
+   * APPROVAL-FORM-1: the moves that need an approval now, with the settings
+   * a change of who approves must repeat (the Customize form shows them too).
+   */
+  readonly approvedMoves?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly action: string;
+    readonly roleKey?: string;
+    readonly requesterMayDecide: boolean;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
@@ -1554,6 +1575,26 @@ export function customizationTargets(definition: {
   const costTargets = costObjectTargets(
     definition as Parameters<typeof costObjectTargets>[0],
   );
+  const approvedMoves = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return (machine.transitions as readonly Json[]).flatMap((transition) => {
+      const approval = transition.approval as Json | undefined;
+      if (!approval) return [];
+      const roleKey = (approval.approver as Json | undefined)?.roleKey;
+      return [
+        {
+          entityId,
+          label: entityLabel.get(entityId) ?? entityId,
+          action: String(transition.label),
+          ...(roleKey !== undefined && { roleKey: String(roleKey) }),
+          requesterMayDecide: approval.requesterMayDecide === true,
+        },
+      ];
+    });
+  });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
     if (
@@ -1703,6 +1744,7 @@ export function customizationTargets(definition: {
           ),
         }
       : {}),
+    ...(approvedMoves.length ? { approvedMoves } : {}),
     lists,
     recordTypes,
     ...childLifecycleOffers(definition),

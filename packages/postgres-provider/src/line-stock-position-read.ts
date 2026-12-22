@@ -59,6 +59,13 @@ function cell(row: SemanticRecordDto, fieldId: string): string | null {
   const value = row.values[fieldId];
   return value === null || value === undefined ? null : String(value);
 }
+/** A fact that is only words beside a figure: null when it is not readable. */
+const readable = (row: SemanticRecordDto, fieldId: string): string | null => {
+  const value = row.withheldFieldIds?.includes(fieldId)
+    ? null
+    : row.values[fieldId];
+  return typeof value === 'string' && value !== '' ? value : null;
+};
 const required = (value: string | null | undefined): string =>
   value === null || value === undefined || value === '' ? unavailable() : value;
 /** A stored decimal arrives at its column's scale; its value is kept exactly. */
@@ -320,8 +327,8 @@ async function figuresOf(
     return rows;
   };
 
-  /** The items' own policy: a list label would give its words, not its value. */
-  const stockedItems = async (itemIds: readonly string[]) => {
+  /** The items' own policy and base unit: a list label gives words, not values. */
+  const itemFacts = async (itemIds: readonly string[]) => {
     const queryId = getOf(item);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
     if (
@@ -345,12 +352,15 @@ async function figuresOf(
       const [row] = read.records;
       if (read.outcome !== 'exact' || row?.recordId !== recordId)
         return unavailable();
-      return cell(row, `${ns}:field.item_inventory_policy`) ===
-        `${ns}:option.item_inventory_policy_stocked`
-        ? [recordId]
-        : [];
+      const facts = {
+        stocked:
+          cell(row, `${ns}:field.item_inventory_policy`) ===
+          `${ns}:option.item_inventory_policy_stocked`,
+        baseUnit: readable(row, `${ns}:field.item_base_unit`),
+      };
+      return [recordId, facts] as const;
     });
-    return new Set(found.flat());
+    return new Map(found);
   };
   const slipEntity = machines.slip.entityId;
   const backEntity = machines.back.entityId;
@@ -372,16 +382,44 @@ async function figuresOf(
       },
     ]),
   ]);
-  const returned = new Set(
-    returns
-      .filter(
-        (row) =>
-          cell(row, machines.back.stateFieldId) === machines.back.returned,
-      )
-      .map((row) =>
-        required(linked(row, machines.back.slipRelationId)?.recordId),
-      ),
+  // RETURN-PART-1: a return with lines of its own put back what they state; one
+  // without lines put back everything still out. As `slipLineBackSql` counts.
+  const returned = new Set<string>();
+  const partBack = new Map<string, bigint>();
+  const confirmed = returns.filter(
+    (row) => cell(row, machines.back.stateFieldId) === machines.back.returned,
   );
+  if (confirmed.length > MAXIMUM_SLIPS) return unavailable();
+  const own = machines.back.lines;
+  await inBatches(confirmed, async (row) => {
+    const parts = own
+      ? await rowsOf(
+          own.entityId,
+          'parentScope',
+          own.relationId,
+          row.recordId,
+          [
+            {
+              relationId: own.originalLineId,
+              of: slipLineEntity,
+              fieldId: fieldOf(slipLineEntity, 'line_number'),
+            },
+          ],
+        )
+      : [];
+    if (!parts.length)
+      returned.add(
+        required(linked(row, machines.back.slipRelationId)?.recordId),
+      );
+    for (const part of parts) {
+      const line = required(linked(part, own!.originalLineId)?.recordId);
+      partBack.set(
+        line,
+        (partBack.get(line) ?? 0n) +
+          decimalUnits(required(exact(cell(part, own!.quantityFieldId)))),
+      );
+    }
+  });
   const taken = slips.filter(
     (row) => cell(row, machines.slip.stateFieldId) === machines.slip.taken,
   );
@@ -409,6 +447,9 @@ async function figuresOf(
         slipName: cell(slip, machines.slip.nameFieldId) ?? '',
         slipState: 'taken',
         returned: returned.has(slip.recordId),
+        ...(partBack.has(row.recordId) && {
+          returnedQuantity: unitsDecimal(partBack.get(row.recordId)!),
+        }),
         hostLineId: required(linked(row, binding.slip.hostLine)?.recordId),
         itemId: required(linked(row, issue.roles.item!)?.recordId),
         quantity: required(exact(cell(row, issue.roles.quantity!))),
@@ -418,12 +459,13 @@ async function figuresOf(
 
   const linkOf = (row: SemanticRecordDto) =>
     linked(row, host.item) ?? unavailable();
-  const stocked = await stockedItems([
+  const items = await itemFacts([
     ...new Set(lines.flatMap((row) => linkOf(row).recordId ?? [])),
   ]);
   const hostLines = lines
     .map((row) => {
       const { recordId: itemId, label } = linkOf(row);
+      const facts = itemId === null ? undefined : items.get(itemId);
       return {
         lineId: row.recordId,
         lineNumber: Number(
@@ -431,7 +473,9 @@ async function figuresOf(
         ),
         itemId,
         item: label,
-        stocked: itemId !== null && stocked.has(itemId),
+        baseUnit: facts?.baseUnit ?? null,
+        lineUnit: host.unit ? readable(row, host.unit) : null,
+        stocked: facts?.stocked === true,
         quantity: exact(cell(row, host.quantity)),
         limit: host.limitPerSlip ? exact(cell(row, host.limitPerSlip)) : null,
       };
@@ -454,7 +498,11 @@ async function figuresOf(
     lines: lineStockFigures(hostLines, slipLines),
     waiting: waiting.length ? (waiting[0] ?? '') : null,
     strays: slipLines.some(
-      (line) => !line.returned && lineIds.get(line.hostLineId) !== line.itemId,
+      (line) =>
+        !line.returned &&
+        decimalUnits(line.quantity) >
+          decimalUnits(line.returnedQuantity ?? '0') &&
+        lineIds.get(line.hostLineId) !== line.itemId,
     ),
   };
 }
