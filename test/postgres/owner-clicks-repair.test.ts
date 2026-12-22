@@ -272,12 +272,14 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         await o.press('Take work lines from stock');
         await o.press('Review Take work lines from stock');
         await o.press('Confirm Take work lines from stock');
+        // TAKE-QUANTITY-1 (batch 253): refused beside the boxes, in words.
         assert.match(
           await o.text(),
-          /Nothing was taken from stock No slip was prepared/u,
+          /Work lines can be taken from stock only at a later step of this record\./u,
           'parts were taken for a job nobody had approved',
         );
-        await o.press('Back to order');
+        await o.sidebar('Jobs');
+        await o.open('Job 1');
         assert.ok(
           !(await o.offers('Open work lines slip')),
           'a slip was prepared for a job nobody had approved',
