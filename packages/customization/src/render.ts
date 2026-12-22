@@ -66,6 +66,11 @@ import {
   MOVE_KIND_SENTENCES,
   looksLikeCancellation,
 } from './apply/move-meaning.js';
+import {
+  billingCautions,
+  olderRecordsBillingSentence,
+  stockAccountsCaution,
+} from './existing-record-cautions.js';
 import { lineFillSentences } from './line-fill.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -922,6 +927,8 @@ export function renderReleaseDiff(input: {
       continue;
     lines.push(documentGenerationSentence(to, generation));
   }
+  // BUILDER-EXISTING-1: the same for records of a type already in use.
+  lines.push(...existingRecordSentences(from, to));
   const activeTemplates = (definition: DiffDefinition) =>
     new Map(
       (definition.documentTemplatePointers ?? []).flatMap(
@@ -2940,6 +2947,46 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
       stored,
     );
   }
+  return out;
+}
+
+/**
+ * BUILDER-EXISTING-1 (review N1-N4): a type in use gains billing of lines it
+ * already has, or the cost of its takes. The approver reads what the author
+ * was told; a type made in the same change has no older records.
+ */
+function existingRecordSentences(from: DiffDefinition, to: DiffDefinition) {
+  const out = new Set<string>();
+  let added = false;
+  for (const button of to.documentGenerations ?? []) {
+    const { target } = button;
+    if (
+      target.kind !== 'bill' ||
+      from.documentGenerations?.some(
+        (g) => g.operationId === button.operationId,
+      ) ||
+      !from.relations?.some((r) => r.relationId === target.lines.relationId)
+    )
+      continue;
+    added = true;
+    out.add(
+      olderRecordsBillingSentence(to, button.sourceEntityId, button.label),
+    );
+    // A button with its own states waits for them; this one does not.
+    if (!button.gateStateIds?.length)
+      for (const caution of billingCautions(to, button.sourceEntityId))
+        out.add(caution);
+  }
+  const linked = (d: DiffDefinition, id: unknown) =>
+    (
+      d.operations?.find((o) => o.operationId === id)?.documentPosting as
+        Json | undefined
+    )?.costObjectLink !== undefined;
+  added ||= (from.operations ?? []).some(
+    (o) => !linked(from, o.operationId) && linked(to, o.operationId),
+  );
+  const accounts = added && stockAccountsCaution(to);
+  if (accounts) out.add(accounts);
   return out;
 }
 
