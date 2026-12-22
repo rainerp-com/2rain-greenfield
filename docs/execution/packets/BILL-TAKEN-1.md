@@ -1,6 +1,6 @@
 # BILL-TAKEN-1 — An order is billed for what its slips took, once
 
-Status: PARTIAL (gates still running; see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Base `packet/BATCH-251L` `cacd284d7` joined with `packet/OWNER-DISTRIBUTION-1` `478edb937`. Critical: migration, money. No workflow dispatched, no dependency added.
 
@@ -31,8 +31,8 @@ Older controls re-run red because their text moved: `order-bill-amount`, `docgen
 
 ## Gates (sandbox PostgreSQL 16, Chromium of the machine, Node 22.22.2)
 
-- PostgreSQL, all on this branch: `taken-claims` 10/10 (3 s), `bill-taken` 9/9 (63 s, 159 MB of database and log, large volume anyway), `owner-clicks-distribution` 1/1 (766 s), `docgen-bill` 20/20, `builder-line-billing` 4/4, `billable-sources` 10/10, `billing-drafts` 8/8, `staff-stock-planning-part-1` and `-part-2` 1/1 each, `from-blank-sale` 1/1, `tasks-refused` 10/10, `tasks-survive-staff` 9/9. Still running: `owner-clicks-sale`.
-- Unit: `taken-billing` 7/7, `task-refusal-certainty` 6/6, `customization` 78/78 and the other touched files green. Whole unit suite still running.
+- PostgreSQL, all on this branch: `taken-claims` 10/10 (3 s), `bill-taken` 9/9 (63 s, 159 MB of database and log, large volume anyway), `owner-clicks-distribution` 1/1 (766 s), `docgen-bill` 20/20, `builder-line-billing` 4/4, `billable-sources` 10/10, `billing-drafts` 8/8, `staff-stock-planning-part-1` and `-part-2` 1/1 each, `from-blank-sale` 1/1, `tasks-refused` 10/10, `tasks-survive-staff` 9/9, `owner-clicks-sale` 1/1.
+- Unit: `taken-billing` 7/7, `task-refusal-certainty` 6/6, `customization` 78/78. Whole suite 3431 of 3435: the four reds are `compile-perf-combined`, whose 90 s wall-clock limit passed while it ran at low priority beside three other suites; alone on this code it is 5/5. The suite started before the Task page fix; the 26 files that import that code were run again after it, 442/442.
 - Integration `surface-data-binding` 169/169; contract `surface-runtime-contract` 87/87.
 - Architecture, 37 files: six tests red, the same six on untouched `packet/BATCH-251L` (real docker, or a lease unwritable for root).
 - `tsc --noEmit` (5120 MB), eslint and prettier on touched files, `check:app-release`, `expected-red validate` and `regen-shared --check`: green.
