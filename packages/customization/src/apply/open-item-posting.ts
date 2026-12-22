@@ -182,9 +182,14 @@ export function declareOpenItemPosting(
   )
     return reject('The direction, side or line type changed.');
   const { defaultRoleId, allowedRoleIds, lineChoosesAccount } = patch;
-  const roles = creditRefund(authored, patch, shape)
-    ? [...postingRoles(shape), CASH, HELD_MONEY_ROLE]
-    : postingRoles(shape);
+  const creditUse = creditRefund(authored, patch, shape);
+  // DEPOSIT-HOLD-1: the same rule admits the held-money liability, alone.
+  const held = creditUse && defaultRoleId === HELD_MONEY_ROLE;
+  const roles = held
+    ? [HELD_MONEY_ROLE]
+    : creditUse
+      ? [...postingRoles(shape), CASH]
+      : postingRoles(shape);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||
