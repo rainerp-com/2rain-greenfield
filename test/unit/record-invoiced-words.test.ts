@@ -216,7 +216,7 @@ test('COST-MANY-1: a booking that names no link here is counted in words, or not
       /names this record; 1 booking of this record names no such link/u,
     ],
     [2, false, /; at least 2 bookings of this record name no such link\./u],
-    [0, false, /Rented unit names this record\. /u],
+    [0, false, /Rented unit names this record\.(?: |$)/u],
   ] as const) {
     const said = booked(known, certain);
     assert.equal(
