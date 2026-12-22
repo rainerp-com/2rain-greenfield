@@ -60,7 +60,6 @@ import { availablePopups } from '../../../packages/runtime/src/popup-actions.js'
 import {
   AddressProjectionSchema,
   SavedAddressSchema,
-  SavedDateTimeSchema,
 } from '@north-star/canonical-model';
 import { dateTimeBindings, dateTimeFromForm } from './date-time-field.js';
 import { withAddressEditor } from './address-context.js';
@@ -88,6 +87,14 @@ import {
   type CompositionData,
   type TaskInputReviewGateway,
   type TaskJournalGateway,
+} from './surface-composition.js';
+import {
+  recordApprovalDecider,
+  recordApprovalFacts,
+  recordApprovalFieldLabels,
+  recordApprovalForm,
+  recordApprovalLabel,
+  recordApprovalTarget,
 } from './surface-composition.js';
 import {
   bookingRefusal,
@@ -134,10 +141,7 @@ import type {
   RecordApprovalGateway,
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
-import {
-  APPROVAL_READ_UNAVAILABLE_SENTENCE,
-  approvalReadSentence,
-} from '../../../packages/runtime/src/record-approvals.js';
+import { APPROVAL_READ_UNAVAILABLE_SENTENCE } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
   issueAccountGuidance,
@@ -535,6 +539,8 @@ export interface SurfaceRuntimeGateways {
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
@@ -586,6 +592,8 @@ export interface SurfaceRuntimeGateways {
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
@@ -7545,13 +7553,9 @@ export function renderRecordApprovals(
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
+  const fieldLabels = recordApprovalFieldLabels(view);
   const cards = requests
     .map((request) => {
-      const operation = operations.find(
-        (candidate) => candidate.operationId === request.operationId,
-      );
-      const values =
-        request.kind === 'change' ? request.input?.patch : request.input;
       const recordSurface = selection.surfaces.find(
         (surface) =>
           surface.surfaceRole === 'record' &&
@@ -7574,58 +7578,17 @@ export function renderRecordApprovals(
           recordQuery.legalEntityScope.operand.parameterId,
           request.companyId,
         );
-      const inputs =
-        values && typeof values === 'object' && !Array.isArray(values)
-          ? Object.entries(values)
-              .map(([field, value]) => {
-                const label =
-                  request.reviewedLine?.fieldLabels?.[field] ??
-                  field.split(':field.').at(-1)!.replaceAll('_', ' ');
-                const dateTime = SavedDateTimeSchema.safeParse(
-                  request.resolvedDateTimes?.[field],
-                ).data;
-                const display = dateTime
-                  ? `${dateTime.civil.replace('T', ' ')} ${dateTime.zone} (${dateTime.instant})`
-                  : typeof value === 'string'
-                    ? value
-                    : value === null
-                      ? '—'
-                      : JSON.stringify(value);
-                return `<div><dt>${escapeHtml(label)}</dt><dd data-approval-field="${escapeHtml(field)}">${escapeHtml(display)}</dd></div>`;
-              })
-              .join('')
-          : request.valuesHidden
-            ? `<div><dt>Proposed values</dt><dd data-approval-values-hidden>${request.readRefused === 'policy' ? 'Not shown: you may not read this record.' : 'Not shown: this record could not be read just now.'}</dd></div>`
-            : '';
       const record =
         recordHref && !request.valuesHidden
           ? `<a href="/?${escapeHtml(recordHref.toString())}">${escapeHtml(request.recordId)}</a>`
           : escapeHtml(request.recordId);
-      const target = request.reviewedLine
-        ? `<div><dt>Line</dt><dd>${escapeHtml(request.reviewedLine.number)}</dd></div>${request.reviewedLine.references.map(({ label, value }) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}`
-        : request.targetRecordId && request.targetRecordId !== request.recordId
-          ? `<div><dt>Target record</dt><dd>${escapeHtml(request.targetRecordId)}</dd></div>`
-          : '';
-      const replacement = request.status === 'APPROVED';
-      // BATCH-250A (review M2): no Approve for a record the person may not
-      // read; Decline stays, and the sentence says who approves. Review fix
-      // M2-a/M2-c: the owner is named only where the owner truly can approve
-      // this request, and a read that failed for another reason is said apart.
-      type MayDecide = {
-        readonly requesterMayDecide?: boolean;
-      };
-      const requesterMayDecide =
-        (operation as { readonly changeApproval?: MayDecide } | undefined)
-          ?.changeApproval?.requesterMayDecide ??
-        (operation?.effect as { readonly approval?: MayDecide } | undefined)
-          ?.approval?.requesterMayDecide ??
-        false;
-      const buttons = `${
-        request.valuesHidden
-          ? `<p data-approval-read-required>${escapeHtml(approvalReadSentence(request, requesterMayDecide))}</p>`
-          : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
-      }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
-      return `<article class="panel" data-record-approval><h2>${escapeHtml(operation?.label ?? 'Record change')}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${target}<div><dt>Requested by</dt><dd>${escapeHtml(request.requestedBy)}</dd></div>${inputs}</dl><form method="post" action="/?recordApprovals"><input type="hidden" name="approvalId" value="${escapeHtml(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form></article>`;
+      // OWNER-APPROVER-1: a named approver's asker who may not decide reads
+      // who can, and is offered no button that is always refused.
+      const form =
+        request.approver && !request.viewerMayDecide
+          ? ''
+          : recordApprovalForm(operations, request);
+      return `<article class="panel" data-record-approval><h2>${escapeHtml(recordApprovalLabel(operations, request))}</h2><dl class="record-fields"><div><dt>Record</dt><dd>${record}</dd></div><div><dt>Company</dt><dd>${escapeHtml(request.companyName ?? request.companyId ?? 'Tenant-wide')}</dd></div>${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${recordApprovalDecider(request)}${form}</article>`;
     })
     .join('');
   const message =

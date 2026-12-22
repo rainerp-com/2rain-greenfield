@@ -25,8 +25,20 @@ export const CHANGE_APPROVAL_REQUIRED = 'MODULE_CHANGE_APPROVAL_REQUIRED';
 /** Applying a proposed change the record or release has moved past. */
 export const CHANGE_APPROVAL_STALE = 'MODULE_CHANGE_APPROVAL_STALE';
 
+/**
+ * OWNER-APPROVER-1: who the owner named to decide: one staff role the
+ * definition declares. It narrows the decider permission. (A release carries
+ * no principal identity, so one person is named by a role assigned to them.)
+ */
+export interface CompiledApprover {
+  readonly kind: 'role';
+  readonly roleKey: string;
+}
+
 /** The compiled form a transition effect carries when approval is declared. */
 export interface CompiledMoveApproval {
+  /** OWNER-APPROVER-1: absent, every holder of the decider permission decides. */
+  readonly approver?: CompiledApprover;
   readonly argumentFieldIds?: readonly string[];
   /** The declared decider permission. */
   readonly deciderPermissionId: string;
@@ -161,6 +173,7 @@ interface BindingSource {
     };
     readonly changeApproval?:
       | {
+          readonly approver?: CompiledApprover | undefined;
           readonly decider: { readonly targetId: string };
           readonly requesterMayDecide?: boolean | undefined;
           readonly whileIn: readonly { readonly targetId: string }[];
@@ -177,6 +190,8 @@ interface BindingSource {
     readonly action: string;
     readonly resource: { readonly targetId: string };
   }[];
+  /** OWNER-APPROVER-1: the staff roles a role approver may name. */
+  readonly staffRoles?: readonly { readonly roleKey: string }[] | undefined;
   readonly relations: readonly {
     readonly relationId: string;
     readonly lifecycle?: string | undefined;
@@ -196,6 +211,7 @@ interface BindingSource {
         readonly { readonly targetId: string }[] | undefined;
       readonly approval?:
         | {
+            readonly approver?: CompiledApprover | undefined;
             readonly argumentFields?:
               readonly { readonly targetId: string }[] | undefined;
             readonly decider: { readonly targetId: string };
@@ -263,6 +279,25 @@ export function compiledApprovalBindings(revision: BindingSource): {
     }
     return { permissionId, resourceId: entityId };
   };
+  // OWNER-APPROVER-1: the approver names a staff role this definition
+  // declares (a role the owner made).
+  const approverOf = (
+    approver: CompiledApprover | undefined,
+    subject: string,
+  ): { approver?: CompiledApprover } | null => {
+    if (!approver) return {};
+    if (
+      approver.kind !== 'role' ||
+      !revision.staffRoles?.some((role) => role.roleKey === approver.roleKey)
+    ) {
+      refuse(
+        subject,
+        "An approval's named approver is a staff role of this application.",
+      );
+      return null;
+    }
+    return { approver: { kind: 'role', roleKey: approver.roleKey } };
+  };
   for (const machine of machines)
     for (const transition of machine.transitions) {
       if (!transition.approval && !transition.argumentFields) continue;
@@ -325,8 +360,13 @@ export function compiledApprovalBindings(revision: BindingSource): {
           machine.entity.targetId,
           transition.transitionId,
         );
-        if (permission)
+        const named = approverOf(
+          transition.approval.approver,
+          transition.transitionId,
+        );
+        if (permission && named)
           moves.set(operation.operationId, {
+            ...named,
             ...(argumentFieldIds ? { argumentFieldIds } : {}),
             deciderPermissionId: permission.permissionId,
             deciderResourceId: permission.resourceId,
@@ -439,8 +479,10 @@ export function compiledApprovalBindings(revision: BindingSource): {
       header.entity.targetId,
       operation.operationId,
     );
-    if (!permission) continue;
+    const named = approverOf(approval.approver, operation.operationId);
+    if (!permission || !named) continue;
     changes.set(operation.operationId, {
+      ...named,
       ...(writer ? { writer } : {}),
       deciderPermissionId: permission.permissionId,
       deciderResourceId: permission.resourceId,

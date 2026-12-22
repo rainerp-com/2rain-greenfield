@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "packet": "UNIT-STOCK-1",
+  "entries": [
+    {
+      "name": "unit-stock-pairing",
+      "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:no\\ other\\ door\\ commits\\ half\\ of\\ it\\:\\ a\\ booking\\ event\\ without\\ its\\ transfer)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "no other door commits half of it: a booking event without its transfer",
+          "expected": "a hand-over that moved no stock was committed"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-refused-booking",
+      "claim": "(b) A {refused} answer from booking_apply raises inside the posting, so a refused hand-over never goes on to write stock. The mutant goes on; the refusal the person reads is lost, and only the deferred pairing check then stops the commit.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "  if (refused) throw new CustodyBookingRefused(refused);\n",
+      "replacement": "  void refused;\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ already\\ out\\ is\\ not\\ handed\\ over\\ again\\,\\ and\\ a\\ unit\\ not\\ out\\ is\\ not\\ returned\\;\\ both\\ in\\ words\\,\\ neither\\ moves\\ stock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a unit already out is not handed over again, and a unit not out is not returned; both in words, neither moves stock",
+          "expected": "a second hand-over of a unit already out"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-return-destination",
+      "claim": "(c) A return goes back to where the hand-over left from. The mutant reads the destination from the unit as it is now; the database compares it with the stored hand-over and refuses, so the unit cannot come back at all.",
+      "file": "packages/postgres-provider/src/document-stock-custody.ts",
+      "original": "        toLocationId: sent.line.fromLocationId,\n",
+      "replacement": "        toLocationId: (await currentUnit(client, ctx, b, subject)).line\n          .fromLocationId,\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ moves\\ the\\ unit\\ to\\ its\\ out\\ location\\;\\ the\\ return\\ brings\\ it\\ back\\ to\\ where\\ it\\ left\\,\\ whatever\\ its\\ fields\\ say\\ now)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a hand-over moves the unit to its out location; the return brings it back to where it left, whatever its fields say now",
+          "expected": "inventory\\.documentIncomplete|INVENTORY_"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-replay",
+      "claim": "(d) A retried press returns the first result from its stored receipt. Without the receipt lookup the same request is posted afresh; it no longer answers with the first result.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      const receipt = await findReceipt(\n        client,\n        context,\n        action,\n        parsed.idempotencyKey,\n      );\n      if (!receipt) {\n        if (!isReviewedDocument(posting))",
+      "replacement": "      const found = await findReceipt(\n        client,\n        context,\n        action,\n        parsed.idempotencyKey,\n      );\n      const receipt = isUnitTransfer(posting) ? null : found;\n      if (!receipt) {\n        if (!isReviewedDocument(posting))",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:the\\ same\\ request\\ twice\\,\\ at\\ once\\ and\\ after\\ the\\ unit\\ was\\ edited\\,\\ is\\ one\\ pair\\ of\\ movements\\ and\\ one\\ answer)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "the same request twice, at once and after the unit was edited, is one pair of movements and one answer",
+          "expected": "INVENTORY_|inventory\\."
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-company",
+      "claim": "(e) The transfer that satisfies a booking is in the unit's own company. Without this equality a transfer is accepted while the unit belongs to another company.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
+      "replacement": "AND (d.entity_id,d.record_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ in\\ another\\ company\\,\\ of\\ another\\ unit\\ or\\ for\\ another\\ booking\\ is\\ not\\ this\\ booking\\'s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a transfer in another company, of another unit or for another booking is not this booking's",
+          "expected": "a transfer was taken while booking_resources named another company"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-permission",
+      "claim": "(f) Hand over does not come to mean \"may move stock\": the person also needs the stock operation's own permission. Without the decision, a person who holds only the hand-over permission moves stock.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    if (decision !== 'allow') return refused('booking.stockNotPermitted');\n",
+      "replacement": "    void decision;\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:handing\\ over\\ needs\\ the\\ stock\\ permission\\ as\\ well\\ as\\ the\\ hand\\-over\\ permission)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "handing over needs the stock permission as well as the hand-over permission",
+          "expected": "a person without the stock permission moved stock"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-one-connection",
+      "claim": "(g) The booking is applied on the posting's own connection, so a stock refusal takes the hand-over back. The mutant applies it in a transaction of its own; the deferred pairing check is then the only thing left to stop a unit that is out with its stock on the shelf, and the stock refusal the person needs is never reached.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        booking = await applyUnitBooking(client, u);\n",
+      "replacement": "        const second = await this.pool.connect();\n        try {\n          await second.query('BEGIN');\n          await setTrustedIdentity(second, context);\n          booking = await applyUnitBooking(second, u);\n          await second.query('COMMIT');\n        } finally {\n          await second.query('ROLLBACK');\n          second.release();\n        }\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ unit\\ that\\ is\\ not\\ in\\ stock\\ where\\ it\\ should\\ be\\ stays\\ booked\\ and\\ unspent\\;\\ nothing\\ is\\ half\\ done)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a unit that is not in stock where it should be stays booked and unspent; nothing is half done",
+          "expected": "SEMANTIC_OPERATION_INPUT_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-owner-company",
+      "claim": "(e) The transfer that satisfies a booking is in the booking record's own company. Without this equality a transfer is accepted while the record that booked the unit belongs to another company.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "AND (d.entity_id,d.record_id,d.company_id,o.company_id)=(a.source_entity_id,a.source_record_id,a.company_id,a.company_id))",
+      "replacement": "AND (d.entity_id,d.record_id,d.company_id)=(a.source_entity_id,a.source_record_id,a.company_id))",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ in\\ another\\ company\\,\\ of\\ another\\ unit\\ or\\ for\\ another\\ booking\\ is\\ not\\ this\\ booking\\'s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a transfer in another company, of another unit or for another booking is not this booking's",
+          "expected": "a transfer was taken while booking_owner_cursors named another company"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-transfer-alone",
+      "claim": "A stock transfer whose booking event is missing cannot commit, even with a genuine receipt, audit document and movements. Without the booking branch of the receipt check it is accepted.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}'))\n      ELSE EXISTS",
+      "replacement": "AND north_star_internal.booking_stock_matches(NEW,h,NEW.reviewed#>>'{custody,phase}')) OR true\n      ELSE EXISTS",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ whose\\ booking\\ event\\ is\\ missing\\ cannot\\ commit\\,\\ though\\ its\\ receipt\\,\\ audit\\ and\\ movements\\ are\\ all\\ genuine)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "a transfer whose booking event is missing cannot commit, though its receipt, audit and movements are all genuine",
+          "expected": "a transfer without its booking event was accepted"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-book-history",
+      "claim": "In a company not in stock accounting, a unit's hand-over leaves every costed stock document working. Without the custody branch the first hand-over makes the company's cost history unavailable for good.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:costed\\ takes\\ and\\ put\\-backs\\ cost\\ the\\ same\\ with\\ a\\ unit\\ out\\,\\ and\\ after\\ it\\ came\\ back\\,\\ as\\ with\\ no\\ hand\\-over\\ at\\ all)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "costed takes and put-backs cost the same with a unit out, and after it came back, as with no hand-over at all",
+          "expected": "INVENTORY_DOCUMENT_UNAVAILABLE|Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-history-proof",
+      "claim": "A transfer with neither a legacy grant nor a custody grant still withholds the company's cost history. The mutant takes any transfer without a custody grant for a neutral one.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
+      "replacement": "    WHEN m.effect IN ('transferOut','transferIn') AND legacy.grant_id IS NULL THEN false\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:a\\ transfer\\ with\\ neither\\ a\\ legacy\\ grant\\ nor\\ a\\ custody\\ grant\\ still\\ withholds\\ the\\ company\\ cost\\ history)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "a transfer with neither a legacy grant nor a custody grant still withholds the company cost history",
+          "expected": "an unproven transfer was read as neutral"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-declared-line",
+      "claim": "The database compares a hand-over's reviewed item and locations with the unit's own. Without the comparison a line naming another location is taken for the unit's.",
+      "file": "db/migrations/0221_unit_stock_custody.sql",
+      "original": "=($1->>''itemId'',$1->>''fromLocationId'',$1->>''toLocationId'')",
+      "replacement": "IS NOT NULL OR $1 IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/unit-stock-custody.test.ts"],
+        "namePattern": "^(?:the\\ hand\\-over\\'s\\ reviewed\\ line\\ is\\ the\\ unit\\'s\\ own\\ item\\ and\\ locations\\,\\ asked\\ again\\ by\\ the\\ database)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-custody.test.ts",
+          "name": "the hand-over's reviewed line is the unit's own item and locations, asked again by the database",
+          "expected": "was taken for the unit's own"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-other-role",
+      "claim": "A unit whose stock moves cannot be put in use by another role that moves none. The mutant looks only at Hand over, so an import, exchange or correction on a second role leaves the unit out with its stock on the shelf.",
+      "file": "packages/canonical-model/src/document-posting.ts",
+      "original": "['start', 'recordExisting', 'swap', 'correctActuals'].includes(\n          booking.operation,\n        ) &&\n        booking.resourceEntity",
+      "replacement": "['start'].includes(booking.operation) &&\n        booking.resourceEntity",
+      "test": {
+        "files": ["test/unit/unit-stock-compile.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/unit-stock-compile.test.ts",
+          "name": "another role that can import it as in use without moving stock is refused in words",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/unit/unit-stock-compile.test.ts",
+          "name": "another role that can exchange it without moving stock is refused in words",
+          "expected": "undefined"
+        },
+        {
+          "file": "test/unit/unit-stock-compile.test.ts",
+          "name": "another role that can correct its use without moving stock is refused in words",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-stated-time",
+      "claim": "A stated hand-over time is never reinterpreted: only digits finer than a millisecond are cut, and the booking engine judges the text. The mutant reads it with new Date(), so a time without a zone is taken in the server's zone and both halves are dated by it.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "    ? value.replace(FINER_THAN_MILLISECOND, '$1')\n",
+      "replacement": "    ? new Date(value).toISOString()\n",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:a\\ hand\\-over\\ time\\ that\\ is\\ no\\ time\\ is\\ refused\\ on\\ a\\ stock\\-linked\\ role\\ exactly\\ as\\ on\\ an\\ unlinked\\ one\\,\\ with\\ booking\\ and\\ stock\\ unchanged)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "a hand-over time that is no time is refused on a stock-linked role exactly as on an unlinked one, with booking and stock unchanged",
+          "expected": "was read as a time"
+        }
+      ]
+    },
+    {
+      "name": "unit-stock-slip-lock-order",
+      "claim": "A slip and its put-back lock the record they belong to before the item, as a hand-over does. Without it, a hand-over and a slip of the same record and item at another place undo each other (40P01).",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (isDocumentPosting(posting) && this.#binding.fulfillment)\n        await lockLineStockHost(",
+      "replacement": "      if (isDocumentPosting(posting) && !this.#binding.fulfillment)\n        await lockLineStockHost(",
+      "test": {
+        "files": ["test/postgres/unit-stock-costs.test.ts"],
+        "namePattern": "^(?:hand\\-over\\ against\\ confirming\\ a\\ \\\"take\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock|hand\\-over\\ against\\ confirming\\ a\\ \\\"put\\ back\\\"\\ slip\\ of\\ the\\ same\\ record\\ and\\ item\\ elsewhere\\,\\ slip\\ first\\:\\ both\\ finish\\,\\ no\\ deadlock)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "hand-over against confirming a \"take\" slip of the same record and item elsewhere, slip first: both finish, no deadlock",
+          "expected": "40P01"
+        },
+        {
+          "file": "test/postgres/unit-stock-costs.test.ts",
+          "name": "hand-over against confirming a \"put back\" slip of the same record and item elsewhere, slip first: both finish, no deadlock",
+          "expected": "40P01"
+        }
+      ]
+    }
+  ]
+}

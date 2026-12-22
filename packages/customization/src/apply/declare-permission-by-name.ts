@@ -1,3 +1,4 @@
+import { payRatePermissionIds } from '@north-star/canonical-model';
 import type { SingleCustomizationPatch } from '../patch.js';
 import type { PermissionByNameOffer } from '../change-kinds/declare-permission-by-name.js';
 import {
@@ -121,6 +122,8 @@ const active = (permission: Json) => permission.lifecycle !== 'retired';
 function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
   return (
     active(permission) &&
+    // LABOUR-COST-2: a pay-rate permission stands on its own, never an anchor.
+    !payRatePermissionIds(authored).has(String(permission.permissionId)) &&
     permission.action === 'read' &&
     isTenantId(String(permission.permissionId)) &&
     isTenantId(target(permission.resource)) &&
@@ -137,9 +140,11 @@ function isAnchor(authored: Readonly<Json>, permission: Json): boolean {
  */
 export function byNameFamily(authored: Readonly<Json>, anchor: Json): Json[] {
   const entities = familyEntities(authored, target(anchor.resource));
+  const payRates = payRatePermissionIds(authored);
   return list(authored as Json, 'permissions').filter(
     (permission) =>
       active(permission) &&
+      !payRates.has(String(permission.permissionId)) &&
       isTenantId(String(permission.permissionId)) &&
       entities.has(target(permission.resource)),
   );

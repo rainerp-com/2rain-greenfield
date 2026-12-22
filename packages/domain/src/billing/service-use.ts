@@ -162,15 +162,19 @@ export function serviceUseCoverage(
     throw new Error('Incomplete service-use snapshot');
   const engagements = usedEngagements(snapshot, subjectId);
   const engagement = engagements[0];
+  if (!engagement)
+    throw new Error(
+      'Billing requires one identifiable actual engagement in its subject: none has use',
+    );
   if (
     engagements.length !== 1 ||
-    engagement!.mode !== 'actual' ||
-    engagement!.unit !== unit
+    engagement.mode !== 'actual' ||
+    engagement.unit !== unit
   )
     throw new Error(
       'Billing requires one identifiable actual engagement in its subject',
     );
-  const { id: bandId, legs, pauses } = engagement!;
+  const { id: bandId, legs, pauses } = engagement;
   const bandQuantity = legs[0]?.quantity;
   if (
     !bandQuantity ||

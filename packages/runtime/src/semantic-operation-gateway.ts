@@ -72,6 +72,7 @@ import {
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
+import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import {
   createHash,
   createHmac,
@@ -171,6 +172,8 @@ interface RegisteredOperationDefinitionBase {
 export interface RegisteredRecordOperationDefinition extends RegisteredOperationDefinitionBase {
   /** X30-APPROVAL-BLOCK (X6): a change applied only by a decision. */
   readonly changeApproval?: {
+    /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+    readonly approver?: CompiledApprover;
     readonly writer?: {
       readonly operationId: string;
       readonly fieldIds: readonly string[];
@@ -269,6 +272,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly argumentFieldIds?: readonly string[];
     /** X30-APPROVAL-BLOCK: the move needs a decision on the stored revision. */
     readonly approval?: {
+      /** OWNER-APPROVER-1: who the owner named; absent, every holder decides. */
+      readonly approver?: CompiledApprover;
       readonly argumentFieldIds?: readonly string[];
       readonly deciderPermissionId: string;
       readonly deciderResourceId: string;
@@ -479,6 +484,15 @@ export interface LinkedMoveTarget {
 
 export interface RegisteredCapabilityOperationExecutionRequest {
   readonly targetIssuePolicyVersion?: string;
+  /**
+   * UNIT-STOCK-1 (ruling K1, amendment C): a Hand over or Return whose unit is
+   * stock also runs its declared stock operation. Handing over never comes to
+   * mean "may move stock": this is the decision a press of that operation makes
+   * in the booking's company, at this request's own policy epoch.
+   */
+  readonly authorizeUnitStock?: (
+    company: string,
+  ) => Promise<'allow' | 'deny' | 'epoch'>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -1828,6 +1842,19 @@ export class SemanticOperationGateway {
       )
     )
       return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
+  }
+
+  /** The boundary and the operation's own permission in one company, accepted
+   * only when both ALLOW at `epoch`. */
+  async #authorizeBoth(
+    view: IssuedRequestRuntimeView,
+    target: { readonly operationId: string; readonly permissionId: string },
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const operationId = target.operationId;
     const boundary = await authorizeCurrentPolicy(
       this.currentPolicy,
       view,
@@ -1858,6 +1885,21 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /** UNIT-STOCK-1: only the stock operation this booking operation names. */
+  async #authorizeUnitStock(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const target = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId && op.lifecycle === 'active',
+    );
+    if (!target) return 'deny';
+    return this.#authorizeBoth(view, target, input, company, epoch);
   }
 
   async #previewEligibility(
@@ -2578,6 +2620,10 @@ export class SemanticOperationGateway {
             definition.operationId,
           );
         }
+        const unitStock =
+          definition.booking?.bindingVersion === 'booking.fulfilment/v1'
+            ? definition.booking.stock?.operationId
+            : undefined;
         decisionRead.door();
         return await capabilityExecutor.execute(
           Object.freeze({
@@ -2587,6 +2633,18 @@ export class SemanticOperationGateway {
             authorization: capabilityAuthorization,
             ...(targetAccess
               ? { targetIssuePolicyVersion: operationDecision.policyVersion }
+              : {}),
+            ...(unitStock
+              ? {
+                  authorizeUnitStock: (company: string) =>
+                    this.#authorizeUnitStock(
+                      view,
+                      unitStock,
+                      request.input,
+                      company,
+                      operationDecision.policyVersion,
+                    ),
+                }
               : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
@@ -3104,6 +3162,7 @@ export function assertPinnedOperationDefinition(
     assertExactKeys(
       approval,
       [
+        ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
         'deciderPermissionId',
         'deciderResourceId',
         'header',
@@ -3113,6 +3172,8 @@ export function assertPinnedOperationDefinition(
       ],
       invalid,
     );
+    if (Object.hasOwn(approval, 'approver'))
+      assertCompiledApprover(approval.approver, invalid);
     if (Object.hasOwn(approval, 'writer')) {
       const writer = approval.writer;
       if (!isRecord(writer)) throw invalid('a staged change names its writer');
@@ -3524,6 +3585,7 @@ export function assertPinnedOperationDefinition(
       assertExactKeys(
         approval,
         [
+          ...(Object.hasOwn(approval, 'approver') ? ['approver'] : []),
           ...(Object.hasOwn(approval, 'argumentFieldIds')
             ? ['argumentFieldIds']
             : []),
@@ -3533,6 +3595,8 @@ export function assertPinnedOperationDefinition(
         ],
         invalid,
       );
+      if (Object.hasOwn(approval, 'approver'))
+        assertCompiledApprover(approval.approver, invalid);
       assertCanonicalId(
         approval.deciderPermissionId,
         'effect.approval.deciderPermissionId',
@@ -4229,6 +4293,21 @@ function assertCanonicalId(
   ) {
     throw error(`${name} must be a canonical ID`);
   }
+}
+
+/** OWNER-APPROVER-1: a named approver is closed and fully typed. */
+function assertCompiledApprover(
+  approver: unknown,
+  invalid: (message: string) => Error,
+): void {
+  if (!isRecord(approver) || approver.kind !== 'role')
+    throw invalid('an approval names its approver as a staff role');
+  assertExactKeys(approver, ['kind', 'roleKey'], invalid);
+  if (
+    typeof approver.roleKey !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,63}$/u.test(approver.roleKey)
+  )
+    throw invalid('an approver role names a staff role key');
 }
 
 function assertExactKeys(

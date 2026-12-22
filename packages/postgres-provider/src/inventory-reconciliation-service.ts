@@ -2417,6 +2417,8 @@ function resolveReconciliationStorage(
   const pins = stockReceiveMembers(movementEntity.entityId.split(':')[0]!);
   const documentTypes = new Map<string, { role: string; negative: boolean }>();
   for (const { block } of target.documentStock?.operations ?? []) {
+    // A unit's transfer reconciles as every transfer does.
+    if (block.effect === 'transfer') continue;
     const role = pins.movement[block.effect],
       type = pins.transaction[block.effect];
     if (movementPostingRole.includes(role) && transactionType.includes(type))

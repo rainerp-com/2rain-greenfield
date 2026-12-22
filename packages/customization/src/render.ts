@@ -9,6 +9,7 @@ import {
 import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { bindingNameOf, bindingWords } from './billing-binding.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
 import type { DerivedValueTerm } from './derived-value.js';
@@ -1854,6 +1855,7 @@ export function renderReleaseDiff(input: {
     }
   }
 
+  lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
   lines.push(...moveMeaningSentences(from, to));
   // HOLD-EDIT-1: a changed stock setting, move by move.
@@ -2331,6 +2333,13 @@ function billingBindingSentence(
     (q) => q.queryId === b.evidenceQueryId,
   );
   const billed = evidence ? target(evidence.sourceEntity) : b.evidenceQueryId;
+  // BILLING-MANY-1: a named binding is named, and the plans that bill the
+  // same record type beside it are said below.
+  const name = bindingNameOf(billed, b.quoteQueryId);
+  const beside = (to.billingPlans ?? []).filter(
+    (p) =>
+      p.id !== plan.id && p.bindings?.evidenceQueryId === b.evidenceQueryId,
+  );
   const interval = b.agreedInterval;
   // BILLING-BINDINGS 1b: possession bills the hand-over to its return on
   // the tracked slot, within the agreed dates' cycles. One booking with use
@@ -2343,7 +2352,7 @@ function billingBindingSentence(
         .find((booking) => booking?.slotId === possession.subjectId)
     : undefined;
   const parts = [
-    `Bills “${label(to.entities, 'entityId', billed)}” under rate plan “${plan.id}” version ${plan.version}` +
+    `Bills “${label(to.entities, 'entityId', billed)}”${name ? ` as “${bindingWords(name)}”` : ''} under rate plan “${plan.id}” version ${plan.version}` +
       (possession
         ? `, from the hand-over of the booked “${label(to.entities, 'entityId', String(slotBooking?.resourceEntity ?? possession.subjectId))}” to its return (one booking per “${label(to.entities, 'entityId', billed)}”)`
         : '') +
@@ -2381,9 +2390,36 @@ function billingBindingSentence(
           : `An early return bills to the return${term}.`,
     );
   }
-  const actions = ['Publish prices', 'Override price', 'Assign price'];
+  // The labels the actions carry, so the approver reads the real buttons.
+  const action = (id: string, usual: string) =>
+    String(
+      (to.operations as readonly Json[] | undefined)?.find(
+        (op) => op.operationId === id,
+      )?.label ?? usual,
+    );
+  const actions = [
+    action(b.publishOperationId, 'Publish prices'),
+    action(b.overrideOperationId, 'Override price'),
+    action(b.assignmentOperationId, 'Assign price'),
+  ];
   const drafts = b.drafts;
-  if (drafts) actions.push('Generate charges');
+  const generate =
+    drafts && action(drafts.generateOperationId, 'Generate charges');
+  // One Generate per record type: a binding beside one that drafts joins it.
+  const together = beside.filter(
+    (p) =>
+      drafts &&
+      p.bindings!.drafts?.generateOperationId === drafts.generateOperationId,
+  );
+  // The binding that made Generate is the one its action reads back.
+  const generates = (to.operations as readonly Json[] | undefined)?.find(
+    (op) => op.operationId === drafts?.generateOperationId,
+  );
+  const joins =
+    together.length > 0 &&
+    generates !== undefined &&
+    target(generates.readBack) !== b.quoteQueryId;
+  if (generate && !joins) actions.push(generate);
   const listed = (names: readonly string[]) =>
     names.length < 2
       ? names.join('')
@@ -2405,6 +2441,7 @@ function billingBindingSentence(
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
+    if (joins) adds += `; “${generate!}” drafts these charges too`;
     adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
     // The two fields Generate cannot fill become optional (design §1.1): the
     // invoice's name (its first field) and its lines' line number. Each is
@@ -2444,6 +2481,31 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
+  if (beside.length) {
+    const billedLabel = label(to.entities, 'entityId', billed);
+    const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
+    parts.push(
+      `“${billedLabel}” is also billed by rate plan ${plans(beside)}.`,
+    );
+    if (drafts && together.length)
+      parts.push(
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.`,
+      );
+    const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
+    if (quoted.length && quoted.length <= beside.length)
+      parts.push(
+        `Rate plan ${plans(quoted)} only quotes: its charges are never drafted.`,
+      );
+    if (
+      together.length &&
+      [plan, ...together].some((p) =>
+        p.components.some((c) => 'timing' in c && c.timing?.when === 'advance'),
+      )
+    )
+      parts.push(
+        'An invoice posts only once every charge on it is earned, so a charge billed in advance holds back the others on that invoice.',
+      );
+  }
   // When each charge bills: one clause per component (bindRatePlan writes
   // timing with the binding). Absent timing is arrears.
   for (const c of plan.components) {
@@ -2643,6 +2705,116 @@ function moveMeaningSentences(
         `Held stock: ${added.map(opLabel).join(', ')} now also ${added.length === 1 ? 'releases' : 'release'} the stock the record holds. A record that holds stock now keeps it until its next move, and a record already in the step ${added.length === 1 ? 'this move leads' : 'these moves lead'} to keeps what it holds until it moves again (nothing is released when this change is published); declining a request for ${added.length === 1 ? 'this move' : 'these moves'} never releases.`,
       );
   }
+  return lines;
+}
+
+/**
+ * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
+ * put on, taken off, or given another approver, decider right, set of states
+ * or requester rule is a sentence the design's reviewer reads.
+ */
+function approvalSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+  interface Found {
+    readonly name: string;
+    readonly approval: Json;
+    readonly states: string;
+  }
+  const found = (definition: DiffDefinition) => {
+    const label = (entityId: unknown) =>
+      String(
+        definition.entities.find((entity) => entity.entityId === entityId)
+          ?.label ?? entityId,
+      );
+    const all = new Map<string, Found>();
+    const stateLabels = new Map<unknown, string>();
+    for (const machine of definition.stateMachines ?? []) {
+      if (machine.lifecycle === 'retired') continue;
+      for (const state of machine.states as Json[])
+        stateLabels.set(state.stateId, String(state.label));
+      for (const transition of machine.transitions as Json[])
+        if (transition.approval)
+          all.set(String(transition.transitionId), {
+            name: `${label((machine.entity as Json).targetId)} "${String(transition.label)}"`,
+            approval: transition.approval as Json,
+            states: '',
+          });
+    }
+    for (const operation of definition.operations ?? [])
+      if (operation.changeApproval && operation.lifecycle !== 'retired') {
+        const approval = operation.changeApproval as Json;
+        all.set(String(operation.operationId), {
+          name: `${label(((operation.effect as Json).entity as Json).targetId)} edits`,
+          approval,
+          states: ((approval.whileIn ?? []) as Json[])
+            .map(
+              (state) =>
+                `"${stateLabels.get(state.targetId) ?? String(state.targetId)}"`,
+            )
+            .join(', '),
+        });
+      }
+    return all;
+  };
+  const role = (definition: DiffDefinition, approval: Json) => {
+    const key = (approval.approver as Json | undefined)?.roleKey;
+    return key === undefined
+      ? undefined
+      : `the staff role "${
+          definition.staffRoles?.find((one) => one.roleKey === key)?.label ??
+          String(key)
+        }"`;
+  };
+  const right = (definition: DiffDefinition, approval: Json) => {
+    const id = (approval.decider as Json).targetId;
+    return `anyone who may "${String(
+      definition.permissions?.find((one) => one.permissionId === id)?.label ??
+        id,
+    )}"`;
+  };
+  const who = (definition: DiffDefinition, approval: Json) =>
+    role(definition, approval) ?? right(definition, approval);
+  const waits = (approval: Json) =>
+    approval.approver
+      ? " Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve."
+      : '';
+  // A named approver narrows the asker too.
+  const ifHeld = (approval: Json) =>
+    approval.approver ? ', if they hold that role' : '';
+  const before = found(from);
+  const after = found(to);
+  const lines: string[] = [];
+  for (const [id, { name, approval, states }] of after) {
+    const was = before.get(id);
+    const may = approval.requesterMayDecide === true;
+    const place = states ? ` while in ${states}` : '';
+    if (!was) {
+      lines.push(
+        `${name}: now needs an approval${place}, decided by ${who(to, approval)}.${may ? ` The person who asked may also decide it${ifHeld(approval)}.` : ''}${waits(approval)}`,
+      );
+      continue;
+    }
+    if (who(from, was.approval) !== who(to, approval))
+      lines.push(
+        approval.approver || !was.approval.approver
+          ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
+          : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
+      );
+    if (was.states !== states)
+      lines.push(
+        `${name}: need an approval${place} (was while in ${was.states}).`,
+      );
+    if ((was.approval.requesterMayDecide === true) !== may)
+      lines.push(
+        may
+          ? `${name}: the person who asked may now decide their own request${ifHeld(approval)}.`
+          : `${name}: the person who asked may no longer decide their own request.`,
+      );
+  }
+  for (const [id, { name, approval }] of before)
+    if (!after.has(id))
+      lines.push(
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).`,
+      );
   return lines;
 }
 

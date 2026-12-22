@@ -337,6 +337,8 @@ export type SurfaceDataRenderState =
           /** HARDEN-1 (review L1): which change, and its attempt id. */
           readonly attempt?: string;
           readonly change?: string | null;
+          /** BATCH-250C (S5, D2): closed by the worker, not refused. */
+          readonly closed?: true;
           /** OWNER-ACTIVATION-3: still being retried, not given up. */
           readonly waiting?: { readonly swapped: boolean };
           /** OWNER-SEAT-3: a platform upgrade the worker could not stage. */
@@ -2733,10 +2735,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               const named = entry.attempt
                 ? `<strong>${escapeHtml(change)}</strong> (attempt <code>${escapeHtml(entry.attempt)}</code>). `
                 : '';
-              return `<p>${named}It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`;
+              // BATCH-250C (S5, D2): one the worker closed was not refused;
+              // it did not go live.
+              return entry.closed
+                ? `<p>${named}It did not go live and will not be retried: ${escapeHtml(entry.reason)}</p>`
+                : `<p>${named}It was refused ${String(entry.failures)} times and will not be retried: ${escapeHtml(entry.reason)}</p>`;
             })
             .join('') +
-          '<p>Fix the cause, then send the change for review again.</p></section>'
+          // BATCH-250C (round 2, D2): the same change on the same
+          // application is never reviewed twice, so say what works.
+          (stopped.some((entry) => entry.change === 'an upgrade')
+            ? '<p>Upgrade: fix the cause, then have it approved again on Decisions.</p>'
+            : '') +
+          (stopped.some((entry) => entry.change !== 'an upgrade')
+            ? `<p>${escapeHtml(REDRAFT_NOT_LIVE)}</p>`
+            : '') +
+          '</section>'
         : '';
       const notices =
         givenUp + stillWaiting + notReady + requests + selfApproved + settings;
@@ -3603,7 +3617,109 @@ function renderCostObjectProfitAndLoss(
           : '<p>No attributed journal lines.</p>') +
         renderRecordProfitability(report);
   return (
-    '<section class="panel"><h2>Profit and loss</h2>' + body + '</section>'
+    '<section class="panel"><h2>Profit and loss</h2>' +
+    body +
+    renderLabourCost(record) +
+    '</section>'
+  );
+}
+
+/** Exact `a - b` of two plain decimal strings (no exponent). */
+function decimalMinus(a: string, b: string): string {
+  const parse = (v: string) => {
+    const negative = v.startsWith('-');
+    const [whole = '0', fraction = ''] = v.replace(/^[-+]/u, '').split('.');
+    return { negative, whole, fraction };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  const scale = Math.max(x.fraction.length, y.fraction.length);
+  const big = (p: ReturnType<typeof parse>) =>
+    (p.negative ? -1n : 1n) * BigInt(p.whole + p.fraction.padEnd(scale, '0'));
+  const diff = big(x) - big(y);
+  const digits = (diff < 0n ? -diff : diff).toString().padStart(scale + 1, '0');
+  return (
+    (diff < 0n ? '-' : '') +
+    digits.slice(0, digits.length - scale) +
+    (scale > 0 ? '.' + digits.slice(-scale) : '')
+  );
+}
+
+// LABOUR-COST-2: two lines behind the pay-rate permission, beside the posted
+// margin, which is the same for everyone. The server sends figures only when
+// the viewer may read the rate of every entry on the record; otherwise it
+// sends no number at all and the panel says so.
+export function renderLabourCost(
+  record: SemanticRecordDto | undefined,
+): string {
+  const labour = record?.labourCost;
+  if (!labour) return '';
+  if (labour.status !== 'shown')
+    return '<p class="labour-cost">Labour cost is not shown to you.</p>';
+  const report = record.costObjectProfitAndLoss;
+  const totals =
+    report?.status === 'available' ? (report.totals ?? undefined) : undefined;
+  const complete = labour.missing === 0;
+  const missing = complete
+    ? ''
+    : '<p class="labour-cost-missing">' +
+      escapeHtml(
+        labour.missing === 1
+          ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and margin after labour is not shown.'
+          : String(labour.missing) +
+              ' time entries on this record have no pay rate on their work day: labour leaves them out, and margin after labour is not shown.',
+      ) +
+      '</p>';
+  const running = labour.running
+    ? '<p class="labour-cost-running">' +
+      escapeHtml(
+        labour.running === 1
+          ? '1 clock is still running on this record: its time is not in labour or margin after labour yet.'
+          : String(labour.running) +
+              ' clocks are still running on this record: their time is not in labour or margin after labour yet.',
+      ) +
+      '</p>'
+    : '';
+  if (!labour.totals.length)
+    return (
+      '<div class="labour-cost">' +
+      (labour.entries === 0
+        ? '<p>Labour (not posted): no ended time entries.</p>'
+        : '') +
+      missing +
+      running +
+      '</div>'
+    );
+  // A currency with a posted margin and no labour keeps its row, so the
+  // posted margin never drops out beside a figure in another currency.
+  const shown = [
+    ...labour.totals,
+    ...(totals ?? [])
+      .filter((m) => !labour.totals.some((t) => t.currency === m.currency))
+      .map((m) => ({ currency: m.currency, amount: null })),
+  ].sort((a, b) => (a.currency < b.currency ? -1 : 1));
+  return (
+    '<div class="labour-cost">' +
+    htmlTable(
+      'Labour',
+      ['Currency', 'Labour (not posted)', 'Margin after labour'],
+      shown.map((t) => {
+        const margin = totals?.find((m) => m.currency === t.currency)?.margin;
+        return [
+          t.currency,
+          t.amount ?? 'None',
+          complete && totals
+            ? decimalMinus(margin ?? '0', t.amount ?? '0')
+            : 'Not shown',
+        ];
+      }),
+    ) +
+    (shown.length > 1
+      ? '<p>Each currency stands on its own: currencies are not added together or converted.</p>'
+      : '') +
+    missing +
+    running +
+    '</div>'
   );
 }
 
@@ -7208,6 +7324,9 @@ function renderPivotTable(
  * words. The list changes by itself in each of these states but PREPARED,
  * which waits for a person on Decisions.
  */
+const REDRAFT_NOT_LIVE =
+  'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
 const REVIEW_REQUEST_WAITS = Object.freeze({
   REQUESTED:
     'the staff worker to prepare it for review. This list changes by itself.',

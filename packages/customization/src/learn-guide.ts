@@ -18,7 +18,10 @@
  */
 import { createHash } from 'node:crypto';
 
-import { canonicalize } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  payRatePermissionIds,
+} from '@north-star/canonical-model';
 import {
   diffCompiledReleases,
   type CompileSuccess,
@@ -339,11 +342,14 @@ function capabilitiesOf(
   if (!role) return null;
   const definition = guideDefinitionOf(release);
   const granted = new Set(role.grants.map(([permission]) => permission));
+  // LABOUR-COST-2: seeing pay rates is not reading the record type.
+  const payRates = payRatePermissionIds(definition);
   const readableEntities = new Set(
     definition.permissions
       .filter(
         (permission) =>
           permission.action === 'read' &&
+          !payRates.has(String(permission.permissionId)) &&
           granted.has(String(permission.permissionId)),
       )
       .map((permission) => targetId(permission.resource)),

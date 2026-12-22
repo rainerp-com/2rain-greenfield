@@ -91,7 +91,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     // ---- write platform tables only (0133, 0134, booking) ----
     'northstar.time:capability.entries': one(
       'none',
-      'clock in and out write platform.time_* only (0133)',
+      'clock in and out write platform.time_* only (0133); Add a pay rate writes platform.labour_rate_lines and its trust rows only (0220)',
       'none',
     ),
     'northstar.worklog:capability.entries': one(

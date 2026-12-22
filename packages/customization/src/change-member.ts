@@ -73,7 +73,8 @@ const KIND_EFFECTS: Readonly<
   addLineTable: NONE,
   declareLifecycle: LIFECYCLE,
   extendLifecycle: LIFECYCLE,
-  requireApproval: LIFECYCLE,
+  // OWNER-APPROVER-1: it also decides whose approval counts.
+  requireApproval: ['permission', 'lifecycle'],
   addLinkedStep: LIFECYCLE,
   // Tax posts, and is what a customer is charged.
   declareDocumentTax: ['posting', 'price'],
@@ -118,6 +119,8 @@ const KIND_EFFECTS: Readonly<
   unNarrowPermission: PERMISSION,
   // LABOUR-COST-1: who may use a record type's permissions changes.
   declarePermissionByName: PERMISSION,
+  // LABOUR-COST-2: two permissions given by name only.
+  declareLabourCost: PERMISSION,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -190,6 +193,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   addMetricCard: 'Adds the metric card',
   declarePermissionByName:
     'Gives a record type only to roles that name it, or to all again',
+  declareLabourCost: 'Adds pay rates and labour cost',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

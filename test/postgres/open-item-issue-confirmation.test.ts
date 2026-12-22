@@ -197,11 +197,9 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       };
       const page = await task(w, id, forged);
       assert.match(page.html, /Total CAD 235\.20/u, page.html.slice(0, 1500));
-      assert.equal(
-        await previews(),
-        1,
-        'an issue grant must use exactly one posting preview',
-      );
+      // Read here, asserted after UI-GAPS-1: a count failing at once would end
+      // this test before that subtest ran.
+      const shown = await previews();
       const rows = table(page.html);
       assert.deepEqual(rows, [
         ['1100 Receivable', 'receivable', '', '235.20', ''],
@@ -218,11 +216,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
         changed.html.slice(0, 1500),
       );
       assert.deepEqual(await legs(id), [], 'a stale click posted');
-      assert.equal(
-        await previews(),
-        2,
-        'a refused click prepares one replacement',
-      );
+      const refused = await previews();
       const newRows = table(changed.html);
       assert.deepEqual(
         newRows,
@@ -233,11 +227,7 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
       const fresh = confirmation(changed.html);
       assert.notEqual(old.confirmationGrant, fresh.confirmationGrant);
       await task(w, id, { ...fresh, ...forged });
-      assert.equal(
-        await previews(),
-        2,
-        'confirmation fetched a replacement digest',
-      );
+      const confirmed = await previews();
       assert.deepEqual(
         await legs(id),
         newRows
@@ -298,6 +288,13 @@ test('the Issue task binds exactly the four displayed legs and reopens review af
           );
         },
       );
+      assert.equal(
+        shown,
+        1,
+        'an issue grant must use exactly one posting preview',
+      );
+      assert.equal(refused, 2, 'a refused click prepares one replacement');
+      assert.equal(confirmed, 2, 'confirmation fetched a replacement digest');
       const agentDraft = await manual();
       const agent = new OperationsAgentSession({
         runtime: w.world.runtime,

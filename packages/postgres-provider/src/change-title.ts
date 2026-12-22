@@ -47,6 +47,20 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
     const role = labelOf(change.role);
     return role ? 'Staff role ' + role : undefined;
   }
+  // OWNER-APPROVER-1: a change of who approves is never "A change to the
+  // application". The payload names the action but not the role's label.
+  if (kind === 'requireApproval') {
+    const action = text(change.action);
+    const what = action ? 'Approval of ' + action : 'Approval of edits';
+    return (
+      what +
+      (change.required === false
+        ? ': taken off'
+        : change.approver
+          ? ': who approves'
+          : ': now needed')
+    );
+  }
   if (typeof kind !== 'string') return undefined;
   const words = CHANGE_WORDS[kind];
   const label = text(change.label);

@@ -187,6 +187,11 @@ export interface Harness {
   runtime: pg.Pool;
   /** The same pools in a second company's scope (review F1). */
   otherCompany?: Harness;
+  /** BATCH-250C fix round 1: the materializer's fault hooks, set by a test
+   *  (shared by both companies; read when each hook would run). */
+  faults: {
+    afterBackfillCheckpointCommitted?: () => Promise<void> | void;
+  };
 }
 
 export interface Staged {
@@ -264,9 +269,14 @@ export async function withHarness(
     moduleRuntimePool.on('error', () => undefined);
     moduleWriter.on('error', () => undefined);
     try {
+      const faults: Harness['faults'] = {};
       const materializer = new PostgresModuleStorageMaterializer(
         materializerPool,
         moduleRuntimePool,
+        {
+          afterBackfillCheckpointCommitted: () =>
+            faults.afterBackfillCheckpointCommitted?.(),
+        },
       );
       const scoped = async (
         tenantId: string,
@@ -288,6 +298,7 @@ export async function withHarness(
             headers: { authorization: 'approver' },
           }),
           context: await entry.enter({ headers: { authorization: 'a' } }),
+          faults,
           materializer,
           moduleWriter,
           runtime,
@@ -426,7 +437,10 @@ export async function goLiveThroughAttempt(
   harness: Harness,
   staged: Staged,
   alreadyPrepared?: StagedPreparation,
-): Promise<void> {
+  /** BATCH-250C: the attempt runs its storage, then the go-live fails
+   *  before its swap (the pointer never moves). */
+  options: { readonly failBeforeSwap?: boolean } = {},
+): Promise<{ generationId: string }> {
   const { generationId, preparationId, prepared } =
     alreadyPrepared ?? (await prepareForAttempt(harness, staged));
   const pointer = await harness.admin.query<{
@@ -551,7 +565,8 @@ export async function goLiveThroughAttempt(
     generationId,
   });
   assert.equal(executed.disposition, 'READY_TO_SWAP');
-  await goLive(harness, staged);
+  if (!options.failBeforeSwap) await goLive(harness, staged);
+  return { generationId };
 }
 
 /** Prepare a staged release's storage: the generation row and its inert DDL

@@ -179,6 +179,37 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       sentence: (w) => CANCEL_EFFECT_SENTENCES.ownerCancelled(w.owner),
       returnsToEntry: false,
     },
+    'booking.tryAgain': {
+      sentence: () =>
+        'Someone else is changing this record, its unit or its stock right now. Nothing was changed. Try again.',
+      returnsToEntry: false,
+    },
+    // UNIT-STOCK-1: a unit that is also stock.
+    'booking.stockNotPermitted': {
+      sentence: (w) =>
+        `Handing over or returning ${w.unit} also moves its stock, and your role may not move it. Ask whoever manages roles.`,
+      returnsToEntry: false,
+    },
+    'booking.stockSameLocation': {
+      sentence: (w) =>
+        `${w.unit} has the same location for when it is available and when it is out. Give it two different locations first.`,
+      returnsToEntry: false,
+    },
+    'booking.stockTransferRequired': {
+      sentence: (w) =>
+        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLinkRemoved': {
+      sentence: (w) =>
+        `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,
+      returnsToEntry: false,
+    },
+    'booking.stockLinkedRole': {
+      sentence: (w) =>
+        `${w.unit} is stock, so its booking can only be handed over and returned. Nothing was changed.`,
+      returnsToEntry: false,
+    },
     'booking.approvalRequired': {
       sentence: () =>
         'This needs your confirmation; open the task again and confirm.',
