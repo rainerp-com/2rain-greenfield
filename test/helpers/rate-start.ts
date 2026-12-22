@@ -14,7 +14,8 @@ import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
-export const ZONE = 'America/Edmonton';
+/** A zone with both clock changes in every year of its data. */
+export const ZONE = 'America/Denver';
 export type Prices = Readonly<Partial<Record<TimePriceUnit, number>>>;
 export const FOUR: Prices = { hour: 25, day: 100, week: 400, month: 1000 };
 export const SETS: readonly Prices[] = [
@@ -59,6 +60,8 @@ export interface Use {
   readonly back: number;
   readonly schedule?: Schedule;
   readonly eachPeriod?: boolean;
+  /** Paused time inside the time out, each by its two instants. */
+  readonly pauses?: readonly (readonly [number, number])[];
   /** New prices from this moment on. */
   readonly repriced?: { readonly at: number; readonly prices: Prices };
 }
@@ -129,7 +132,12 @@ export function review(use: Use, asOf: number, prior?: Prior) {
         ],
       },
     ],
-    pauses: [],
+    pauses: (use.pauses ?? []).map(([from, to], k) => ({
+      id: `p${String(k)}`,
+      revision: '1',
+      start: iso(from),
+      end: iso(to),
+    })),
     usage: [],
     tables: [
       table('v1', '2023-01-01T00:00:00.000Z', use.prices),

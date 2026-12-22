@@ -109,8 +109,8 @@
       "name": "rs1-month-keeps-first-length",
       "claim": "A month in the stretch runs from the day it begins to the same date of the next month (silent harm: a month that begins in March priced as 28 days).",
       "file": "packages/domain/src/billing/cover.ts",
-      "original": "calendar.monthLength(days[dayAt(pos)]!.day)",
-      "replacement": "calendar.monthLength(days[dayAt(pos)]!.day * 0)",
+      "original": "calendar.monthLength(dates[dayAt(pos)]!)",
+      "replacement": "calendar.monthLength(dates[dayAt(pos)]! * 0)",
       "test": {
         "files": ["test/unit/rate-start.test.ts"]
       },

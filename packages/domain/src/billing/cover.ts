@@ -68,11 +68,12 @@ function advance(
   }
   return { pos, fraction: size.minus(remaining).over(size) };
 }
-/** How long a month is that begins at a cursor. A pricing window of its own
- * has one length; the continuous window (`serviceTerm`) has the month of the
- * day the block begins on. */
+/** The charged days of a continuous window (`serviceTerm`), and how long a
+ * month is that begins at a cursor: a pricing window of its own has one
+ * length, here it is the month of the date the cursor's charged day began. */
 export interface ContinuousMonths {
-  /** The active local day a cursor is in, counted along the timeline. */
+  /** The charged day a cursor is in, from 0. Two pauses of half a day are one
+   * charged day less, so whole days always lead to whole days. */
   dayAt(pos: Fraction): number;
   monthAt(pos: Fraction): number;
 }
@@ -82,28 +83,48 @@ export function continuousMonths(
   endDay: number,
   spans: readonly Span[],
 ): ContinuousMonths {
-  const days: { day: number; end: number }[] = [];
+  // Each active local day: its active milliseconds and the charged days
+  // before it, both cumulative.
+  const days: {
+    from: number;
+    end: number;
+    before: Fraction;
+    length: number;
+  }[] = [];
+  /** The local day on which each charged day begins. */
+  const dates: number[] = [];
+  let before = zero;
   for (let day = 0, end = 0; day < endDay; day++) {
-    const active = covered(spans, calendar.day(day), calendar.day(day + 1));
-    if (active) days.push({ day, end: (end += active) });
+    const start = calendar.day(day),
+      next = calendar.day(day + 1),
+      active = covered(spans, start, next);
+    if (!active) continue;
+    const length = next - start;
+    days.push({ from: end, end: (end += active), before, length });
+    before = before.plus(integer(active).over(integer(length)));
+    while (integer(dates.length).compare(before) < 0) dates.push(day);
   }
-  // The first day that ends after the cursor; a cursor on a boundary is in
-  // the next active day.
   const dayAt = (pos: Fraction) => {
     const at = Number(pos.n / pos.d);
     let low = 0,
       high = days.length - 1;
+    // The first day that ends after the cursor.
     while (low < high) {
       const middle = (low + high) >> 1;
       if (days[middle]!.end > at) high = middle;
       else low = middle + 1;
     }
-    return low;
+    const day = days[low]!;
+    if (day.before.d === 1n && at < day.end) {
+      // A charged day that begins with the local day, the usual case.
+      return Number(day.before.n);
+    }
+    const charged = day.before.plus(
+      pos.minus(integer(day.from)).over(integer(day.length)),
+    );
+    return Math.min(Number(charged.n / charged.d), dates.length - 1);
   };
-  return {
-    dayAt,
-    monthAt: (pos) => calendar.monthLength(days[dayAt(pos)]!.day),
-  };
+  return { dayAt, monthAt: (pos) => calendar.monthLength(dates[dayAt(pos)]!) };
 }
 interface Path {
   price: Fraction;
@@ -386,12 +407,34 @@ function order(a: Reach, b: Reach) {
     if (a.counts[i] !== b.counts[i]) return b.counts[i]! - a.counts[i]!;
   return 0;
 }
+/** How much further one of two ways must stand to stop the other, when hours
+ * and months are offered: a started hour is a smaller part of a day of 25
+ * hours than of 24, so a lead of a few minutes can be lost again. */
+const hourLead = integer(hourMs / 10);
+/** The most started hours a cheapest cover needs: as many as cost a day are
+ * replaced by one day, taken where the first of them is missed, which is the
+ * better order too, so the best cover never has them. Not used when they
+ * nearly fill a day, which on a clock change has 23 hours. */
+function mostHours(
+  component: TimeComponent,
+  values: Readonly<Record<string, string>>,
+) {
+  const { hour, day } = component.rates;
+  if (!hour || !day) return Infinity;
+  const [price, whole] = [decimal(values[hour]!), decimal(values[day]!)];
+  for (let count = 1; count <= 22; count++)
+    if (price.times(integer(count)).compare(whole) >= 0) return count - 1;
+  return Infinity;
+}
 /**
  * The least cover of one continuous window (`serviceTerm`), however long. It
- * walks the active days forward. Of two ways to stand on the same day, the
- * one that is further and costs no more also ends no later whatever follows
- * (every block that begins that day has the same length), so only the ways
- * that are further or cheaper go on. Nothing cheaper is left out.
+ * walks the charged days forward. Of two ways to stand on the same charged
+ * day, the one that is further and costs no more can take the same blocks as
+ * the other and ends no earlier: hours, days and weeks keep their order, and
+ * so do months, whose length is that of the day they begin on. Only a started
+ * hour can part the two at midnight; the further one then takes it after the
+ * month, which `hourLead` makes room for. So only the ways that are further
+ * or cheaper go on.
  */
 export function continuousCover(
   segments: readonly Segment[],
@@ -403,7 +446,7 @@ export function continuousCover(
   const end = segments.at(-1)?.end ?? zero;
   const offers = offersOf(component, values, months);
   const days = new Map<number, Reach[]>();
-  let winner: Reach = {
+  const start: Reach = {
     pos: zero,
     price: zero,
     count: 0,
@@ -412,7 +455,18 @@ export function continuousCover(
     from: null,
   };
   if (!end.n) return { price: zero, blocks: [] };
-  days.set(0, [winner]);
+  const hours = component.rates.hour !== undefined;
+  // A block charged for the part used is not the same for both ways.
+  const sameOnly =
+    hours &&
+    offers.some((o) => prorates(component, o.period, o === offers.at(-1)));
+  const hourMost = sameOnly ? Infinity : mostHours(component, values);
+  // Hours that cost less than days all the time need no room: the way that
+  // would be missed is at most one such hour cheaper, for a few minutes of
+  // return times, and keeping it would outgrow the step limit in two years.
+  const lead =
+    component.rates.month && Number.isFinite(hourMost) ? hourLead : zero;
+  days.set(0, [start]);
   const last = months.dayAt(end);
   let finished: Reach | null = null;
   for (let day = 0; day <= last; day++) {
@@ -425,6 +479,8 @@ export function continuousCover(
       if (--budget.remaining < 0)
         throw new Error('Billing cover state limit exceeded');
       for (const offer of offers) {
+        if (offer.period === 'hour' && at.counts[offer.i]! >= hourMost)
+          continue;
         const next = advance(
           segments,
           at.pos,
@@ -434,31 +490,44 @@ export function continuousCover(
         const price = prorates(component, offer.period, offer === offers.at(-1))
           ? offer.rate.times(next.fraction)
           : offer.rate;
+        const total = at.price.plus(price);
+        const finishes = next.pos.compare(end) === 0;
+        const to = finishes ? -1 : months.dayAt(next.pos);
+        const others = days.get(to) ?? [];
+        // Far enough ahead of this way, or on the same place.
+        const ahead = others.length ? next.pos.plus(lead) : zero;
+        const ends = (o: Reach) =>
+          (!sameOnly && o.pos.compare(ahead) >= 0) ||
+          o.pos.compare(next.pos) === 0;
+        // Most ways are dearer than one already found: no way is made of them.
+        if (
+          finishes
+            ? finished && finished.price.compare(total) < 0
+            : others.some((o) => o.price.compare(total) < 0 && ends(o))
+        )
+          continue;
         const counts = [...at.counts];
         counts[offer.i] = counts[offer.i]! + 1;
         const reach: Reach = {
           pos: next.pos,
-          price: at.price.plus(price),
+          price: total,
           count: at.count + 1,
           counts,
           block: { period: offer.period, covered: next.fraction, price },
           from: at,
         };
-        if (next.pos.compare(end) === 0) {
+        if (finishes) {
           if (!finished || order(reach, finished) < 0) finished = reach;
           continue;
         }
-        const to = months.dayAt(next.pos);
-        const others = days.get(to) ?? [];
-        if (
-          others.some(
-            (o) => o.pos.compare(reach.pos) >= 0 && order(o, reach) <= 0,
-          )
-        )
-          continue;
+        if (others.some((o) => order(o, reach) <= 0 && ends(o))) continue;
+        const behind = next.pos.minus(lead);
         days.set(to, [
           ...others.filter(
-            (o) => o.pos.compare(reach.pos) > 0 || order(o, reach) < 0,
+            (o) =>
+              order(o, reach) < 0 ||
+              ((sameOnly || o.pos.compare(behind) > 0) &&
+                o.pos.compare(next.pos) !== 0),
           ),
           reach,
         ]);
@@ -466,7 +535,8 @@ export function continuousCover(
     }
     days.delete(day);
   }
-  winner = finished!;
+  // The last block of some way always reaches the end.
+  const winner: Reach = finished!;
   const blocks: CoverBlock[] = [];
   for (let r: Reach | null = winner; r?.block; r = r.from) blocks.push(r.block);
   return { price: winner.price, blocks: blocks.reverse() };
