@@ -250,6 +250,11 @@
           "file": "test/postgres/line-stock-part-return.test.ts",
           "name": "2 of 6 back: 2 are needed again, 4 are out",
           "expected": "deep-equal|deepStrictEqual|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-part-return.test.ts",
+          "name": "the next Take prepares exactly the 2",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
         }
       ]
     },
