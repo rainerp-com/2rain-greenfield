@@ -1536,11 +1536,13 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
       };
       const legsShown = (html: string) =>
         [
-          ...(/<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
-            /<tr>(.*?)<\/tr>/gsu,
+          ...(/<tbody[^>]*>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '').matchAll(
+            /<tr[^>]*>(.*?)<\/tr>/gsu,
           ),
         ].map((row) =>
-          [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((c) => c[1]).slice(1),
+          [...row[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/gsu)]
+            .map((c) => c[1])
+            .slice(1),
         );
       const confirmIssue = (
         recordId: string,

@@ -1305,6 +1305,44 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .list-bar>.list-export{margin-left:0;height:44px;min-height:44px}
 .data-table-wrap td[data-cell-role=actions]:empty{display:none}
 }
+/* ---------- NARROW-SCREENS-1: one hand, a thumb, a phone or small tablet ----
+   Shared by every page: what is tapped is at least 44px each way, what is
+   typed into is 16px so the phone does not zoom, and a field reached by tap or
+   key stops clear of the bars stuck to the top and bottom. */
+@container ledger (max-width:900px){
+.topbar{padding-block:2px 6px;row-gap:4px}
+.shell-menu{top:2px;left:max(4px,env(safe-area-inset-left,0px))}
+.shell-menu>summary,.shell-account>summary{width:44px;height:44px}
+.shell-search label{height:46px}
+.shell-search input{font-size:16px}
+.topbar>.assistant-toggle{height:44px;min-height:44px}
+.sidebar .workspace-company{display:flex;align-items:center;min-height:44px}
+.shell-account__menu a,.shell-account__menu .shell-diagnostics summary{display:flex;align-items:center;min-height:44px}
+main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
+main :is(button,.button,.primary-action,.secondary-action,.link-action):not(.sr-only){min-width:44px;min-height:44px}
+main :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+main :is(.record-breadcrumb,.panel__heading,[data-composition-task],.data-table-wrap,[data-composition-dataset]) a:not(.record-link),main .composition-collection td[data-cell-role=actions] :is(a,button,a.button),main a:is(.button,.composition-back,.secondary-action){display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+main .composition-task-header button{width:44px}
+main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:auto;flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:break-word}
+main .composition-task-footer{flex-wrap:wrap}
+main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
+.standalone{padding:12px}
+.standalone:has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.standalone__card{min-width:0;padding:20px 16px}
+.standalone__card>table{display:block;overflow-x:auto}
+.standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
+/* A page that posts hides no figure: each row reads as label and value pairs. */
+.standalone__card>table.review-pairs{overflow-x:visible}
+.standalone__card>table.review-pairs tbody,.standalone__card>table.review-pairs tr{display:block}
+.standalone__card>table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.standalone__card>table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}
+.standalone__card>table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}
+.standalone__card>table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
+.demo-identity :is(select,button){min-width:44px;height:44px;min-height:44px;font-size:16px}
+main .composition-task-rows>button[type]{min-height:44px}
+}
+@media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
+@media(max-width:900px){html:has(.standalone .assistant-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 `;
 
 /** Additional styles for resource-grouped Calendar entries. */
