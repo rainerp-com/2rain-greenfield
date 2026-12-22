@@ -50,6 +50,11 @@
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
           "name": "a rule a rolled back design left on a field that is live is refused",
           "expected": "a unique index that refuses live saves was accepted"
+        },
+        {
+          "file": "test/postgres/module-storage-after-roll-back.test.ts",
+          "name": "a new design that gives a rolled back field another shape is refused in words",
+          "expected": "a rolled back field with no uniqueness was not refused in words"
         }
       ]
     },
