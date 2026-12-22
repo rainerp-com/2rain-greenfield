@@ -409,7 +409,11 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
         await t.test('the other 3 are billed 15.00 on their own', async () => {
           await ship(first.id);
           const { documentId } = await press(first.id);
-          assert.notEqual(documentId, firstBill);
+          assert.notEqual(
+            documentId,
+            firstBill,
+            'the second shipment joined the first bill',
+          );
           assert.deepEqual(await shown(documentId!), [
             ['3 EA · Order 1/2', '15.00'],
           ]);
@@ -460,7 +464,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
               await refusal(issue(documentId!, '23')),
               'openItem.supplyOverTaken',
             );
-            assert.equal(await revenue(), '5000');
+            assert.equal(await revenue(), '5000', 'the books changed');
             const again = await press(two.id);
             assert.deepEqual(
               [again.drafted, again.withdrawn, await shown(documentId!)],
@@ -489,10 +493,14 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             await ship(three.id);
             const joined = await press(three.id);
             assert.equal(joined.documentId, drafted[0]!.documentId);
-            assert.deepEqual(await shown(joined.documentId!), [
-              ['3 EA · Order 3/2', '15.00'],
-              ['7 EA · Order 3/1', '35.00'],
-            ]);
+            assert.deepEqual(
+              await shown(joined.documentId!),
+              [
+                ['3 EA · Order 3/2', '15.00'],
+                ['7 EA · Order 3/1', '35.00'],
+              ],
+              'the draft is not what both slips took',
+            );
           },
         );
 
@@ -505,9 +513,11 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             await ship(four.id);
             const { documentId, notes } = await press(four.id);
             // 2.5 at 1.23 is 3.075: half to even, 3.08.
-            assert.deepEqual(await shown(documentId!), [
-              ['2.5 EA · Order 4/1', '3.08'],
-            ]);
+            assert.deepEqual(
+              await shown(documentId!),
+              [['2.5 EA · Order 4/1', '3.08']],
+              'the price per unit was not billed',
+            );
             assert.deepEqual(notes, [
               'Seal kit on Order 4: 6 at 1.23 is 7.38, not the 33.06 typed on the line; the price was billed.',
             ]);
@@ -541,6 +551,7 @@ test('BILL-TAKEN-1: an order is billed for what its slips took, once', async (t)
             assert.equal(
               await refusal(press(five.id)),
               'Seal kit on Order 5 is already billed in full on CB-000001.',
+              'the earlier bill was not named',
             );
           },
         );
