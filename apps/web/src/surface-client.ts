@@ -340,6 +340,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const queues = rendered.getElementById('shell-work-queues');
       if (queues) document.getElementById('shell-work-queues')?.replaceWith(queues);
       enhanceTask(replacement);
+      document.dispatchEvent(new Event('northstar-form-ready'));
       (replacement.querySelector('#record-task-region [data-task-result]') || replacement.querySelector('[data-task-recovery]'))?.focus();
       scheduleReview(replacement.querySelector('form[data-task-live-review]'));
     } catch {
@@ -1681,16 +1682,18 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
 (() => {
   // FILL-FROM-FILE-2: read files into this UNSAVED form. Nothing here submits;
   // the person checks the marked fields and saves.
-  for (const block of document.querySelectorAll('[data-form-fill]')) {
+  const enhance = () => { for (const block of document.querySelectorAll('[data-form-fill][hidden]')) {
     const pick = block.querySelector('[data-fill-pick]');
     const input = block.querySelector('[data-fill-input]');
     const status = block.querySelector('[data-fill-status]');
     const undo = block.querySelector('[data-fill-undo]');
     const markTemplate = block.querySelector('template[data-fill-mark-template]');
-    const form = block.closest('form');
+    // A Task's button stands above its form, in the same dialog.
+    const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
     if (!form) continue;
+    const prefix = block.closest('form') ? 'value:' : '';
     block.hidden = false;
-    const control = (id) => Array.from(form.elements).find((element) => element.name === 'value:' + id && element.type !== 'hidden');
+    const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id && element.type !== 'hidden');
     const say = (text) => { status.textContent = text; };
     // What the file put in, with the value each field had before.
     const ours = new Map();
@@ -1702,6 +1705,8 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       else element.value = value;
       // A control that cannot hold the value (a missing choice) keeps its own.
       if (element.type !== 'checkbox' && element.value !== value) { element.value = had; return false; }
+      // A Task's shown review follows its values, as it follows typing.
+      element.dispatchEvent(new Event('input', { bubbles: true }));
       element.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     };
@@ -1781,7 +1786,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       try {
         const query = new URLSearchParams({
           formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
-          mode: block.dataset.fillMode, record: block.dataset.fillRecord, page: window.location.search,
+          mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
         });
         const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => encode(await shrink(file)))) });
         const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
@@ -1810,7 +1815,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     pick.addEventListener('click', () => input.click());
     input.addEventListener('change', () => { const list = Array.from(input.files); input.value = ''; void run(list); });
     undo.addEventListener('click', () => {
-      for (const [element, had] of ours) { setValue(element, had); clearMark(element); }
+      for (const [element, had] of Array.from(ours)) { setValue(element, had); clearMark(element); }
       ours.clear();
       for (const element of form.querySelectorAll('[data-fill-mark], [data-fill-source]')) element.remove();
       undo.hidden = true;
@@ -1823,7 +1828,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       delete block.dataset.dragging;
       if (event.dataTransfer) void run(event.dataTransfer.files);
     });
-  }
+  } };
+  enhance();
+  document.addEventListener('northstar-form-ready', enhance);
 })();`;
 
 export const SURFACE_CLIENT_CSP_HASH = `sha256-${createHash('sha256').update(SURFACE_CLIENT_SCRIPT).digest('base64')}`;

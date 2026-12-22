@@ -31,7 +31,10 @@ import {
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { DocumentRequestError } from '../../../packages/runtime/src/document-gateway.js';
-import type { SemanticOperationGateway } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import type {
+  SemanticOperationGateway,
+  SemanticOperationMediationAuthority,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 
 type View = RuntimeViewContract.RequestRuntimeView;
@@ -47,6 +50,8 @@ export interface FormFillEndpointOptions {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;
+  /** Read by a pop-up's conditions only; this route issues no invocation. */
+  readonly operationMediation: SemanticOperationMediationAuthority;
   readonly intake: FileIntake;
   readonly model: FileReaderModel;
   /** The page's company, proved through the person's workspace entry. */

@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import {
+  normalizeApplicationPackage,
+  type LayoutDefinition,
+} from '../../packages/canonical-model/src/index.js';
+import { popupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { rentalApplication } from './line-totals-fixture.js';
 
@@ -68,12 +77,42 @@ const applied = (
   return result;
 };
 
+/**
+ * A record button that asks for the notes and a bank account, and fixes the
+ * name itself: the person types two inputs, and a file may fill one of them.
+ */
+const notePopup = (authored: unknown) => {
+  const model = normalizeApplicationPackage(
+    authored as Parameters<typeof normalizeApplicationPackage>[0],
+  ) as unknown as LayoutDefinition;
+  const options = popupOptions(
+    model,
+    model.surfaces.find(
+      (surface) => surface.surfaceId === local('surface') + '_detail',
+    )!,
+  );
+  const option = options.find(
+    (candidate) => candidate.target.kind === 'update',
+  );
+  assert.ok(option, 'the record page offers no update button');
+  return popupCommand([option], {
+    option: popupOptionId(option),
+    label: 'Note from file',
+    inputs: [
+      { binding: visitField('notes'), source: 'entry' },
+      { binding: visitField('bank_account'), source: 'entry' },
+      { binding: visitField('name'), source: 'constant', value: 'Fixed name' },
+    ],
+  });
+};
+
 /** The owner's design; `extra` changes are made on top of what it shows. */
 export function fillFormApplication(
   extra: (authored: unknown) => readonly unknown[] = (authored) => [
     customization.layoutCommand(layoutOf(authored, NOTE_FORM, 'create'), {
       action: 'hideFill',
     }),
+    notePopup(authored),
   ],
 ) {
   const base = JSON.parse(

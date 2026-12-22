@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { Page } from '@playwright/test';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type {
@@ -28,6 +29,7 @@ import { textPdf } from '../helpers/text-pdf.js';
 
 const NS = 'northstar.app:';
 const FORM = NS + 'surface.custom_site_visit_form';
+const DETAIL = NS + 'surface.custom_site_visit_detail';
 const CREATE = NS + 'operation.custom_site_visit_create';
 const SCOPE = NS + 'parameter.custom_site_visit_get_legal_entity_scope';
 type Asked = Parameters<FileReaderModel['read']>[0];
@@ -62,7 +64,6 @@ const documentText = (asked: Asked) =>
 test('a file fills an owner-built form for the signed-in person to check, and saves nothing', async (t) => {
   const asked: Asked[] = [];
   const scanned: string[] = [];
-  let saved = '';
   let reply: (request: Asked) => unknown[] = () => [];
   const installed = fillFormApplication();
   await withStaffBrowser(
@@ -113,6 +114,56 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
         type: 'application/pdf',
         bytes: textPdf([text]),
       });
+      /** Saves an ordinary create form as the person would; its record id. */
+      const save = async (path: string, values: Record<string, string>) => {
+        const opened = await visit('/' + path);
+        assert.equal(opened.status, 200, `no form at ${path}`);
+        const html =
+          /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u.exec(
+            opened.html,
+          )![1]!;
+        const form = new URLSearchParams({
+          _csrf: csrf(handle),
+          operationId: field(html, 'operationId'),
+          idempotencyKey: field(html, 'idempotencyKey'),
+          recordId: field(html, 'recordId'),
+        });
+        for (const match of html.matchAll(
+          /name="empty:([^"]+)" value="nothing"/gu,
+        )) {
+          form.set('empty:' + match[1]!, 'nothing');
+          form.set('value:' + match[1]!, '');
+        }
+        for (const [fieldId, text] of Object.entries(values)) {
+          form.delete('empty:' + fieldId);
+          form.set('value:' + fieldId, text);
+        }
+        const done = await visit('/' + path, form);
+        assert.equal(done.status, 200, done.html.slice(-3000));
+        return form.get('recordId')!;
+      };
+      const saved = await save(page, { [visitField('name')]: 'Stored visit' });
+      /** The signed-in person's own browser tab. */
+      const browse = async (run: (tab: Page) => Promise<void>) => {
+        const browser = await launchStaffBrowser(f);
+        try {
+          const context = await browser.newContext();
+          await context.addCookies([
+            {
+              name: '__Host-erp-session',
+              value: handle,
+              url: realm.erpOrigin,
+              secure: true,
+              httpOnly: true,
+            },
+          ]);
+          const tab = await context.newPage();
+          tab.setDefaultTimeout(15_000);
+          await run(tab);
+        } finally {
+          await browser.close();
+        }
+      };
       /** Everything a fill must leave alone: records, receipts, stored files. */
       const stored = async () => {
         const { rows } = await pool.query<{ n: string }>(
@@ -229,42 +280,21 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
         async () => {
           // A real company, not open for work, and one that does not exist.
           const other = randomUUID();
-          const legal =
-            '/?' +
-            new URLSearchParams({ surface: NS + 'surface.legal_entity_form' });
-          const opened = await visit(legal);
-          assert.equal(opened.status, 200, 'no company form');
-          const html =
-            /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u.exec(
-              opened.html,
-            )![1]!;
-          const form = new URLSearchParams({
-            _csrf: csrf(handle),
-            operationId: field(html, 'operationId'),
-            idempotencyKey: field(html, 'idempotencyKey'),
-            recordId: field(html, 'recordId'),
-          });
-          for (const match of html.matchAll(
-            /name="empty:([^"]+)" value="nothing"/gu,
-          ))
-            form.set('empty:' + match[1]!, 'nothing');
-          for (const match of html.matchAll(/name="value:([^"]+)"/gu))
-            form.set(
-              'value:' + match[1]!,
-              /code/u.test(match[1]!) ? 'OTHER' : '',
-            );
-          for (const [name, text] of [
-            ['name', 'Other company'],
-            ['is_default', 'false'],
-            ['status', NS + 'option.legal_entity_status_archived'],
-          ] as const) {
-            form.delete('empty:' + NS + 'field.legal_entity_' + name);
-            form.set('value:' + NS + 'field.legal_entity_' + name, text);
-          }
-          const saved = await visit(legal, form);
-          assert.equal(saved.status, 200, saved.html.slice(-3000));
+          const archived = await save(
+            '?' +
+              new URLSearchParams({
+                surface: NS + 'surface.legal_entity_form',
+              }),
+            {
+              [NS + 'field.legal_entity_name']: 'Other company',
+              [NS + 'field.legal_entity_code']: 'OTHER',
+              [NS + 'field.legal_entity_is_default']: 'false',
+              [NS + 'field.legal_entity_status']:
+                NS + 'option.legal_entity_status_archived',
+            },
+          );
           const reads = scanned.length;
-          for (const named of [field(html, 'recordId'), other]) {
+          for (const named of [archived, other]) {
             const elsewhere =
               '?' + new URLSearchParams({ surface: FORM, [SCOPE]: named });
             const refused = await post({ page: elsewhere, company: named }, [
@@ -307,20 +337,7 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
       await t.test(
         'in the browser the person sees each filled field, checks it and saves',
         async () => {
-          const browser = await launchStaffBrowser(f);
-          try {
-            const context = await browser.newContext();
-            await context.addCookies([
-              {
-                name: '__Host-erp-session',
-                value: handle,
-                url: realm.erpOrigin,
-                secure: true,
-                httpOnly: true,
-              },
-            ]);
-            const tab = await context.newPage();
-            tab.setDefaultTimeout(15_000);
+          await browse(async (tab) => {
             await tab.goto(realm.erpOrigin + '/' + page);
             const box = (name: string) =>
               tab.locator(`[name="value:${visitField(name)}"]`);
@@ -382,9 +399,6 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               buffer: textPdf(['Roof check']),
             });
             await status.filter({ hasText: 'Filled 3 fields' }).waitFor();
-            saved = await tab
-              .locator('#surface-record-form [name=recordId]')
-              .inputValue();
             await box('name').fill('Roof check, corrected');
             await tab.locator('[data-record-form-save]').click();
             await tab.getByText('Roof check, corrected').first().waitFor();
@@ -392,9 +406,56 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
               (await stored()) > before,
               'the person’s Save did not save',
             );
-          } finally {
-            await browser.close();
-          }
+          });
+        },
+      );
+
+      await t.test(
+        'a pop-up is filled the same way, only where the person types',
+        async () => {
+          await browse(async (tab) => {
+            const kept = await stored();
+            await tab.goto(
+              realm.erpOrigin +
+                '/?' +
+                new URLSearchParams({
+                  surface: DETAIL,
+                  record: saved,
+                  [SCOPE]: company,
+                }),
+            );
+            await tab.getByText('Custom actions').click();
+            await tab.getByRole('button', { name: 'Note from file' }).click();
+            const dialog = tab.locator('dialog[data-composition-task]');
+            await dialog.locator('[data-fill-pick]').waitFor();
+            reply = (request) => [
+              value(request, 'Notes', 'Gutter leaks'),
+              value(request, 'Bank account', '999'),
+              value(request, 'Name', 'Another name'),
+            ];
+            await dialog.locator('[data-fill-input]').setInputFiles({
+              name: 'visit.pdf',
+              mimeType: 'application/pdf',
+              buffer: textPdf(['Gutter leaks']),
+            });
+            await dialog
+              .locator('[data-fill-status]')
+              .filter({ hasText: 'Filled 1 field' })
+              .waitFor();
+            assert.deepEqual(
+              [...asked.at(-1)!.system.matchAll(/^- f\d+: ([^|]+) \|/gmu)].map(
+                (match) => match[1],
+              ),
+              ['Notes'],
+              'a pop-up offered an input the person does not type',
+            );
+            const input = (name: string) =>
+              dialog.locator(`[name="${visitField(name)}"]`);
+            assert.equal(await input('notes').inputValue(), 'Gutter leaks');
+            assert.equal(await input('bank_account').inputValue(), '');
+            await tab.waitForTimeout(1_000);
+            assert.equal(await stored(), kept, 'the pop-up saved by itself');
+          });
         },
       );
 
@@ -413,6 +474,13 @@ test('a file fills an owner-built form for the signed-in person to check, and sa
             404,
             'a record this person cannot read was filled for edit',
           );
+          const popup = {
+            surface: DETAIL,
+            mode: 'popup',
+            action: 'northstar.app:action.custom_' + randomUUID(),
+            record: saved,
+          };
+          assert.equal((await post(popup, [pdf('x')])).status, 404);
           assert.equal(scanned.length, reads);
         },
       );

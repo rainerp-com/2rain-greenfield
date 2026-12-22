@@ -278,7 +278,7 @@ export async function createPilotApplication(options: {
         ...(options.formFill
           ? {
               formFill: formFillEndpoint(
-                { entry, operationGateway, queryGateway },
+                { entry, operationGateway, operationMediation, queryGateway },
                 options.formFill,
               ),
             }

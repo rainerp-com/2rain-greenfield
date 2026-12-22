@@ -44,3 +44,10 @@ test('no compiled module imports a plain .mjs by a relative path', () => {
     [],
   );
 });
+
+test('the fill route invokes no operation: it can propose, never save', () => {
+  assert.doesNotMatch(
+    readFileSync('apps/web/src/form-fill.ts', 'utf8'),
+    /\.invoke\(|issueInvocation|issueConfirmation/u,
+  );
+});

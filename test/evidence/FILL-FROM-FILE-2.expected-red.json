@@ -24,8 +24,8 @@
       "name": "fill-bank-field-never-offered",
       "claim": "A file cannot steer a bank or payment terms field, whatever it says: the field is never offered.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "      !isNeverFilled(fieldId, labelOf(fieldId)) &&\n",
-      "replacement": "",
+      "original": "      (placed === null || placed.has(fieldId)) &&\n      !isNeverFilled(fieldId, labelOf(fieldId)) &&\n",
+      "replacement": "      (placed === null || placed.has(fieldId)) &&\n",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -47,8 +47,8 @@
       "name": "fill-route-uses-the-form-set",
       "claim": "The route admits exactly the fields the form marks, never every field of the record.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "      fillableFieldIds(view, surface, operation, mode, labelOf),",
-      "replacement": "      formFieldIds(surface),",
+      "original": "        : fillableFieldIds(view, surface, operation!, formMode, labelOf),",
+      "replacement": "        : formFieldIds(surface),",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -124,8 +124,8 @@
       "name": "fill-edit-reads-the-record",
       "claim": "An edit fill first reads the record as this person, in the page’s company.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "  if (mode === 'edit') {",
-      "replacement": "  if (mode === 'edit' && false) {",
+      "original": "  if (mode !== 'create') {",
+      "replacement": "  if (mode !== 'create' && false) {",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
@@ -284,6 +284,42 @@
           "file": "test/unit/form-fill-customize.test.ts",
           "name": "only a reader that knows the choice may serve a form that hides the button",
           "expected": "a reader that would show the hidden button may serve the release"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-person-types",
+      "claim": "A pop-up offers only the inputs the person types, never one the button fixes or takes from the record.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    .filter(({ source }) => source.kind === 'userEntry')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-never-fill",
+      "claim": "A pop-up never offers a bank or payment terms input either.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        !isNeverFilled(fieldId, labelOf(fieldId)) &&\n        isFillableKind(kinds",
+      "replacement": "        isFillableKind(kinds",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up is filled the same way, only where the person types",
+          "expected": "a pop-up offered an input the person does not type"
         }
       ]
     }

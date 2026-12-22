@@ -1,4 +1,5 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
+import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   FORM_FILL_UNAVAILABLE,
@@ -3804,7 +3805,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -6339,12 +6340,65 @@ interface FillShownField {
   }[];
 }
 
+/** What a pop-up calls each input the person types, by the field it writes. */
+const popupLabel = (popup: CompiledPopup) => (fieldId: string) =>
+  popup.task?.inputs.find((input) => input.inputId === fieldId)?.label ??
+  fieldId;
+
+/**
+ * A pop-up's fillable set: the inputs the person types, never one the button
+ * takes from the record or fixes, on the same terms as a form's fields.
+ */
+export function popupFillableFieldIds(
+  view: RequestRuntimeView,
+  popup: CompiledPopup,
+): string[] {
+  const contract = fillInputContract(view, popup.revision.target.operationId);
+  if (!contract) return [];
+  const writable = new Set(contract.writableFieldIds);
+  const owned = new Set<string>([
+    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+  ]);
+  const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  const kinds = new Map(contract.fields.map((f) => [f.fieldId, f.fieldKind]));
+  const labelOf = popupLabel(popup);
+  return popup.revision.inputs
+    .filter(({ source }) => source.kind === 'userEntry')
+    .map(({ binding }) => binding)
+    .filter(
+      (fieldId) =>
+        writable.has(fieldId) &&
+        !owned.has(fieldId) &&
+        !dateTimes.has(fieldId) &&
+        !isNeverFilled(fieldId, labelOf(fieldId)) &&
+        isFillableKind(kinds.get(fieldId) ?? ''),
+    );
+}
+
+const renderPopupFillButton = (
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  popup: CompiledPopup,
+  recordId: string,
+) =>
+  renderFillButton({
+    surfaceId: surface.surfaceId,
+    operationId: popup.revision.target.operationId,
+    mode: 'popup',
+    recordId,
+    actionId: popup.revision.actionId,
+    fieldIds: popupFillableFieldIds(view, popup),
+  });
+
 /** The button, drawn only where the fill route serves this request. */
 export function renderFillButton(target: {
   readonly surfaceId: string;
   readonly operationId: string;
-  readonly mode: FillMode;
+  readonly mode: FillMode | 'popup';
   readonly recordId: string | null;
+  readonly actionId?: string;
   readonly fieldIds: readonly string[];
 }): string {
   if (!formFillOffered() || target.fieldIds.length === 0) return '';
@@ -6354,6 +6408,7 @@ export function renderFillButton(target: {
     ['data-fill-operation', target.operationId],
     ['data-fill-mode', target.mode],
     ['data-fill-record', target.recordId ?? ''],
+    ['data-fill-action', target.actionId ?? ''],
   ]
     .map(([name, value]) => ` ${name}="${h(value!)}"`)
     .join('');
@@ -6384,20 +6439,28 @@ export const resolveFormFillTarget = async (
   const surface = surfaces.find(
     (s) => s.surfaceId === str('surface') && s.lifecycle === 'active',
   );
-  if (!surface || (mode !== 'create' && mode !== 'edit')) return refuse();
+  if (!surface || !['create', 'edit', 'popup'].includes(mode)) return refuse();
   const query = registeredSemanticQueryFromPinnedView(
     view,
     surface.dataSourceQueryId,
   );
-  const operation = readCompiledSurfaceDataBinding(
-    view,
-    surface,
-  ).operations.find(
-    (candidate) =>
-      candidate.operationId === str('operation') &&
-      candidate.intent === (mode === 'edit' ? 'update' : 'create'),
-  );
-  if (!query || !operation) return refuse();
+  const popup =
+    mode === 'popup'
+      ? surface.popupActions?.find(
+          ({ revision }) => revision.actionId === str('action'),
+        )
+      : undefined;
+  const operation =
+    mode === 'popup'
+      ? undefined
+      : readCompiledSurfaceDataBinding(view, surface).operations.find(
+          (candidate) =>
+            candidate.operationId === str('operation') &&
+            candidate.intent === (mode === 'edit' ? 'update' : 'create'),
+        );
+  const operationId =
+    popup?.revision.target.operationId ?? operation?.operationId;
+  if (!query || !operationId) return refuse();
   // The company is the page's, proved through the person's workspace entry;
   // one the request merely names is never used.
   let scope: string | null = null;
@@ -6410,8 +6473,8 @@ export const resolveFormFillTarget = async (
     scope = company?.companyId ?? null;
     if (scope === null) return refuse();
   }
-  if (mode === 'edit') {
-    // The record is read as this person, and its update still applies to it.
+  if (mode !== 'create') {
+    // The record is read as this person, and the change still applies to it.
     const recordId = str('record');
     if (!/^[0-9a-f-]{36}$/u.test(recordId)) return refuse();
     const result = await options.queryGateway
@@ -6433,30 +6496,59 @@ export const resolveFormFillTarget = async (
         : undefined;
     if (
       !record ||
-      evaluateRegisteredOperationPrecondition(
-        operation.precondition,
-        record.values,
-      ).outcome !== 'holds'
+      (operation &&
+        evaluateRegisteredOperationPrecondition(
+          operation.precondition,
+          record.values,
+        ).outcome !== 'holds')
     )
       return refuse();
+    if (popup) {
+      // Offered exactly as the page offers it, conditions included.
+      const { search } = new URL(str('page') || '/', 'http://fill.local');
+      const data = surface.composition
+        ? await loadSurfaceComposition(
+            view,
+            surface,
+            record,
+            `/${search}`,
+            scope,
+            options,
+          ).catch(() => undefined)
+        : undefined;
+      const offered = await availablePopups(
+        view,
+        [popup],
+        record,
+        scope,
+        options.operationGateway,
+        compositionValueResolver(data),
+      );
+      if (offered.length === 0) return refuse();
+    }
   }
   const eligible = await options.operationGateway
-    .previewTaskEligibility(view, [operation.operationId], scope)
+    .previewTaskEligibility(view, [operationId], scope)
     .catch(() => 'ineligible');
   if (eligible !== 'eligible')
     throw new FileReadRefusal(
       403,
       'You cannot save this form, so it cannot be filled.',
     );
-  const labelOf = labelsOf(surface, surfaces, mode);
+  const formMode = mode as FillMode;
+  const labelOf = popup
+    ? popupLabel(popup)
+    : labelsOf(surface, surfaces, formMode);
   return {
-    formName: surface.label,
+    formName: popup?.revision.label.text ?? surface.label,
     fields: describeFillFields(
       view,
       surface,
-      operation.operationId,
+      operationId,
       labelOf,
-      fillableFieldIds(view, surface, operation, mode, labelOf),
+      popup
+        ? popupFillableFieldIds(view, popup)
+        : fillableFieldIds(view, surface, operation!, formMode, labelOf),
     ),
   };
 };

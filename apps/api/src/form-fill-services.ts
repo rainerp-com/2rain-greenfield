@@ -15,13 +15,14 @@ export interface FormFillServices {
 export const formFillEndpoint = (
   runtime: Pick<
     Parameters<typeof createFormFillEndpoint>[0],
-    'entry' | 'operationGateway' | 'queryGateway'
+    'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
   >,
   { model, scanner }: FormFillServices,
 ) =>
   createFormFillEndpoint({
     entry: runtime.entry,
     operationGateway: runtime.operationGateway,
+    operationMediation: runtime.operationMediation,
     queryGateway: runtime.queryGateway,
     intake: fileIntake(scanner),
     model,

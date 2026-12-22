@@ -283,9 +283,7 @@ export function admitValue(field: FillField, raw: string): string | null {
     case 'booleanFieldType':
       return value === 'true' || value === 'false' ? value : null;
     case 'dateFieldType':
-      return isCalendarDate(value)
-        ? value
-        : null;
+      return isCalendarDate(value) ? value : null;
     case 'dateTimeFieldType':
       return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u.test(value)
         ? value
