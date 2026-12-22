@@ -1,6 +1,7 @@
 # AI-IMPORT-S1 — a person imports one CSV into one record type; columns with no field become reviewed fields first
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/AI-IMPORT-S1` from `origin/packet/BATCH-251L` (`cacd284d7`, unchanged since). No migration, permission, grant, change kind, AI exception, dependency or model call. Critical paths touched: none of the AGENTS §4 list; a read is still wanted (it writes records and sends designs for review).
 
 **Start.** Exists on the base: the import engine of ONBOARDING-IMPORT-1 (`record-import-csv.ts`, `-mapping.ts`, `-rehearsal.ts`, `-jobs.ts`: parse, dry run, atomic commit) and the column profiler of AIM-1b (`packages/runtime/src/import-profile`). Missing: nobody signed in can reach it. Its Task needs a `recordImport` surface that no Customize change writes and a permission `permission.import_*` that is not in the release's permissions, so no role and not even the owner seat can hold it (`0107`, `0216`); it matches exact names only, proposes no field, and calls the same file new when the matching changes. The profiler was wired to nothing. The quarry (`packet/AI-IMPORT-DESIGN`) is a note, no code; ported by meaning: N1 (the person's own rights), A8 (secret columns), A11 (row identity never from the mapping), A13 (no silent merge), exact totals, never-guessed dates, separators and currencies. Dropped: its project tables, batches and import permission.
