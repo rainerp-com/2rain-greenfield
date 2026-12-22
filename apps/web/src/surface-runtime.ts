@@ -6852,9 +6852,9 @@ function heldTotal(
 }
 
 /**
- * OWNER-DEPOSIT-1: what a person reads on the confirmation of any move of a
- * record the books still owe money back for, whether held or released from a
- * hold that is not voided. Every move, not only one named Close or Cancel:
+ * OWNER-DEPOSIT-1: what a person reads when they confirm a move, on the
+ * record's page or a board, of a record the books still owe money back for,
+ * whether held or released from a hold that is not voided. Every such move, not only one named Close or Cancel:
  * the owner names the moves, and no closing move is then missed. It warns and
  * never refuses; the person may confirm.
  */
