@@ -455,10 +455,16 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
         await add(twice, plain, f.company, 'each'),
         /Added 2 records/u,
       );
-      const turned = await add('Note,Site name\nx,Lay-by\nx,Lay-by\n', {
-        'column-1': 'ignore',
-        'column-2': ns + 'field.custom_yard_site_name',
-      });
+      // Even when asked for each of them again.
+      const turned = await add(
+        'Note,Site name\nx,Lay-by\nx,Lay-by\n',
+        {
+          'column-1': 'ignore',
+          'column-2': ns + 'field.custom_yard_site_name',
+        },
+        f.company,
+        'each',
+      );
       assert.equal((await yards()).length, 2, 'a row was added twice');
       assert.match(turned, /Nothing to add/u);
 

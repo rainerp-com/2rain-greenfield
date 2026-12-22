@@ -232,7 +232,7 @@
         {
           "file": "test/postgres/staff-file-import.test.ts",
           "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
-          "expected": "a bare \"$\" was taken as CAD"
+          "expected": "a bare \"\\$\" was taken as CAD"
         }
       ]
     },
