@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "RATE-CARD-1",
+  "entries": [
+    {
+      "name": "rc1-longer-rate-not-used",
+      "claim": "When a longer rate costs less than the shorter ones, the charge is the longer rate (silent harm: three weeks billed 1,200.00 instead of the month price 1,000.00).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "  if (cost !== 0) return cost < 0;",
+      "replacement": "  if (cost !== 0) return cost > 0;",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the engine charges the cheapest combination and the words name its rates",
+          "expected": "'112500' !== '10000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "three weeks billed every seven days: 400, 400, then only what is left of the month price",
+          "expected": "a week was billed at the week price after the month price was reached"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "every price of the rule is asked for, stored in one table and shown",
+          "expected": "With these prices"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a price that can never be charged is a warning, not a refusal",
+          "expected": "must be of type string"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
+          "expected": "3 weeks: monthly rate"
+        }
+      ]
+    },
+    {
+      "name": "rc1-week-after-month-price",
+      "claim": "Weeks billed one by one never add up to more than the month price (silent harm: the third week billed 400.00 instead of the 200.00 left).",
+      "file": "packages/customization/src/booked-record-draft.ts",
+      "original": "    schedule: SCHEDULES[choice.schedule],\n    slots:",
+      "replacement": "    schedule: SCHEDULES[choice.schedule],\n    pricingWindow: 'week',\n    slots:",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the engine charges the cheapest combination and the words name its rates",
+          "expected": "'120000' !== '100000'"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "three weeks billed every seven days: 400, 400, then only what is left of the month price",
+          "expected": "a week was billed at the week price after the month price was reached"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "every price of the rule is asked for, stored in one table and shown",
+          "expected": "it is never used"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a price that can never be charged is a warning, not a refusal",
+          "expected": "never used"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a rule with one price keeps the bytes it had before there were several",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
+          "expected": "3 weeks: monthly rate"
+        }
+      ]
+    },
+    {
+      "name": "rc1-reason-names-other-rate",
+      "claim": "The reason beside a charge names the rates the engine charged (silent harm: an invoice line that explains its amount by a rate that was not used).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        blocks: priced(cover.blocks),",
+      "replacement": "        blocks: priced((instead ?? cover).blocks),",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the engine charges the cheapest combination and the words name its rates",
+          "expected": "the reason is not the charge’s own"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "every price of the rule is asked for, stored in one table and shown",
+          "expected": "With these prices"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the preview says the cheapest combination is charged, with an example the engine worked out",
+          "expected": "3 weeks: monthly rate"
+        }
+      ]
+    },
+    {
+      "name": "rc1-price-of-set-replaced",
+      "claim": "Every price typed for a rule is published as typed (silent harm: one price of the set dropped and another charged in its place).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "            plan.slots.map((slot) => [slot.id, amounts[slot.id]!]),",
+      "replacement": "            plan.slots.map((slot) => [slot.id, amounts[plan.slots[0]!.id]!]),",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "the engine charges the cheapest combination and the words name its rates",
+          "expected": "the reason is not the charge’s own"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "three weeks billed every seven days: 400, 400, then only what is left of the month price",
+          "expected": "a week was billed at the week price after the month price was reached"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "a bill that falls because a longer rate took over says so; one that does not, does not",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "every price of the rule is asked for, stored in one table and shown",
+          "expected": "a price of the set was dropped or changed"
+        }
+      ]
+    },
+    {
+      "name": "rc1-price-of-set-hidden",
+      "claim": "The confirmation shows every price of the rule (silent harm: a price published that nobody was shown).",
+      "file": "packages/customization/src/rate-price-words.ts",
+      "original": "  slotsInOrder(plan).map((slot) => {",
+      "replacement": "  slotsInOrder(plan).slice(0, 1).map((slot) => {",
+      "test": {
+        "files": ["test/unit/rate-card.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-card.test.ts",
+          "name": "every price of the rule is asked for, stored in one table and shown",
+          "expected": "a price of the set is not shown"
+        }
+      ]
+    }
+  ]
+}
