@@ -194,7 +194,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
-    '<button type="submit">': 18,
+    // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
+    '<button type="submit">': 19,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).

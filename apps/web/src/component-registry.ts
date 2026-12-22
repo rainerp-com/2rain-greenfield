@@ -2078,6 +2078,185 @@ function referenceControls(
   );
 }
 
+/** The words of a box, the same on a new and on an existing record type. */
+function recordCostTerms(label: string): string {
+  const name = escapeHtml(label);
+  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`;
+}
+function timeEntryTerms(label: string): string {
+  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not priced or posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
+}
+function customerInvoiceTerms(terms: {
+  readonly invoice: string;
+  readonly prefix: string;
+  readonly customer: string;
+  readonly amount: string;
+  readonly receipt: StaffInvoiceReceipt | undefined;
+}): string {
+  const name = escapeHtml(terms.invoice);
+  const { receipt } = terms;
+  return (
+    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+    (receipt
+      ? `<p>Record a customer’s payment in <strong>${escapeHtml(receipt.label)}</strong> with number prefix <strong>${escapeHtml(receipt.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${name}</strong> in a separate step using <strong>${escapeHtml(receipt.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
+      : '')
+  );
+}
+
+/**
+ * BUILDER-EXISTING-1: what the ticked boxes add to an existing record type,
+ * and what that means for the records already there. The author, before saving
+ * and before sending, reads the same sentences.
+ */
+function recordAdditionTerms(
+  offers: RecordAdditionOffers,
+  additions: RecordAdditions,
+): string {
+  const type = `<strong>${escapeHtml(offers.label)}</strong>`;
+  const { invoice } = additions;
+  const picked = offers.invoice.choices.find(
+    (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
+  );
+  return (
+    (additions.timeEntries
+      ? timeEntryTerms(offers.label) +
+        `<p>Records of ${type} that exist already can be clocked on too. They have no time from before this goes live.</p>`
+      : '') +
+    (additions.recordCost
+      ? recordCostTerms(offers.label) +
+        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had.</p>`
+      : '') +
+    (invoice && picked
+      ? customerInvoiceTerms({
+          invoice: invoice.label,
+          prefix: invoice.prefix,
+          customer: picked.customerLabel,
+          amount: picked.amountLabel,
+          receipt: invoice.receipt,
+        }) +
+        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>`
+      : '') +
+    `<p>Nothing already stored on a record of ${type} changes when this goes live. New permissions reach roles that hold every permission; other roles need them added.</p>`
+  );
+}
+
+/** Only what the type does not have; each box not offered says why. */
+function recordAdditionForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given?: RecordAdditions,
+): string {
+  const { timeEntries: time, recordCost: cost, invoice: bill } = offers;
+  const box = (
+    offer: RecordAdditionOffers['timeEntries'],
+    name: string,
+    words: string,
+    checked: boolean,
+  ) =>
+    offer.state === 'offered'
+      ? `<label><input type="checkbox" name="${name}" value="yes"${checked ? ' checked' : ''}> ${words}</label>` +
+        (offer.why
+          ? `<p>${escapeHtml(offer.why)} Tick it together with another choice here.</p>`
+          : '')
+      : offer.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>${words}:</strong> not possible. ${escapeHtml(offer.why ?? '')}</p>`;
+  const field = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(value)}"></label>`;
+  const prefix = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(value)}"></label>`;
+  const invoice = given?.invoice;
+  const present = [
+    ...(time.state === 'present' ? ['clocked time'] : []),
+    ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
+    ...(bill.state === 'present' ? ['billing of its lines'] : []),
+  ];
+  return (
+    (present.length
+      ? `<p data-addition-present>${escapeHtml(offers.label)} already has ${present.join(' and ')}.</p>`
+      : '') +
+    ([time, cost, bill].some((offer) => offer.state === 'offered')
+      ? '<form method="post">'
+      : '<div>') +
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    box(
+      time,
+      'previewAddTime',
+      'People clock in and out on each record',
+      given?.timeEntries === true,
+    ) +
+    box(
+      cost,
+      'previewAddCost',
+      'Record the cost of taken stock on each record',
+      given?.recordCost === true,
+    ) +
+    (bill.state === 'offered'
+      ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
+        '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
+        field('Invoice record name', 'previewAddBill', invoice?.label) +
+        '<label>Bill this amount to this customer<select name="previewAddBillFrom"><option value="">Choose an amount and a customer</option>' +
+        bill.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(`${c.amount}|${c.customer}`)}"${c.amount === invoice?.amount && c.customer === invoice.customer ? ' selected' : ''}>${escapeHtml(`${c.amountLabel} · ${c.customerLabel}`)}</option>`,
+          )
+          .join('') +
+        '</select></label>' +
+        prefix(
+          'Invoice number prefix',
+          'previewAddBillPrefix',
+          invoice?.prefix,
+        ) +
+        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+        '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+        field(
+          'Payment record name',
+          'previewAddReceipt',
+          invoice?.receipt?.label,
+        ) +
+        prefix(
+          'Payment number prefix',
+          'previewAddReceiptPrefix',
+          invoice?.receipt?.prefix,
+        ) +
+        field(
+          'Payment application record name',
+          'previewAddApplication',
+          invoice?.receipt?.applicationLabel,
+        ) +
+        '</details>'
+      : bill.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
+    ([time, cost, bill].some((offer) => offer.state === 'offered')
+      ? '<button type="submit">Preview additions</button></form>'
+      : '</div>')
+  );
+}
+
+/** The chosen boxes, carried by Save draft and Send for review. */
+function recordAdditionControls(additions: RecordAdditions): string {
+  const { invoice } = additions;
+  const receipt = invoice?.receipt;
+  return Object.entries({
+    previewAddTime: additions.timeEntries && 'yes',
+    previewAddCost: additions.recordCost && 'yes',
+    previewAddBill: invoice?.label,
+    previewAddBillPrefix: invoice?.prefix,
+    previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
+    previewAddReceipt: receipt?.label,
+    previewAddReceiptPrefix: receipt?.prefix,
+    previewAddApplication: receipt?.applicationLabel,
+  })
+    .map(([name, value]) =>
+      value
+        ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
+        : '',
+    )
+    .join('');
+}
+
 // BUILDER-REFUND-SCREEN-1: a refund of a published customer credit. The
 // Builder offers only credits the provider found readable with their
 // customer; preview and save repeat every check on the server.
@@ -2299,185 +2478,6 @@ function renderRoleSlot(
     default:
       return undefined;
   }
-}
-
-/** The words of a box, the same on a new and on an existing record type. */
-function recordCostTerms(label: string): string {
-  const name = escapeHtml(label);
-  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`;
-}
-function timeEntryTerms(label: string): string {
-  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. Time is not priced or posted.</p><p>${escapeHtml(timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES))} Rules your business already has stay as they are.</p>`;
-}
-function customerInvoiceTerms(terms: {
-  readonly invoice: string;
-  readonly prefix: string;
-  readonly customer: string;
-  readonly amount: string;
-  readonly receipt: StaffInvoiceReceipt | undefined;
-}): string {
-  const name = escapeHtml(terms.invoice);
-  const { receipt } = terms;
-  return (
-    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
-    (receipt
-      ? `<p>Record a customer’s payment in <strong>${escapeHtml(receipt.label)}</strong> with number prefix <strong>${escapeHtml(receipt.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${name}</strong> in a separate step using <strong>${escapeHtml(receipt.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
-      : '')
-  );
-}
-
-/**
- * BUILDER-EXISTING-1: what the ticked boxes add to an existing record type,
- * and what that means for the records already there. The author, before saving
- * and before sending, reads the same sentences.
- */
-function recordAdditionTerms(
-  offers: RecordAdditionOffers,
-  additions: RecordAdditions,
-): string {
-  const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice } = additions;
-  const picked = offers.invoice.choices.find(
-    (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
-  );
-  return (
-    (additions.timeEntries
-      ? timeEntryTerms(offers.label) +
-        `<p>Records of ${type} that exist already can be clocked on too. They have no time from before this goes live.</p>`
-      : '') +
-    (additions.recordCost
-      ? recordCostTerms(offers.label) +
-        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had.</p>`
-      : '') +
-    (invoice && picked
-      ? customerInvoiceTerms({
-          invoice: invoice.label,
-          prefix: invoice.prefix,
-          customer: picked.customerLabel,
-          amount: picked.amountLabel,
-          receipt: invoice.receipt,
-        }) +
-        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>`
-      : '') +
-    `<p>Nothing already stored on a record of ${type} changes when this goes live. New permissions reach roles that hold every permission; other roles need them added.</p>`
-  );
-}
-
-/** Only what the type does not have; each box not offered says why. */
-function recordAdditionForm(
-  base: string,
-  offers: RecordAdditionOffers,
-  given?: RecordAdditions,
-): string {
-  const { timeEntries: time, recordCost: cost, invoice: bill } = offers;
-  const box = (
-    offer: RecordAdditionOffers['timeEntries'],
-    name: string,
-    words: string,
-    checked: boolean,
-  ) =>
-    offer.state === 'offered'
-      ? `<label><input type="checkbox" name="${name}" value="yes"${checked ? ' checked' : ''}> ${words}</label>` +
-        (offer.why
-          ? `<p>${escapeHtml(offer.why)} Tick it together with another choice here.</p>`
-          : '')
-      : offer.state === 'present'
-        ? ''
-        : `<p data-addition-unavailable><strong>${words}:</strong> not possible. ${escapeHtml(offer.why ?? '')}</p>`;
-  const field = (words: string, name: string, value = '') =>
-    `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(value)}"></label>`;
-  const prefix = (words: string, name: string, value = '') =>
-    `<label>${words}<input name="${name}" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(value)}"></label>`;
-  const invoice = given?.invoice;
-  const present = [
-    ...(time.state === 'present' ? ['clocked time'] : []),
-    ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
-    ...(bill.state === 'present' ? ['billing of its lines'] : []),
-  ];
-  return (
-    (present.length
-      ? `<p data-addition-present>${escapeHtml(offers.label)} already has ${present.join(' and ')}.</p>`
-      : '') +
-    ([time, cost, bill].some((offer) => offer.state === 'offered')
-      ? '<form method="post">'
-      : '<div>') +
-    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
-    box(
-      time,
-      'previewAddTime',
-      'People clock in and out on each record',
-      given?.timeEntries === true,
-    ) +
-    box(
-      cost,
-      'previewAddCost',
-      'Record the cost of taken stock on each record',
-      given?.recordCost === true,
-    ) +
-    (bill.state === 'offered'
-      ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
-        '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
-        field('Invoice record name', 'previewAddBill', invoice?.label) +
-        '<label>Bill this amount to this customer<select name="previewAddBillFrom"><option value="">Choose an amount and a customer</option>' +
-        bill.choices
-          .map(
-            (c) =>
-              `<option value="${escapeHtml(`${c.amount}|${c.customer}`)}"${c.amount === invoice?.amount && c.customer === invoice.customer ? ' selected' : ''}>${escapeHtml(`${c.amountLabel} · ${c.customerLabel}`)}</option>`,
-          )
-          .join('') +
-        '</select></label>' +
-        prefix(
-          'Invoice number prefix',
-          'previewAddBillPrefix',
-          invoice?.prefix,
-        ) +
-        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
-        '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
-        field(
-          'Payment record name',
-          'previewAddReceipt',
-          invoice?.receipt?.label,
-        ) +
-        prefix(
-          'Payment number prefix',
-          'previewAddReceiptPrefix',
-          invoice?.receipt?.prefix,
-        ) +
-        field(
-          'Payment application record name',
-          'previewAddApplication',
-          invoice?.receipt?.applicationLabel,
-        ) +
-        '</details>'
-      : bill.state === 'present'
-        ? ''
-        : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
-    ([time, cost, bill].some((offer) => offer.state === 'offered')
-      ? '<button type="submit">Preview additions</button></form>'
-      : '</div>')
-  );
-}
-
-/** The chosen boxes, carried by Save draft and Send for review. */
-function recordAdditionControls(additions: RecordAdditions): string {
-  const { invoice } = additions;
-  const receipt = invoice?.receipt;
-  return Object.entries({
-    previewAddTime: additions.timeEntries && 'yes',
-    previewAddCost: additions.recordCost && 'yes',
-    previewAddBill: invoice?.label,
-    previewAddBillPrefix: invoice?.prefix,
-    previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
-    previewAddReceipt: receipt?.label,
-    previewAddReceiptPrefix: receipt?.prefix,
-    previewAddApplication: receipt?.applicationLabel,
-  })
-    .map(([name, value]) =>
-      value
-        ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
-        : '',
-    )
-    .join('');
 }
 
 function renderFieldPreview(context: SurfaceComponentContext): string {
