@@ -429,8 +429,9 @@ test('a hand-over dated before the books start is refused, as a location transfe
     await start('2020-01-01');
   }
   assert.deepEqual(await s.sides(), [20, 0]);
-  await v.handOver();
+  const out = await v.handOver();
   assert.deepEqual(await s.sides(), [19, 1]);
+  await v.giveBack(out.revision);
 });
 
 // Last: it moves this database to the next release.
