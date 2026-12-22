@@ -231,7 +231,7 @@ test('an issued document prints the record exactly and never changes afterwards'
           const changed = await pool.query(
             `UPDATE north_star_module.${physicalNameFor('table', ns + 'entity.' + table)}
                 SET ${physicalNameFor('column', ns + 'field.' + field)}=$1,
-                    record_revision=record_revision+1
+                    revision=revision+1
               WHERE record_id=$2`,
             [value, record],
           );

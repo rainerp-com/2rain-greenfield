@@ -76,6 +76,16 @@ function documentPreview(shown: DocumentDesignPreview) {
     .join('')}</section>`;
 }
 
+/** A record type the form cannot print yet, said plainly. */
+export function renderNoDocumentDesign(back: string, stylesheetHref: string) {
+  const title = 'Document design';
+  return renderPage(
+    stylesheetHref,
+    title,
+    `<header class="surface-heading customize-heading"><a class="secondary-action" href="${escapeHtml(back)}">Back to record</a><div><h1>${title}</h1></div></header><p class="panel" role="status">This record type cannot be printed from a design yet.</p>`,
+  );
+}
+
 export function renderDocumentDesign(page: DesignPage, stylesheetHref: string) {
   const h = escapeHtml;
   const title = 'Document design for ' + page.target.label;

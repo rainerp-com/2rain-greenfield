@@ -83,7 +83,7 @@ export function staffDocumentDesign(
     view: RequestRuntimeView,
     record: DocumentTarget,
     form?: Readonly<Record<string, string>>,
-  ): Promise<StaffDocumentDesign | null> => {
+  ): Promise<StaffDocumentDesign | 'unsupported' | null> => {
     const context = trustedContextForRequestRuntimeView(view);
     if (!isStaffRequest(context)) return null;
     const source = await withTrustedRequestRead(
@@ -126,7 +126,8 @@ export function staffDocumentDesign(
     ).documentTemplateTargets?.find(
       ({ entityId }) => entityId === query?.sourceEntity.targetId,
     );
-    if (!target) return null;
+    // A record type read only through an engine has no plain fields to print.
+    if (!target) return query ? 'unsupported' : null;
     if (!form) return { target };
 
     // The same choices on the same release name the same revision, so the

@@ -1,0 +1,10 @@
+{
+  "packet": "OWNER-PRINT-1",
+  "rationale": {
+    "observedOutsideRelationScope": "The coverage samples keep document template tables with the optional totals absent.",
+    "unobserved": "OWNER-PRINT-1 adds an optional list of columns a document template's line table adds up. No corpus package names one. test/unit/document-design.test.ts covers the exact sum and the refusal of a column that is not a number; test/postgres/document-design-issue.test.ts issues a document with totals on PostgreSQL and compares them with the database's own sum; test/postgres/owner-clicks-document.test.ts sets them by clicking."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTemplateRevisions[].layout[].totals.$presence"
+  ]
+}

@@ -1,6 +1,7 @@
 import {
   designSubmission,
   renderDocumentDesign,
+  renderNoDocumentDesign,
 } from './staff-document-design-screen.js';
 import {
   isStaffFieldType,
@@ -495,6 +496,8 @@ async function handleRequest(
             return renderApplicationDiagnostic(404, {
               code: 'ROUTE_NOT_FOUND',
             });
+          if (shown === 'unsupported')
+            return renderNoDocumentDesign(back, SURFACE_STYLESHEET.href);
           // The policy epoch is checked before anything is written.
           await finishReads();
           const page = {

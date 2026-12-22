@@ -9,9 +9,7 @@
       "original": "    return negative ? total - units : total + units;",
       "replacement": "    return negative ? total + units : total + units;",
       "test": {
-        "files": [
-          "test/postgres/document-design-issue.test.ts"
-        ],
+        "files": ["test/postgres/document-design-issue.test.ts"],
         "namePattern": "an issued document prints the record exactly"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "CREATE TRIGGER document_versions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE\n",
       "replacement": "CREATE TRIGGER document_versions_immutable BEFORE DELETE OR TRUNCATE\n",
       "test": {
-        "files": [
-          "test/postgres/document-design-issue.test.ts"
-        ],
+        "files": ["test/postgres/document-design-issue.test.ts"],
         "namePattern": "an issued document prints the record exactly"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "    (field.classification !== 'public' &&\n      field.classification !== 'internal') ||\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/document-design.test.ts"
-        ],
+        "files": ["test/unit/document-design.test.ts"],
         "namePattern": "a design never reads a field"
       },
       "kills": [

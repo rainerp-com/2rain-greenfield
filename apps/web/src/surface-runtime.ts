@@ -504,7 +504,7 @@ export interface SurfaceRuntimeGateways {
       readonly companyId: string | null;
     },
     form?: Readonly<Record<string, string>>,
-  ) => Promise<StaffDocumentDesignResult | null>;
+  ) => Promise<StaffDocumentDesignResult | 'unsupported' | null>;
   // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
   readonly roleDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
