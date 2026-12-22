@@ -15,6 +15,7 @@ import {
   composedTaskInputReview,
 } from '../../../packages/postgres-provider/src/bank-completion-review.js';
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
+import { staffDocumentDesign } from '../../../packages/postgres-provider/src/staff-document-design.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
@@ -217,6 +218,17 @@ export async function createPilotApplication(options: {
             withheld: options.drafting.staffReviewWithheld,
           }),
         }),
+        // OWNER-PRINT-1: the document design form, same writer. The preview
+        // is the viewer's own governed reads; no file store is involved.
+        ...(options.drafting &&
+          documents && {
+            documentDesign: staffDocumentDesign(pool, documents, {
+              key: options.rateKey,
+              write: options.drafting.draftStaffPreview,
+              submit: options.drafting.requestStaffReview,
+              withheld: options.drafting.staffReviewWithheld,
+            }),
+          }),
         // ROLE-PUBLISH-SIGNED-1: the staff role composer, same writer. Review
         // fix S1: it is composed only with the holder count, so its preview
         // never says nobody loses anything without having counted.

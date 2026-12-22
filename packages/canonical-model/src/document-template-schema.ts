@@ -78,6 +78,14 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           parentRelationId: id,
           currencyFieldId: id.nullable(),
           columns: z.array(field).min(1).max(6),
+          // OWNER-PRINT-1: number columns whose printed values are summed
+          // exactly in one last row. Absent, the block's bytes are unchanged.
+          totals: z
+            .array(id)
+            .min(1)
+            .max(6)
+            .refine((ids) => new Set(ids).size === ids.length)
+            .optional(),
         }),
       ]),
     )
@@ -91,6 +99,21 @@ export const DocumentTemplatePointerSchema = z.strictObject({
   templateId: id,
   activeRevisionId: id.nullable(),
 });
+
+/** The field types a table column may be summed in. */
+export const TEMPLATE_TOTAL_FIELD_KINDS: readonly string[] = Object.freeze([
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'quantityFieldType',
+  'moneyFieldType',
+]);
+
+/** Whether a revision prints a total: an older reader would not know it. */
+export function templatePrintsTotals(revision: DocumentTemplateRevision) {
+  return revision.layout.some(
+    (block) => block.kind === 'table' && block.totals !== undefined,
+  );
+}
 
 export type DocumentTemplateRevision = z.infer<
   typeof DocumentTemplateRevisionSchema

@@ -1,4 +1,8 @@
 import {
+  designSubmission,
+  renderDocumentDesign,
+} from './staff-document-design-screen.js';
+import {
   isStaffFieldType,
   isStaffLineValueType,
   isStaffLineFormat,
@@ -85,6 +89,8 @@ import {
   renderSurfaceRuntime,
   renderRecordApprovals,
   renderGuideTourBanner,
+  documentDesignHref,
+  recordPageHref,
   renderRoleGuidePage,
   renderWorkflowApprovals,
   withLocalDemoIdentity,
@@ -446,6 +452,93 @@ async function handleRequest(
           code: 'OPERATION_PERMISSION_DENIED',
         }),
       );
+    writeHtml(response, result);
+    return;
+  }
+  // OWNER-PRINT-1: the document design page, opened from a record.
+  if (
+    gateways?.documentDesign &&
+    readSnapshot &&
+    url.pathname === '/' &&
+    url.searchParams.get('customize') === 'document-design'
+  ) {
+    const design = gateways.documentDesign;
+    const posted = request.method === 'POST';
+    const submission = posted && form ? designSubmission(form) : null;
+    const record = {
+      surfaceId: url.searchParams.get('surface') ?? '',
+      recordId: url.searchParams.get('record') ?? '',
+      companyId: url.searchParams.get('company'),
+    };
+    if (posted && (!submission || !sameOriginRequest(request))) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const writes = submission?.step === 'save' || submission?.step === 'review';
+    const result = await readSnapshot(
+      (finishReads) =>
+        entry.run({ headers: request.headers }, async (view) => {
+          const shown = await design(
+            view,
+            record,
+            submission && submission.step !== 'edit'
+              ? submission.choices
+              : undefined,
+          );
+          const back = shown && recordPageHref(view, record);
+          if (!shown || !back)
+            return renderApplicationDiagnostic(404, {
+              code: 'ROUTE_NOT_FOUND',
+            });
+          // The policy epoch is checked before anything is written.
+          await finishReads();
+          const page = {
+            target: shown.target,
+            back,
+            href: documentDesignHref(record),
+            revisionId: url.searchParams.get('revision'),
+            ...(submission && { choices: submission.choices }),
+            ...(shown.refusal !== undefined && { refusal: shown.refusal }),
+          };
+          if (!writes || !shown.draft)
+            return renderDocumentDesign(
+              {
+                ...page,
+                ...(shown.shown && { shown: shown.shown }),
+                ...(shown.draft && { save: shown.draft.token }),
+              },
+              SURFACE_STYLESHEET.href,
+            );
+          const outcome =
+            submission.step === 'save'
+              ? await shown.draft.save(submission.token)
+              : await shown.draft.submit(submission.token);
+          if (outcome === 'stale')
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
+          if (outcome === 'refused')
+            return renderApplicationDiagnostic(403, {
+              code: 'OPERATION_PERMISSION_DENIED',
+            });
+          return renderDocumentDesign(
+            {
+              ...page,
+              outcome:
+                outcome === 'submitted' ? { status: 'submitted' } : outcome,
+            },
+            SURFACE_STYLESHEET.href,
+          );
+        }),
+      { retry: !writes },
+    ).catch(() =>
+      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    );
     writeHtml(response, result);
     return;
   }

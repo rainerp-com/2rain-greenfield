@@ -35,6 +35,8 @@ export interface DocumentFieldAuthority {
     'public' | 'internal' | 'confidential' | 'restricted';
   readonly fieldKind: string;
   readonly currencyCode?: string;
+  /** A choice field's option labels by stored option ID; never kept as evidence. */
+  readonly options?: ReadonlyMap<string, string>;
 }
 
 interface FieldSource extends DocumentFieldAuthority {
@@ -138,7 +140,14 @@ export function documentSourceField(
     !query.selections.some((selection) => selection.fieldId === fieldId)
   )
     throw unavailableBinding();
-  return { ...field, fieldId };
+  // The option labels are read from the release, not saved with the source.
+  const { classification, fieldKind, currencyCode } = field;
+  return {
+    classification,
+    fieldKind,
+    ...(currencyCode !== undefined && { currencyCode }),
+    fieldId,
+  };
 }
 
 export function documentQueryDigest(query: RegisteredQueryDefinition): string {
@@ -252,7 +261,18 @@ export async function readDocumentTemplateSources(
     });
     return {
       rows: result.records,
-      fields: new Map(fields.map((field) => [field.fieldId, field])),
+      // OWNER-PRINT-1: an empty optional value (null) prints as a dash and a
+      // choice by its label. A value withheld from the reader is absent, not
+      // null, and still refuses the whole document.
+      fields: new Map(
+        fields.map((field) => {
+          const options = context.fields.get(field.fieldId)?.options;
+          return [
+            field.fieldId,
+            { ...field, absentText: '\u2014', ...(options && { options }) },
+          ];
+        }),
+      ),
     };
   };
 
@@ -313,6 +333,9 @@ export async function materializeDocumentTemplate<
             ),
           ),
         ),
+        ...(block.totals && {
+          totals: totalsRow(block, table.rows, table.fields, template),
+        }),
       });
     } else {
       blocks.push({ kind: block.kind, text: safeDocumentPdfText(block.text) });
@@ -330,6 +353,65 @@ export async function materializeDocumentTemplate<
       'name' | 'ink' | 'accent' | 'logoDataUri'
     >,
   };
+}
+
+/**
+ * OWNER-PRINT-1: the last row. Each total is the exact decimal sum of the
+ * very rows printed above it (the read refuses a list it could not read
+ * whole), so the paper never rounds or adds up something else.
+ */
+function totalsRow(
+  block: Extract<DocumentTemplateRevision['layout'][number], { kind: 'table' }>,
+  rows: readonly Pick<SemanticRecordDto, 'values'>[],
+  fields: ReadonlyMap<string, FieldSource>,
+  template: DocumentTemplateRevision,
+): string[] {
+  let named = false;
+  return block.columns.map(({ fieldId }) => {
+    if (block.totals!.includes(fieldId)) {
+      const sum = exactDecimalSum(rows.map((row) => row.values[fieldId]));
+      return safeDocumentPdfText(
+        formatField(
+          { values: { [fieldId]: sum } },
+          fields.get(fieldId)!,
+          template,
+        ),
+      );
+    }
+    if (named) return '';
+    named = true;
+    return 'Total';
+  });
+}
+
+/** The exact sum of stored decimals; an empty value adds nothing. */
+export function exactDecimalSum(values: readonly unknown[]): string {
+  let scale = 0;
+  const parts = values.flatMap((value) => {
+    if (value === null) return [];
+    const exact =
+      typeof value === 'number' && Number.isSafeInteger(value)
+        ? String(value)
+        : value;
+    const match =
+      typeof exact === 'string'
+        ? /^(-?)(\d{1,38})(?:\.(\d{1,20}))?$/u.exec(exact)
+        : null;
+    if (!match) throw unavailableBinding();
+    const fraction = match[3] ?? '';
+    scale = Math.max(scale, fraction.length);
+    return [{ negative: match[1] === '-', whole: match[2]!, fraction }];
+  });
+  const sum = parts.reduce((total, { negative, whole, fraction }) => {
+    const units = BigInt(whole + fraction.padEnd(scale, '0'));
+    return negative ? total - units : total + units;
+  }, 0n);
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, '0');
+  return (
+    (sum < 0n ? '-' : '') +
+    digits.slice(0, digits.length - scale) +
+    (scale ? '.' + digits.slice(-scale) : '')
+  );
 }
 
 function formatField(
@@ -404,9 +486,13 @@ function formatField(
         timeZone: civil ? 'UTC' : timeZone,
       }).format(date);
     }
-    default:
+    default: {
       if (typeof value !== 'string') throw unavailableBinding();
-      return value;
+      if (!field.options) return value;
+      const label = field.options.get(value);
+      if (label === undefined) throw unavailableBinding();
+      return label;
+    }
   }
 }
 

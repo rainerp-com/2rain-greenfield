@@ -139,6 +139,7 @@ import {
   canReviseTemplateInForm,
   DEFAULT_TEMPLATE_DATE_STYLE,
   templatePatchFromForm,
+  templateTexts,
   unsupportedTemplateLayout,
 } from './document-template-form.js';
 import {
@@ -3619,7 +3620,7 @@ type RenderPage = (
   statusCode?: number,
 ) => CustomizeScreenResponse;
 
-function renderPage(
+export function renderPage(
   stylesheetHref: string,
   title: string,
   body: string,
@@ -4233,18 +4234,34 @@ function documentTemplateSelector(targets: readonly DocumentTemplateTarget[]) {
     <button class="primary-action">Open templates</button></fieldset></form>`;
 }
 
-function documentTemplateForm(
+/**
+ * The document template form. OWNER-PRINT-1: `staff` is the signed-in
+ * Customize's page (`staff-document-design-screen.ts`): the same controls,
+ * posted to its own preview step, kept filled in from the choices it carries.
+ */
+export function documentTemplateForm(
   target: DocumentTemplateTarget | undefined,
   revisionId: string | null,
+  staff?: {
+    readonly href: string;
+    readonly choices?: Readonly<Record<string, string>>;
+  },
 ): string {
   if (!target)
     return (
       pageHeading('Document templates') +
       '<p>This record type is unavailable.</p><a href="/?customize">Back to Customize</a>'
     );
+  const chosen = staff?.choices;
   const current = target.templates.find(
-    (revision) => revision.revisionId === revisionId,
+    (revision) =>
+      revision.revisionId === (chosen?.previousRevisionId ?? revisionId),
   );
+  // What a control starts with: the carried choice, else the revision's.
+  const start = (name: string, saved: string | undefined) =>
+    chosen ? chosen[name] : saved;
+  const ticked = (name: string, saved: boolean) =>
+    (chosen ? chosen[name] === 'on' : saved) ? ' checked' : '';
   const baseUrl = new URLSearchParams({
     customize: '1',
     documentTemplate: target.entityId,
@@ -4259,6 +4276,8 @@ function documentTemplateForm(
   };
   const active = target.templates
     .map((revision) => {
+      if (staff)
+        return `<li>${escapeHtml(revision.label)} <a href="${escapeHtml(staff.href + '&revision=' + encodeURIComponent(revision.revisionId))}">Change ${escapeHtml(revision.label)}</a></li>`;
       const revise = new URLSearchParams(baseUrl);
       revise.set('revision', revision.revisionId);
       return `<li>${escapeHtml(revision.label)} <a href="/?${escapeHtml(revise.toString())}">Revise</a>
@@ -4271,8 +4290,13 @@ function documentTemplateForm(
     })
     .join('');
   if (current && !canReviseTemplateInForm(current, target))
-    return `${pageHeading('Document templates for ' + target.label)}
-      <p>${unsupportedTemplateLayout}</p><ul>${active}</ul><a href="/?customize">Back to Customize</a>`;
+    return `${staff ? '' : pageHeading('Document templates for ' + target.label)}
+      <p>${unsupportedTemplateLayout}</p><ul>${active}</ul>${staff ? '' : '<a href="/?customize">Back to Customize</a>'}`;
+  // The source is named only where the same record offers more than one.
+  const sourced = (label: string, queryId: string) =>
+    staff && target.queries.length === 1
+      ? label
+      : label + ' (' + queryTitle(queryId) + ')';
   const identityOptions = target.queries.flatMap((query) =>
     query.fields
       .filter(
@@ -4282,17 +4306,14 @@ function documentTemplateForm(
         ({ fieldId, label }) =>
           [
             query.queryId + '/' + fieldId,
-            label + ' (' + queryTitle(query.queryId) + ')',
+            sourced(label, query.queryId),
           ] as const,
       ),
   );
   const headerOptions = target.queries.flatMap((query) =>
     query.fields.map(
       ({ fieldId, label }) =>
-        [
-          query.queryId + '/' + fieldId,
-          label + ' (' + queryTitle(query.queryId) + ')',
-        ] as const,
+        [query.queryId + '/' + fieldId, sourced(label, query.queryId)] as const,
     ),
   );
   const fields =
@@ -4301,7 +4322,15 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerOptions, fields[index] ? current?.headerQueryId + '/' + fields[index].fieldId : undefined)}</select></label>`,
+      ${options(
+        headerOptions,
+        start(
+          'field_' + String(index),
+          fields[index]
+            ? current?.headerQueryId + '/' + fields[index].fieldId
+            : undefined,
+        ),
+      )}</select></label>`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -4319,44 +4348,61 @@ function documentTemplateForm(
         { length: 6 },
         (_, index) =>
           `<label>Column ${index + 1} <select name="column_${index}"><option value="">Leave empty</option>
-      ${options(tableOptions, table?.columns[index] ? [table.queryId, table.parentRelationId, table.columns[index].fieldId].join('/') : undefined)}
-    </select></label>`,
+      ${options(
+        tableOptions,
+        start(
+          'column_' + String(index),
+          table?.columns[index]
+            ? [
+                table.queryId,
+                table.parentRelationId,
+                table.columns[index].fieldId,
+              ].join('/')
+            : undefined,
+        ),
+      )}
+    </select></label><label><input type="checkbox" name="total_${index}"${ticked('total_' + String(index), table?.totals?.includes(table.columns[index]?.fieldId ?? '') === true)}> Add up column ${index + 1}</label>`,
       ).join('')
     : '';
   const heading = current?.layout.find((block) => block.kind === 'heading');
-  const text = current?.layout.find((block) => block.kind === 'text');
+  const texts = templateTexts(current);
   const value = (value: string | undefined) => escapeHtml(value ?? '');
 
-  return `${pageHeading('Document templates for ' + target.label)}
+  return `${staff ? '' : pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
-    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
-    <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
+    ${
+      staff
+        ? '<input type="hidden" name="designStep" value="preview">'
+        : `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
+    <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">`
+    }
     <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
-    ${current ? retireLinks(current.revisionId) : ''}
-    <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
-    <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
-    <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>
-    <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
-    <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${current && !staff ? retireLinks(current.revisionId) : ''}
+    <label>Template name <input name="label" required maxlength="80" value="${value(start('label', current?.label))}"></label>
+    <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, start('documentKind', current?.documentKind) ?? current?.documentKind)}</select></label>
+    <label>Issued number <select name="identity" required>${options(identityOptions, start('identity', current ? current.headerQueryId + '/' + current.identityFieldId : undefined))}</select></label>
+    <label>Heading <input name="heading" required maxlength="80" value="${value(start('heading', heading?.text))}"></label>
+    <label>Text <textarea name="body" maxlength="500">${value(start('body', texts.opening))}</textarea></label>
     ${fieldSlots}
-    <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>
+    <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, start('currencyField', current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined))}</select></label>
     ${
       tableSlots
-        ? `<details><summary>Line table</summary><label>Table heading <input name="tableLabel" maxlength="80" value="${value(table?.label)}"></label>
+        ? `<details${staff ? ' open' : ''}><summary>Line table</summary><label>Table heading <input name="tableLabel" maxlength="80" value="${value(start('tableLabel', table?.label))}"></label>
       ${tableSlots}<label>Line currency field <select name="lineCurrency"><option value="">None</option>
-      ${options(tableOptions, table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined)}</select></label></details>`
+      ${options(tableOptions, start('lineCurrency', table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined))}</select></label></details>`
         : ''
     }
-    <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
-    <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
-    <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
-    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}</select></label>
-    <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
-    <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
-    <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
-    <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+    <label>Closing text <textarea name="closing" maxlength="500">${value(start('closing', texts.closing))}</textarea></label>
+    <label>Locale <select name="locale">${options(locale, start('locale', current?.format.locale))}</select></label>
+    <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(start('timeZone', current?.format.timeZone) ?? 'UTC')}"></label>
+    <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], start('currency', current?.format.currency))}</select></label>
+    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], start('dateStyle', current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE))}</select></label>
+    <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], start('pageSize', current?.format.pageSize))}</select></label>
+    <label><input type="checkbox" name="numberGrouping"${ticked('numberGrouping', current?.format.numberGrouping !== false)}> Group digits</label>
+    <label><input type="checkbox" name="pageNumbers"${ticked('pageNumbers', current?.pageNumbers !== false)}> Page numbers</label>
+    <button class="primary-action">${staff ? 'Preview document' : 'Draft template revision'}</button></fieldset></form>${staff ? '' : '<a href="/?customize">Back to Customize</a>'}`;
 }
 
 function queryTitle(id: string) {

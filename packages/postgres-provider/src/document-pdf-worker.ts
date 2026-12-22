@@ -169,6 +169,15 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
           }
           cells(row, rowHeight, false);
         }
+        if (block.totals) {
+          font(10, true, input.accent);
+          const totalsHeight = height(block.totals);
+          if (y + totalsHeight > bottom) {
+            page();
+            cells(block.columns, headerHeight, true);
+          }
+          cells(block.totals, totalsHeight, true);
+        }
       }
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);

@@ -12,12 +12,15 @@ export interface DocumentPdfInput {
   readonly logoDataUri: string | null;
   readonly pageNumbers: boolean;
   readonly blocks: ReadonlyArray<
-    | { readonly kind: 'heading' | 'text'; readonly text: string }
+    | { readonly kind: 'heading'; readonly text: string }
+    | { readonly kind: 'text'; readonly text: string }
     | {
         readonly kind: 'table';
         readonly title: string;
         readonly columns: readonly string[];
         readonly rows: ReadonlyArray<readonly string[]>;
+        /** OWNER-PRINT-1: one bold last row, a cell per column. */
+        readonly totals?: readonly string[];
       }
   >;
 }

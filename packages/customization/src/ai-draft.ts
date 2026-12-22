@@ -2487,7 +2487,7 @@ export function documentTemplatePromptLines(
             block.kind === 'field'
               ? `field ${block.fieldId}`
               : block.kind === 'table'
-                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]${block.totals ? ` totals [${block.totals.join(', ')}]` : ''}`
                 : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');

@@ -1,7 +1,8 @@
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
-import type {
-  DocumentTemplatePointer,
-  DocumentTemplateRevision,
+import {
+  TEMPLATE_TOTAL_FIELD_KINDS,
+  type DocumentTemplatePointer,
+  type DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
 
 import {
@@ -165,6 +166,19 @@ export function compileDocumentTemplates(
         return refusal(
           revisionId,
           'A table needs selected result fields from a declared child list with the same record ownership.',
+        );
+      if (
+        block.totals?.some(
+          (total) =>
+            !block.columns.some(({ fieldId }) => fieldId === total) ||
+            !TEMPLATE_TOTAL_FIELD_KINDS.includes(
+              selectedField(definition, query, total)?.fieldType.kind ?? '',
+            ),
+        )
+      )
+        return refusal(
+          revisionId,
+          'A total needs a number column the same table shows.',
         );
     }
   }

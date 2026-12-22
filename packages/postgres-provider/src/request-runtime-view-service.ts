@@ -4,7 +4,10 @@ import {
   OPEN_ITEM_DETAIL_QUERY_READER,
 } from '../../canonical-model/src/open-item-detail.js';
 import { timelineBindingsProblem } from './timeline-admission.js';
-import { contactTask } from '../../canonical-model/src/document-template-schema.js';
+import {
+  contactTask,
+  templatePrintsTotals,
+} from '../../canonical-model/src/document-template-schema.js';
 import { documentPostingReleaseProblem } from '../../compiler/src/document-posting-admission.js';
 import {
   hasLedgerCostObjects,
@@ -161,6 +164,7 @@ import {
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
+  DOCUMENT_TEMPLATE_TOTALS_SURFACE_READER,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
   DOCUMENTS_PROJECTION_FAMILY,
@@ -1156,6 +1160,10 @@ function definitionFromSnapshotRows(
       ) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           RETIRED_SIGNATURE_SURFACE_READER) ||
+      // OWNER-PRINT-1: a printed total needs the reader that adds it up.
+      (parsed.data.templates?.revisions.some(templatePrintsTotals) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          DOCUMENT_TEMPLATE_TOTALS_SURFACE_READER) ||
       (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
         (customerUploads(parsed.data)
           ? CUSTOMER_UPLOAD_SURFACE_READER

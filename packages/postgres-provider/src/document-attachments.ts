@@ -22,6 +22,7 @@ import {
   type DocumentDeadline,
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
+  type DocumentDesignPreview,
   type DocumentMetadata,
   type DocumentTarget,
   type DocumentUpload,
@@ -677,6 +678,42 @@ export class PostgresDocumentGateway implements DocumentGateway {
       deadline,
     );
     return rendered.bytes;
+  }
+
+  /**
+   * OWNER-PRINT-1: what an unpublished design would print for one record, as
+   * text blocks. It opens no stored file and makes none: every value comes
+   * from the viewer's own governed reads, through the same materializer an
+   * issued PDF uses, so nothing the viewer may not read is in it.
+   */
+  async previewDesign(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    revision: DocumentTemplateRevision,
+  ): Promise<DocumentDesignPreview> {
+    const { storage, documentFields } = await this.release(
+      view.release.releaseId,
+    );
+    if (!storage || !documentFields) throw unavailableBinding();
+    const context = { storage, fields: documentFields };
+    const { input } = await readDocumentTemplateSources(
+      view,
+      target,
+      revision,
+      context,
+      this.queryGateway,
+      true,
+      documentDeadline().signal,
+    );
+    const brand = await this.companyBrand.resolve(
+      view,
+      target.companyId,
+      context,
+    );
+    return {
+      name: safeDocumentPdfText(brand.displayName),
+      blocks: input.blocks,
+    };
   }
 
   private activeTemplate(

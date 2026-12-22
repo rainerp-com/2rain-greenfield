@@ -6244,6 +6244,8 @@ export function renderDocumentSection(
     entityId: string;
   },
   scannerLabel: string | null,
+  /** OWNER-PRINT-1: the design page, for a person who may customize. */
+  designHref: string | null = null,
 ): string {
   const projection = view.projections.documents;
   const declaration = projection
@@ -6298,7 +6300,7 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${designHref ? `<p><a href="${escapeHtml(designHref)}">Design a document</a></p>` : ''}${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>`;
 }
 
 function renderAddressField(name: string, value: unknown, attributes: string) {

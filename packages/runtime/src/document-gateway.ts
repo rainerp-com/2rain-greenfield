@@ -1,4 +1,5 @@
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../canonical-model/src/documents.js';
+import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 export interface DocumentTarget {
@@ -215,6 +216,21 @@ export interface LinkSetDisclosure {
   /** Null when no open customer link would stop working. */
   readonly sentence: string | null;
 }
+export interface DocumentDesignPreview {
+  readonly name: string;
+  readonly blocks: ReadonlyArray<
+    | { readonly kind: 'heading'; readonly text: string }
+    | { readonly kind: 'text'; readonly text: string }
+    | {
+        readonly kind: 'table';
+        readonly title: string;
+        readonly columns: readonly string[];
+        readonly rows: ReadonlyArray<readonly string[]>;
+        readonly totals?: readonly string[];
+      }
+  >;
+}
+
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
   signatures?(
@@ -247,6 +263,12 @@ export interface DocumentGateway {
     signal: AbortSignal,
     deadline?: DocumentDeadline,
   ): Promise<DocumentMetadata>;
+  /** OWNER-PRINT-1: an unpublished design shown with one record's values. */
+  previewDesign?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    revision: DocumentTemplateRevision,
+  ): Promise<DocumentDesignPreview>;
   previewTemplate?(
     view: RequestRuntimeView,
     target: DocumentTarget,

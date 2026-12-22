@@ -394,6 +394,14 @@ export function composeServingGateways(
                         ...(field.fieldType.kind === 'moneyFieldType' && {
                           currencyCode: field.fieldType.currencyCode,
                         }),
+                        ...(field.fieldType.kind === 'enumFieldType' && {
+                          options: new Map(
+                            field.fieldType.options.map(
+                              ({ optionId, label }) =>
+                                [optionId as string, label] as const,
+                            ),
+                          ),
+                        }),
                       },
                     ] as const,
                   ]

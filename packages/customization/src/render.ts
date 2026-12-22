@@ -1080,6 +1080,12 @@ export function renderReleaseDiff(input: {
           `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}.` +
             (block.currencyFieldId
               ? ` Checks currency using ${block.currencyFieldId}.`
+              : '') +
+            (block.totals
+              ? ` Adds up ${block.columns
+                  .filter(({ fieldId }) => block.totals!.includes(fieldId))
+                  .map(({ label }) => `“${label}”`)
+                  .join(', ')} in a last row.`
               : ''),
         );
       } else if (block.kind === 'field') {

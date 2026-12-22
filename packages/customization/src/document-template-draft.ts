@@ -8,7 +8,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
+import {
+  TEMPLATE_TOTAL_FIELD_KINDS,
+  type DocumentTemplateRevision,
+} from '../../canonical-model/src/document-template-schema.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
@@ -21,12 +24,37 @@ export const DEFAULT_TEMPLATE_DATE_STYLE = 'medium' as const;
 export const unsupportedTemplateLayout =
   'This template layout cannot be edited in this form.';
 
+/**
+ * OWNER-PRINT-1: the form's two free texts. The opening text follows the
+ * heading; a text after the fields or the table is the closing text.
+ */
+export function templateTexts(revision: DocumentTemplateRevision | undefined) {
+  const { layout = [] } = revision ?? {};
+  const text = (at: number) => {
+    const block = layout[at];
+    return block?.kind === 'text' ? block.text : undefined;
+  };
+  const opening = text(1);
+  const closing =
+    layout.length > (opening === undefined ? 1 : 2)
+      ? text(layout.length - 1)
+      : undefined;
+  return { opening, closing };
+}
+
 export function canReviseTemplateInForm(
   revision: DocumentTemplateRevision,
   target: DocumentTemplateTarget,
 ): boolean {
   if (revision.layout[0]?.kind !== 'heading') return false;
   const order = { heading: 0, text: 1, field: 2, table: 3 } as const;
+  const rank = (index: number) => {
+    const { kind } = revision.layout[index]!;
+    // The last text, after a field, the table or the opening text, closes.
+    return kind === 'text' && index > 1 && index === revision.layout.length - 1
+      ? 4
+      : order[kind];
+  };
   const header = target.queries.find(
     ({ queryId }) => queryId === revision.headerQueryId,
   );
@@ -43,9 +71,8 @@ export function canReviseTemplateInForm(
   return revision.layout.every((block, index) => {
     if (
       index > 0 &&
-      (order[block.kind] < order[revision.layout[index - 1]!.kind] ||
-        (block.kind !== 'field' &&
-          block.kind === revision.layout[index - 1]!.kind))
+      (rank(index) < rank(index - 1) ||
+        (block.kind !== 'field' && rank(index) === rank(index - 1)))
     )
       return false;
     if (block.kind === 'field') return hasField(header?.fields, block.fieldId);
@@ -64,6 +91,8 @@ export function canReviseTemplateInForm(
 export function templatePatchFromForm(
   form: Readonly<Record<string, string>>,
   target: DocumentTemplateTarget | undefined,
+  /** The signed-in form names the same revision on every step of one design. */
+  revisionKey: string = randomUUID(),
 ) {
   if (!target) throw new Error('Choose a record type.');
   const previous = target.templates.find(
@@ -141,6 +170,16 @@ export function templatePatchFromForm(
     }),
   ];
   const columns = selected('column_');
+  // A total belongs to its column's own slot of the form.
+  const totalled = Array.from({ length: 24 }, (_, i) =>
+    form['total_' + i] === 'on' ? form['column_' + i] : undefined,
+  );
+  if (
+    Array.from({ length: 24 }, (_, i) => i).some(
+      (i) => form['total_' + i] === 'on' && !form['column_' + i],
+    )
+  )
+    throw new Error('Choose the column to add up.');
   if (columns.length) {
     const [queryId, relationId] = columns[0]!.split('/');
     const table = target.tables.find(
@@ -162,6 +201,18 @@ export function templatePatchFromForm(
     const columnLabel = labelled(
       previousTable?.kind === 'table' ? previousTable.columns : undefined,
     );
+    const totals = [
+      ...new Set(
+        totalled.flatMap((entry) => (entry ? [fromTable(entry).fieldId] : [])),
+      ),
+    ];
+    for (const total of totals) {
+      const field = table.fields.find(({ fieldId }) => fieldId === total)!;
+      if (!TEMPLATE_TOTAL_FIELD_KINDS.includes(field.kind))
+        throw new Error(
+          `Only a number column can be added up; ${JSON.stringify(field.label)} is not one.`,
+        );
+    }
     layout.push({
       kind: 'table',
       queryId: table.queryId,
@@ -174,8 +225,10 @@ export function templatePatchFromForm(
       currencyFieldId: form.lineCurrency
         ? fromTable(form.lineCurrency).fieldId
         : null,
+      ...(totals.length ? { totals } : {}),
     });
   }
+  if (form.closing?.trim()) layout.push({ kind: 'text', text: form.closing });
   const namespace = target.entityId.split(':')[0]!;
   return {
     kind: 'addDocumentTemplateRevision',
@@ -185,7 +238,7 @@ export function templatePatchFromForm(
     schemaVersion: 'northstar.document-template-revision/v1',
     templateId:
       previous?.templateId ?? `${namespace}:template.custom_${slug(label)}`,
-    revisionId: `${namespace}:revision.custom_${randomUUID()}`,
+    revisionId: `${namespace}:revision.custom_${revisionKey}`,
     previousRevisionId: previous?.revisionId ?? null,
     entityId: target.entityId,
     label,
@@ -252,6 +305,13 @@ export const TemplateEditSchema = z.strictObject({
     .max(500)
     .optional()
     .describe('Plain text under the heading; empty removes it'),
+  closingText: z
+    .string()
+    .max(500)
+    .optional()
+    .describe(
+      'Plain text at the end, after the fields and the line table (payment terms, a thank-you); empty removes it',
+    ),
   fields: ids
     .optional()
     .describe('Every header field shown, in order (replaces the list)'),
@@ -273,6 +333,13 @@ export const TemplateEditSchema = z.strictObject({
         .nullable()
         .optional()
         .describe('The line currency; omit keeps it, null clears it'),
+      totals: z
+        .array(id)
+        .max(6)
+        .optional()
+        .describe(
+          'Shown number columns to add up in a last row; omit keeps them, empty removes them',
+        ),
     })
     .nullable()
     .optional()
@@ -466,7 +533,8 @@ export function draftDocumentTemplate(
     previousRevisionId: previous?.revisionId ?? '',
     identity: at(edit.identityField ?? previous!.identityFieldId),
     heading: edit.heading ?? block('heading')?.text ?? edit.label!,
-    body: edit.text ?? block('text')?.text ?? '',
+    body: edit.text ?? templateTexts(previous).opening ?? '',
+    closing: edit.closingText ?? templateTexts(previous).closing ?? '',
   };
   headerFields.forEach((fieldId, index) => {
     form[`field_${index}`] = at(fieldId);
@@ -520,6 +588,17 @@ export function draftDocumentTemplate(
               label:
                 request.label ?? (sameTable ? priorTable.label : listed.label),
               columns: request.columns.map(listedColumn),
+              totals:
+                request.totals?.map((fieldId) => {
+                  if (!request.columns.includes(fieldId))
+                    throw new Error('A total needs a column the table shows.');
+                  return fieldId;
+                }) ??
+                (sameTable
+                  ? (priorTable.totals ?? []).filter((fieldId) =>
+                      request.columns.includes(fieldId),
+                    )
+                  : []),
               currencyFieldId:
                 request.currencyField === undefined
                   ? sameTable
@@ -536,6 +615,7 @@ export function draftDocumentTemplate(
               relationId: priorTable.parentRelationId,
               label: priorTable.label,
               columns: priorTable.columns.map(({ fieldId }) => fieldId),
+              totals: priorTable.totals ?? [],
               currencyFieldId: priorTable.currencyFieldId,
             }
           : null;
@@ -545,6 +625,7 @@ export function draftDocumentTemplate(
     form.tableLabel = table.label;
     table.columns.forEach((fieldId, index) => {
       form[`column_${index}`] = line(fieldId);
+      if (table.totals.includes(fieldId)) form[`total_${index}`] = 'on';
     });
     if (table.currencyFieldId) form.lineCurrency = line(table.currencyFieldId);
   }

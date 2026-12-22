@@ -527,7 +527,14 @@ export const STAFF_REVIEW_REQUEST_CHANNEL = 'northstar_staff_review_requests';
 /** The kinds a staff review admits today, by channel (vertical A). */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
-    visualBuilder: Object.freeze(['addField', 'changeSet', 'saveStaffRole']),
+    visualBuilder: Object.freeze([
+      'addField',
+      'changeSet',
+      'saveStaffRole',
+      // OWNER-PRINT-1: the signed-in document design form. It adds no storage
+      // and no grant; the same approver reviews what the paper will show.
+      'addDocumentTemplateRevision',
+    ]),
     conversationalAi: Object.freeze(['changeSet', 'saveStaffRole']),
   });
 

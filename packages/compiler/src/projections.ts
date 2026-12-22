@@ -233,11 +233,13 @@ import {
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
+  DOCUMENT_TEMPLATE_TOTALS_SURFACE_READER,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
   RETIRED_SIGNATURE_SURFACE_READER,
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
+import { templatePrintsTotals } from '../../canonical-model/src/document-template-schema.js';
 import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surface-workspace.js';
 import type { compileDocuments } from './documents.js';
 import {
@@ -950,6 +952,11 @@ export function lowerBaseProjectionPayloads(
                 (revision) => revision.documentKind === 'customerStatement',
               )
                 ? STATEMENT_SURFACE_READER
+                : 0,
+              // OWNER-PRINT-1: a retained revision with totals counts too, the
+              // reader parses every one.
+              documents.templates?.revisions.some(templatePrintsTotals)
+                ? DOCUMENT_TEMPLATE_TOTALS_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

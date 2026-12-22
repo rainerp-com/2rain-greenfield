@@ -277,6 +277,7 @@ import type {
   StaffRefundChoice,
   StaffRefundResult,
 } from './staff-refund-screen.js';
+import type { StaffDocumentDesignResult } from './staff-document-design-result.js';
 import type { StaffRoleChoice, StaffRoleResult } from './staff-role-screen.js';
 
 /** Session transport for the forms emitted by the existing ERP renderer. */
@@ -494,6 +495,16 @@ export interface SurfaceRuntimeGateways {
     readonly version: number;
     readonly owner: boolean;
   } | null>;
+  // OWNER-PRINT-1: the document design form's provider.
+  readonly documentDesign?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: {
+      readonly surfaceId: string;
+      readonly recordId: string;
+      readonly companyId: string | null;
+    },
+    form?: Readonly<Record<string, string>>,
+  ) => Promise<StaffDocumentDesignResult | null>;
   // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
   readonly roleDraft?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2037,6 +2048,17 @@ async function renderSurfaceRuntimeWithDataInContext(
                 companyId: legalEntitySelection[0] ?? null,
               },
               gateways.documents.scannerLabel,
+              // OWNER-PRINT-1: an author designs this record type's document
+              // from the record it is shown with.
+              gateways.documentDesign &&
+                gateways.fieldPreview &&
+                (await gateways.fieldPreview(view))?.status === 'eligible'
+                ? documentDesignHref({
+                    surfaceId: selection.selected.surfaceId,
+                    recordId: record.recordId,
+                    companyId: legalEntitySelection[0] ?? null,
+                  })
+                : null,
             ),
         };
       }
@@ -9673,6 +9695,42 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+
+/** OWNER-PRINT-1: the document design page of a record's type. */
+export function documentDesignHref(record: {
+  readonly surfaceId: string;
+  readonly recordId: string;
+  readonly companyId: string | null;
+}): string {
+  return (
+    '/?' +
+    new URLSearchParams({
+      customize: 'document-design',
+      surface: record.surfaceId,
+      record: record.recordId,
+      ...(record.companyId ? { company: record.companyId } : {}),
+    }).toString()
+  );
+}
+
+/** The record's own page in its company, or null when the release has none. */
+export function recordPageHref(
+  view: RuntimeViewContract.RequestRuntimeView,
+  record: Parameters<typeof documentDesignHref>[0],
+): string | null {
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (s) =>
+      s.surfaceId === record.surfaceId &&
+      s.surfaceRole === 'record' &&
+      s.lifecycle === 'active',
+  );
+  return surface
+    ? surfaceHref(surface, record.recordId, false, {
+        view,
+        legalEntitySelection: record.companyId ? [record.companyId] : [],
+      })
+    : null;
+}
 
 /** LEARN-1 S1: the role guide page at `/?guide` and `/?guide=<roleKey>` (see role-guide.ts). */
 export function renderRoleGuidePage(

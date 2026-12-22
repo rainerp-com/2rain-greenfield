@@ -4,5 +4,6 @@ export {
   DEFAULT_TEMPLATE_DATE_STYLE,
   canReviseTemplateInForm,
   templatePatchFromForm,
+  templateTexts,
   unsupportedTemplateLayout,
 } from '../../../packages/customization/src/document-template-draft.js';
