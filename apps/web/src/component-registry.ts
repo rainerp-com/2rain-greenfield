@@ -210,6 +210,10 @@ import {
   TIME_PRICE_UNITS,
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
+import {
+  PRICE_LENGTH_WORDS,
+  PRICING_WINDOW_WORDS,
+} from '../../../packages/customization/src/pricing-window-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
@@ -2256,7 +2260,7 @@ function priceRuleForm(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
     )}</select></label>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices.</p>${TIME_PRICE_UNITS.map(
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a month price is used for three weeks when it costs less than three week prices. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
     ).join('')}</fieldset>` +

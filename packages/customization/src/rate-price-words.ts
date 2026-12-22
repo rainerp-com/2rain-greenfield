@@ -84,10 +84,15 @@ export interface RatedTime {
   readonly monthDays: number;
   readonly blocks: readonly PricedBlock[];
   readonly cents: string;
-  readonly instead: {
-    readonly blocks: readonly PricedBlock[];
-    readonly cents: string;
-  } | null;
+  readonly instead: Cover | null;
+  /** The part of this window before the time now reviewed; null without one. */
+  readonly billed: Cover | null;
+  /** Every price this window could choose from, by its period. */
+  readonly rates: Readonly<Partial<Record<TimePriceUnit, string>>>;
+}
+interface Cover {
+  readonly blocks: readonly PricedBlock[];
+  readonly cents: string;
 }
 
 const grouped = (whole: string) => whole.replace(/\B(?=(?:\d{3})+$)/gu, ',');
@@ -110,7 +115,10 @@ const blockGroups = (blocks: readonly PricedBlock[]) =>
       : [];
   });
 
-function lengthWords({ days, restMs, monthDays }: RatedTime): string {
+function lengthWords(
+  { days, restMs, monthDays }: RatedTime,
+  monthly: boolean,
+): string {
   const minutes = Math.ceil(restMs / 60_000);
   const count = (n: number, unit: string) =>
     n ? [`${String(n)} ${unit}${n === 1 ? '' : 's'}`] : [];
@@ -118,7 +126,8 @@ function lengthWords({ days, restMs, monthDays }: RatedTime): string {
     ...count(Math.floor(minutes / 60), 'hour'),
     ...count(minutes % 60, 'minute'),
   ];
-  if (!rest.length && days >= 28 && days === monthDays) return '1 month';
+  if (monthly && !rest.length && days >= 28 && days === monthDays)
+    return '1 month';
   const whole =
     !rest.length && days % 7 === 0
       ? count(days / 7, 'week')
@@ -126,7 +135,11 @@ function lengthWords({ days, restMs, monthDays }: RatedTime): string {
   return [...whole, ...rest].join(' ') || 'No time';
 }
 
-function windowWords(window: RatedTime, why: boolean): string {
+function windowWords(
+  window: RatedTime,
+  monthly: boolean,
+  why: boolean,
+): string {
   const used = blockGroups(window.blocks)
     .map(
       ({ period, count, rate }) =>
@@ -140,7 +153,7 @@ function windowWords(window: RatedTime, why: boolean): string {
           .map(({ count, rate }) => `${String(count)} x ${rate}`)
           .join(' + ')}`
       : '';
-  return `${lengthWords(window)}: ${used}${dearer}`;
+  return `${lengthWords(window, monthly)}: ${used}${dearer}`;
 }
 
 /** How much of a long charge is told: this many pricing periods one by one,
@@ -156,13 +169,18 @@ const TELLINGS = [
  * RATE-CARD-1: which of a rule's rates a time charge used and why, from the
  * blocks the engine charged. The time is all of it so far; what is billed
  * already is said beside it, and so is a longer rate that took over and made
- * this bill smaller. Null for a rule with one price or with other terms,
+ * this bill smaller. `planned` is the part of `before` that no stored line
+ * holds: bills that are only worked out, never called billed. Null for a rule with one price or with other terms,
  * whose amounts these words would not account for.
  */
 export function timeChargeWords(
-  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings'>,
+  plan: Pick<AuthoredBillingPlan, 'components' | 'bindings' | 'pricingWindow'>,
   windows: readonly RatedTime[],
-  billed: { readonly before: string; readonly now: string },
+  billed: {
+    readonly before: string;
+    readonly now: string;
+    readonly planned?: string;
+  },
 ): string | null {
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return null;
   const last = windows.at(-1);
@@ -170,34 +188,63 @@ export function timeChargeWords(
   const units = BigInt(last.quantity);
   const sum = (rows: readonly RatedTime[]) =>
     rows.reduce((total, row) => total + BigInt(row.cents), 0n);
+  const monthly = (plan.pricingWindow ?? 'month') === 'month';
   const before = BigInt(billed.before),
-    now = BigInt(billed.now);
+    now = BigInt(billed.now),
+    planned = BigInt(billed.planned ?? '0');
   const [longest] = blockGroups(last.blocks);
   const earlier = sum(windows.slice(0, -1)) * units;
   // Without the longest rate this bill would have been the rest of the
-  // shorter ones: only while part of this same pricing period is billed.
+  // shorter ones. It took over only when the bills before are the engine's
+  // own price of the time before, worked out without that rate.
   const without =
-    last.instead && longest?.count === 1 && before > earlier
+    last.instead &&
+    last.billed &&
+    before === earlier + BigInt(last.billed.cents) * units &&
+    !last.billed.blocks.some((block) => block.period === longest?.period)
       ? earlier + BigInt(last.instead.cents) * units - before
       : 0n;
+  const held = before - planned;
+  const later = planned > 0n;
+  const part = (of: string) =>
+    [
+      ...(held > 0n ? [`${centsWords(held)}${of} is billed already`] : []),
+      ...(later
+        ? [
+            `${centsWords(planned)}${held > 0n ? '' : of} will be on the bills before this one`,
+          ]
+        : []),
+    ].join(' and ');
   const after =
     before <= 0n
       ? ''
       : without > now
-        ? ` The ${RATE_NAMES[longest!.period]} took over: ${centsWords(before)} is billed already, so this bill is ${centsWords(now)} instead of ${centsWords(without)}.`
-        : ` ${centsWords(before)} of it is billed already.`;
+        ? ` The ${RATE_NAMES[longest!.period]} ${later ? 'takes' : 'took'} over: ${part('')}, so this bill ${later ? 'will be' : 'is'} ${centsWords(now)} instead of ${centsWords(without)}.`
+        : ` ${part(' of it')}.`;
   const each = units === 1n ? '' : `For each of ${String(units)} units, `;
+  const repriced = windows.map(
+    (window, k) =>
+      k > 0 &&
+      TIME_PRICE_UNITS.some(
+        (unit) => window.rates[unit] !== windows[k - 1]!.rates[unit],
+      ),
+  );
   for (const [most, why] of TELLINGS) {
-    const untold = windows.slice(0, Math.max(0, windows.length - most));
+    const untold = Math.max(0, windows.length - most);
     const words =
       each +
       [
-        ...(untold.length
+        ...(untold
           ? [
-              `${String(untold.length)} earlier months: ${centsWords(sum(untold))}`,
+              `${String(untold)} earlier ${monthly ? 'month' : '4-week period'}${untold === 1 ? '' : 's'}${repriced.slice(0, untold).includes(true) ? ', at changing prices' : ''}: ${centsWords(sum(windows.slice(0, untold)))}`,
             ]
           : []),
-        ...windows.slice(untold.length).map((w) => windowWords(w, why)),
+        ...windows
+          .slice(untold)
+          .map(
+            (w, k) =>
+              `${repriced[untold + k] ? 'at new prices, ' : ''}${windowWords(w, monthly, why)}`,
+          ),
       ].join('; then ') +
       '.' +
       after;

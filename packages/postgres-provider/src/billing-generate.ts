@@ -15,6 +15,7 @@ import {
   chargeSetOf,
   chargeDigest,
   coverageEvidence,
+  type BillingCoverageLine,
   liveCoverage,
   reusableDraft,
   sameFence,
@@ -607,6 +608,7 @@ export async function reviewChargeBinding(
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
   const customerId = first.evidence.customerId;
+  const storedIds = new Set(stored.lines.map((line) => line.lineId));
   /** The charge set of the next Generate, against the coverage it finds. */
   const against = async (coverage: BillingCoverage) => {
     const prior = coverageEvidence(
@@ -648,7 +650,15 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
-      reasons: due ? chargeReasons(plan, due.quote) : new Map<string, string>(),
+      reasons: due
+        ? chargeReasons(
+            plan,
+            due.quote,
+            liveCoverage(coverage, current).live.filter(
+              (line) => !storedIds.has(line.lineId),
+            ),
+          )
+        : new Map<string, string>(),
       reviewStatus: outcome.status,
     };
   };
@@ -657,6 +667,7 @@ export async function reviewChargeBinding(
 /**
  * RATE-CARD-1: which rates each time charge used and why, by component and
  * occurrence, from the reviewed quote itself; empty for a rule of one price.
+ * `planned` are lines of bills only worked out so far (the charge so far).
  */
 function chargeReasons(
   plan: ChargePlan,
@@ -672,6 +683,7 @@ function chargeReasons(
       readonly occurrence: string;
     })[];
   },
+  planned: readonly BillingCoverageLine[],
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return reasons;
@@ -684,7 +696,19 @@ function chargeReasons(
           w.componentId === line.componentId &&
           w.occurrence === line.occurrence,
       ),
-      { before: line.allocatedCents, now: line.differenceCents },
+      {
+        before: line.allocatedCents,
+        now: line.differenceCents,
+        planned: String(
+          planned
+            .filter(
+              (p) =>
+                p.componentId === line.componentId &&
+                p.occurrence === line.occurrence,
+            )
+            .reduce((total, p) => total + BigInt(p.cents), 0n),
+        ),
+      },
     );
     if (words) reasons.set(reasonKey(line), words);
   }
