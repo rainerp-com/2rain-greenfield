@@ -83,12 +83,16 @@ test('a second type collects costs and changes nothing of the first', () => {
 });
 
 test('a journal that names one type cannot be pointed at another', () => {
-  const moved = apply(one, { ...FIRST, entityId: LET });
-  assert.notEqual(
-    moved.status,
-    'applied',
-    'a design moved the journal of one record type to another',
-  );
+  for (const relationId of [
+    FIRST.relationId,
+    // A link of its own would leave the first one in place, unused.
+    NS + 'relation.custom_journal_lets',
+  ])
+    assert.notEqual(
+      apply(one, { ...FIRST, entityId: LET, relationId }).status,
+      'applied',
+      'a design moved the journal of one record type to another',
+    );
 });
 
 test('the journal, its scope and its link are named together or not at all', () => {
