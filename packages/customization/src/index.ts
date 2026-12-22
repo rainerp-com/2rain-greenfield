@@ -11,6 +11,7 @@ export * from './booked-record-draft.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,
+  heldReferenceTargets,
   matchesCustomerCreditRefund,
   savedCustomerCreditRefund,
   type CustomerCreditRefundPreview,

@@ -2335,6 +2335,17 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       )
       .join('') +
     '</select></label>' +
+    // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
+    (refund.heldTargets?.length
+      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
+        refund.heldTargets
+          .map(
+            ({ target, label }) =>
+              `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
+          )
+          .join('') +
+        '</select></label>'
+      : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
     `<label>Refund application record name<input name="previewRefundApplication" maxlength="80" required value="${escapeHtml(request?.applicationLabel ?? '')}"></label>` +
@@ -2345,6 +2356,13 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.heldFor !== undefined)
+    return (
+      `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
+      `<p>Each hold takes its whole amount from one posted credit through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that credit has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>To return the money or use it on an invoice, release the applied amount on the credit, then void the hold. The credit is then free to refund or apply.</p>' +
+      '<p>This draft does not hold or move any money.</p>'
+    );
   return (
     `<p>Issuing a refund in <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> debits receivables and credits cash. Each refund names the <strong>${escapeHtml(terms.customerLabel)}</strong> on the credit it repays.</p>` +
     `<p>Apply a <strong>${escapeHtml(terms.creditLabel)}</strong> credit to a refund separately using <strong>${escapeHtml(terms.applicationLabel)}</strong>. The company, customer and currency must match.</p>` +
@@ -2361,12 +2379,17 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const heldFor =
+    request.heldFor === undefined
+      ? ''
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
     `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
     `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
-    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">`;
+    `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+    heldFor;
   switch (slot) {
     case 'selection':
       return refund.terms
@@ -2386,6 +2409,7 @@ function renderRefundSlot(
             `<input type="hidden" name="previewRefundCredit" value="${escapeHtml(request.credit)}">` +
             `<input type="hidden" name="previewRefundPrefix" value="${escapeHtml(request.prefix)}">` +
             `<input type="hidden" name="previewRefundApplication" value="${escapeHtml(request.applicationLabel)}">` +
+            heldFor +
             `<input type="hidden" name="previewSave" value="${escapeHtml(refund.offer)}">` +
             `<p>Save the preview for the refund <strong>${escapeHtml(request.label)}</strong>.</p>${refundTerms(refund)}<button type="submit">Save draft</button></form>`
           : '') +

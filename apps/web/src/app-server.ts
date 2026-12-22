@@ -774,6 +774,7 @@ async function handleRequest(
           (booking ? bookingControls.length : 0) +
           (receipt ? 3 : 0) +
           (refund ? 3 : 0) +
+          (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
           (payable ? payableControls.length : 0) +
           2 * extra.pairs ||
@@ -1698,6 +1699,7 @@ const lineControlNames = [
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
+  'previewRefundHeldFor',
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
@@ -1867,10 +1869,13 @@ function previewRefund(form: Readonly<Record<string, string>>) {
   const credit = form.previewRefundCredit;
   const applicationLabel = form.previewRefundApplication;
   const prefix = form.previewRefundPrefix;
+  // DEPOSIT-HOLD-1: empty or absent pays the customer back in cash.
+  const heldFor = form.previewRefundHeldFor;
   if (
     credit === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    heldFor === undefined
   )
     return undefined;
   if (
@@ -1880,10 +1885,18 @@ function previewRefund(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (heldFor &&
+      (!CanonicalIdSchema.safeParse(heldFor).success ||
+        !heldFor.includes(':entity.')))
   )
     return null;
-  return { credit, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    credit,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(heldFor ? { heldFor } : {}),
+  };
 }
 
 // ROLE-PUBLISH-SIGNED-1: the role name is previewLabel; the selection is one

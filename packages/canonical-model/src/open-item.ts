@@ -225,6 +225,13 @@ export function openItemPostingReaderFloors(
   return otherFloor > 0 ? [otherFloor] : [];
 }
 
+/**
+ * DEPOSIT-HOLD-1: the counter of money held for a record (owed back, never
+ * income). Which account carries it is each company's account map.
+ */
+export const HELD_MONEY_ROLE =
+  'northstar.ledger:role.other_current_liability' as const;
+
 // ADR-0093 §3 core account kinds available to the counter leg. Tax and
 // subledger-owned roles have no counter-leg authority.
 const counterRoles = new Set(

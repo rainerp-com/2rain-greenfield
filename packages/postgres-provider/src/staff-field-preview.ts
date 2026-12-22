@@ -54,6 +54,7 @@ import {
   parseCustomizationPatch,
   customerCreditRefundPreview,
   refundReferenceTargets,
+  heldReferenceTargets,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -1240,12 +1241,26 @@ export async function staffRefundPreview(
   view: RequestRuntimeView,
   definition: VersionedNormalizedApplicationPackage,
   request?: unknown,
+  /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
+  holds = false,
 ) {
   const authored = canonicalAuthoredProjection(definition) as unknown as Record<
     string,
     unknown
   >;
-  const readable = await readableRefundReferences(queries, view, authored);
+  const credits = await readableRefundReferences(queries, view, authored);
+  const held =
+    holds && credits.length
+      ? await readableRefundReferences(
+          queries,
+          view,
+          authored,
+          heldReferenceTargets(authored).filter(
+            ({ target }) => !credits.some((c) => c.target === target),
+          ),
+        )
+      : [];
+  const readable = [...credits, ...held];
   return customerCreditRefundPreview(authored, readable, request);
 }
 
@@ -1311,13 +1326,24 @@ export function staffRefundDisplay(
     label: choice.label,
     customerLabel: choice.customerLabel,
   }));
+  // DEPOSIT-HOLD-1: named only when there is one, so a refund-only page is
+  // unchanged.
+  const held = result.heldTargets.length
+    ? {
+        heldTargets: result.heldTargets.map(({ target, label }) => ({
+          target,
+          label,
+        })),
+      }
+    : {};
   if (result.status !== 'preview')
-    return { status: result.status, entityLabel, choices };
+    return { status: result.status, entityLabel, choices, ...held };
   const { refund } = result;
   return {
     status: 'preview' as const,
     entityLabel,
     choices,
+    ...held,
     refund: {
       label: refund.label,
       applicationLabel: refund.applicationLabel,
@@ -1327,6 +1353,9 @@ export function staffRefundDisplay(
       customerLabel: refund.customerLabel,
       debitRoleId: refund.issue.debitRoleId,
       creditRoleId: refund.issue.creditRoleId,
+      ...(refund.heldFor === undefined
+        ? {}
+        : { heldFor: refund.heldFor, heldForLabel: refund.heldForLabel }),
     },
   };
 }

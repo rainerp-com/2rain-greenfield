@@ -1,6 +1,8 @@
 import {
+  HELD_MONEY_ROLE,
   isOpenItemTargetIssue,
   type OpenItemOperationBinding,
+  type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
 import { OpenItemAccountSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { OpenItemPopulation } from '../../../packages/canonical-model/src/open-item-detail.js';
@@ -457,6 +459,8 @@ export interface CompiledNavigationTree {
 export interface CompiledSurfaceOperationBinding {
   /** Bound to the payment record, reachable only through its allocation form. */
   readonly paymentApplication?: {
+    /** DEPOSIT-HOLD-1: the target holds money for a record. */
+    readonly holds?: true;
     readonly definition: RegisteredOperationDefinition;
     readonly item: Extract<
       OpenItemOperationBinding,
@@ -560,6 +564,12 @@ export type EntityRelationAuthority =
 
 export interface CompiledSurfaceDataBinding {
   readonly displayFieldId: string | null;
+  /** DEPOSIT-HOLD-1: the types that hold a customer's money for this record,
+   * each with its own link to it. Record pages only; absent when none. */
+  readonly heldMoney?: readonly {
+    readonly item: OpenItemTypeBinding;
+    readonly relationId: string;
+  }[];
   readonly operations: readonly CompiledSurfaceOperationBinding[];
   readonly query: RegisteredSemanticQueryDefinition;
   /**
@@ -748,9 +758,25 @@ function bindSurfaceData(
   // The application types a target issue writes. Their correction is the
   // target's void, so their unapply is never offered on the payment either.
   const pairedApplications = new Set<string>();
+  // The apply operations of money held for a record: released here, never
+  // applied here (the hold's own issue does that).
+  const held = new Set<string>();
+  const holdTypes = new Map<string, OpenItemTypeBinding>();
+  const heldMoney: { item: OpenItemTypeBinding; relationId: string }[] = [];
   if (surface.surfaceRole === 'record' && query.queryType === 'get') {
     for (const op of operationCatalog) {
       if (
+        op.lifecycle === 'active' &&
+        'openItem' in op &&
+        isOpenItemTargetIssue(op.openItem) &&
+        // DEPOSIT-HOLD-1: a hold pays nobody. Its money goes back to the
+        // credit by releasing the held amount here, then voiding the hold;
+        // a refund paid cash out, so its application stays closed.
+        holdsMoney(op.openItem)
+      ) {
+        held.add(op.openItem.applyOperationId);
+        holdTypes.set(op.openItem.issue.item.entityId, op.openItem.issue.item);
+      } else if (
         op.lifecycle === 'active' &&
         'openItem' in op &&
         isOpenItemTargetIssue(op.openItem)
@@ -763,6 +789,14 @@ function bindSurfaceData(
   for (const value of operationCatalog) {
     const operation = operationBinding(value);
     const item = 'openItem' in value ? value.openItem : undefined;
+    const hold = operation.entityId && holdTypes.get(operation.entityId);
+    if (hold && operation.intent === 'create')
+      for (const relation of operation.relationInputs ?? [])
+        if (
+          relation.targetEntityId === query.sourceEntityId &&
+          relation.relationId !== hold.counterpartyRelationId
+        )
+          heldMoney.push({ item: hold, relationId: relation.relationId });
     const paymentApplication =
       surface.surfaceRole === 'record' &&
       query.queryType === 'get' &&
@@ -780,6 +814,9 @@ function bindSurfaceData(
         ? Object.freeze({
             definition: value,
             item,
+            ...(held.has(operation.operationId)
+              ? { holds: true as const }
+              : {}),
             ...paymentUnapplyFor(operationCatalog, item, pairedApplications),
           })
         : null;
@@ -883,6 +920,7 @@ function bindSurfaceData(
 
   return Object.freeze({
     displayFieldId: displayFieldIdFromPinnedQueries(view, query),
+    ...(heldMoney.length ? { heldMoney: Object.freeze(heldMoney) } : {}),
     // Intent first so the four single-control intents keep the order every
     // existing expectation was written against, then operation id, which is
     // the only ordering signal the catalog carries -- `operationDefinition`
@@ -901,6 +939,20 @@ function bindSurfaceData(
         ? Object.freeze({ status: 'unavailable' as const })
         : Object.freeze({ relationInputs, status: 'known' as const }),
   });
+}
+
+/** DEPOSIT-HOLD-1: a target issue whose only counter is a liability. */
+function holdsMoney(
+  binding: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issueApply/v2' }
+  >,
+): boolean {
+  const role = binding.issue.item.posting?.counterRole;
+  return (
+    role?.allowedRoleIds.length === 1 &&
+    role.allowedRoleIds[0] === HELD_MONEY_ROLE
+  );
 }
 
 /**

@@ -985,6 +985,39 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To refund a customer their available credit in cash, draft {kind: "changeSet", selection: {kind: "customerCreditRefund", credit, label, applicationLabel, prefix}} with no patches: credit is a listed refundable customer credit ID, label names the new refund record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a refund debits the customer’s receivable and credits cash; nothing is paid by drafting it. Never void a payment to refund it.',
   },
+  // DEPOSIT-HOLD-1: the refund's builder with the record the money is held
+  // for. The reader checks heldFor against this author's own list.
+  customerCreditHold: {
+    choices: (targets: {
+      customerCreditRefunds?: readonly { credit: string }[];
+      heldMoneyTargets?: readonly unknown[];
+    }) =>
+      targets.heldMoneyTargets?.length
+        ? (targets.customerCreditRefunds ?? []).map((choice) => choice.credit)
+        : [],
+    input: (credits: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('customerCreditHold'),
+        credit: z.enum(credits).meta({
+          description: 'A listed customer credit ID the money is taken from',
+        }),
+        heldFor: z.string().min(1).max(180).meta({
+          description: 'A listed record type ID money can be held for',
+        }),
+        label: name.meta({ description: 'The new held-money record type' }),
+        applicationLabel: name.meta({
+          description: 'The new record type applying the credit to the hold',
+        }),
+        prefix: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+          .meta({
+            description: 'Held-money number prefix in capitals, such as HM',
+          }),
+      }),
+    guidance:
+      'To hold money received from a customer against a record (a deposit owed back, never income), draft {kind: "changeSet", selection: {kind: "customerCreditHold", credit, heldFor, label, applicationLabel, prefix}} with no patches: credit is a listed customer credit ID, heldFor a listed record type ID, label names the new held-money record type, applicationLabel the record type that applies the credit to it, prefix its number prefix. Issuing a hold debits the customer’s receivable and credits a liability. To give the money back or use it on an invoice, a person releases the applied amount and voids the hold, then refunds or applies the credit. Nothing is held by drafting it.',
+  },
   supplierSettlement: {
     choices: (targets: {
       supplierSettlements?: readonly { target: string }[];
@@ -1056,6 +1089,7 @@ export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
 /** The selection kinds with at least one listed choice in these targets. */
 export function offeredChangeSetSelections(targets: {
   customerCreditRefunds?: readonly { credit: string }[];
+  heldMoneyTargets?: readonly { target: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
 }): Readonly<
