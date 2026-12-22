@@ -150,8 +150,8 @@
       "name": "unit-stock-release-said-first",
       "claim": "Customize says it before anyone approves, with the way out. Without the first check the change is approved and refused only later.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "if (Number(stranded.rows[0]!.units) > 0)",
-      "replacement": "if (Number(stranded.rows[0]!.units) < 0)",
+      "original": "if (Number(rows[0]!.units) > 0)",
+      "replacement": "if (Number(rows[0]!.units) < 0)",
       "test": {
         "files": ["test/postgres/unit-stock-publish.test.ts"],
         "namePattern": "^(?:a\\ booking\\ that\\ moves\\ stock\\ goes\\ live\\ through\\ Customize\\;\\ the\\ change\\ that\\ would\\ strand\\ a\\ unit\\ waits\\ for\\ it\\,\\ in\\ words)$"
