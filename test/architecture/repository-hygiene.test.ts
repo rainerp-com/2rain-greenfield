@@ -137,6 +137,7 @@ const suiteDefinitions = [
       'test/unit/docgen-customize.test.ts',
       'test/unit/document-from-source.test.ts',
       'test/unit/document-match-customize.test.ts',
+      'test/unit/document-part-return.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/document-template-draft.test.ts',
       'test/unit/document-tolerance.test.ts',

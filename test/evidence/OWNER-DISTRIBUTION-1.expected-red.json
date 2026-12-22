@@ -6,8 +6,8 @@
       "name": "returned-slip-wrong-cost",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
       "claim": "A returned slip comes back at exactly the cost it left at (a return at the wrong cost): were its mirrored cost one dollar short, 7 units that left at CAD 19.75 would come back at CAD 18.75 and the page would show it.",
-      "original": "      minorDelta: String(-BigInt(c.minorDelta)),",
-      "replacement": "      minorDelta: String(-BigInt(c.minorDelta) - 100n),",
+      "original": "rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -",
+      "replacement": "rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -\n          100n -",
       "test": {
         "files": ["test/unit/inventory-valuation.test.ts"],
         "namePattern": "OWNER-DISTRIBUTION-1: the value page reads the posted costs"
@@ -42,8 +42,8 @@
       "name": "slip-past-the-order",
       "file": "packages/canonical-model/src/line-stock.ts",
       "claim": "A slip never takes more than the order still needs (more shipped than ordered): were the slips already taken not counted, the next slip would take up to the whole order again.",
-      "original": "      (out.get(line.lineId) ?? 0n) + decimalUnits(slipLine.quantity),",
-      "replacement": "      out.get(line.lineId) ?? 0n,",
+      "original": "(out.get(line.lineId) ?? 0n) + left",
+      "replacement": "out.get(line.lineId) ?? 0n",
       "test": {
         "files": ["test/unit/line-stock-customize.test.ts"],
         "namePattern": "a slip takes at most the stored limit and only the exact remainder"

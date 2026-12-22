@@ -2622,6 +2622,19 @@ async function authorizeSharedListProjection(
                   stock.returnStateFieldId,
                   [stock.returnSlipRelationId, stock.returnHostRelationId],
                 ] as const,
+                ...(stock.returnLine
+                  ? [
+                      [
+                        stock.returnLine.queryId,
+                        stock.returnLine.entityId,
+                        stock.returnLine.quantityFieldId,
+                        [
+                          stock.returnLine.parentRelationId,
+                          stock.returnLine.originalLineRelationId,
+                        ],
+                      ] as const,
+                    ]
+                  : []),
               ]
             : []),
         ] as const) {
