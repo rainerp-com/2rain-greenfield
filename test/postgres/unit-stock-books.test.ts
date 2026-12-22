@@ -18,7 +18,10 @@ import {
   withAgentWorlds,
   type AgentWorld,
 } from '../agent/agent-world.js';
-import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
+import {
+  enrolBuilderBooks,
+  withReceiptBooks,
+} from '../helpers/builder-stock-books.js';
 import { costedStockWork } from '../helpers/unit-stock-costs.js';
 import { costedUnitStock, MOVE } from '../helpers/unit-stock-fixture.js';
 import {
@@ -26,7 +29,7 @@ import {
   type UnitStockWorld,
 } from '../helpers/unit-stock-world.js';
 
-const { release, swapped, take, back } = costedUnitStock(true);
+const { release, swapped, take, back } = costedUnitStock(withReceiptBooks);
 let world!: AgentWorld;
 let admin!: pg.Pool;
 let u!: UnitStockWorld;
@@ -425,6 +428,16 @@ test('a hand-over dated before the books start is refused, as a location transfe
       message:
         "INVENTORY_STOCK_ACCOUNTING_REFUSED: Choose a time on or after the day this company's books start.",
     });
+    // BOOKING-TIMES-1: a time the person stated is refused as that time.
+    await assert.rejects(
+      v.press('start', {
+        bookingId: v.bookingId,
+        bookingRevision: v.revision,
+        effectiveAt: new Date().toISOString(),
+        reason: 'Written down later',
+      }),
+      { message: 'booking.beforeBooksStart' },
+    );
   } finally {
     await start('2020-01-01');
   }

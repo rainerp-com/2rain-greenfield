@@ -333,6 +333,49 @@ test('accounting beside concurrent prepares, a retry and a live check keeps the 
   });
 });
 
+test('a preparation asked for in the middle of a live check waits its turn and is never read as a surplus column', async () => {
+  await withHarness('retired-generation-check-lock', async (harness) => {
+    const v1 = await liveV1(harness);
+    const beta = await stage(
+      harness,
+      withFields(ordinaryModuleV1(), [
+        { local: 'beta', label: 'beta', type: decimalType },
+      ]),
+      v1.compiled,
+    );
+    // The check has read which changes are prepared and is about to read the
+    // columns: a preparation that commits now is in the second read only.
+    const pool = harness.materializer['materializerPool'];
+    const connect = pool.connect.bind(pool);
+    let during: string | undefined;
+    pool.connect = (async () => {
+      pool.connect = connect;
+      const client = await connect();
+      const query = client.query.bind(client) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      client.query = (async (...args: unknown[]) => {
+        if (
+          during === undefined &&
+          typeof args[0] === 'string' &&
+          args[0].includes('attribute.attgenerated AS generated_kind')
+        ) {
+          during = '';
+          during = await refusal(prepare(harness, beta));
+        }
+        return query(...args);
+      }) as typeof client.query;
+      return client;
+    }) as typeof pool.connect;
+    assert.equal(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      'ACCEPTED',
+    );
+    assert.match(during ?? 'never asked', /^MIGRATION_LOCK_TIMEOUT/u);
+    assert.equal(await refusal(prepare(harness, beta)), 'ACCEPTED');
+  });
+});
+
 test('one hundred abandoned changes cost the catalog check a bounded, measured amount', async () => {
   await withHarness('retired-generation-cost', async (harness) => {
     const v1 = await liveV1(harness);

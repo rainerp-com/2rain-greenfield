@@ -1490,6 +1490,64 @@ export function limitedSlipQuantity(
   return unitsDecimal(cap < left ? cap : left);
 }
 
+/** TAKE-QUANTITY-1: the Take step's one optional input beside the record:
+ * `[{lineId, quantity}]`. A runtime input, never part of a release. */
+export const LINE_STOCK_QUANTITIES = 'quantities';
+
+/**
+ * A quantity a person typed for one line of a slip: that exact quantity, or
+ * why not, in words. It is never shortened to what fits.
+ */
+export function chosenSlipQuantity(
+  typed: string,
+  bounds: {
+    /** Still to take: the ordered quantity less what is out. */
+    readonly owed: string;
+    /** The line's own most per slip; blank sets no limit. */
+    readonly limit: string | null;
+    /** The decimals the slip stores. */
+    readonly scale: number;
+  },
+): { readonly quantity: string } | { readonly problem: string } {
+  if (!/^\d{1,20}(?:\.\d{1,30})?$/u.test(typed))
+    return { problem: 'enter a quantity as a number above zero.' };
+  const [whole, fraction = ''] = typed.split('.');
+  const digits = fraction.replace(/0+$/u, '');
+  if (digits.length > Math.min(bounds.scale, SCALE))
+    return {
+      problem:
+        bounds.scale === 0
+          ? 'enter a whole number.'
+          : `enter at most ${String(Math.min(bounds.scale, SCALE))} decimals.`,
+    };
+  const units = decimalUnits(digits ? `${whole!}.${digits}` : whole!);
+  if (units <= 0n)
+    return { problem: 'enter a quantity as a number above zero.' };
+  const owed = decimalUnits(bounds.owed);
+  if (units > owed)
+    return {
+      problem:
+        owed <= 0n
+          ? 'nothing is left to take from stock.'
+          : `only ${unitsDecimal(owed)} is left to take, not ${unitsDecimal(units)}.`,
+    };
+  if (bounds.limit !== null) {
+    let limit = 0n;
+    try {
+      limit = decimalUnits(bounds.limit);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+    if (limit <= 0n)
+      return { problem: 'its quantity per slip must be above zero.' };
+    if (units > limit)
+      return {
+        problem: `at most ${unitsDecimal(limit)} per slip, not ${unitsDecimal(units)}.`,
+      };
+  }
+  return { quantity: unitsDecimal(units) };
+}
+
 export interface LineStockHostLine {
   readonly lineId: string;
   readonly lineNumber: number;
@@ -1615,4 +1673,85 @@ export function lineStockPosition(
     settled:
       noneWaiting && strays.length === 0 && positions.every((p) => p.settled),
   };
+}
+
+/** LINE-OWED-1: one stock line of a record, as its page shows it. */
+export interface LineStockFigure {
+  readonly lineId: string;
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly ordered: string;
+  /** Everything confirmed slips took, what came back included. */
+  readonly taken: string;
+  readonly putBack: string;
+  /** Ordered less what is out; below zero, that much is to put back. */
+  readonly owed: string;
+  /** What Take prepares unless a person types another quantity. */
+  readonly next: string;
+  readonly limit: string | null;
+  /**
+   * What live bills drafted by a button claim; a bill typed by hand is not in
+   * it. Absent when nothing bills by quantity or the person may not read it;
+   * null when a bill claims the whole line, whatever was taken.
+   */
+  readonly billed?: string | null;
+}
+/**
+ * One line table's figures. `withheld`: a read this person may not make, or
+ * one that did not come back whole; a page then says so and never shows 0.
+ */
+export type LineStockFigures = {
+  readonly takeOperationId: string;
+  readonly noun: string;
+} & (
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'ready';
+      readonly lines: readonly LineStockFigure[];
+      /** A slip or return that waits for a person to confirm it. */
+      readonly waiting: string | null;
+      /** Stock is out for a line that was removed or changed its item. */
+      readonly strays: boolean;
+    }
+);
+
+/** The figures of the stock lines: the Take step's own arithmetic. */
+export function lineStockFigures(
+  lines: readonly (LineStockHostLine & {
+    readonly item: string | null;
+    readonly limit: string | null;
+  })[],
+  slipLines: readonly LineStockSlipLine[],
+): readonly LineStockFigure[] {
+  // Nothing waiting: a waiting slip is not taken, and is named apart.
+  const taken = slipLines.filter((line) => line.slipState === 'taken');
+  const position = lineStockPosition(lines, taken);
+  return position.lines.flatMap((p) => {
+    const line = lines.find((l) => l.lineId === p.lineId)!;
+    const mine = taken.filter(
+      (s) => s.hostLineId === p.lineId && s.itemId === p.itemId,
+    );
+    if (line.itemId === null || (!line.stocked && mine.length === 0)) return [];
+    const back = mine
+      .filter((s) => s.returned)
+      .reduce((sum, s) => sum + decimalUnits(s.quantity), 0n);
+    return [
+      {
+        lineId: line.lineId,
+        lineNumber: line.lineNumber,
+        item: line.item,
+        ordered: unitsDecimal(decimalUnits(line.quantity ?? '0')),
+        taken: unitsDecimal(decimalUnits(p.out) + back),
+        putBack: unitsDecimal(back),
+        owed: p.outstanding,
+        next:
+          p.status.kind !== 'toTake'
+            ? '0'
+            : line.limit === null
+              ? p.status.quantity
+              : (limitedSlipQuantity(p.status.quantity, line.limit) ?? '0'),
+        limit: line.limit,
+      },
+    ];
+  });
 }

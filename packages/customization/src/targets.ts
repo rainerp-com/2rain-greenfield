@@ -1,3 +1,4 @@
+import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
 import {
@@ -32,7 +33,12 @@ import {
 } from './signature-slot-draft.js';
 import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
-import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
+import {
+  linkedStepRemovals,
+  linkedStepTargets,
+  type LinkedStepRemoval,
+  type LinkedStepTarget,
+} from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
 import {
@@ -137,6 +143,7 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
+import { draftingQuotes } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -185,6 +192,8 @@ export interface TimeEntriesOffer {
 export interface CustomizationTargets {
   /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
   readonly linkedSteps?: readonly LinkedStepTarget[];
+  /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */
+  readonly linkedStepRemovals?: readonly LinkedStepRemoval[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
@@ -250,6 +259,24 @@ export interface CustomizationTargets {
     readonly target: string;
     readonly label: string;
   }[];
+  /**
+   * BUILDER-EXISTING-1: record types the signed-in author can read that can
+   * still gain clocked time, stock cost or a customer invoice, recomputed by
+   * the drafter as customerReceipts is; never taken from the caller.
+   */
+  readonly recordAdditions?: readonly RecordAdditionOffers[];
+  /**
+   * AI-NEW-RECORD-1: the record type "New record with lines" was opened on and
+   * the record types the signed-in author may link to, filled only by
+   * `proposeLinkedDocument`; never taken from the caller.
+   */
+  readonly linkedDocuments?: {
+    readonly parent: { readonly target: string; readonly label: string };
+    readonly links: readonly {
+      readonly target: string;
+      readonly label: string;
+    }[];
+  };
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
   readonly signatureTargets?: readonly SignatureTarget[];
   /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
@@ -430,6 +457,9 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** RUNNING-CHARGE-2: a price rule bills this record type onto an
+       * invoice, so a view can show each row's charge so far. */
+      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -1395,6 +1425,9 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const charged =
+        draftingQuotes(definition as unknown as Json, String(entity)).length >
+        0;
       return {
         columns,
         label: String(surface.label),
@@ -1402,7 +1435,15 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine,
+                ...(charged && { chargeSoFar: true as const }),
+              },
+            }
           : {}),
       };
     })
@@ -1784,6 +1825,7 @@ function structureOffers(definition: unknown): {
  */
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
+  linkedStepRemovals?: readonly LinkedStepRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
@@ -1810,6 +1852,11 @@ function formOffers(definition: unknown): {
   const linkedSteps = safe(
     'linked step',
     () => linkedStepTargets(definition),
+    [],
+  );
+  const removals = safe(
+    'linked step removal',
+    () => linkedStepRemovals(definition),
     [],
   );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
@@ -1856,6 +1903,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
+    ...(removals.length ? { linkedStepRemovals: removals } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
     ...(lineStockEdits.length ? { lineStockEdits } : {}),

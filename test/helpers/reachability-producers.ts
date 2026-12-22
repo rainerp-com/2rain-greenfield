@@ -124,6 +124,10 @@ export const reachabilityProducers = [
     'test/unit/unit-stock-customize.test.ts',
     'test/unit/linked-document-options.test.ts',
     'test/unit/customer-credit-hold.test.ts',
+    'test/unit/record-additions.test.ts',
+    'test/unit/open-item-history.test.ts',
+    'test/unit/linked-move-approval.test.ts',
+    'test/unit/stock-action-meaning.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -217,6 +221,10 @@ export const reachabilityProducers = [
     'test/unit/booked-record-draft.test.ts',
     'test/unit/task-sections.test.ts',
     'test/unit/signed-move.test.ts',
+    'test/unit/discovery-step.test.ts',
+    'test/unit/new-record-proposal.test.ts',
+    'test/unit/take-quantity.test.ts',
+    'test/unit/withheld-list-names.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -310,6 +318,10 @@ export const reachabilityProducers = [
     'test/unit/rate-prices.test.ts',
     'test/unit/app-being-updated.test.ts',
     'test/unit/contract-draft.test.ts',
+    'test/unit/staff-names.test.ts',
+    'test/unit/starter-install.test.ts',
+    'test/unit/charge-so-far.test.ts',
+    'test/unit/postgres-failure-log.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

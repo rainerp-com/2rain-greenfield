@@ -25,6 +25,9 @@ export interface StockedBookingChoice {
   readonly itemLink: string;
   readonly homeLink: string;
   readonly outLink: string;
+  /** BOOKING-TIMES-1: days a hand-over or return may be recorded late, as the
+   * booking role itself takes it. Absent: the same day only. */
+  readonly lateDays?: number;
 }
 export const STOCKED_BOOKING_LINKS = Object.freeze({
   itemLink: 'Stock item',
@@ -150,6 +153,7 @@ export function draftStockedBooking(
           role: slug(choice.record).slice(0, 40),
           roleLabel: choice.record,
           fulfilment: 'tracked',
+          ...(choice.lateDays && { maxBackdateDays: choice.lateDays }),
         },
       },
       [resource],
@@ -183,6 +187,10 @@ export function stockedBookingTerms(
     patches[6]!.kind !== 'declareBookingSlot'
   )
     return null;
+  const lateDays = Number(
+    (patches[6] as { choices?: { maxBackdateDays?: unknown } }).choices
+      ?.maxBackdateDays ?? 0,
+  );
   return {
     label: String(owner.label),
     choice: {
@@ -190,6 +198,7 @@ export function stockedBookingTerms(
       itemLink: String(item!.label),
       homeLink: String(home!.label),
       outLink: String(out!.label),
+      ...(lateDays && { lateDays }),
     },
   };
 }

@@ -16,6 +16,11 @@
           "file": "test/unit/inventory-valuation.test.ts",
           "name": "valued stock cannot sort before a booked movement of the item",
           "expected": "backdated stock changed booked relief"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: a receipt dated before booked stock is refused in words, not as a missing permission",
+          "expected": "the refusal has no plain sentence"
         }
       ]
     },
@@ -50,6 +55,11 @@
           "file": "test/unit/inventory-valuation.test.ts",
           "name": "full monetary return mirrors stored relief after the average changes",
           "expected": "return repriced the stored relief"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at",
+          "expected": "the returned slip is not shown at the cost it left at"
         }
       ]
     },
@@ -67,6 +77,11 @@
           "file": "test/unit/inventory-valuation.test.ts",
           "name": "the last unit exhausts the book cents actually left after earlier issues",
           "expected": "zero stock retained book value"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: an item with one withheld cost is stated from none of its stored costs, and other items keep theirs",
+          "expected": "CAD 80\\.00"
         }
       ]
     },

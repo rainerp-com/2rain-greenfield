@@ -381,12 +381,17 @@ export interface CompiledSurfaceSlot {
 /**
  * The fields a Record form shows and sends: its query's fields less those it
  * declares omitted, which a declared Task of the record's page sets
- * (`surface.form.omit`, LOCATIONS). One rule for the render and the reader.
+ * (`surface.form.omit`, LOCATIONS), and less a price rule's stored proposal,
+ * which only the price forms write (PRICE-FORMS-2). One rule for the render
+ * and the reader.
  */
 export function formFieldIds(
   surface: CompiledSurfaceDefinition,
 ): readonly string[] {
-  const omitted = new Set<string>(surface.form?.omit ?? []);
+  const omitted = new Set<string>([
+    ...(surface.form?.omit ?? []),
+    ...(surface.priceProposalFieldIds ?? []),
+  ]);
   return omitted.size === 0
     ? surface.fieldIds
     : surface.fieldIds.filter((fieldId) => !omitted.has(fieldId));
@@ -413,6 +418,8 @@ export interface CompiledSurfaceDefinition {
    * records -- and the fields it leaves to a Task of the record's page.
    */
   readonly form?: SurfaceForm;
+  /** PRICE-FORMS-2: its fields that hold a price rule's stored proposal. */
+  readonly priceProposalFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -1290,8 +1297,25 @@ function parseCompiledSurfaceManifest(
 
   const seenSurfaceIds = new Set<string>();
   const logical = parseLogicalFieldBindings(payload);
+  const proposals = new Set(
+    (Array.isArray(payload.billingPlans) ? payload.billingPlans : []).flatMap(
+      (plan) => {
+        const bound = isRecord(plan) ? plan.bindings : null;
+        return isRecord(bound) && typeof bound.termsFieldId === 'string'
+          ? [bound.termsFieldId]
+          : [];
+      },
+    ),
+  );
   const surfaces = payload.surfaces.map((value, index) => {
-    const surface = parseSurface(value, index, logical);
+    const parsed = parseSurface(value, index, logical);
+    const held = parsed.fieldIds.filter((id) => proposals.has(id));
+    const surface = held.length
+      ? Object.freeze({
+          ...parsed,
+          priceProposalFieldIds: Object.freeze(held),
+        })
+      : parsed;
     if (seenSurfaceIds.has(surface.surfaceId)) {
       throw new SurfaceProjectionError(
         'DUPLICATE_SURFACE_ID',

@@ -254,6 +254,57 @@ export async function clickRoleDesign(
   );
 }
 
+/** BUILDER-EXISTING-1: the boxes of "Add to <record type>", by their words. */
+export interface ClickedAdditions {
+  readonly type: string;
+  readonly title: string;
+  readonly boxes: readonly string[];
+  readonly invoice: {
+    readonly name: string;
+    readonly from: string;
+    readonly prefix: string;
+    readonly payment: {
+      readonly name: string;
+      readonly prefix: string;
+      readonly application: string;
+    };
+  };
+  /** Sentences the preview must show about the records already there. */
+  readonly says: readonly RegExp[];
+}
+
+/**
+ * BUILDER-EXISTING-1: on the Builder, "Add to <record type>": tick, fill in, preview, read what
+ * happens to existing records, save and send.
+ */
+export async function clickAdditions(o: OwnerClicks, design: ClickedAdditions) {
+  await openBuilder(o);
+  await o.reveal('Add to ' + design.type);
+  // Every type the owner built has its own section and button.
+  const form = () =>
+    o
+      .form('Preview additions')
+      .filter({ has: o.valued('previewLabel', design.type) });
+  for (const box of design.boxes) await o.tick(box, form());
+  await o.reveal('Customer invoice for its lines', form());
+  const { invoice } = design;
+  await o.fill('Invoice record name', invoice.name, form());
+  await o.fill('Bill this amount to this customer', invoice.from, form());
+  await o.fill('Invoice number prefix', invoice.prefix, form());
+  await o.fill('Payment record name', invoice.payment.name, form());
+  await o.fill('Payment number prefix', invoice.payment.prefix, form());
+  await o.fill(
+    'Payment application record name',
+    invoice.payment.application,
+    form(),
+  );
+  await o.press('Preview additions');
+  const shown = await o.text();
+  for (const sentence of design.says)
+    assert.match(shown, sentence, 'the preview does not say it');
+  return saveAndSend(o, invoice.name, design.title);
+}
+
 /** A supplier bill against a priced receipt (the Builder's charge form). */
 export async function clickBillDesign(
   o: OwnerClicks,
@@ -296,6 +347,7 @@ export async function clickBookingDesign(
     readonly name: string;
     readonly booked: string;
     readonly title: string;
+    readonly lateDays?: string;
   },
 ) {
   await openBuilder(o);
@@ -303,6 +355,12 @@ export async function clickBookingDesign(
   await o.reveal('Bookings that move stock');
   await o.fill('Record type that is booked', design.booked, form());
   await o.fill('Record type that books it', design.name, form());
+  if (design.lateDays)
+    await o.fill(
+      'Days a hand-over or return may be recorded late',
+      design.lateDays,
+      form(),
+    );
   await o.press('Preview booking');
   return saveAndSend(o, design.booked, design.title);
 }
@@ -423,6 +481,8 @@ export async function approveOnDecisions(
   page: Page,
   title: string,
   own: boolean,
+  /** Sentences the text the approval is bound to must carry. */
+  says: readonly RegExp[] = [],
 ) {
   const pick = await pendingRow(page, title);
   await pick.click();
@@ -431,6 +491,11 @@ export async function approveOnDecisions(
     .locator('#terms')
     .getByText('Proposed changes', { exact: true })
     .waitFor();
+  if (says.length) {
+    const terms = (await page.locator('#terms').textContent()) ?? '';
+    for (const sentence of says)
+      assert.match(terms, sentence, 'the approver does not read it');
+  }
   if (own) {
     const note = page.locator('#terms [data-own-approval]');
     await note.waitFor();

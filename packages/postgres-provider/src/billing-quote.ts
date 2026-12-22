@@ -63,6 +63,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity
  * field (seats, desks, units) when the plan binds one, else 1. A missing or
@@ -163,12 +164,31 @@ export function billingQuoteReadModel(
 }
 
 /**
+ * RUNNING-CHARGE-2: on a page, a row's first review is the one its quote just
+ * made (no prior coverage, the same evidence), so it is made once. Outside a
+ * page every review is made, as before.
+ */
+export function billingServiceReview(
+  ...input: Parameters<typeof reviewService>
+): Promise<BillingServiceReview> {
+  const [, { view, definition, result, arguments: args }, prior, issued] =
+    input;
+  const review = () => reviewService(...input);
+  return prior === undefined && issued === undefined
+    ? rowRead(
+        `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
+        review,
+      )
+    : review();
+}
+
+/**
  * The quote read model's work for one billed record, shared with Generate
  * charges (s3b), which passes the service's prior coverage. Without `prior`
  * the evidence, the review and the serialized result are exactly the read
  * model's (periodStart at the anchor, no allocations, no pins).
  */
-export async function billingServiceReview(
+async function reviewService(
   pool: Pool,
   { view, definition, result, arguments: args, gateway }: ReadModelRequest,
   prior?: BillingPriorCoverage,
@@ -250,11 +270,15 @@ export async function billingServiceReview(
       throw new Error('Unbound billing quote');
     // The billed record and, for a billed line, its parent, each read by its
     // declared scoped get under the caller's grants and the same company.
-    const read = await readEngineRoles(
-      gateway,
-      view,
-      { queryId: source.queryId, recordId: base.recordId, company },
-      roles,
+    const read = await rowRead(
+      `roles:${source.queryId}:${base.recordId}:${company}:${canonicalize(roles)}`,
+      () =>
+        readEngineRoles(
+          gateway,
+          view,
+          { queryId: source.queryId, recordId: base.recordId, company },
+          roles,
+        ),
     );
     const row = read.record;
     if (row.revision !== base.revision)
@@ -315,22 +339,30 @@ export async function billingServiceReview(
         'Billing source identity, currency or interval disagrees',
       );
     const { plan } = compileRatePlan(p);
-    const snapshot = await withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) => {
-        const result = await client.query<{
-          tables: unknown[];
-          assignments: unknown[];
-          as_of: Date;
-        }>('SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)', [
-          view.release.releaseId,
-          company,
-          canonicalize(billingPricingPlan(plan)),
-          customerId,
-        ]);
-        return result.rows[0]!;
-      },
+    // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
+    // (the plan and grant check is the page's, each row's own part is its
+    // customer's); a single quote and Generate read alone, as before.
+    const pricing = canonicalize(billingPricingPlan(plan));
+    const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
+    const snapshot = await rowRead(`${termsScope}:${customerId}`, () =>
+      pageBatchedRead<QuoteTerms>(
+        termsScope,
+        customerId,
+        (customers) =>
+          readQuoteTermsPage(pool, view, company, pricing, customers),
+        () =>
+          withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            async (client) => {
+              const result = await client.query<QuoteTerms>(
+                'SELECT * FROM platform.billing_quote_terms($1,$2,$3,$4)',
+                [view.release.releaseId, company, pricing, customerId],
+              );
+              return result.rows[0]!;
+            },
+          ),
+      ),
     );
     // No price was ever published for the plan (an empty list does not parse
     // as evidence); a price that does not reach the date is the domain's.
@@ -520,6 +552,40 @@ export async function billingServiceReview(
   }
 }
 
+/** The terms one quote reads: rate tables, list assignments, the instant. */
+interface QuoteTerms {
+  readonly tables: unknown[];
+  readonly assignments: unknown[];
+  readonly as_of: Date;
+}
+
+/**
+ * RUNNING-CHARGE-2: the terms of a page's customers in one read
+ * (`platform.billing_quote_terms_page`): the same release, company, plan and
+ * viewer as each row's `billing_quote_terms`, verified once.
+ */
+async function readQuoteTermsPage(
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  company: string,
+  pricing: string,
+  customers: readonly string[],
+): Promise<ReadonlyMap<string, QuoteTerms>> {
+  return withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const result = await client.query<QuoteTerms & { customer: string }>(
+        'SELECT * FROM platform.billing_quote_terms_page($1,$2,$3,$4)',
+        [view.release.releaseId, company, pricing, customers],
+      );
+      return new Map(
+        result.rows.map(({ customer, ...terms }) => [customer, terms]),
+      );
+    },
+  );
+}
+
 /** A service-use owner a review read, at the cursor it read (s3b fix 2). */
 export interface BillingUseFence {
   readonly binding: string;
@@ -528,7 +594,7 @@ export interface BillingUseFence {
   readonly recordId: string;
   readonly cursor: string;
 }
-interface ReviewSide {
+export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
@@ -690,19 +756,24 @@ async function readServiceUseArrearsCycle(
     usage.legalEntityScope?.cardinality !== 'exactlyOne'
   )
     throw new Error('Billing requires scoped service-use evidence');
-  const read = await gateway.invoke(view, {
-    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-    queryId: usage.queryId,
-    arguments: {
-      recordId: row.recordId,
-      [usage.legalEntityScope.operand.parameterId]: evidence.companyId,
-      // Use is read through the review instant, so a hire kept past its
-      // agreed end keeps earning cycles (ADR-0083, calculation v3), and
-      // with no lower bound, so possession wholly before the anchor reaches
-      // serviceUseRefusal (fix round 2 R2). The clamp at the anchor stands.
-      ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),
-    },
-  });
+  const useArguments = {
+    recordId: row.recordId,
+    [usage.legalEntityScope.operand.parameterId]: evidence.companyId,
+    // Use is read through the review instant, so a hire kept past its
+    // agreed end keeps earning cycles (ADR-0083, calculation v3), and
+    // with no lower bound, so possession wholly before the anchor reaches
+    // serviceUseRefusal (fix round 2 R2). The clamp at the anchor stands.
+    ...provider.window(SERVICE_USE_EARLIEST, evidence.asOf),
+  };
+  const read = await rowRead(
+    `use:${usage.queryId}:${canonicalize(useArguments)}`,
+    () =>
+      gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: usage.queryId,
+        arguments: useArguments,
+      }),
+  );
   const owner = read.records[0];
   if (
     read.outcome !== 'exact' ||
@@ -737,7 +808,9 @@ async function readServiceUseArrearsCycle(
     recordId: owner.recordId,
     cursor: snapshot.cursor,
   };
-  if (review.status !== 'due') return review;
+  // The fence holds the use still for the write that follows. A page writes
+  // nothing and reads one snapshot, where the use cannot move.
+  if (review.status !== 'due' || readingPage()) return review;
   await withTrustedRequestTransaction(
     pool,
     trustedContextForRequestRuntimeView(view),

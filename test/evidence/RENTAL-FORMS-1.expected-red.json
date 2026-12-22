@@ -34,6 +34,11 @@
         },
         {
           "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "per week"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
           "name": "a price for each unit says so, and a plan with other terms is never given a plain unit",
           "expected": "per unit, once, at the start"
         }
@@ -42,7 +47,7 @@
     {
       "name": "rf1-price-cents-shown",
       "claim": "The amount a person confirms is the stored amount, cents included (silent harm: 45.50 stored and charged, 45.00 shown).",
-      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "file": "packages/customization/src/rate-price-words.ts",
       "original": "${fraction.padEnd(Math.min(slot.scale, 2), '0')}",
       "replacement": "${''.padEnd(Math.min(slot.scale, 2), '0')}",
       "test": {
@@ -53,6 +58,11 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "cents are shown as stored, never dropped or rounded",
           "expected": "another amount is shown than the one stored"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
+          "expected": "40.00"
         }
       ]
     },
@@ -77,7 +87,7 @@
       "name": "rf1-price-without-permission",
       "claim": "The price form asks for the price permission itself: a person who may only edit the record is offered no form, and a posted one is refused before the record is touched (a wider grant). The Publish action and the database refuse the publication again.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "    [update.operationId, plan.publishOperationId],\n",
+      "original": "    [update.operationId, operationId],\n",
       "replacement": "    [update.operationId],\n",
       "test": {
         "files": ["test/postgres/rate-price-form.test.ts"]
@@ -116,8 +126,8 @@
       "name": "rf1-period-charged-again",
       "claim": "What is already charged counts: a second press on the page finds nothing new (silent harm: the same period billed twice). The mutation makes the review blind to the stored lines.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              lines: stored.lines.map((line) => {",
-      "replacement": "              lines: stored.lines.slice(0, 0).map((line) => {",
+      "original": "    lines: stored.lines.map((line) => {",
+      "replacement": "    lines: stored.lines.slice(0, 0).map((line) => {",
       "test": {
         "files": ["test/postgres/rate-price-form.test.ts"]
       },
@@ -338,7 +348,7 @@
       "name": "rf1-held-session-unchecked",
       "claim": "A read nested in the transaction that holds the person’s session still verifies that session (silent harm: an expired or revoked person goes on reading).",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "    await setTrustedIdentity(\n      client,\n      context,\n      holdsStaffSession(context) ? 'read' : 'write',\n    );\n",
+      "original": "    await setTrustedIdentity(client, context, mode);\n",
       "replacement": "    if (!holdsStaffSession(context)) await setTrustedIdentity(client, context);\n",
       "test": {
         "files": ["test/postgres/staff-signin.test.ts"]

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-189 (estimate 300 s)
+// postgres-suite: postgres-197 (estimate 300 s)
 // STORAGE-ON-1 step 3, through the staff worker: a platform upgrade that adds
 // storage, was approved and whose go-live failed.
 //  1. while its approval can still run, another storage review waits
@@ -6,7 +6,8 @@
 //  2. once that approval has ended, the review is prepared (measured before
 //     the fix: ANOTHER_REVIEW_PENDING until an operator acted). The upgrade is
 //     NOT closed: the live application is the one it was prepared for, so
-//     Decisions still offers it and it can be approved again;
+//     Decisions still offers it and it can be approved again (one whose
+//     storage was finished is refused then, and the owner reads that);
 //  3. once the other change is live, the upgrade can never go live: the next
 //     pass closes its storage, it is no live root any more, a company it does
 //     not belong to can close nothing, and the owner reads what works;
@@ -185,6 +186,13 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         'an upgrade that can still go live was closed',
       );
 
+      // The owner reads what a second approval can and cannot do (note 2).
+      const visit = transport(f, await ownerSession(f));
+      assert.match(
+        (await visit(previewPaths(f).builder)).html,
+        /have it approved again on Decisions\. If that is refused because its storage was already finished, approving it once more does not help: send another change/u,
+      );
+
       // 1. An operator can still run that approval, so a review waits for it.
       await company.send(note('Early item note'));
       assert.deepEqual(
@@ -258,10 +266,7 @@ test('a failed platform upgrade stops blocking once its approval ended, and is c
         'an upgrade that can never go live was not closed',
       );
       assert.equal(await isRoot(), false, 'a closed upgrade is a live root');
-      const page = await transport(
-        f,
-        await ownerSession(f),
-      )(previewPaths(f).builder);
+      const page = await visit(previewPaths(f).builder);
       assert.equal(page.status, 200);
       // Its approval was given up, so the owner reads that while the live
       // fence is the approval's; no advice sends them to Decisions any more.

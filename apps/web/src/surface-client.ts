@@ -259,6 +259,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     region.replaceChildren();
     review.hidden = false;
     if (!form.checkValidity()) return;
+    // BOOKING-TIMES-1: a stated time that was refused is not offered again by
+    // itself: its sentence stays until the time changes or Review is pressed.
+    const refusedWhen = form.querySelector('[data-task-when-refused]');
+    if (refusedWhen && [...refusedWhen.querySelectorAll('input')].every(input => input.value === input.defaultValue) && [...refusedWhen.querySelectorAll('option')].every(option => option.selected === option.defaultSelected)) return;
     previewTimer = setTimeout(() => {
       previewRequest = previewRequest.then(async () => {
         if (submitting || generation !== previewGeneration || !form.isConnected) return;

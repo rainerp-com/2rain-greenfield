@@ -181,6 +181,56 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         ]);
         clock.mark('prices');
 
+        // PRICE-FORMS-2: a price list, given to the customer, and a price of
+        // the customer's own, from the same page. The own price comes first,
+        // so the list's CAD 10.00 is never charged below.
+        for (const { words, fields, row, reason } of [
+          {
+            words: 'list price',
+            fields: [
+              ['list with this price', 'Trade'],
+              ['list price per day (CAD)', '10'],
+              ['list price from', '2026-01-01'],
+            ],
+            row: ['Price list TRADE', 'CAD 10.00 per day'],
+            reason: 'Customer A has not been given this list.',
+          },
+          {
+            words: 'list for this customer',
+            fields: [
+              ['list for this customer', 'Trade'],
+              ['list given from', '2026-01-01'],
+            ],
+            row: ['Customer A', 'Price list TRADE'],
+            reason: 'If price list TRADE has a price for this rule',
+          },
+          {
+            words: 'customer price',
+            fields: [
+              ['customer price per day (CAD)', '45'],
+              ['customer price from', '2026-01-01'],
+            ],
+            row: ['Customer A', 'CAD 45.00 per day'],
+            reason:
+              'charged CAD 45.00 per day, because a price of their own comes before any price list',
+          },
+        ]) {
+          for (const [label, value] of fields)
+            await o.fill(`Daily rate ${label!}`, value!);
+          await o.press(`Review Daily rate ${words}`);
+          const review = await o.preview();
+          assert.deepEqual(review.rows, [
+            ['Daily rate', ...row, '2026-01-01', 'No end'],
+          ]);
+          assert.ok(review.summary.includes(reason), review.summary);
+          await o.press('Confirm price');
+        }
+        assert.match(
+          await o.text(),
+          /this customer is charged CAD 45\.00 per day, because a price of their own comes before any price list/u,
+        );
+        clock.mark('customer price and list');
+
         // A task on the order's page: pressed, reviewed, read, confirmed.
         const reviewed = async (label: string) => {
           await o.press('Review ' + label);
@@ -223,6 +273,18 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await task('Return Machines');
         clock.mark('booked, out and back');
 
+        // RUNNING-CHARGE-2: the order's own page says what is owed so far.
+        const owed = async (billed: string, unbilled: string) =>
+          assert.match(
+            (await o.text()).replace(/\s+/gu, ' '),
+            new RegExp(
+              `Charge so far Already on an invoice, drafts included CAD ${billed} Not yet billed CAD ${unbilled} Charge so far CAD ${TOTAL}`,
+              'u',
+            ),
+            `the order does not show ${billed} billed and ${unbilled} not yet billed`,
+          );
+        await owed('0.00', TOTAL);
+
         // Generate charges: its review is the preview, amount by amount.
         await o.press('Generate charges');
         const preview = await reviewed('Generate charges');
@@ -263,6 +325,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
 
         // A second press adds nothing, and its review says so.
         await o.press('Back to order');
+        await owed(TOTAL, '0.00');
         await o.press('Generate charges');
         assert.match(
           await reviewed('Generate charges'),

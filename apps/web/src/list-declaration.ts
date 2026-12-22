@@ -25,6 +25,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { NAME_NOT_SHOWN } from './withheld-names.js';
 
 /**
  * A declared List (canonical `surface.list`) read from the request URL. The
@@ -207,6 +208,58 @@ interface ListArgumentOptions {
    * way, and neither can it without the progress the supply extends.
    */
   readonly withoutSupply?: boolean;
+  /**
+   * SHARED-LISTS-2: the label queries current policy withholds. Their names
+   * are not asked for, and a request that needs one cannot be made this way.
+   */
+  readonly withoutLabels?: ReadonlySet<string>;
+}
+
+const NO_LABELS: ReadonlySet<string> = new Set();
+
+/** Whether a column shows a linked record's name that is withheld. */
+export function columnNameWithheld(
+  column: DeclaredListColumn,
+  withoutLabels: ReadonlySet<string>,
+): boolean {
+  return (
+    column.reference !== undefined &&
+    withoutLabels.has(column.reference.query.targetId)
+  );
+}
+
+/**
+ * Whether a request would sort, search or narrow by a withheld name. Such a
+ * request is refused: the order of the rows, or which rows answer, would give
+ * the name away. A search always looks in every name the List shows. A view
+ * narrowed to the signed-in person tells them only what is theirs, so it is
+ * not one.
+ */
+export function needsWithheldName(
+  list: SurfaceList,
+  state: DeclaredListState,
+  viewId: string | null,
+  withoutLabels: ReadonlySet<string>,
+  sorted = true,
+): boolean {
+  const withheld = list.columns.filter((column) =>
+    columnNameWithheld(column, withoutLabels),
+  );
+  if (withheld.length === 0) return false;
+  const fields = new Set<string>(withheld.map((column) => column.field));
+  const view = list.views.find((candidate) => candidate.viewId === viewId);
+  return (
+    state.search.trim() !== '' ||
+    (sorted &&
+      state.sort.some((sort) =>
+        withheld.some((column) => column.columnId === sort.columnId),
+      )) ||
+    (state.referenceScope !== undefined &&
+      fields.has(state.referenceScope.relationId)) ||
+    declaredViewFilters(list, state, view, true).some((filter) =>
+      fields.has(filter.fieldId),
+    )
+  );
 }
 
 const DAY_MILLISECONDS = 86_400_000;
@@ -560,8 +613,22 @@ export function declaredListArguments(
   const view = list.views.find((candidate) => candidate.viewId === viewId);
   const fieldFilters = declaredViewFilters(list, state, view, true);
   const viewerFilters = declaredViewerFilters(view);
+  const withoutLabels = options.withoutLabels ?? NO_LABELS;
+  if (
+    needsWithheldName(
+      list,
+      state,
+      viewId,
+      withoutLabels,
+      options.mode !== 'count',
+    )
+  )
+    throw new Error('a list is never sorted or narrowed by a withheld name');
+  const labelled = orderedColumns(list).filter(
+    (column) => !columnNameWithheld(column, withoutLabels),
+  );
   const referenceLabels = Object.freeze(
-    orderedColumns(list).flatMap((column) =>
+    labelled.flatMap((column) =>
       column.reference && !column.relation
         ? [
             Object.freeze({
@@ -574,7 +641,7 @@ export function declaredListArguments(
         : [],
     ),
   );
-  const relationLabels = orderedColumns(list).flatMap((column) =>
+  const relationLabels = labelled.flatMap((column) =>
     column.relation && column.reference
       ? [
           {
@@ -773,12 +840,19 @@ export function declaredCellText(
   column: DeclaredListColumn,
   record: SemanticRecordDto,
   present?: FieldPresenter,
+  withoutLabels: ReadonlySet<string> = NO_LABELS,
 ): string | null {
+  if (columnNameWithheld(column, withoutLabels)) return NAME_NOT_SHOWN;
   if (column.reference)
     return (
       record.relationLabels?.[column.relation ? column.field : column.columnId]
         ?.label ?? null
     );
+  // RUNNING-CHARGE: the page's read put the charge's text beside the row.
+  if (column.charge) {
+    const display = record.displayValues?.[column.field];
+    return typeof display === 'string' ? display : null;
+  }
   const value = record.values[column.field];
   if (value === null || value === undefined) return null;
   if (column.format === 'date' && typeof value === 'string') {
@@ -1064,6 +1138,7 @@ function csvCell(value: string | null): string {
 /**
  * The CSV keeps machine values -- ISO instants and exact decimal strings --
  * and presents only what a code would hide: labels and enumeration options.
+ * A column whose names are withheld is left out, and the last heading says so.
  */
 export function declaredListCsv(
   list: SurfaceList,
@@ -1071,6 +1146,7 @@ export function declaredListCsv(
   presentLabel: FieldPresenter,
   viewId: string | null = null,
   addressIds: ReadonlySet<string> = new Set(),
+  withoutLabels: ReadonlySet<string> = NO_LABELS,
 ): string {
   const parts = [
     'text',
@@ -1088,15 +1164,25 @@ export function declaredListCsv(
     'Postal code',
     'Country',
   ];
-  const columns = orderedColumns(list, viewId);
+  // RUNNING-CHARGE: a charge is read for one page at most, never exported.
+  const all = orderedColumns(list, viewId).filter((c) => !c.charge);
+  const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
+  const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [
-    columns
-      .flatMap((c) =>
+    [
+      ...columns.flatMap((c) =>
         addressIds.has(c.field)
           ? labels.map((l) => csvCell(c.label + ' · ' + l))
           : [csvCell(c.label)],
-      )
-      .join(','),
+      ),
+      ...(hidden.length > 0
+        ? [
+            csvCell(
+              `${hidden.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}`,
+            ),
+          ]
+        : []),
+    ].join(','),
     ...records.map((record) =>
       columns
         .flatMap((c) => {
@@ -1120,6 +1206,8 @@ export function declaredListCsv(
             );
           });
         })
+        // Every row keeps as many cells as the heading.
+        .concat(hidden.length > 0 ? [''] : [])
         .join(','),
     ),
   ];
