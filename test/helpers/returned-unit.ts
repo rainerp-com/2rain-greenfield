@@ -20,6 +20,7 @@ import {
   newParty,
   quoteRental,
   setUpCompany,
+  task,
   withThreeInOne,
   type Shop,
 } from './three-in-one.js';
@@ -86,11 +87,10 @@ export async function rentOut(shop: Shop, approver: OwnerClicks, name: string) {
   return rental;
 }
 
-/** One press on the chosen line of the record on screen. */
+/** One Task on the chosen line of the record on screen. */
 export async function answerLine(o: OwnerClicks, line: string, answer: string) {
   await o.openRow(line, 'Select');
-  await o.press(answer);
-  assert.match(await o.text(), new RegExp(answer + ' complete\\.', 'u'));
+  await task(o, answer);
 }
 
 /** A refused move of the record on screen, and what the page said. */

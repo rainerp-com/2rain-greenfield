@@ -232,7 +232,6 @@ export async function readTakePosition(
 ) {
   const { storage, binding, machines, company, hostId } = input;
   const names = namesOf(binding);
-  const line = storage.entity(binding.host.lineEntity);
   const slip = storage.entity(machines.slip.entityId);
   const back = storage.entity(machines.back.entityId);
   const issue = (

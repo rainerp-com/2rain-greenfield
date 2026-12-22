@@ -5404,7 +5404,7 @@ const OTHERWISE =
  * optional sentence. The empty link is said in words (A9).
  */
 /** GREEN-TAG-1: what an action waits for on the record itself, as chosen. */
-function ownWorkSubmission(
+export function ownWorkSubmission(
   target: GuardMoveTarget,
   form: CustomizeScreenSubmission,
 ): GuardMovePatch['requires'] | null {
@@ -5431,7 +5431,7 @@ function ownWorkSubmission(
   };
 }
 
-function ownWorkForms(target: GuardMoveTarget): string[] {
+export function ownWorkForms(target: GuardMoveTarget): string[] {
   const form = (legend: string, about: string, requires: string, body = '') =>
     `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)} Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
