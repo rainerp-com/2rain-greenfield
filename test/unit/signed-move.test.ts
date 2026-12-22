@@ -404,6 +404,30 @@ test('the compiler allows a slot in a move guard only, and only where the terms 
   );
 });
 
+test('a signed move cannot write values asked for with its approval', () => {
+  const approval = (argumentFields?: readonly string[]) =>
+    ({
+      kind: 'requireApproval',
+      entity: order,
+      action: 'Accept',
+      ...(argumentFields && { argumentFields }),
+    }) as unknown as CustomizationPatch;
+  const compiled = (chain: readonly CustomizationPatch[]) =>
+    (compileDocuments(normalized(chain) as never) as { message?: string })
+      .message ?? 'admitted';
+  const asked = approval([at('field.custom_order_form_name')]);
+  const sentence =
+    /“Accept” waits for the signature “Customer signature”, so it cannot also change fields of the record/u;
+  assert.match(compiled([whole, asked]), sentence);
+  // The other order: the approval was there first.
+  assert.match(
+    compiled([unguarded, asked, guard as unknown as CustomizationPatch]),
+    sentence,
+  );
+  // An approval that asks for no values stays allowed.
+  assert.equal(compiled([whole, approval()]), 'admitted');
+});
+
 test('the binder reads a slot as signature evidence of a move guard, never of an edit or once retired', () => {
   const definition = normalized([whole]);
   const rule = signedRule(definition);

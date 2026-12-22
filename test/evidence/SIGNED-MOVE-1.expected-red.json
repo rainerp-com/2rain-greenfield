@@ -152,6 +152,23 @@
       ]
     },
     {
+      "name": "signed-move-approval-values",
+      "claim": "A release whose signed move writes values asked for with its approval is refused, so nothing is accepted on terms the customer did not sign.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "if (move.argumentFields ?? move.approval?.argumentFields)",
+      "replacement": "if (move.argumentFields)",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signed move cannot write values asked for with its approval",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
       "name": "signed-move-old-reader",
       "claim": "A release with a move that waits for a signature is refused by a program older than its reader.",
       "file": "packages/canonical-model/src/document-posting-engines.ts",
