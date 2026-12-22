@@ -69,8 +69,12 @@ export async function prepareSlip(o: OwnerClicks, order: string) {
   return o.text();
 }
 
-/** Ship the next slip of `order`; its record and the row reviewed. */
-export async function shipNext(o: OwnerClicks, order: string) {
+/** Ship the next slip of `order`, whose review shows exactly `expected`. */
+export async function shipNext(
+  o: OwnerClicks,
+  order: string,
+  expected: readonly (readonly string[])[],
+) {
   assert.match(
     await prepareSlip(o, order),
     /Take entries from stock: done/u,
@@ -80,10 +84,14 @@ export async function shipNext(o: OwnerClicks, order: string) {
   await o.openRow(order + '/', 'Ready');
   const slip = o.record();
   await o.press('Take from stock');
-  const { rows } = await o.preview();
+  assert.deepEqual(
+    (await o.preview()).rows,
+    expected,
+    'the slip is not what the order still needs at its cost',
+  );
   await o.press('Confirm Take from stock');
   assert.match(await o.text(), /Take from stock complete\./u);
-  return { slip, rows };
+  return slip;
 }
 
 /** The minute now, as Received at takes it, once it is after `instant`. */

@@ -198,7 +198,6 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           total: '50',
           perSlip: '7',
         });
-        const part = await shipNext(o, 'Order 1');
         const shown = (quantity: string, value: string) => [
           [
             'Seal kit (PART-AX19)',
@@ -211,7 +210,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
             '0/1',
           ],
         ];
-        assert.deepEqual(part.rows, shown('7', 'CAD -19.75'));
+        const part = await shipNext(o, 'Order 1', shown('7', 'CAD -19.75'));
         await shows(
           { onHand: '0', owed: '3', value: '0.00', average: '—' },
           'after the first shipment, with 3 still owed',
@@ -233,12 +232,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         const third = await receive('3', '5', '3.1', () =>
           minuteAfter(shippedAt),
         );
-        const rest = await shipNext(o, 'Order 1');
-        assert.deepEqual(
-          rest.rows,
-          shown('3', 'CAD -9.30'),
-          'the second slip took more than the order still needed',
-        );
+        const rest = await shipNext(o, 'Order 1', shown('3', 'CAD -9.30'));
         await shows(
           { onHand: '2', owed: '0', value: 'CAD 6.20', average: 'CAD 3.1' },
           'after the rest shipped',
@@ -280,7 +274,7 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
         await o.sidebar('Dispatch orders');
         await o.open('Order 1');
         await o.openRow('Order 1/1');
-        assert.equal(o.record(), part.slip);
+        assert.equal(o.record(), part);
         await o.press('Prepare return');
         await o.press('Review Prepare return');
         await o.press('Confirm Prepare return');
@@ -365,9 +359,9 @@ test('an owner alone ships an order in parts, bills it and takes some back by cl
           [
             { record: first, quantity: '4', value: '10' },
             { record: second, quantity: '3', value: '9.75' },
-            { record: part.slip, quantity: '-7', value: '-19.75' },
+            { record: part, quantity: '-7', value: '-19.75' },
             { record: third, quantity: '5', value: '15.5' },
-            { record: rest.slip, quantity: '-3', value: '-9.3' },
+            { record: rest, quantity: '-3', value: '-9.3' },
             { record: back, quantity: '7', value: '19.75' },
           ],
           'expected three receipts, two shipments and one return at its own cost',
