@@ -48,6 +48,8 @@ const unavailable = (): never => {
 };
 const queryOf = (entityId: string) =>
   `${entityId.replace(':entity.', ':query.')}_list`;
+const getOf = (entityId: string) =>
+  `${entityId.replace(':entity.', ':query.')}_get`;
 const fieldOf = (entityId: string, suffix: string) =>
   `${entityId.replace(':entity.', ':field.')}_${suffix}`;
 
@@ -172,11 +174,8 @@ async function billedQuantities(
   if (!targets.length) return null;
   for (const entityId of new Set(targets))
     if (
-      (await queries.previewEligibility(
-        view,
-        `${entityId.replace(':entity.', ':query.')}_get`,
-        company,
-      )) !== 'eligible'
+      (await queries.previewEligibility(view, getOf(entityId), company)) !==
+      'eligible'
     )
       return null;
   // The key every such claim of this record starts with (`billKeyPrefix`).
@@ -323,7 +322,7 @@ async function figuresOf(
 
   /** The items' own policy: a list label would give its words, not its value. */
   const stockedItems = async (itemIds: readonly string[]) => {
-    const queryId = `${ns}:query.item_get`;
+    const queryId = getOf(item);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
     if (
       definition?.queryType !== 'get' ||
