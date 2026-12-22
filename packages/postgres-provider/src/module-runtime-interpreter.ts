@@ -167,6 +167,7 @@ import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   commitConfirmedSteps,
+  recordWriterAttempt,
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -1156,6 +1157,9 @@ export class PostgresModuleRuntimeInterpreter
   async recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void> {
+    // CREDIT-PART-1: a refused step of an all-or-nothing attempt has already
+    // ended their transaction; the gateway records it once that is undone.
+    if (recordWriterAttempt(this.pool, request.context)?.whole) return;
     const actor = await this.actorIssuer.issue(request.context);
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),

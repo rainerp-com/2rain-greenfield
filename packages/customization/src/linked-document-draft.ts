@@ -7,6 +7,7 @@ import {
   isOpenItemIssue,
   itemFlowsOf,
   bindOpenItems,
+  type OpenItemOperationBinding,
   postedDeliveryPath,
   receiptOrderFields,
   normalizeApplicationPackage,
@@ -20,6 +21,7 @@ import {
   type StaffLineColumn,
   type StaffStockPlan,
   distinctStaffReferences,
+  CREDIT_INVOICE_LINES,
   staffCreditRoleLabel,
   type StaffLineReference,
   type StaffInvoiceReceipt,
@@ -1370,6 +1372,8 @@ export function openDocument(
   direction: 'receivable' | 'payable' = 'receivable',
   /** A credit note: lined, against this account instead of cash. */
   creditRole?: string,
+  /** CREDIT-PART-1: the invoice and its lines the credit takes back. */
+  credited?: { readonly invoice: string; readonly lines: string },
 ) {
   const lined = side === 'debit' || creditRole !== undefined;
   const id = (kind: string, local: string) =>
@@ -1431,6 +1435,24 @@ export function openDocument(
         ]
       : []),
     { kind: 'addLink', entity, label: party, target, required: true },
+    ...(credited
+      ? [
+          {
+            kind: 'addLink',
+            entity,
+            label: 'Invoice',
+            target: credited.invoice,
+            required: true,
+          },
+          {
+            kind: 'addLink',
+            entity: lineTableEntityId(entity),
+            label: 'Invoice line',
+            target: credited.lines,
+            required: true,
+          },
+        ]
+      : []),
     {
       kind: 'declareOpenItem',
       entity,
@@ -1452,6 +1474,12 @@ export function openDocument(
             },
           }
         : { amountField: field('amount') }),
+      ...(credited && {
+        creditsLines: {
+          invoice: id('relation', 'invoice'),
+          line: id('relation', 'lines_invoice_line'),
+        },
+      }),
       states: {
         draft: id('state', 'draft'),
         open: id('state', 'open'),
@@ -1472,6 +1500,29 @@ export function openDocument(
   ];
 }
 
+/** CREDIT-PART-1: the one income account an untaxed invoice's lines go to and
+ * their line type; undefined where a line by line credit is not offered. */
+function lineCreditOf(
+  op: Extract<
+    OpenItemOperationBinding,
+    { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
+  >,
+) {
+  const { direction, lines, posting } = op.item;
+  const role = posting?.counterRole;
+  return direction === 'receivable' &&
+    lines &&
+    role?.allowedRoleIds.length === 1 &&
+    !op.tax &&
+    !role.lineRoleFieldId &&
+    !role.stockLineFieldId &&
+    !role.stockLines &&
+    !role.costObjectLink &&
+    !role.recognition
+    ? { role: role.defaultRoleId, lines: lines.entityId }
+    : undefined;
+}
+
 /** Both the document and its counterparty must be readable. Direction
  * and counterparty are taken from the bound debit, never from form data. */
 export function staffSettlementTargets(
@@ -1490,6 +1541,8 @@ export function staffSettlementTargets(
     direction: 'receivable' | 'payable';
     stock: boolean;
     recognized: boolean;
+    /** CREDIT-PART-1: what a credit of its own lines would reverse. */
+    lineCredit?: { role: string; lines: string };
   }[] = [];
   for (const op of result.binding.operations.values()) {
     if (!isOpenItemIssue(op)) continue;
@@ -1525,6 +1578,7 @@ export function staffSettlementTargets(
       stock: !!item.posting.counterRole.stockLines,
       // Its lines' revenue may still be deferred over the coming months.
       recognized: !!item.posting.counterRole.recognition,
+      ...(lineCreditOf(op) && { lineCredit: lineCreditOf(op)! }),
     });
   }
   const key = (label: string) =>
@@ -1599,6 +1653,9 @@ export function draftSettlement(
     staffCreditRoleLabel(target.direction, creditRole) === undefined
   )
     return null;
+  // CREDIT-PART-1: the invoice's own account, and never more than it billed.
+  const byLine = creditRole === CREDIT_INVOICE_LINES;
+  if (byLine && !target.lineCredit) return null;
   const outgoing = target.direction === 'payable';
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const application = recordTypeEntityId(
@@ -1616,7 +1673,10 @@ export function draftSettlement(
         receipt.prefix,
         'credit',
         target.direction,
-        creditRole,
+        byLine ? target.lineCredit!.role : creditRole,
+        byLine
+          ? { invoice: target.target, lines: target.lineCredit!.lines }
+          : undefined,
       ),
       ...applicationDocument(
         application,
@@ -2249,7 +2309,10 @@ export function matchesLinkedDocument(
       }
       // OWNER-PURCHASE-2: a credit note and its application, rebuilt whole
       // from the bill or invoice type, the account and the names.
-      const [, credit, against, use, , target] = rest;
+      const byLine = rest[1]?.kind === 'addLink' && rest[2]?.kind === 'addLink';
+      const [, credit, against, use, , target] = byLine
+        ? [rest[0], ...rest.slice(3)]
+        : rest;
       if (
         credit?.kind === 'declareOpenItem' &&
         credit.side === 'credit' &&
@@ -2262,7 +2325,7 @@ export function matchesLinkedDocument(
             target: target.target,
             applicationLabel: use.label,
             prefix: credit.numbering.prefix,
-            creditRole: against.defaultRoleId,
+            creditRole: byLine ? CREDIT_INVOICE_LINES : against.defaultRoleId,
           }),
         );
         return (

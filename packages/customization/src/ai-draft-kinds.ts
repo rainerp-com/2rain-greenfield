@@ -1257,11 +1257,11 @@ export const CHANGE_SET_SELECTIONS = {
           ])
           .meta({
             description:
-              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one',
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, or credit.invoice_lines to take back chosen lines of one untaxed customer invoice on its own account',
           }),
       }),
     guidance:
-      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
+      'To record what a supplier or customer agreed to take off an open bill or invoice, draft {kind: "changeSet", selection: {kind: "creditNote", target, label, prefix, applicationLabel, creditRole}} with no patches: target is a listed bill or invoice record type ID (an invoice type whose revenue is recognized over months is never listed: report unsupported for it), label and prefix name the credit type and its number prefix, applicationLabel the type that applies a credit to the document, creditRole the account the credit goes against, which the author must have named (ask when the request does not say). For a credit that takes back chosen lines or part of an issued customer invoice, creditRole is northstar.openitem:credit.invoice_lines: each line then names the invoice line, never above what was billed less earlier credits; report unsupported when that invoice has sales tax. A credit moves no stock and no money, changes no stock cost and calculates no tax. Nothing is posted by drafting it.',
   },
   /**
    * BUILDER-EXISTING-1: the Customize form "Add to <record type>"

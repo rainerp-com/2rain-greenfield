@@ -38,6 +38,10 @@ interface HeldWriter {
 export interface RecordWriterAttempt {
   readonly mode: RecordWriterMode;
   readonly attemptId: string;
+  /** Every step or none (`commitConfirmedSteps`): no step has a savepoint of
+   * its own. The posting checks compare a row's writer with the transaction
+   * itself, which a row written under a savepoint would not match. */
+  readonly whole?: true;
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -51,7 +55,7 @@ async function runRecordWriterAttempt<T>(
   context: TrustedRequestContext,
   attemptId: string,
   work: Write<T>,
-  limits?: WriterAttemptLimits,
+  whole?: WriterAttemptLimits,
 ): Promise<T> {
   if (held.getStore()) throw new Error('Nested record writer transaction');
   return withTrustedWriterAttempt(
@@ -64,7 +68,7 @@ async function runRecordWriterAttempt<T>(
         pool,
         context,
         client,
-        attempt: { mode, attemptId },
+        attempt: { mode, attemptId, ...(whole && { whole: true as const }) },
         active: true,
       };
       try {
@@ -81,7 +85,7 @@ async function runRecordWriterAttempt<T>(
         await writer.pending;
       }
     },
-    limits,
+    whole,
   );
 }
 
@@ -99,6 +103,7 @@ async function join<T>(
   // SET LOCAL ROLE before the gateway records the denial or reads the next row.
   const runChild = async () => {
     const { client } = writer;
+    if (writer.attempt.whole) return run(client);
     await client.query('SAVEPOINT record_writer_child');
     try {
       const value = await run(client);

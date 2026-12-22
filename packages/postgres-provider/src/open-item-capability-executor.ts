@@ -105,6 +105,41 @@ const INVALID = 'openItem.invalidOperation';
 const HOLD_NOT_VOIDED =
   'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
 
+/**
+ * CREDIT-PART-1: the database's refusals of a line credit (0231), in words
+ * that name no record: only the credit being issued and what is left of it.
+ */
+export function creditLineRefusal(error: unknown): string | undefined {
+  const [, key, detail] =
+    /^openItemPost\.(credit[A-Za-z]+)(?:: (.*))?$/u.exec(
+      error instanceof Error ? error.message : '',
+    ) ?? [];
+  if (key === 'creditOverLine') {
+    const [currency = '', left = '', taken = ''] = (detail ?? '').split(' ');
+    return `Only ${currency} ${left} of an invoice line is left to credit, and this credit takes ${taken} of it. Lower the amount, or void an earlier credit first.`;
+  }
+  return key === undefined ? undefined : CREDIT_REFUSALS[key];
+}
+const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
+  creditInvoiceUnavailable:
+    'The invoice this credit names is not an issued invoice of this company. Choose an issued invoice that is not void.',
+  creditPartyDiffers:
+    'The invoice belongs to another customer. A credit goes to the customer who was billed.',
+  creditCurrencyDiffers:
+    'The invoice is in another currency. A credit is in the currency that was billed.',
+  creditBeforeInvoice:
+    'The credit is dated before the invoice. Give it the invoice’s date or a later one.',
+  creditLineOfAnotherInvoice:
+    'A credit line names a line of another invoice. Every line must take back a line of the invoice this credit names.',
+  creditAmountMissing:
+    'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
+  creditInvoiceNotPosted:
+    'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
+};
+/** CREDIT-PART-1: the credit's own void comes first. */
+const INVOICE_CREDITED =
+  'A credit note takes back lines of this invoice, so voiding the invoice would take the same revenue back twice. Void the credit note first.';
+
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
 type Kind = 'issue' | 'apply' | 'void' | 'unapply';
@@ -1729,6 +1764,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     try {
       return await review;
     } catch (error) {
+      const credit = creditLineRefusal(error);
+      if (credit) return refused(credit);
       if (
         !isStaffRequest(context) ||
         !(error instanceof Error) ||
@@ -1801,8 +1838,68 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         )
           return refused(error.message);
+        const credit = creditLineRefusal(error);
+        if (credit) return refused(credit);
         throw error;
       });
+  }
+
+  /**
+   * CREDIT-PART-1: before a line credit is issued, the customer, then the
+   * credit and its invoice in record order, as apply locks them. Two credits
+   * of one invoice then run one after the other, and 0231 counts the first
+   * when it checks the second. The stored link is read again under the lock.
+   */
+  async #lockCreditedInvoice(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: OpenItemTypeBinding,
+  ): Promise<void> {
+    const credits = binding.credits;
+    if (!credits) return;
+    const item = this.#storage.item(binding);
+    const link = this.#storage.relation(item.entity, credits.invoiceRelationId);
+    const invoice = this.#storage.entity(credits.invoice.entityId);
+    const scope = [request.context.tenantId, request.context.environmentId];
+    await withModuleRuntimeRole(client, async () => {
+      await this.#counterparty(client, request, item, prepared);
+      const read = async () =>
+        (
+          await client.query<{ invoice: string | null }>(
+            `SELECT ${link}::text AS invoice FROM ${item.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [...scope, prepared.recordId],
+          )
+        ).rows[0]?.invoice;
+      const named = await read();
+      if (!named) return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+      const locks = [
+        async () => {
+          await this.#lock(
+            client,
+            request,
+            item,
+            prepared.company,
+            prepared.recordId,
+          );
+        },
+        async () => {
+          const held = await client.query(
+            `SELECT 1 FROM ${this.#storage.table(invoice)}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
+                AND ${this.#storage.company(invoice)}=$4
+              FOR NO KEY UPDATE`,
+            [...scope, named, prepared.company],
+          );
+          if (held.rows.length !== 1)
+            return refused(CREDIT_REFUSALS.creditInvoiceUnavailable);
+        },
+      ];
+      for (const lock of prepared.recordId < named ? locks : locks.reverse())
+        await lock();
+      if ((await read()) !== named) return refused('openItem.recordChanged');
+    });
   }
 
   /**
@@ -2078,6 +2175,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const { scale, states } = binding.item;
     const tax = binding.tax;
     const stateColumn = item.column(binding.item.stateFieldId);
+    await this.#lockCreditedInvoice(client, request, prepared, binding.item);
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
@@ -2649,6 +2747,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         scale,
       );
       if (applied === null) return refused('openItem.figureMissing');
+      for (const creditor of binding.creditors ?? []) {
+        const credit = this.#storage.entity(creditor.entityId);
+        const live = await client.query(
+          `SELECT 1 FROM ${this.#storage.table(credit)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL
+              AND ${this.#storage.relation(credit, creditor.invoiceRelationId)}=$3
+              AND ${this.#storage.column(credit, creditor.stateFieldId)} = ANY($4)
+            LIMIT 1`,
+          [
+            request.context.tenantId,
+            request.context.environmentId,
+            prepared.recordId,
+            creditor.live,
+          ],
+        );
+        if (live.rows.length) return refused(INVOICE_CREDITED);
+      }
       if (
         applied !== 0n ||
         (await this.#ledgerSum(

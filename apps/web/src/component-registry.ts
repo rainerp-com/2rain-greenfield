@@ -46,6 +46,7 @@ import {
   type StaffStockPlan,
   distinctStaffReferences,
   STAFF_CREDIT_ROLES,
+  CREDIT_INVOICE_LINES,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
@@ -3036,14 +3037,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     receipt?.creditRole,
   );
   const creditTerms =
-    invoiceTarget && creditAccount
-      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
-        (payingSupplier
-          ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-          : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
-        `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
-        '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
-      : '';
+    invoiceTarget &&
+    creditAccount &&
+    receipt?.creditRole === CREDIT_INVOICE_LINES
+      ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a customer link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Each credit names one issued <strong>${escapeHtml(invoiceTarget.label)}</strong>, and each of its lines names the invoice line it takes back.</p>` +
+        '<p>Issuing a credit reverses the accounts the invoice was booked on. A line never takes back more than was billed, less what earlier credits took. An invoice with a credit cannot be voided until the credit is.</p>' +
+        `<p>Use the credit on the invoice with <strong>${applicationName}</strong>. What the invoice no longer owes stays the customer’s credit, to refund or use later.</p>` +
+        '<p>A credit moves no stock and no money and calculates no tax.</p>'
+      : invoiceTarget && creditAccount
+        ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
+          (payingSupplier
+            ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
+            : `Issuing a credit debits <strong>${escapeHtml(creditAccount)}</strong> and credits receivables.</p>`) +
+          `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
+          '<p>A credit moves no stock and no money, does not change what stock cost and calculates no tax. Enter the agreed amount.</p>'
+        : '';
   const settlementTitle =
     receipt?.creditRole !== undefined
       ? 'New credit note'
@@ -3786,6 +3794,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             .join('') +
           '</select></label>' +
           uncreditable +
+          (creditable.some((choice) => choice.direction !== 'payable')
+            ? '<p>Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account or name a job.</p>'
+            : '') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')
             ? '<p>A supplier credit goes against Expense or Other expense. A customer credit goes against Revenue or Discounts given.</p>'

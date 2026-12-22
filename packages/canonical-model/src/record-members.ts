@@ -432,8 +432,17 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.ledger:role.discounts_given',
       label: 'Discounts given',
     },
+    // CREDIT-PART-1: not one account but the invoice's own, line by line.
+    {
+      role: 'northstar.openitem:credit.invoice_lines',
+      label: 'The invoice’s own account, line by line',
+    },
   ],
 } as const;
+
+/** CREDIT-PART-1: the choice above whose credit takes back invoice lines. */
+export const CREDIT_INVOICE_LINES =
+  'northstar.openitem:credit.invoice_lines' as const;
 
 /** The account's words when `role` may be used in that direction. */
 export function staffCreditRoleLabel(
