@@ -646,6 +646,7 @@ test('the preview names the binding, its real buttons, the other plan and the sh
     '“Agreement” is also billed by rate plan “agreement-weekly”.',
     '“Generate charges” drafts every one of them onto the same “Fee note”: if one cannot be drafted, nothing is.',
     'the next “Generate charges” on an existing “Agreement” also drafts these charges for its earlier dates, even when its other charges are already invoiced.',
+    'already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.',
   ])
     assert.ok(text.includes(sentence), `${sentence}\n---\n${text}`);
   assert.ok(!text.includes('billed in advance holds back'));

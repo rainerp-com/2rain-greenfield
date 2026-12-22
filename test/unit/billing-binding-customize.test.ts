@@ -899,6 +899,8 @@ test('preview names the actions, the two relaxed fields, when each charge bills 
       ' Reads the customer from “Customer” and the currency from “Currency”.' +
       ' Adds actions “Publish prices”, “Override price”, “Assign price” and “Generate charges” (drafts “Fee note”).' +
       ' Makes “Name” on Fee note and “Line number” on its lines optional so charges can be drafted.' +
+      ' Once this is live and priced, “Generate charges” on an existing “Agreement” drafts these charges for its earlier dates too.' +
+      ' An existing “Agreement” already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.' +
       ' “time” bills in advance; an early end keeps the paid period.' +
       ' Who can use them: “Admin” (all permissions). Other roles cannot be given them yet.' +
       ' A person confirms each of these actions, also when the assistant proposes it.',

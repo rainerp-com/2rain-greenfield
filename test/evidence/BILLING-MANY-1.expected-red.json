@@ -193,8 +193,8 @@
       "name": "bm1-coverage-read-before-lock",
       "claim": "Every binding's coverage row is locked before any coverage is read, so of two presses at once the second waits and finds the first's draft. Read first, the second press rates the same charges again from an empty coverage; the unique supply key then refuses it aloud, so this control shows the queue (nobody is refused), and the key is the second guard against a second invoice.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const held = await lockCoverage();\n          const stored = await readCoverage();",
-      "replacement": "          const stored = await readCoverage();\n          const held = await lockCoverage();",
+      "original": "          const held = await lockCoverage();\n          const groupIds = bindings.map(({ plan }) => plan.id);\n          const stored = await readCoverage(groupIds);",
+      "replacement": "          const groupIds = bindings.map(({ plan }) => plan.id);\n          const stored = await readCoverage(groupIds);\n          const held = await lockCoverage();",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },

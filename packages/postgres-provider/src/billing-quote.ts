@@ -36,7 +36,12 @@ import {
   BillingReviewRefusal,
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
-import { withIssuedStart } from '../../canonical-model/src/billing-refusals.js';
+import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
+import {
+  billingAnswer,
+  QUANTITY_INVALID,
+  withIssuedStart,
+} from '../../canonical-model/src/billing-refusals.js';
 import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
@@ -79,6 +84,9 @@ export function agreedQuantity(
     ? String(value)
     : undefined;
 }
+
+/** A quantity the evidence carries exactly (its schema's own shape). */
+const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
 
 /** The parent a billed line's roles were read from, as a draft fences it. */
 function parentOf(parent: {
@@ -200,6 +208,7 @@ export type BillingServiceReview =
       readonly review: Awaited<ReturnType<typeof readArrearsCycle>>;
       readonly evidence: BillingQuoteEvidence;
       readonly use: ReviewSide['use'];
+      readonly owed: OwedThrough | undefined;
       readonly source: {
         readonly entityId: string;
         readonly recordId: string;
@@ -233,7 +242,10 @@ export function billingServiceReview(
 ): Promise<BillingServiceReview> {
   const [, { view, definition, result, arguments: args }, prior, issued] =
     input;
-  const review = () => reviewService(...input);
+  const review = () =>
+    reviewService(...input).catch((error: unknown) => {
+      throw billingAnswer(error);
+    });
   return prior === undefined && issued === undefined
     ? rowRead(
         `review:${view.requestId}:${definition.queryId}:${String(result.records[0]?.recordId)}:${canonicalize(args)}`,
@@ -398,6 +410,7 @@ async function reviewService(
       throw new Error(
         'Billing source identity, currency or interval disagrees',
       );
+    if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const { plan } = compileRatePlan(p);
     // RUNNING-CHARGE-2: on a page the terms of every row are read in one call
     // (the plan and grant check is the page's, each row's own part is its
@@ -545,6 +558,7 @@ async function reviewService(
         review,
         evidence,
         use: side.use,
+        owed: side.owed,
         source: {
           entityId: row.entityId,
           recordId: row.recordId,
@@ -658,6 +672,8 @@ export interface ReviewSide {
   readonly checkpoint: boolean;
   readonly issuedFrom?: string;
   use?: BillingUseFence;
+  /** What a due review owed through earlier instants. */
+  owed?: OwedThrough | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -750,9 +766,7 @@ async function readArrearsCycle(
       },
     };
   }
-  return reviewArrearsCharges(plan, evidence, undefined, {
-    checkpoint: side.checkpoint,
-  });
+  return reviewArrearsCharges(plan, evidence, undefined, side);
 }
 
 /** The earliest period start of the record's issued, unreleased charge
@@ -859,7 +873,7 @@ async function readServiceUseArrearsCycle(
         companyId: evidence.companyId,
       },
     },
-    { checkpoint: side.checkpoint },
+    side,
   );
   side.use = {
     binding: provider.binding,

@@ -129,6 +129,7 @@ export const reachabilityProducers = [
     'test/unit/linked-move-approval.test.ts',
     'test/unit/stock-action-meaning.test.ts',
     'test/unit/form-fill.test.ts',
+    'test/unit/billing-dates-orders.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -236,6 +237,7 @@ export const reachabilityProducers = [
     'test/unit/three-in-one-setup.test.ts',
     'test/unit/priced-supply.test.ts',
     'test/unit/rate-card.test.ts',
+    'test/unit/billing-followups.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -338,6 +340,7 @@ export const reachabilityProducers = [
     'test/unit/form-fill-proof.test.ts',
     'test/unit/bank-deposit-review.test.ts',
     'test/unit/rate-card.test.ts',
+    'test/unit/billing-cover-orders.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -513,6 +513,9 @@ function calculate(
       const publishedThrough = algorithm === legacyCalculation ? at : asOf;
       if (pin) {
         const table = tables.find((t) => t.version === pin.version);
+        // The plan's terms changed since the record was first billed.
+        if (!table)
+          throw new Error('Pinned billing terms are no longer published');
         const assignments = pin.assignment
           ? e.assignments.filter(
               (a) =>
@@ -521,7 +524,7 @@ function calculate(
             )
           : [];
         selection = selectTable(
-          table ? [table] : [],
+          [table],
           e.customerId,
           assignments,
           at,

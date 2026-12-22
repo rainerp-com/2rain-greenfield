@@ -2594,15 +2594,32 @@ function billingBindingSentence(
         )} optional so charges can be drafted.`,
       );
   } else parts.push(adds + '.');
+  const billedLabel = label(to.entities, 'entityId', billed);
+  // BILLING-FOLLOWUPS-1: what Generate does with dates an earlier rule billed
+  // (`refuseChargedBefore`). A rule that was rolled back leaves no trace in the
+  // release, so this is said of every rule that drafts.
+  const forDays = [plan, ...together].some((p) =>
+    p.components.some(
+      (c) =>
+        c.kind === 'time' ||
+        (c.kind === 'fixed' && c.occurrence.kind === 'recurring'),
+    ),
+  );
+  const billedBefore = forDays
+    ? ` An existing “${billedLabel}” already billed for those dates under a rate plan that is no longer bound is refused, with all its charges, until that invoice is voided or that rate plan is bound again.`
+    : '';
+  if (generate && !together.length)
+    parts.push(
+      `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
+    );
   if (beside.length) {
-    const billedLabel = label(to.entities, 'entityId', billed);
     const plans = (list: typeof beside) => listed(list.map((p) => `“${p.id}”`));
     parts.push(
       `“${billedLabel}” is also billed by rate plan ${plans(beside)}.`,
     );
     if (drafts && together.length)
       parts.push(
-        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.`,
+        `“${generate!}” drafts every one of them onto the same “${label(to.entities, 'entityId', drafts.documentEntityId)}”: if one cannot be drafted, nothing is. Once this is live and priced, the next “${generate!}” on an existing “${billedLabel}” also drafts these charges for its earlier dates, even when its other charges are already invoiced.${billedBefore}`,
       );
     const quoted = [plan, ...beside].filter((p) => !p.bindings!.drafts);
     if (quoted.length && quoted.length <= beside.length)
