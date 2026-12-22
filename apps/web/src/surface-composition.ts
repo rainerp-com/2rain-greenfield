@@ -9,7 +9,11 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../../packages/canonical-model/src/cancel-effects.js';
-import { LINE_STOCK_DRAFT_CAPABILITY } from '../../../packages/canonical-model/src/line-stock.js';
+import {
+  LINE_STOCK_DRAFT_CAPABILITY,
+  type LineStockBinding,
+} from '../../../packages/canonical-model/src/line-stock.js';
+import { lineStockStepRefusal } from '../../../packages/runtime/src/line-stock-step-words.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -763,16 +767,17 @@ function takeStepAllows(
  * TAKE-OFFER-1: Put back is pressed on the slip's page and waits for the same
  * steps of the record the slip was taken for. The record is reached through
  * the slip's own link and read with its own get, under the viewer's policy;
- * anything that cannot be read keeps the offer.
+ * anything that cannot be read keeps the offer. Answers the binding whose
+ * steps are not met, or null where Put back may be offered.
  */
-export async function putBackStepHolds(
+export async function putBackStepBlock(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   slip: SemanticRecordDto,
   action: SurfaceComposition['actions'][number],
   scope: string | null,
   gateways: CompositionGateways,
-): Promise<boolean> {
+): Promise<LineStockBinding | null> {
   try {
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -786,7 +791,7 @@ export async function putBackStepHolds(
       put.effect.kind !== 'registeredCapabilityEffect' ||
       put.effect.capability.targetId !== LINE_STOCK_DRAFT_CAPABILITY
     )
-      return true;
+      return null;
     const made = registeredSemanticQueryFromPinnedView(
       view as never,
       put.readBackQueryId,
@@ -807,7 +812,7 @@ export async function putBackStepHolds(
         : [];
     });
     const binding = takes.length === 1 ? takes[0]! : null;
-    if (!binding?.host.takeIn) return true;
+    if (!binding?.host.takeIn) return null;
     // The slip's own get, asked to state its link to the record.
     const linked = await query(
       view,
@@ -824,7 +829,7 @@ export async function putBackStepHolds(
       linked.outcome === 'exact' && linked.records.length === 1
         ? linked.records[0]!.relationLabels?.[binding.slip.host]?.recordId
         : null;
-    if (!recordId) return true;
+    if (!recordId) return null;
     const read = await query(
       view,
       gateways,
@@ -836,13 +841,48 @@ export async function putBackStepHolds(
       read.outcome === 'exact' && read.records.length === 1
         ? read.records[0]!
         : null;
-    return (
-      host?.entityId !== binding.host.entity ||
+    return host?.entityId !== binding.host.entity ||
       takeStepAllows(binding.host.takeIn, host)
-    );
+      ? null
+      : binding;
   } catch {
-    return true;
+    return null;
   }
+}
+
+/**
+ * REPAIR-EDGES-1: a press from an old page of a stock action its record's
+ * state no longer allows says which state it needs, in the engine's own
+ * sentence. Null for every other refusal, which keeps the general message.
+ */
+async function stockStepRefusal(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<string | null> {
+  const operationId = action.steps[0]?.operation.targetId;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  const take =
+    operation && 'lineStock' in operation ? operation.lineStock : undefined;
+  if (take)
+    return take.host.entity === surfaceSourceEntityId(view, surface) &&
+      !takeStepAllows(take.host.takeIn, record)
+      ? lineStockStepRefusal(view, take, 'taken')
+      : null;
+  const back = await putBackStepBlock(
+    view,
+    surface,
+    record,
+    action,
+    scope,
+    gateways,
+  );
+  return back && lineStockStepRefusal(view, back, 'put back');
 }
 
 export async function loadSurfaceComposition(
@@ -883,7 +923,7 @@ export async function loadSurfaceComposition(
               action.steps.map((step) => step.operation.targetId),
               scope,
             )) === 'eligible' &&
-            (await putBackStepHolds(
+            !(await putBackStepBlock(
               view,
               surface,
               record,
@@ -4308,10 +4348,31 @@ async function submitTaskStage(
         ).length) ||
       !applicable(action, data) ||
       !action.steps.length
-    )
+    ) {
+      // Only to somebody who may do it: no words about steps to anyone else.
+      const step =
+        (await gateways.operationGateway
+          .previewTaskEligibility(
+            view,
+            action.steps.map((step) => step.operation.targetId),
+            scope,
+          )
+          .catch(() => null)) === 'eligible'
+          ? await stockStepRefusal(
+              view,
+              surface,
+              data.record,
+              action,
+              scope,
+              gateways,
+            )
+          : null;
       return taskDocument(() =>
-        compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        step
+          ? `<div role="alert" data-stock-step-refusal><p>${h(step)} Nothing was changed.</p></div><p><a href="${h(url.pathname + url.search)}">Back to the record</a></p>`
+          : compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
       );
+    }
     // TASKS-SURVIVE-3 (B1, M2): no new Task while one started on this record
     // and action is unfinished; the record page offers its Finish or Dismiss.
     if (gateways.taskJournal) {
