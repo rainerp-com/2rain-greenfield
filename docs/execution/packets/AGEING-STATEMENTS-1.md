@@ -2,6 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at `cacd284d7`. No migration, reader rung, permission, grant or Customize kind. No Critical path touched.
+CI tier: pending full
 
 ## Start (what exists, what is missing, the slice)
 - Exists: a live "All balances" list with fixed bands and an issued PDF of a customer's open items (`open-item-detail.ts`, `customer-statements.ts`; X38 S1/S2); trial balance, ledger detail, income statement and balance sheet at a date (`ledger-report-read-model.ts`).
@@ -29,7 +30,7 @@ Lane 2026-12-22, `packet/AGEING-STATEMENTS-1` from `origin/packet/BATCH-251L` at
 ## Gates (this machine, Node 22.22.2, PostgreSQL 16 through `fake-docker.sh`)
 - After the review round, on `84db2eed6`: typecheck, eslint and prettier clean. PostgreSQL: `from-blank-sale` 1/1, `from-blank-purchase` 1/1, `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3; `open-accounts` 22/22 on `96e3a477e` (only that test file changed).
 - 82 unit and integration files that touch these modules: 1,225 of 1,226; the one was the button inventory, listed since (`learn-tour` 8/8).
-- Architecture on `84db2eed6`: STILL RUNNING.
+- Architecture on `84db2eed6`: 395 of 401; the six are the sandbox-only ones named below.
 - Controls, all eight red and restored: `ageing-ledger-difference-stated`, `ageing-later-payment`, `ageing-later-withdrawal`, `ageing-other-company`, `ageing-two-currencies`, `ageing-withheld-list`, `ageing-history-proves-today`, `ageing-account-list-refusal`.
 - NOT verified: GitHub CI on this tip; the page walked by clicks or printed from a browser; speed near 10,000 facts.
 - Before the review round, on `173f864a8` (the build session): `open-accounts` 20/20, `from-blank-sale` 1/1, `from-blank-purchase` 1/1 (a first run lost its browser when the machine ran out of memory; alone it passed), `open-item-accounts` 10/10, `customer-statements` 11/11, `report-read-only` 3/3, the first six controls red and restored, eslint and prettier clean.
