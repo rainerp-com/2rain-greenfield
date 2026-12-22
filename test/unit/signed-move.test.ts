@@ -337,8 +337,8 @@ test('the binder reads a slot as signature evidence of a move guard, never of an
 test('type, stages, document, slot and guard compile in one change set, above every older reader', async () => {
   // With the contact link that asks for the signature, as one design has it.
   const link = draftCustomerLink(
-    customizationTargets(authored([unguarded]) as never).customerLinkTargets ??
-      [],
+    customizationTargets(normalized([unguarded]) as never)
+      .customerLinkTargets ?? [],
     {
       kind: 'declareCustomerLink',
       revisionId: String(template.revisionId),
