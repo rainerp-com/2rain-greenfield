@@ -232,7 +232,11 @@ test('other consent words are not admitted', () => {
     (m[1]!.consent as Row).text =
       'I agree to the terms and to any later change of them.';
   });
-  assert.equal(matchesContract(definition, JOB, words, choice), false);
+  assert.equal(
+    matchesContract(definition, JOB, words, choice),
+    false,
+    'other consent words',
+  );
   const title = edited((m) => {
     (m[1]!.consent as Row).title = 'Something else';
   });
@@ -269,10 +273,6 @@ test('each refusal is one sentence', () => {
     why({ fields: ['Name', 'Colour'] }),
     /^Field jobs has no field named Colour to print\. It has: .*Name.*\.$/u,
   );
-  assert.equal(
-    why({ fields: ['Name', 'Agreed price'] }),
-    'Print Currency too, so that Agreed price says which currency it is in.',
-  );
   assert.equal(why({ fields: ['Name', 'name'] }), 'Print each field once.');
   assert.match(why({ fields: [] }), /^Choose 1 to 22 fields to print\.$/u);
   assert.match(why({ title: ' ' }), /^Give the document a name/u);
@@ -289,6 +289,30 @@ test('each refusal is one sentence', () => {
   assert.equal(
     why({}, authored([...type, ...contract])),
     'Field jobs already has a document named Service agreement; choose another name.',
+  );
+});
+
+test('an amount never prints without its currency, nor a time without its zone', () => {
+  assert.equal(
+    why({ fields: ['Name', 'Agreed price'] }),
+    'Print Currency too, so that Agreed price says which currency it is in.',
+    'bare amount',
+  );
+  let refused = 'zoneless time printed';
+  try {
+    contractMembers(
+      base,
+      at('entity.purchase_order'),
+      { ...choice, fields: ['Expected date'] },
+      1,
+    );
+  } catch (error) {
+    refused = (error as Error).message;
+  }
+  assert.equal(
+    refused,
+    'Expected date is kept without a time zone, so it cannot be printed on a contract.',
+    'zoneless time',
   );
 });
 
