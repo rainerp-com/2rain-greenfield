@@ -50,6 +50,16 @@
           "file": "test/unit/inventory-valuation.test.ts",
           "name": "full monetary return mirrors stored relief after the average changes",
           "expected": "return repriced the stored relief"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "OWNER-DISTRIBUTION-1: the value page reads the posted costs, so a returned slip is back at the cost it left at",
+          "expected": "the returned slip is not shown at the cost it left at"
+        },
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "RETURN-PART-1: each part takes the cents due so far less the cents already back",
+          "expected": "1 \\+ 1 \\+ 1 of 3 for 10"
         }
       ]
     },
