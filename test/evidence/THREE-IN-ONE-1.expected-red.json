@@ -27,13 +27,13 @@
       "original": "  name: 'Technician',\n  permissions: [\n",
       "replacement": "  name: 'Technician',\n  permissions: [\n    'northstar.app:permission.custom_customer_invoices_read',\n",
       "test": {
-        "files": ["test/postgres/three-in-one-repair.test.ts"],
-        "namePattern": "the same company runs a repair job with parts, technician time, invoice and payment"
+        "files": ["test/postgres/three-in-one-repair-billed.test.ts"],
+        "namePattern": "a repair job is billed for its lines and its clocked time, and paid"
       },
       "kills": [
         {
-          "file": "test/postgres/three-in-one-repair.test.ts",
-          "name": "the same company runs a repair job with parts, technician time, invoice and payment",
+          "file": "test/postgres/three-in-one-repair-billed.test.ts",
+          "name": "a repair job is billed for its lines and its clocked time, and paid",
           "expected": "the technician was shown the invoices"
         }
       ]

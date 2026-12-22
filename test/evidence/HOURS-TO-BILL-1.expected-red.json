@@ -48,7 +48,7 @@
       "kills": [
         {
           "file": "test/postgres/time-billing.test.ts",
-          "name": "time clocked after the record was approved is left out and named",
+          "name": "time clocked after the record was approved is left out, and the page of the press says so",
           "expected": "time clocked after the approval was billed"
         }
       ]
@@ -118,6 +118,40 @@
           "file": "test/postgres/time-billing.test.ts",
           "name": "somebody who may not see the time of a record cannot bill it, and learns nothing of it",
           "expected": "the press drafted something"
+        }
+      ]
+    },
+    {
+      "name": "htb-other-type-lost",
+      "claim": "Hours on a removed draft of an invoice type the button no longer uses are billed again. The mutant counts every line it does not find in the button’s own invoice type as billed.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "          if (other && !other.live) {\n",
+      "replacement": "          if (other && !other.live && !row.line_id) {\n",
+      "test": {
+        "files": ["test/postgres/time-billing-invoice-type.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing-invoice-type.test.ts",
+          "name": "time drafted onto an invoice type the button no longer uses is not lost, and never billed twice",
+          "expected": "hours were lost"
+        }
+      ]
+    },
+    {
+      "name": "htb-approval-withdrawn-issued",
+      "claim": "Time whose approval was withdrawn after drafting cannot be issued. The mutant drafts the line without the states it may be issued in.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "        holdStates?.length && stateFieldId\n",
+      "replacement": "        holdStates?.length && !stateFieldId\n",
+      "test": {
+        "files": ["test/postgres/time-billing.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-billing.test.ts",
+          "name": "approval withdrawn after drafting: the invoice waits, the next press takes the line off, a new approval bills it again",
+          "expected": "time whose approval was withdrawn was invoiced"
         }
       ]
     }

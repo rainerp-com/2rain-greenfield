@@ -125,6 +125,10 @@ test('the form offers selling rates kept on records, never a pay rate, and says 
   );
   const html = timeBillingForms(targets);
   assert.match(html, /It is never the pay rate/u);
+  assert.match(
+    html,
+    /read each time the button is pressed and is fixed when the invoice is issued/u,
+  );
   assert.equal(html.match(/<form /gu)?.length, 3);
   const wrong: [Parameters<typeof timeButton>[2], RegExp][] = [
     [{ mapping: 'x' }, /Choose a listed record, customer and invoice\./u],
@@ -205,6 +209,10 @@ test('each refusal is a plain sentence from the shared binder', () => {
     [
       button({}, { earned: { kind: 'pressDay' } }),
       /Clocked time is earned on the day it was worked\./u,
+    ],
+    [
+      button({}, { holdStates: [at(`state.${JOB}_open`)] }),
+      /Only approved time is billed, so a line stays on its invoice only while Jobs is in a state its time is approved in\./u,
     ],
     [
       button({ role: { roleId: 'northstar.ledger:role.revenue' } }),

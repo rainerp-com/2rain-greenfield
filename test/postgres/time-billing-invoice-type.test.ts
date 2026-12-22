@@ -24,7 +24,12 @@ import { timeBillingWorld } from '../helpers/time-billing-world.js';
 
 const LINE = '2 h at CAD 90.00 an hour, 3 Feb 2025';
 
-test('time drafted onto an invoice type the button no longer uses is not lost, and never billed twice', async () => {
+test('time drafted onto an invoice type the button no longer uses is not lost, and never billed twice', async (t) => {
+  const began = performance.now();
+  const mark = (phase: string) =>
+    t.diagnostic(
+      `${phase}: ${String(Math.round((performance.now() - began) / 1000))} s`,
+    );
   const { release, button } = twoInvoiceTypes();
   const s = await timeBillingWorld('time-billing-invoice-type', release);
   const { w } = s;
@@ -63,6 +68,7 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
       { currency: 'CAD', invoiced: '0.00', draft: amount },
     ];
 
+    mark('installed');
     await publish(BILL);
     const visits: Record<string, { visit: string; draft: string }> = {};
     let minute = 0;
@@ -85,8 +91,10 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
     const sent = await s.issue(issued!.draft, '180');
     assert.equal(sent.outcome, 'succeeded', JSON.stringify(sent));
 
+    mark('drafted on the first type');
     await rollBack();
     await publish(SERVICE_INVOICE);
+    mark('moved to the second type');
 
     // The old draft is live: it is named, and nothing is drafted twice.
     assert.match(
@@ -96,14 +104,16 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
     );
     assert.deepEqual(await totals(live!.visit), drafted('180.00'));
 
-    // Its line, or the whole draft, was removed: the hours are free again.
-    const [old] = await w.world.list(`${NS}:query.${BILL}_lines_list`, {
-      parentScope: {
-        recordId: line!.draft,
-        relationId: `${NS}:relation.${BILL}_lines_parent`,
-      },
-    });
-    await archive(`${BILL}_lines`, old!.recordId);
+    // Its line, or then the whole draft, was removed: the hours are free.
+    for (const { draft: removed } of [line!, draft!]) {
+      const [old] = await w.world.list(`${NS}:query.${BILL}_lines_list`, {
+        parentScope: {
+          recordId: removed,
+          relationId: `${NS}:relation.${BILL}_lines_parent`,
+        },
+      });
+      await archive(`${BILL}_lines`, old!.recordId);
+    }
     await archive(BILL, draft!.draft);
     for (const [name, { visit }] of [
       ['Line removed', line!],
@@ -142,8 +152,10 @@ test('time drafted onto an invoice type the button no longer uses is not lost, a
     ]);
 
     // The button goes back to the first type: still once.
+    mark('billed on the second type');
     await rollBack();
     await publish(BILL);
+    mark('moved back');
     assert.match(
       await refused(line!.visit, BILL),
       /already on the draft service invoice of CAD 180\.00/u,
