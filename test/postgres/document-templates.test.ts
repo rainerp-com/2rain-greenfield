@@ -799,7 +799,10 @@ test(
             saved.rows[0]?.generated_source.brandRevision,
             'platform-default',
           );
-          assert.match(saved.rows[0]?.generated_source.issuedIdentity, /^PO-/u);
+          assert.match(
+            saved.rows[0]?.generated_source.issuedIdentity ?? '',
+            /^PO-/u,
+          );
 
           await t.test(
             'the SQL source gate rejects a selected hidden field on the same entity',

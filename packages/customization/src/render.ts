@@ -147,6 +147,7 @@ export interface DiffDefinition extends LayoutDefinition {
         };
         readonly signers?: readonly {
           readonly label: string;
+          readonly capacityLabel: string;
           readonly party: { readonly relationId?: string };
         }[];
       }
