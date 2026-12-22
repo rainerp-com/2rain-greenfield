@@ -74,7 +74,7 @@ credit for a negative difference (refused by name, s4a); no credit hold on Gener
    (ADR-0083), on the open draft or a new one; an issued document is never reopened. A next-period line is not
    supplemental even when its cumulative amount absorbs a correction (disclosed).
    Time is searched for open periods from the service start, so a voided first week keeps its own label
-   (BILLING-FOLLOWUPS-1). Beside the label each line stores the days its amount is for (`covers`, 0241;
+   (BILLING-FOLLOWUPS-1). Beside the label each line stores the days its amount is for (`covers`, 0231;
    `runningCover`): the open days its total is split into, or every day of the total when it also corrects
    billed ones. Checks between plans read those days, never the label.
 
