@@ -585,6 +585,7 @@ export interface RatePriceGateway {
     readonly from: string;
     readonly until: string | null;
     readonly prices: readonly string[];
+    readonly notes?: readonly string[];
   } | null;
   /** The prices that can apply to this record's own customer, and why. */
   forCustomer(
@@ -645,6 +646,7 @@ export interface ChargeSoFarGateway {
 interface RatePriceRow {
   readonly from: string;
   readonly prices: readonly string[];
+  readonly notes?: readonly string[];
 }
 
 export interface SurfaceRuntimeGateways {
@@ -8532,6 +8534,9 @@ async function ratePricePanel(
 const UNREAD_CUSTOMER_PRICES =
   'The prices for this record’s customer could not be read, or you may not see them.';
 
+const priceNotes = (row: { readonly notes?: readonly string[] }) =>
+  (row.notes ?? []).map((note) => ` ${note}`).join('');
+
 /**
  * What the confirmation says of a price for everyone, as stored. One already
  * published from a later day takes over on that day, which is said too.
@@ -8552,7 +8557,7 @@ const basePriceReview = (
       ? ''
       : ' The prices already published could not be read, so one of them may take over on a later day.';
   return {
-    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.`,
+    summary: `Publish ${row.prices.join(', ')} for ${planId}, from ${row.from}?${then} It is used for every record of this type in this company. It cannot be changed afterwards, only followed by a new price. Issued charges stay as they are.${priceNotes(row)}`,
     columns: ['Price rule', 'Price', 'Applies from'],
     rows: [[planId, row.prices.join(', '), row.from]],
   };
@@ -8592,7 +8597,7 @@ export function customerPriceReview(
         ? `Publish ${price} for ${planId} on ${list}, ${days}? It is used for every customer the list is given to. ${has ? `${who} has been given this list.` : `${who} has not been given this list.`} ${after}${has ? '' : ` Prices already on ${list} are shown only once ${who} has the list, so a later one there may take over sooner.`} ${always}`
         : `Give ${who} ${list} for ${planId}, ${days}? It is used for every record of this type this customer has in this company. ${has ? '' : 'The prices on a list new to this customer are shown here after it is given. '}${after} ${always}`;
   return {
-    summary,
+    summary: summary + priceNotes(row),
     columns: ['Price rule', 'For', 'Price', 'Applies from', 'Last day'],
     rows: [
       [
