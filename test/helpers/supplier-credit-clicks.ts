@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import type { Page } from '@playwright/test';
 
 import { assertDebts, DebtLedger } from './from-blank-debts.js';
 import { phaseClock } from './from-blank-journey.js';
@@ -28,6 +29,7 @@ import { NAMES, supplierCreditApplication } from './supplier-credit-design.js';
 export interface CreditShop {
   readonly f: BrowserStaffFixture;
   readonly o: OwnerClicks;
+  readonly page: Page;
   readonly mark: (phase: string) => void;
 }
 
@@ -35,13 +37,19 @@ export interface CreditShop {
 export async function withCreditShop(
   t: TestContext,
   run: (shop: CreditShop) => Promise<void>,
+  /**
+   * An earlier step, for the owner to click the next change on Customize. The
+   * deployed drafting service knows the shipped release only, so the fixture
+   * hosts the one save here, a recorded debt.
+   */
+  upTo?: 'starter' | 'goodsBack',
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
   let recording = false;
   let owner: OwnerClicks | undefined;
-  const initial = supplierCreditApplication();
+  const initial = supplierCreditApplication(upTo);
   clock.mark('design compiled');
   try {
     await withStaffBrowser(
@@ -54,7 +62,7 @@ export async function withCreditShop(
         owner = o;
         recording = true;
         await o.watch();
-        await run({ f, o, mark: (phase) => clock.mark(phase) });
+        await run({ f, o, page, mark: (phase) => clock.mark(phase) });
         o.assertClean('during the daily work');
         assertBrowserOnly(requests, o.takeRequests(), o.aborted());
         o.stop();
@@ -62,7 +70,7 @@ export async function withCreditShop(
       {
         drafts: true,
         blank: true,
-        deployed: true,
+        ...(!upTo && { deployed: true }),
         debts,
         initial,
         onErpRequest: ({ method, path }) => {
@@ -85,6 +93,7 @@ export async function withCreditShop(
   assertDebts(debts, {
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,
+    ...(upTo && { fixtureHostsStaffDraftWriter: 1 }),
   });
 }
 
@@ -300,4 +309,34 @@ export async function trialBalance(o: OwnerClicks) {
     debit,
     credit,
   ]);
+}
+
+/** The rows of "Returned, credit expected" on a page; none when it is absent. */
+export async function creditsWaiting(o: OwnerClicks, address: string) {
+  await o.visit(address);
+  return (await o.tables()).find((one) =>
+    one.caption?.startsWith('Goods the supplier billed that went back'),
+  )?.rows;
+}
+
+/** Goods of a billed return come in again, from the button on its page. */
+export async function takeAgain(
+  o: OwnerClicks,
+  sent: string,
+  name: string,
+  quantity: string,
+) {
+  await o.visit(sent);
+  await o.press('Take goods in again');
+  await o.press('Review Take goods in again');
+  await o.press('Confirm Take goods in again');
+  assert.match(await o.text(), /Take goods in again: done/u);
+  await ownList(o, NAMES.again);
+  await o.openRow('Return', 'Draft');
+  await o.press('Edit');
+  await o.fill('Name', name);
+  await o.fill('Line 1 quantity', quantity);
+  await o.press('Save draft');
+  await move(o, 'Mark ready');
+  return move(o, 'Take goods in again');
 }

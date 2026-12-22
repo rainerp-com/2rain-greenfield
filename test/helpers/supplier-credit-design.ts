@@ -152,10 +152,10 @@ export function supplierCreditDesign(upTo?: 'starter' | 'goodsBack') {
 }
 
 let made: { authored: Row; compiled: unknown } | undefined;
-/** The finished design as an installable release. */
-export function supplierCreditApplication() {
+/** The finished design, or an earlier step of it, as an installable release. */
+export function supplierCreditApplication(upTo?: 'starter' | 'goodsBack') {
   if (!made) {
-    const { base, authored, patches } = supplierCreditDesign();
+    const { base, authored, patches } = supplierCreditDesign(upTo);
     const app = structuredClone(authored);
     app.package = base.package;
     made = { authored: app, compiled: installableRelease(patches) };
