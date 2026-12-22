@@ -18,17 +18,21 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 5. The document to sign is made and offered only while Approved, and Contract waits for the signature. This follows from the lock: it holds wherever the waiting action leaves only locked stages, and changes no other design. A preview works in every stage. A request made by hand for an older document is still accepted by the server, but the customer cannot sign it (tested); refusing it there needs a migration.
 6. **Stock**: Hand over and Return move one unit between its two places. **Amounts**: up to three named money fields in the record's currency.
 7. The staff worker admits such a design only when its choices rebuild all of it. The assistant drafts the same bytes for stock, stages, approver, limit and amounts.
-8. **The journey** (`owner-clicks-contract`, one company, the owner alone and one customer): quote, approve, Revise, approve again, contract sent, signed in a second browser, Contract, deposit held, booked, handed over, returned, time and fee billed once, deposit released, CAD 70.00 of it applied, CAD 230.00 given back, closed. The unit is back in stock; the trial balance balances and owes nothing.
+8. **Changing a contract** (review B1): "Change the contract" takes a contracted record back to Quote; approval and signature are asked again. It is refused while the unit is held, confirmed or out, and works once it is back. So a hire whose real hours differ from its dates can be billed. Generate charges, when it says to change the start or end of a locked record, names this action. Hold and Hand over (and Change hours, where a page has it) say beforehand when the hours could not be billed. Closing says what is not billed yet and what is still held; it does not refuse.
+9. **Two clicked journeys**, each in its own blank company, by the owner alone. `owner-clicks-contract`, with stock and a document: quote, approve, Revise, approve again, sent, signed by the customer in a second browser, Contract, booked, handed over, returned, closed; the unit is back in stock and its value did not move. `owner-clicks-contract-money`, without stock or document: deposit held, booked, out and back, CAD 70.00 billed once, the deposit pays it, CAD 230.00 given back, closed; the trial balance balances and owes nothing. **No single company shows both.** The full run in one company passed once, on 568d3c78a (21 minutes, too long for GitHub).
 
 ## Done by a fixture and not by a person, in the journey
 - The hosting company's two steps: the tenant with its company, and the first owner's invitation.
 - Passkeys: a virtual device in each browser (`passkeyDevice`). The virus scanner: a stand-in behind the scanner process's socket (`customer-signing-services`).
-- Time: no clock is moved. The booking starts two minutes ahead and the test waits, so one day is billed, not several. THREE-IN-ONE-1 has the longer hires.
-- The owner uses a second computer with a spare passkey: one address may send 30 sign-in and decision requests in 15 minutes.
+- Time: no clock is moved in the journeys. The booking starts two minutes ahead and the test waits, so one day is billed. `booked-stages-billing` does hold the booking clock, for hires of one and four days.
+- In the money journey the owner uses a second computer with a spare passkey: one address may send 30 sign-in and decision requests in 15 minutes.
 
 ## Found
 - A role with a fixed list of permissions cannot be named on this form: the compiler refuses an approver who may not approve, and nobody can give a right on a record type that does not exist yet. Only roles with all permissions are offered (as shipped: Admin). The form says how to name another role afterwards.
-- "It bills the actual time: each hand-over to its return" is not what the review shows: the charge ran from the agreed start (12:44), not the hand-over (12:57). Same amount here. For THREE-IN-ONE-1 or RATE-CARD-1.
+- The review of a charge shows a period that begins at the agreed start (12:44), not at the hand-over (12:57). Only the period SHOWN starts there: the amount follows the time used. The once-only fee is dated at the agreed start.
+- The receipt stays in Undeposited funds, so Bank shows a credit of 230.00 after the refund.
+- The invoice form allows a number prefix of one letter, but then refuses with "Choose a listed invoice type". Older; not fixed here.
+- A record page has no Change hours button: a page takes the hours in Hold only.
 - On the record page two buttons read "Approve": the action and the decision. The journey decides on "Record approvals".
 - A save refused because the record changed says only "The provider refused this operation" (MODULE_REVISION_CONFLICT).
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
@@ -50,7 +54,8 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 Full CI. The deposit, rental, approval and repair journeys of other packets on this joined tree. APPROVAL-FORM-2's and DOC-GRANTS-1's own PostgreSQL files here.
 
 ## Owner may change
-- The stage names and moves are fixed by the design. A booked record has no way to leave the lock off Approved.
+- The stage names and moves are fixed by the design, the lock on Approved too. "Change the contract" has its own right, as every action has: give it to whoever may Revise.
+- Closing with time not billed or a deposit held is allowed, with a sentence. Charges can still be generated on a closed record.
 - Anybody who may write designs can choose the approver on this form, not only the owner: the record type is new, so no existing approval is weakened, and the design's own approver reads the choice.
 - Rates: the form's one rate per rule. RATE-CARD-1's several prices join at `draftPriceRule` once it is accepted.
 
@@ -60,6 +65,11 @@ Full CI. The deposit, rental, approval and repair journeys of other packets on t
 - "A stage that would lock a record for good with no move out" is read as: no action leads on to a stage that can be edited, or to an end the owner marked Success or Blocked. Closed and Cancelled are such ends, so this form may lock them. A line table's own stages cannot be locked.
 - Archiving is not an edit and works as before.
 - Outside my files, kept small: `document-attachments.ts`, `surface-runtime.ts`, `customize-screen.ts`, `compiler/documents.ts`, `apply/document.ts` (`settleSignedTerms` is now `settleEditLimits`), `render.ts` (one sentence shared), `customer-signing-services.ts` (an empty permission list owes nothing), two controls of SIGNED-MOVE-1 re-pointed.
+
+## Join notes
+- BOOKING-EDGES-1: `guard-move.ts:663` there still calls `settleSignedTerms`; it is `settleEditLimits` now. Keep every reader floor and both refusals in `compiler.ts`.
+- BATCH-254: only 0232 receipt_names is new; it takes the next free number, with its control and the snapshot. Rung 145 is taken there: `LOCKED_STAGE_OPERATION_READER` takes the next free one. Pack the shards again.
+- RATE-CARD-1 and BOOKED-STOCK-1: run the journeys again after the join.
 
 ## Follow-ups
 Lock a stage that is already live. After a new approval the page still lists documents made for an earlier version, which the customer cannot sign. Own words for the stages. A second record type that books units already in stock. Hold filled from the record's dates (P9). Adding a document to a live record type (P8).
