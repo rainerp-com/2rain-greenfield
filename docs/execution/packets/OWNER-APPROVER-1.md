@@ -39,6 +39,7 @@ Migration `0219_named_approver` (provisional; BATCH-250C also takes 0219 and up)
 `test/evidence/OWNER-APPROVER-1.expected-red.json` (11): unnamed-approver-no-exception, named-approver-only, changed-approver-current-release, change-applied-only-by-named, consume-while-decider-stands, own-request-while-another-could, other-people-by-any-route, stored-self-approval-states-its-basis, decision-audit-row, sole-owner-departures, approver-change-is-rendered.
 
 ## Gates
+Fix round 1, measured at `1ec3e52aa` to `217b58898`. Fix round 2 (`7a74e6f16`, a parallel session: 0219, the page and a new lapse test changed) is joined after these runs and is NOT covered by them.
 Node 22.22.2, sandbox PostgreSQL 16 via fake-docker, vendored zone data. No workflow dispatched.
 - Typecheck exit 0; eslint and prettier clean on touched files; `regen-shared --check` current; `check:schema` PASS (219 applied, 219 verified); expected-red validate OK (4806 entries); language-coverage preflight OK with this packet's decision file (the first round had none).
 - Unit: the 99 files that reach the changed code, 1616 tests: 1615 passed, and the one red (the button list) is fixed, learn-tour 8/8.

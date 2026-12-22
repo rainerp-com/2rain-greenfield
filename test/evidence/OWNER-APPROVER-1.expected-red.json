@@ -239,6 +239,24 @@
           "expected": "OWNER-APPROVER-1 render: a change of who approves reads as nothing"
         }
       ]
+    },
+    {
+      "name": "lapsed-own-approval-is-replaceable",
+      "claim": "B1: the work list asks whether the viewer may decide, not who asked, so an owner left alone can replace an approval that no longer counts (the request is otherwise dead, unsaid).",
+      "file": "db/migrations/0219_named_approver.sql",
+      "original": "             AND viewer.basis IS DISTINCT FROM 'selfRefused'\n",
+      "replacement": "             AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM\n                   nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
+      "test": {
+        "files": ["test/postgres/named-approver-lapse.test.ts"],
+        "namePattern": "a lapsed approval is replaced on the record page"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/named-approver-lapse.test.ts",
+          "name": "an owner left alone replaces a lapsed approval on the record page, and the move runs",
+          "expected": "OWNER-APPROVER-1 replace: the owner, the only person who may approve, could not replace a lapsed approval"
+        }
+      ]
     }
   ]
 }

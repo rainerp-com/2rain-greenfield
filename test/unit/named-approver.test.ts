@@ -14,7 +14,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { changeKindEffects } from '../../packages/customization/src/change-member.js';
 import { customizeChangeTitle } from '../../packages/postgres-provider/src/change-title.js';
-import { approvalDeciderSentence } from '../../packages/runtime/src/record-approvals.js';
+import {
+  approvalDeciderSentence,
+  approvalFormOffered,
+} from '../../packages/runtime/src/record-approvals.js';
 import { compiledApprovalBindings } from '../../packages/canonical-model/src/move-approval.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -304,6 +307,13 @@ test('the design reviewer reads who approves, put on, changed and taken off', ()
     /the person who asked may now decide their own request/u,
   );
   assert.match(
+    said(
+      [desk, off],
+      [desk, off, { ...name('job-desk'), requesterMayDecide: true }],
+    ),
+    /The person who asked may also decide it, if they hold that role\./u,
+  );
+  assert.match(
     said([], [edits]),
     /Service job edits: now needs an approval while in "Done"/u,
   );
@@ -318,16 +328,50 @@ test('the design reviewer reads who approves, put on, changed and taken off', ()
   assert.equal(customizeChangeTitle(edits), 'Approval of edits: now needed');
 });
 
+test('the form is offered for a waiting or a lapsed request, never for an approval that stands', () => {
+  const offered = (request: Parameters<typeof approvalFormOffered>[0]) =>
+    approvalFormOffered({ viewerMayDecide: true, ...request });
+  assert.equal(offered({ status: 'PENDING' }), true);
+  assert.equal(offered({ status: 'APPROVED' }), false);
+  assert.equal(offered({ status: 'APPROVED', lapsed: 'decider' }), true);
+  assert.equal(offered({ status: 'APPROVED', lapsed: 'another' }), true);
+  // The release moved on: it is asked for again, never replaced.
+  assert.equal(offered({ status: 'APPROVED', lapsed: 'release' }), false);
+  assert.equal(offered({ status: 'CONSUMED' }), false);
+  assert.equal(
+    approvalFormOffered({ status: 'APPROVED', lapsed: 'decider' }),
+    false,
+  );
+});
+
 test('a request’s history says who decides and who did', () => {
   const asked = { requestedBy: 'a', decidedBy: null, companyName: 'North' };
-  assert.equal(
+  const stuck = (
+    because: 'earlier' | 'asker' | 'empty' | 'other',
+    names?: readonly string[],
+  ) =>
     approvalDeciderSentence({
       ...asked,
       status: 'PENDING',
-      approver: { label: 'Job desk', deciders: [], nobody: true },
-    }),
-    'Nobody can approve this now: no one in North holds “Job desk”.',
+      approver: {
+        label: 'Job desk',
+        deciders: [],
+        nobody: { because, ...(names ? { names } : {}) },
+      },
+    });
+  assert.equal(
+    stuck('empty'),
+    'Nobody can approve this now: no one in North holds “Job desk”. Give it to someone other than the person who asked.',
   );
+  assert.equal(
+    stuck('asker'),
+    'Nobody can approve this now: the only person in North who holds “Job desk” is the one who asked. Give “Job desk” to someone else.',
+  );
+  assert.equal(
+    stuck('earlier', ['Ana', 'Bo']),
+    'Nobody can approve this now: Ana and Bo hold “Job desk” from before it could approve this. Give it to them again.',
+  );
+  assert.equal(stuck('other'), 'Nobody can approve this now.');
   assert.equal(
     approvalDeciderSentence({
       ...asked,
