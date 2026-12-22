@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "REPAIR-EDGES-1",
+  "entries": [
+    {
+      "name": "invoiced-voided-counted",
+      "claim": "A voided invoice is not counted as invoiced, also when it was voided after its stored link was read. The mutant stops asking the invoice’s own state.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        if (state === item.states.void) continue;\n",
+      "replacement": "        if (state === '') continue;\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "an invoice voided after its link was read is counted"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-withheld-as-nothing",
+      "claim": "An invoice its reader may not read makes the whole figure withheld. The mutant answers \"nothing invoiced\" instead.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "      return { status: 'withheld' };\n",
+      "replacement": "      return { status: 'ready', totals: [], invoices: [] };\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "an unreadable invoice is not said to be withheld"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-other-lines-counted",
+      "claim": "Only the invoice lines linked to the record count on it. The mutant counts every line of the invoice.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        ).filter((line) => wanted.has(line.recordId));\n",
+      "replacement": "        ).filter((line) => wanted.size > 0 && line.recordId !== '');\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "another line of the invoice is counted on this record"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-draft-as-sent",
+      "claim": "A draft is never shown as invoiced. The mutant treats every state as issued.",
+      "file": "packages/postgres-provider/src/record-invoiced-read.ts",
+      "original": "        const issued = state !== item.states.draft;\n",
+      "replacement": "        const issued = state !== '';\n",
+      "test": {
+        "files": ["test/postgres/record-invoiced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-invoiced.test.ts",
+          "name": "REPAIR-EDGES-1: a record shows what was invoiced from it and the invoice links back",
+          "expected": "a draft is not shown as a draft of its own lines"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-words-withheld-as-zero",
+      "claim": "A withheld amount is said in words and never shown as 0.00.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      rows: [],\n      notes: [\n",
+      "replacement": "      rows: [['CAD', '0.00', '0.00', '0.00']],\n      notes: [\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "an amount the reader may not see is withheld in words, never a number",
+          "expected": "a withheld amount is shown as a number"
+        }
+      ]
+    },
+    {
+      "name": "invoiced-words-unanswered-cost-as-zero",
+      "claim": "A cost the ledger did not answer is not shown as 0.00.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      ? 'Not shown'\n",
+      "replacement": "      ? '0.00'\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "a cost is 0.00 only when the ledger answered and holds none",
+          "expected": "a cost nobody answered is shown as an amount"
+        }
+      ]
+    }
+  ]
+}
