@@ -169,7 +169,7 @@ function whoDecides(
       earlier: `: ${names.join(' and ')} ${names.length > 1 ? 'hold' : 'holds'} ${role} from before it could approve this. Give it to them again. Or name another role as the approver in Customize.`,
       asker: `: the only person in ${company} who holds ${role} is the one who asked. Give ${role} to someone else.`,
       empty: `: no one in ${company} holds ${role}. Give it to someone other than the person who asked.`,
-      other: '.',
+      other: '. Name another role as the approver in Customize.',
     }[nobody.because];
     return `Nobody can approve this now${cause}`;
   }
