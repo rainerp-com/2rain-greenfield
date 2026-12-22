@@ -1,4 +1,8 @@
 import {
+  declaresReturnedGoods,
+  RETURNED_GOODS_OPERATION_READER,
+} from './open-item-returned-goods.js';
+import {
   QUANTITY_ENTRY_OPERATION_READER,
   QUANTITY_PRICE_OPERATION_READER,
 } from './quantity-entry-schema.js';
@@ -322,6 +326,10 @@ export function postingOperationReaderFloors(
   // without the record they name.
   if (declaresLineCostObject(revision))
     declared.push(LINE_COST_OBJECT_OPERATION_READER);
+  // SUPPLIER-CREDIT-1: a runtime below this rung would credit goods sent back
+  // without taking anything off what waits for them.
+  if (declaresReturnedGoods(revision))
+    declared.push(RETURNED_GOODS_OPERATION_READER);
   // COST-OBJECT-SOURCES-1: a runtime below this rung would post a stock
   // issue's cost without the record it names.
   if (declaresStockCostObject(revision))

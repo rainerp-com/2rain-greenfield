@@ -371,6 +371,13 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   endFieldId: 'frozen',
   periodsFieldId: 'frozen',
   creditsRelationId: 'frozen',
+  // SUPPLIER-CREDIT-1: the return a credit names, its lines and theirs.
+  returnRelationId: 'frozen',
+  lineRelationId: 'frozen',
+  lineParentRelationId: 'frozen',
+  originalLineRelationId: 'frozen',
+  lineEntityId: 'structural',
+  live: 'structural',
   // Its tax block.
   taxPointFieldId: 'frozen',
   taxTotalFieldId: 'frozen',

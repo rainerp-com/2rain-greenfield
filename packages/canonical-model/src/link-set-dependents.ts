@@ -123,6 +123,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the original order supplier identifies the counterparty for a receipt payable (posted-charge.ts)',
   },
+  'openItems[].returned.returnRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit names the return whose goods it credits (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
+  'openItems[].returned.lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued credit line names the return line whose quantity it uses (SUPPLIER-CREDIT-1, open-item-returned-goods.ts)',
+  },
   'openItems[].lines.relationId': {
     class: 'never',
     reason: 'the lines of a posted open item (open-item-schema.ts)',

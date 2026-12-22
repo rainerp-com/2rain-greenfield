@@ -692,16 +692,17 @@ function fieldsWithStockEffects(
         const own = stockIssue.operations.filter(
           (o) => o.block.effect !== 'transfer',
         );
-        const effects: ('issue' | 'return' | 'receive' | 'sendBack' | 'takeBack')[] =
-          own.some((o) => o.block.effect === 'sendBack')
-            ? ['issue', 'return', 'receive', 'sendBack', 'takeBack']
-            : receiveMembers(stockIssue)
-              ? ['issue', 'return', 'receive']
-              : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
-                ? ['issue', 'return']
-                : own.length
-                  ? ['issue']
-                  : [];
+        const effects: (
+          'issue' | 'return' | 'receive' | 'sendBack' | 'takeBack'
+        )[] = own.some((o) => o.block.effect === 'sendBack')
+          ? ['issue', 'return', 'receive', 'sendBack', 'takeBack']
+          : receiveMembers(stockIssue)
+            ? ['issue', 'return', 'receive']
+            : own.some((o) => o.block.bindingVersion !== 'documentStock/v1')
+              ? ['issue', 'return']
+              : own.length
+                ? ['issue']
+                : [];
         const options = effects.map((effect, index) => ({
           ...peer,
           label: effect,
