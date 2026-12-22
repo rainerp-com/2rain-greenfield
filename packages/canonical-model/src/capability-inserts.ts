@@ -134,7 +134,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.billing:capability.terms': one('unknown', MODULE_WIDE),
     [stockRoutes.receipt.capability]: one('unknown', MODULE_WIDE),
     [moduleWriters.payables]: one('unknown', MODULE_WIDE),
-    [moduleWriters.supplierReturn]: one('unknown', MODULE_WIDE),
+    'northstar.returns:capability.supplier_return': one('unknown', MODULE_WIDE),
     [stockRoutes.shipment.capability]: one('unknown', MODULE_WIDE),
     [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', MODULE_WIDE),
     [moduleWriters.commercial]: one('unknown', MODULE_WIDE),

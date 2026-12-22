@@ -21,7 +21,7 @@ export const RECEIVING_CAPABILITY_VERSION = 1 as const;
  * posting itself runs in the receiving family.
  */
 export const SUPPLIER_RETURN_CAPABILITY_ID =
-  'northstar.purchasing:capability.supplier_return' as const;
+  'northstar.returns:capability.supplier_return' as const;
 export interface GoodsReceiptLine {
   readonly receiptLineId: string;
   readonly orderLineId: string;

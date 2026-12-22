@@ -380,7 +380,7 @@ export function purchasingModuleDefinition(
         supportStatus: 'supported',
       },
       {
-        capabilityId: 'northstar.purchasing:capability.supplier_return',
+        capabilityId: 'northstar.returns:capability.supplier_return',
         capabilityVersion: 1,
         declaredEffects: ['appendFact'],
         kind: 'capabilityRequirement',
@@ -620,7 +620,7 @@ export function purchasingModuleDefinition(
           definitionIds,
           'goods_receipt',
           'return',
-          'supplier_return',
+          'northstar.returns:capability.supplier_return',
         ),
         precondition: fieldComparison(
           `${namespace}:field.goods_receipt_kind`,
@@ -1444,17 +1444,14 @@ function receivingOperation(
   ids: PurchasingIds,
   local: string,
   action: string,
-  capability = 'receiving',
+  capability = 'northstar.purchasing:capability.receiving',
 ): Record<string, unknown> {
   return {
     confirmation: 'humanRequired',
     effect: {
       kind: 'registeredCapabilityEffect',
       schemaVersion: version,
-      capability: reference(
-        'capabilityReference',
-        `northstar.purchasing:capability.${capability}`,
-      ),
+      capability: reference('capabilityReference', capability),
     },
     kind: 'operationDefinition',
     module: reference('moduleReference', ids.moduleId),
