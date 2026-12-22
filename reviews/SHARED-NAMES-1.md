@@ -1,56 +1,64 @@
-Verdict: REVISE
-ff66a5127390a95a176ac748060fa687ce953c90
+Verdict: ACCEPT
+9dcd3c3119c09bc1bb5ba4987ace5ec73ae98a47
 
-## Blocking defects (one)
+Round 2. Round 1 reviewed ff66a5127 (REVISE, one blocking defect). Read here: the four commits after it. There are no merges among them, and no migration or grant changed.
 
-**B1. For a record type the owner built, the tick can open an address, a phone or an email, while the form and the reviewer are told in words that those stay hidden.**
-Where: `packages/canonical-model/src/shared-names.ts` (`hasSharedName`, `sharedNameFieldIds`: any `custom_*` type opens its title field); `packages/runtime/src/semantic-query-gateway.ts:2443` (`declaredTitle` = the advisory resolve key); `packages/customization/src/shared-name-words.ts:11` and `:38` (the sentence); `packages/customization/src/apply/line-table.ts` (`nameIndex` = the first text field of a line table).
+## Blocking defects: none
 
-I ran the packet's own functions on the released app (no database):
-1. Owner adds "Job site", shared across companies (the form's default), fields Address and Access code, then the line table "People" with fields Order (number) and Phone (text).
-2. What the tick opens: Job site -> `custom_job_site_address`; People -> `custom_job_site_lines_phone`. A type "Mailing contact" whose first field is Email -> `custom_mailing_contact_email`.
-3. The sentence shown for that role: 'Sees the name and the code or number of every record of these types, the same in every company: "Job site" and "People". Every other field stays hidden: credit limits and holds, costs, prices, addresses, phone numbers and notes.'
+**B1 (titles of record types the owner built leaked through the box): closed at the cause.**
+- What a name is now comes from one closed list of six built-in types and their fields (`packages/canonical-model/src/shared-names.ts:41-49`). The step that took a type's own declared title (`declaredTitle` in the query gateway) is deleted, not patched.
+- Both places that decide read that list: the policy (`current-policy.ts`, `hasSharedName`) and the gateway (`sharedNamesOf`). An owner-built type or any line table gets a plain refusal from both, so no path can bring it back by asking differently.
+- The words use the same list. I ran Job site and People: nothing opens, and the text names both as staying hidden.
+- This is point (1) of the ruling. A box per type (points 2 and 3) is not built; the form says so and the record lists it, as point (4) allows.
 
-So every address, and every phone in the line table, is readable by a holder in any company, and the preview, the review and the Decisions page (one shared wording) say the opposite. For a record type the form does say "The first field names each record". For a line table I found no such words: the code takes the first text field by itself. The line table has its own active list page (`surface.custom_job_site_lines_list`), whose query names no company and needs no parent, so by reading the names page lists all of them. It is silent: nothing warns the author or the approver. The owner's agreement excludes addresses, phones and emails.
+## The paths that print a label (by reading, unless said)
 
-Fix expected (small):
-- A line table opens nothing under the tick (a line is not a shared record with a name). Apply it in the gateway and in `sharedNameTypes`, so the words and the reads agree.
-- For each owner-built type the sentence names the field that is shown, for example '"Job site" (shows its "Address")', and the "stays hidden" half must not deny it.
-Tests that would catch it: unit, the case above (People opens nothing; the Job site sentence contains "Address"); PostgreSQL, a holder asking for the line list, get, search and resolve is refused; one control that removes the line-table rule. Today no PostgreSQL test covers an owner-built type at all; the only proof is `test/unit/shared-names.test.ts:71-75`.
+- Every caller that can take a names-only answer (7 places: names page, link cells, two pickers, a relation's choices, task context, review labels) either shows only the name fields or checks that its label field is one of them. If not, it prints "not shown to you" or offers no choice.
+- List columns, sorting and searching by a linked name: the label field itself must be on the list, otherwise the gateway refuses the join. Linked-record filters, counts, sums and figures still need the whole read.
+- Files, history, timelines, exports of the type itself, generated documents, reports and the assistant's record reads do not pass the flag and are refused as before.
+- A built-in type the owner changed: Customize has no change that re-points a built-in type's title or its match keys. The owner can change the words above a field on a page, not which field it is. If a re-pointing change is added later, a label pointed at cost, price, phone or a note fails closed, because that field is not on the list. A field the owner adds to an item or contact is never opened. An owner-built type labelled "Item" does not get the built-in's fields (run).
+- Guessing: search, sort and filter run on a definition holding only the names. A refusal does not say what the hidden field holds.
+- Other company, revoked role, box taken off while a page is open: this code did not change since round 1. It is decided on each request, so the next click is refused.
+- Still off by default, still an ordinary role change with its approval. The unticked role is still stored without the mark.
 
-## Checked, no defect found (by reading unless said)
+## Words
+- The preview, the change a reviewer reads and Decisions share one sentence. It now names the exceptions: a role that may read items opens "Buying worklist" and "Stock by item" of its company whole, cost included, with the box or without it. I ran it on the released app: those are the only two such pages, and also the only two in BATCH-255.
+- The names page says when it stops: true at page 20 with more than 1,000 records, silent otherwise. The total is a real count.
 
-- Built-in types: item (SKU, name, unit), contact (number, name), location, tax code and price list (code, name), item alias (the alias). Each is only a name. No address, contact role, company, price or price list assignment is listed.
-- The policy still answers DENY. The extra flag needs the read and the tick from one live role; older readers look only at the decision and refuse. Workflows strip the flag; AI employees never get it.
-- "Can show a name alone" is set only by fixed values in server code. No page address, form or assistant input can set it.
-- Hidden values cannot be guessed: search, sort, filter and sum run on the cut-down definition; linked-record filters, figures, counts, parent and viewer filters are refused; the answer is rebuilt from the name fields.
-- Link columns and pickers show a label only if that field is part of the name. Print and CSV fall to the ordinary page, which refuses. Files and history ask their own permission and are refused.
-- Company-owned types always name a company, so the tick does not reach them.
-- Revoked, ended, narrowed or replaced role: decided on each request, so it stops at the next click. I saw no cache of pages or answers shared between people.
-- Giving it: the author must hold the reads and the tick; assigning needs the same (owner exempt, as before). Self-approval is unchanged. Writes stay refused.
-- Migration 0233: I compared the four restated functions with their latest bodies (0192, 0207, 0223, 0231). Only the new lines are added; no clause is lost.
-- F1 (undeclared company key): I found no page or assistant path that can send one on a shared read. The packet does not make it easier. It must be closed before any query API is opened.
-- Tests: the 14 controls each remove the protection they name. Re-pointed older controls keep their mutation. `learn-tour` 29 to 30 is the new Search button. None weakened.
-- Journey: 451 s alone in shard 206; at twice as slow 902 s, under 1,100 s.
+## Tests and controls
+- New unit file run here, 7 of 7 green. The three new controls and one of my own (the stop note removed) each went red in the test they name, then green again.
+- `shared-names-no-owner-built-type` is genuine: it puts the address and the phone back by hand, and the PostgreSQL test asks for them by list, record, search, resolve, page and link.
+- Re-pointed control `shared-names-hidden-field-searched`: the same mutation, only the dropped argument differs.
+- All 106 controls in the repository that touch a file changed in this round find their text exactly once.
+- No test, control or limit weakened.
+
+## For the owner (not caused by this packet)
+- Record finding F2: a technician role that may read items can already see standard cost on "Stock by item" and "Buying worklist". The box does not open it and the form says so, but the owner said standard cost should stay hidden from technicians. Closing it narrows existing roles, so it needs his answer.
 
 ## Non-blocking notes
-
-1. The box says "items, contacts and locations", but tax codes, price lists, item aliases and owner-built types open too when their read is ticked. The preview lists them before saving; the box should say "and other shared records".
-2. The preview calls contacts "Party", the box calls them "contacts".
-3. The names list stops at page 20 (1,000 rows); search is the way on, and the page does not say so.
-4. The assistant's lists of company records now show linked names to a holder. No more than the person may see, but the packet record says its reads "refuse as before".
-5. The new author rule (`undelegablePermission`) has no control of its own.
-6. The assignment terms on Decisions show the tick by its ID.
+1. Beside the box: "Record types you built stay hidden". A type the owner built that belongs to ONE company (a Visit) is shown whole to a role that may read it. "This box does not open record types you built" would be exact. The sentence for a chosen role names only the shared ones and is right.
+2. If an owner-built shared type has the same label as a built-in one, the sentence says "Item" is both shown and hidden. Rare.
+3. A code or number the staff typed as a phone number is shown: it is the code. The words say "code or number".
+4. `recordLabel` would say "a record with no title" for a names-only record whose title is not on the list. Not reachable today.
+5. The stop note is tested on the page's renderer only, not with 1,001 stored records.
+6. Still open from round 1, listed in the record: the author rule in the draft step has no control of its own; the assignment terms show the box by its ID; F1 (a company key nobody declared) must be closed before a query API is opened.
 
 ## Join notes
-
-- **BATCH-254 (edb78fc6e):** it already holds 0231 to 0236. Its 0235 and 0236 are byte-identical to this branch's 0231 and 0232: drop this branch's copies. This branch's `0233_shared_names.sql` clashes with `0233_owner_document_grants.sql`; take the next free number, and it must run after 0235 because it restates `staff_release_terms`. Nothing in 254 restates another of the four functions. Text conflicts in 15 files, among them seven older control files, `document-posting-engines.ts`, `ci.yml`, `run-matrix.sh`, `reachability-producers.ts` and `learn-tour`. After renumbering, re-point every control that names 0233 and regenerate the schema snapshot.
-- **GREEN-TAG-1:** adds 0237 and 0238, so this file becomes 0239 or later. Conflicts as above plus `render.ts`. Both change `staff-role-selection.ts` (it rewords the permission boxes) and `owner-clicks-designs.ts`; both merge by themselves, so re-run this packet's role test and journey.
-- **HOURS-TO-BILL-1:** no migration clash. Five list files conflict (`ci.yml`, `package.json`, `run-matrix.sh`, `expected-red-live-target`, `reachability-producers`).
-- **MERGE-RECORDS-1:** its 0231 and 0232 also need new numbers. Same five conflicts. It changes `record-labels.ts` (adds a document number to the label) beside this packet's flag there: check that the number is refused, not shown, for a names-only holder. Its merge reads must not pass the flag.
-- **FILL-FROM-FILE-2:** conflicts in `app-server.ts`, `package.json`, `reachability-producers.ts`. Its record and picker reads must not pass the flag unless only the label is shown.
-- Reader rung 144 and shards 154, 206, 207 are provisional; renumber at the join.
+- **Numbers.** BATCH-254 27350d567 ends at migration 0236 and reader 146. BATCH-255 (ebda71724 when read; it is moving) ends at 0239 and reader 150. So this packet becomes migration 0240 and reader 151, or later. It must run after 0235.
+- This branch's 0231 and 0232 are byte-identical to 254's 0235 and 0236: drop them. None of 0231 to 0239 in 255 restates another of the four functions 0240 restates.
+- GREEN-TAG-1 and MERGE-RECORDS-1 each also carry a 0237 and a 0238; whoever joins later moves again.
+- Reader 144 is already `RUNNING_CHARGE_SURFACE_READER` there: change the constant, not only the list.
+- **Text conflicts with 254 (15):** `ci.yml`, `package.json`, `run-matrix.sh`, `document-posting-engines.ts`, `expected-red-live-target`, `reachability-producers`, `record-invoiced.test`, `learn-tour.test`, and the controls of APPROVAL-FORM-2, BUILDER-REVIEW-1, LABOUR-COST-1, OWNER-SEAT-2, ROLE-PUBLISH-SIGNED-1, STAFF-APPROVAL-MERGE-1, STAFF-DRAFTS-1. **With 255: the same and `render.ts`** (two import lines, keep both).
+- Re-point every control that names `0233_shared_names.sql` and regenerate the schema snapshot. Shards 206 and 207 are taken there, and 154 is filled differently: take new numbers after 242. `learn-tour` went from 29 to 30 buttons on BOTH sides, each for its own button: count again after the join, do not keep 30 unread.
+- **Newer pieces that print a label.** None passes the flag, so each refuses or withholds as before; none leaks.
+  - Supplier returns: names an item only to a person who may read stock values; otherwise says it cannot tell.
+  - Bank deposits: prints numbers, dates and amounts, no customer name.
+  - Billed lines and "already invoiced": ask for the whole read of the document; those types are company-owned and never on the list.
+  - Hours: names people from its own database read, to the person who presses, by its own comment; it does not ask the box.
+  - Contracts and fill from file: no record name is read through the flag.
+  - Their pages with an ordinary customer or item column will show the names to a holder. That is what was agreed.
+- **MERGE-RECORDS-1** adds a document number to labels. With the closed list a names-only holder does not get it unless somebody adds it to the list: do not.
+- After the join run again: `shared-names`, `shared-names-owner-built`, `shared-names-role`, `owner-clicks-shared-names`, and the 18 re-pointed older controls this lane did not run again.
 
 ## Not verified
-
-No database, browser, control or CI was run. B1's fields and sentence come from running the packet's functions; that the page lists the rows is by reading. The AI drafter's behaviour and phone width were not looked at.
+PostgreSQL tests, the clicked journey, the production build, typecheck and CI were not run by me; the record's counts are its own. The drafter was not tried with a model. Phone width not looked at.
