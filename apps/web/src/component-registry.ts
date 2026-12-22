@@ -6964,6 +6964,8 @@ export interface FileImportPage {
   /** The page's own address with no step: Start again. */
   readonly startHref: string;
   readonly state?: FileImportState;
+  /** The company's name before there is a state that says it. */
+  readonly company?: string;
   /** The file, carried from step to step; it is stored nowhere. */
   readonly artifact?: string;
   readonly choices?: readonly (string | null)[];
@@ -7003,7 +7005,9 @@ export function renderFileImportPage(page: FileImportPage): string {
   const matched = (page.choices ?? [])
     .map((id, i) => hidden('column-' + String(i + 1), id ?? 'ignore'))
     .join('');
-  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>Import ${h(target.entityLabel)} from a file</h1></div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
+  // Two companies in two tabs look alike: every step names its own.
+  const company = state?.company ?? page.company;
+  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>Import ${h(target.entityLabel)} from a file</h1>${company ? `<p data-import-company>Into <strong>${h(company)}</strong></p>` : ''}</div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
   const again = `<p><a href="${h(page.startHref)}">Choose another file</a></p>`;
   const problem = (text: string | undefined) =>
     text ? `<p class="panel" role="alert">${h(text)}</p>` : '';
@@ -7043,20 +7047,28 @@ export function renderFileImportPage(page: FileImportPage): string {
       .map((column, i) => {
         const { proposal } = column;
         const note =
-          proposal.kind === 'field'
-            ? 'Same name'
-            : proposal.kind === 'newField'
-              ? `No field yet. Proposed: ${h(proposal.label)}, ${h(NEW_FIELD_WORDS[proposal.type] ?? proposal.type)}` +
-                (page.mayPropose
-                  ? ` <button class="secondary-action" type="submit" form="field-${String(i + 1)}">Preview new field ${h(proposal.label)}</button>`
-                  : '. Ask someone who can use Customize to add it.')
-              : proposal.reason === 'secret'
-                ? 'Looks like a password or card number: left out unless you choose a field.'
-                : proposal.reason === 'amount'
-                  ? 'No field yet. An amount needs its decimals or currency chosen: add the field in Customize first.'
-                  : proposal.reason === 'empty'
-                    ? 'Empty column'
-                    : 'Choose a field, or leave it out.';
+          state.choices &&
+          state.choices[i] !== undefined &&
+          choice(i) !== (proposal.kind === 'field' ? proposal.fieldId : null)
+            ? 'Chosen by you'
+            : proposal.kind === 'field'
+              ? {
+                  name: 'Same name',
+                  formName: 'Same words as on its form',
+                  assistant: 'Suggested by the assistant. Check it.',
+                }[proposal.by]
+              : proposal.kind === 'newField'
+                ? `No field yet. Proposed: ${h(proposal.label)}, ${h(NEW_FIELD_WORDS[proposal.type] ?? proposal.type)}` +
+                  (page.mayPropose
+                    ? ` <button class="secondary-action" type="submit" form="field-${String(i + 1)}">Preview new field ${h(proposal.label)}</button>`
+                    : '. Ask someone who can use Customize to add it.')
+                : proposal.reason === 'secret'
+                  ? 'Looks like a password or card number: left out unless you choose a field.'
+                  : proposal.reason === 'amount'
+                    ? 'No field yet. An amount needs its decimals or currency chosen: add the field in Customize first.'
+                    : proposal.reason === 'empty'
+                      ? 'Empty column'
+                      : 'Choose a field, or leave it out.';
         return `<tr data-import-column="${h(proposal.kind)}"><th scope="row"><label for="column-${String(i + 1)}">${h(column.header)}</label></th><td>${h(column.sample)}</td><td><select id="column-${String(i + 1)}" name="column-${String(i + 1)}"><option value="ignore">Leave out</option>${state.fields.map((field) => `<option value="${h(field.fieldId)}"${field.fieldId === choice(i) ? ' selected' : ''}>${h(field.label)}</option>`).join('')}</select></td><td>${note}</td></tr>`;
       })
       .join('');
@@ -7079,20 +7091,48 @@ export function renderFileImportPage(page: FileImportPage): string {
     ? `<table><caption>Totals</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th><th scope="col">In the file</th><th scope="col">In the records</th></tr></thead><tbody>${state.totals.map((t) => `<tr data-import-total="${t.agrees ? 'agrees' : 'differs'}"><th scope="row">${h(t.header)}</th><td>${h(t.label)}</td><td class="cell-numeric">${h(t.file)}${t.currency ? ' ' + h(t.currency) : ''}</td><td class="cell-numeric">${h(t.records)}${t.currency ? ' ' + h(t.currency) : ''}${t.agrees ? '' : ' · differs'}</td></tr>`).join('')}</tbody></table>`
     : '';
   const count = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
+  const into = company ? ` to ${h(company)}` : '';
+  const leftOut = h(
+    state.leftOut.map((r) => `row ${String(r.row)}, ${r.kind}`).join('; '),
+  );
+  if (state.stage === 'done' && state.before)
+    return `${heading}<section class="panel" role="status" data-import-done><h2>Already added${into}: ${count(state.already)}</h2><p>Every row of this file has its record. This press added nothing more.</p><p><a href="${h(page.backHref)}">Open the list</a></p></section>${again}`;
   if (state.stage === 'done')
-    return `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}</h2>${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}<p><a href="${h(page.backHref)}">Open the list</a></p></section>${again}`;
+    return `${heading}<section class="panel" role="status" data-import-done><h2>Added ${count(state.added)}${into}</h2>${state.uncounted ? '<p>They are saved, but could not be read back to be counted just now. Open the list to see them.</p>' : ''}${leftOut ? `<p>Left out: ${leftOut}.</p>` : ''}${state.already ? `<p>${count(state.already)} from this file had been added before and were not added again.</p>` : ''}${totals}<p><a href="${h(page.backHref)}">Open the list</a></p></section>${again}`;
   const list = (numbers: readonly number[]) =>
     numbers.length > 12
       ? numbers.slice(0, 12).join(', ') +
         ` and ${String(numbers.length - 12)} more`
       : numbers.join(', ');
   const refusedRows = new Set(state.refused.map((r) => r.row)).size;
+  const { repeated, dollars } = state;
+  const answered = state.repeats ? hidden('repeats', state.repeats) : '';
+  const groups = repeated.map((rows) => `rows ${rows.join(', ')}`).join('; ');
+  // Never merged and never doubled by the page alone: the person says which.
+  const repeats = !repeated.length
+    ? ''
+    : state.repeats
+      ? `<p>The same in every cell: ${h(groups)}. ${state.repeats === 'each' ? 'You chose to add each of them as its own record.' : 'You chose to add one of each.'}</p>`
+      : `<div role="status" data-import-repeats><h3>Some rows are the same</h3><p>The same in every cell: ${h(groups)}. Are they separate records, or was a row written twice?</p>${(
+          [
+            ['each', 'Separate records: add each'],
+            ['one', 'Written twice: add one of each'],
+          ] as const
+        )
+          .map(
+            ([answer, words]) =>
+              `<form method="post">${carried('check')}${matched}${hidden('repeats', answer)}<button class="secondary-action" type="submit">${words}</button></form>`,
+          )
+          .join('')}</div>`;
+  const dollar = dollars.length
+    ? `<fieldset data-import-dollars><legend>What “$” means in this file</legend><p>The file writes these amounts with “$”, which does not say which dollar.</p><ul>${dollars.map((d) => `<li>${h(d.header)} goes to ${h(d.label)}, ${d.currency ? `which is in <strong>${h(d.currency)}</strong>` : 'which is a number without one currency of its own'}.</li>`).join('')}</ul><label><input type="checkbox" name="dollars" value="yes" required> The “$” amounts in this file are in the currency shown here. They are stored as written, never converted.</label></fieldset>`
+    : '';
   const change = `<form method="post">${carried('match')}${matched}<button class="secondary-action" type="submit">Change the columns</button></form>`;
-  return `${heading}${state.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${refusedRows ? 'Nothing can be added yet' : state.toAdd ? `Ready to add ${count(state.toAdd)}` : 'Nothing to add'}</h2><p>Nothing has been saved.</p><dl><dt>Rows ready to add</dt><dd>${String(state.toAdd)}</dd><dt>Rows refused</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(state.already.length)}${state.already.length ? ` (rows ${h(list(state.already))})` : ''}</dd><dt>Left out</dt><dd>${state.leftOut.length ? h(state.leftOut.map((r) => `row ${String(r.row)}, ${r.kind}`).join('; ')) : 'none'}</dd><dt>Columns left out</dt><dd>${h(state.ignored.join(', ') || 'none')}</dd></dl>${
+  return `${heading}${state.dollarsUnconfirmed ? problem('Confirm what “$” means in this file first. Nothing was added.') : ''}${state.changed ? problem('Something changed since you checked the file, so nothing was added. This is the check as it stands now.') : ''}<section class="panel" data-import-check><h2>${refusedRows || (repeated.length && !state.repeats) ? 'Nothing can be added yet' : state.toAdd ? `Ready to add ${count(state.toAdd)}${into}` : 'Nothing to add'}</h2><p>Nothing has been saved.</p><dl><dt>Rows ready to add</dt><dd>${String(state.toAdd)}</dd><dt>Rows refused</dt><dd>${String(refusedRows)}</dd><dt>Added before, not added again</dt><dd>${String(state.already.length)}${state.already.length ? ` (rows ${h(list(state.already))})` : ''}</dd><dt>Left out</dt><dd>${leftOut || 'none'}</dd><dt>Columns left out</dt><dd>${h(state.ignored.join(', ') || 'none')}</dd></dl>${
     state.refused.length
       ? `<table><caption>Refused rows</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Reason</th></tr></thead><tbody>${state.refused.map((r) => `<tr><th scope="row">${String(r.row)}</th><td>${h(r.header ?? '')}</td><td>${h(r.reason)}</td></tr>`).join('')}</tbody></table><p>A file is added whole or not at all. Correct these rows, or change the columns, and check again.</p>`
       : ''
-  }${totals}${state.token ? `<form method="post">${carried('confirm')}${matched}${hidden('confirmToken', state.token)}<button class="primary-action" type="submit">Add ${count(state.toAdd)}</button></form>` : ''}${change}</section>${again}`;
+  }${repeats}${totals}${state.token ? `<form method="post">${carried('confirm')}${matched}${answered}${hidden('confirmToken', state.token)}${dollar}<button class="primary-action" type="submit">Add ${count(state.toAdd)}${into}</button></form>` : ''}${change}</section>${again}`;
 }
 
 const inquiryPrefix = 'inquiry.';

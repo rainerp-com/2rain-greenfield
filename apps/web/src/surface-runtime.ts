@@ -5207,6 +5207,9 @@ function fileImportTarget(
             ? {
                 currency:
                   currency?.kind === 'fixed' ? currency.currencyCode : null,
+                ...(currency?.kind === 'stored' && !currency.via
+                  ? { currencyFieldId: currency.fieldId }
+                  : {}),
               }
             : {}),
         };
@@ -5224,6 +5227,7 @@ export async function renderFileImport(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
   gateway: RecordFileImportGateway,
+  queryGateway: SemanticQueryGateway,
   form: Readonly<Record<string, string>> | null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -5257,7 +5261,7 @@ export async function renderFileImport(
       legalEntitySelection: scope ? [company] : [],
     }),
   };
-  const shown = (page: Partial<FileImportPage>, statusCode = 200) => ({
+  const shown = async (page: Partial<FileImportPage>, statusCode = 200) => ({
     statusCode,
     html: shellDocument(
       view,
@@ -5265,6 +5269,15 @@ export async function renderFileImport(
       navigation,
       selected,
       renderFileImportPage({ ...base, ...page }),
+      // The sidebar's company, as on the list this page belongs to.
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        queryGateway,
+        [company],
+        new URL(base.backHref, url),
+      ),
     ),
   });
   const { artifact = '', importAction } = form ?? {};
@@ -5275,7 +5288,15 @@ export async function renderFileImport(
       const id = form['column-' + String(i)]!;
       choices.push(id === 'ignore' || id === '' ? null : id);
     }
-    const file = { bytes, ...(choices.length ? { choices } : {}) };
+    const repeats = (['each', 'one'] as const).find(
+      (answer) => answer === form?.repeats,
+    );
+    const file = {
+      bytes,
+      ...(choices.length ? { choices } : {}),
+      ...(repeats ? { repeats } : {}),
+      dollars: form?.dollars === 'yes',
+    };
     const probe = { label: 'Example', type: 'text' as const };
     const matching = async () => ({
       state: await gateway.match(view, target, file),
@@ -5285,8 +5306,7 @@ export async function renderFileImport(
     });
     if (!form) {
       // Opening the page asks for the same live rights as reading a file.
-      await gateway.open(view, target);
-      return shown({});
+      return shown(await gateway.open(view, target));
     }
     if (bytes.toString('base64') !== artifact) return missing();
     switch (importAction) {
@@ -5308,7 +5328,12 @@ export async function renderFileImport(
           ? shown({ ...(await matching()), state }, 422)
           : shown(
               { state, artifact, choices },
-              state.stage === 'check' && state.changed ? 409 : 200,
+              state.stage === 'check' && state.dollarsUnconfirmed
+                ? 422
+                : (state.stage === 'check' && state.changed) ||
+                    (state.stage === 'done' && state.before)
+                  ? 409
+                  : 200,
             );
       }
       case 'fieldPreview':
@@ -5318,7 +5343,7 @@ export async function renderFileImport(
         const type = IMPORT_NEW_FIELD_TYPES.find((t) => t === form.fieldType);
         if (!type || !gateway.field || label.length > 80) return missing();
         // The file must still be this person's to import here.
-        await gateway.open(view, target);
+        const opened = await gateway.open(view, target);
         const result = await gateway.field(view, target.entityId, {
           label,
           type,
@@ -5327,7 +5352,8 @@ export async function renderFileImport(
         const at = (
           step: NonNullable<FileImportPage['field']>['step'],
           status = 200,
-        ) => shown({ artifact, field: { label, type, step } }, status);
+        ) =>
+          shown({ ...opened, artifact, field: { label, type, step } }, status);
         if (result.status === 'invalid') return at({ at: 'invalid' }, 422);
         if (importAction === 'fieldPreview')
           return at({ at: 'preview', token: result.token });

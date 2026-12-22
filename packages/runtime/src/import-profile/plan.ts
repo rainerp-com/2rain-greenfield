@@ -9,6 +9,7 @@ import {
   equal,
   ISO_4217_CODES,
   parseAmount,
+  SYMBOLS,
   toDecimalString,
   ZERO,
   type ExactDecimal,
@@ -18,6 +19,7 @@ import type { FileTable } from './file-table.js';
 import {
   fold,
   isoDateOf,
+  isTotalLabel,
   profileTables,
   type ColumnProfile,
   type TableProfile,
@@ -37,6 +39,8 @@ export interface ImportField {
   }[];
   /** The one currency of a money field; `null` when each record names its own. */
   readonly currency?: string | null;
+  /** The field that names each record's own currency. */
+  readonly currencyFieldId?: string;
 }
 
 /** The field types an ordinary signed-in Builder adds from a name and a type. */
@@ -49,7 +53,12 @@ export const IMPORT_NEW_FIELD_TYPES = [
 export type ImportNewFieldType = (typeof IMPORT_NEW_FIELD_TYPES)[number];
 
 export type ColumnProposal =
-  | { readonly kind: 'field'; readonly fieldId: string }
+  | {
+      readonly kind: 'field';
+      readonly fieldId: string;
+      /** Who matched it: the field's name, its form's words, or an assistant. */
+      readonly by: 'name' | 'formName' | 'assistant';
+    }
   | {
       readonly kind: 'newField';
       readonly label: string;
@@ -163,7 +172,11 @@ export function proposeColumns(
       : fields.filter((field) => key(field.formLabel ?? '') === name);
     const alike = columns.filter((other) => key(other.name) === name);
     if (named.length === 1 && alike.length === 1)
-      return { kind: 'field', fieldId: named[0]!.fieldId };
+      return {
+        kind: 'field',
+        fieldId: named[0]!.fieldId,
+        by: labelled.length ? 'name' : 'formName',
+      };
     const proposed = newField(column);
     // A field of this name exists: adding a second would be refused.
     return named.length && proposed.kind === 'newField'
@@ -242,7 +255,7 @@ export function withAssistant(
       if (used.has(field) || !fields.some((f) => f.fieldId === field)) continue;
       used.add(field);
       seen.add(column);
-      result[column - 1] = { kind: 'field', fieldId: field };
+      result[column - 1] = { kind: 'field', fieldId: field, by: 'assistant' };
     } else if (typeof added === 'object' && added !== null) {
       const { label, type } = added as Record<string, unknown>;
       const plain = newField(profile);
@@ -278,6 +291,8 @@ export interface CellRefusal {
 export interface FileTotal {
   readonly fieldId: string;
   readonly header: string;
+  /** Sums are per currency: the field's own, or the one each row names. */
+  readonly currency: string | null;
   /** The exact sum of the file's cells over the rows to add. */
   readonly sum: ExactDecimal;
 }
@@ -286,6 +301,8 @@ export interface ReadRows {
   readonly rows: readonly {
     readonly row: number;
     readonly cells: readonly string[];
+    /** The columns whose amount says only "$" in this row: no currency. */
+    readonly dollars: readonly number[];
   }[];
   readonly refused: readonly CellRefusal[];
   /** Blank, total and heading rows, left out and named. */
@@ -299,6 +316,138 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
   subtotal: 'subtotal row',
   grandTotal: 'total row',
 };
+
+type NamedCurrency = { code: string } | 'dollar' | 'blank' | 'unreadable';
+
+function namedCurrency(cell: string): NamedCurrency {
+  const text = cell.trim();
+  if (!text) return 'blank';
+  if (ISO_4217_CODES.has(text.toUpperCase()))
+    return { code: text.toUpperCase() };
+  if (!Object.hasOwn(SYMBOLS, text)) return 'unreadable';
+  const code = SYMBOLS[text];
+  return code ? { code } : 'dollar';
+}
+
+/**
+ * The columns that say which currency each row is in, whether or not the
+ * person matched them to a field: by their heading, or by their values. One
+ * unreadable cell never makes such a column an ordinary one; its row is
+ * refused instead.
+ */
+function currencyColumnsOf(
+  headers: readonly string[],
+  source: readonly (readonly string[])[],
+  choices: readonly (ImportField | null)[],
+): number[] {
+  return headers.flatMap((header, column) => {
+    const values = source.map((r) => r[column]!.trim()).filter(Boolean);
+    if (!values.length) return [];
+    const name = key(header);
+    if (/^(?:currency(?: code)?|ccy|curr?)$/u.test(name)) return [column];
+    const read = values.filter((v) => typeof namedCurrency(v) === 'object');
+    if (/currency|\b(?:ccy|curr?)\b/u.test(name)) {
+      // "Currency rate" holds numbers, not currencies.
+      const numbers = values.filter((v) => parseAmount(v, 'dot')).length;
+      return read.length || numbers * 2 < values.length ? [column] : [];
+    }
+    // Without that heading, codes as they are written: "Top" is a name.
+    const codes = values.filter((v) => ISO_4217_CODES.has(v)).length;
+    return codes * 2 > values.length ||
+      (!choices[column] && read.length === values.length)
+      ? [column]
+      : [];
+  });
+}
+
+/**
+ * The currency an amount's own heading names: "Fee (USD)", "USD fee", "Fee $".
+ * In a heading all in capitals only its last word can: "ALL FEES" names none.
+ */
+function headingCurrency(header: string): NamedCurrency {
+  const words = header.match(/[\p{L}\p{N}]+|[$€£]/gu) ?? [];
+  const word = (/\p{Ll}/u.test(header) ? words : words.slice(-1)).findLast(
+    (w) => ISO_4217_CODES.has(w) || Object.hasOwn(SYMBOLS, w),
+  );
+  return namedCurrency(word ?? '');
+}
+
+/** Compares everything the file says about one amount's currency. */
+function currencyOfAmount(
+  field: ImportField,
+  headers: readonly string[],
+  cells: readonly string[],
+  column: number,
+  currencyColumns: readonly number[],
+  choices: readonly (ImportField | null)[],
+): { readonly reasons: string[]; readonly dollar: boolean } {
+  const reasons: string[] = [];
+  const own = currencyColumns.find(
+    (other) =>
+      field.currencyFieldId !== undefined &&
+      choices[other]?.fieldId === field.currencyFieldId,
+  );
+  const recorded = own === undefined ? null : namedCurrency(cells[own]!);
+  const target =
+    field.currency ??
+    (recorded !== null && typeof recorded === 'object' ? recorded.code : null);
+  let said = false;
+  const differs = (code: string) =>
+    reasons.push(
+      target
+        ? `The file says ${code}; ${field.label} is in ${target}. Amounts are never converted.`
+        : `The file says ${code}. Match the column that names the currency to the record's currency field.`,
+    );
+  for (const other of currencyColumns) {
+    if (other === column) continue;
+    const named = namedCurrency(cells[other]!);
+    if (named === 'dollar' && other !== own) continue;
+    if (typeof named === 'string')
+      reasons.push(
+        named === 'blank'
+          ? `The "${headers[other]!}" column is empty in this row, so the currency of this amount is not known. Write its currency code.`
+          : `"${shown(cells[other]!.trim())}" in the "${headers[other]!}" column is not a currency code, so the currency of this amount is not known. Write a code, for example CAD.`,
+      );
+    else if (named.code === target) said = true;
+    else differs(named.code);
+  }
+  const heading = headingCurrency(headers[column]!);
+  if (typeof heading === 'object') {
+    if (heading.code === target) said = true;
+    else differs(heading.code);
+  }
+  const amount =
+    parseAmount(cells[column]!, 'dot') ?? parseAmount(cells[column]!, 'comma');
+  return {
+    reasons,
+    dollar:
+      !said &&
+      amount?.currency == null &&
+      (amount?.marked === true ||
+        heading === 'dollar' ||
+        currencyColumns.some(
+          (other) => namedCurrency(cells[other]!) === 'dollar',
+        )),
+  };
+}
+
+/** The data rows numbered 1, 2, 3: a row that carries the count on is a line. */
+function numberedRows(
+  source: readonly (readonly string[])[],
+  excluded: ReadonlyMap<number, string>,
+): Set<number> {
+  const numbered = new Set<number>();
+  for (const column of source[0]?.keys() ?? []) {
+    let next = 1;
+    for (const [index, cells] of source.entries()) {
+      if (excluded.has(index + 2)) continue;
+      if (cells[column]!.trim() !== String(next)) break;
+      numbered.add(index + 2);
+      next++;
+    }
+  }
+  return numbered;
+}
 
 /**
  * Read every data row for the chosen fields (`choices[i]`: a field, or null to
@@ -329,15 +478,9 @@ export function readRows(
       b.reason === 'possibleTotalRow' ? [b.row] : [],
     ),
   );
-  // A column that only says which currency each row is in.
-  const currencyColumns = headers.flatMap((_, column) => {
-    const values = source.map((r) => r[column]!.trim()).filter(Boolean);
-    return values.length &&
-      values.every((v) => ISO_4217_CODES.has(v.toUpperCase()))
-      ? [column]
-      : [];
-  });
-  const rows: { row: number; cells: string[] }[] = [];
+  const currencyColumns = currencyColumnsOf(headers, source, choices);
+  const numbered = numberedRows(source, excluded);
+  const rows: { row: number; cells: string[]; dollars: number[] }[] = [];
   for (const [index, cells] of source.entries()) {
     const row = index + 2;
     const kind = excluded.get(row);
@@ -354,12 +497,16 @@ export function readRows(
       leftOut.push({ row, kind: LEFT_OUT[kind] ?? kind });
       continue;
     }
-    if (totalLike.has(row)) {
+    const labelled = isTotalLabel(cells.find((c) => c.trim()) ?? '');
+    if (totalLike.has(row) && (labelled || !numbered.has(row))) {
       refused.push({
         row,
         header: null,
         reason:
-          'This row looks like a total of the rows above it. Take it out if it is one, or change its label if it is a record.',
+          'This row looks like a total of the rows above it. Take it out if it is one, or ' +
+          (labelled
+            ? 'change its label if it is a record.'
+            : 'move it up to be the first row under the headings if it is a record.'),
       });
       continue;
     }
@@ -376,20 +523,24 @@ export function readRows(
       refuse(column, answer.reason);
       return '';
     });
+    const dollars: number[] = [];
     for (const [column, field] of choices.entries()) {
-      if (field?.currency === undefined || !cells[column]!.trim()) continue;
-      for (const other of currencyColumns) {
-        const code = cells[other]!.trim().toUpperCase();
-        if (choices[other] || !code || code === field.currency) continue;
-        refuse(
-          column,
-          field.currency
-            ? `The file says ${code}; ${field.label} is in ${field.currency}. Amounts are never converted.`
-            : `The file says ${code}. Match the "${headers[other]!}" column to the record's currency field.`,
-        );
-      }
+      if (!field || !NUMERIC_KINDS.has(field.kind) || !cells[column]!.trim())
+        continue;
+      const { reasons, dollar } = currencyOfAmount(
+        field,
+        headers,
+        cells,
+        column,
+        // A plain number has no currency to compare with.
+        field.currency === undefined ? [] : currencyColumns,
+        choices,
+      );
+      if (field.currency !== undefined)
+        for (const reason of new Set(reasons)) refuse(column, reason);
+      if (dollar) dollars.push(column);
     }
-    if (ok) rows.push({ row, cells: read });
+    if (ok) rows.push({ row, cells: read, dollars });
   }
   return { rows, refused, leftOut };
 }
@@ -471,30 +622,98 @@ function amountOf(text: string, style: NumberStyle | 'ambiguous' | null) {
 const shown = (value: string) =>
   value.length > 40 ? value.slice(0, 40) + '…' : value;
 
-/**
- * The exact sum of each number column straight from the file's own cells, for
- * the rows to add: the figure the stored records must reproduce.
- */
-export function fileTotals(
+/** One number column's cells, exactly, by the file's own row. */
+export interface FileAmounts {
+  readonly fieldId: string;
+  readonly header: string;
+  readonly rows: ReadonlyMap<
+    number,
+    { readonly value: ExactDecimal; readonly currency: string | null }
+  >;
+}
+
+/** Each number column straight from the file's own cells, with its currency. */
+export function fileAmounts(
   headers: readonly string[],
   source: readonly (readonly string[])[],
   profile: TableProfile,
   choices: readonly (ImportField | null)[],
-  rows: ReadonlySet<number>,
-): FileTotal[] {
+): FileAmounts[] {
   return choices.flatMap((field, column) => {
     if (!field || !NUMERIC_KINDS.has(field.kind)) return [];
     const data = profile.columns[column];
     const style = data && !data.secret ? data.numberStyle : null;
-    const sum = source.reduce((total, cells, index) => {
-      if (!rows.has(index + 2)) return total;
-      const amount = amountOf(cells[column]!, style);
-      return amount && amount !== 'ambiguous'
-        ? add(total, amount.value)
-        : total;
-    }, ZERO);
-    return [{ fieldId: field.fieldId, header: headers[column]!, sum }];
+    const naming = choices.findIndex(
+      (choice) =>
+        field.currencyFieldId !== undefined &&
+        choice?.fieldId === field.currencyFieldId,
+    );
+    const rows = new Map(
+      source.flatMap((cells, index) => {
+        const amount = amountOf(cells[column]!, style);
+        if (!amount || amount === 'ambiguous') return [];
+        const named = naming < 0 ? null : namedCurrency(cells[naming]!);
+        const currency =
+          field.currency ??
+          (named !== null && typeof named === 'object' ? named.code : null);
+        return [[index + 2, { value: amount.value, currency }] as const];
+      }),
+    );
+    return [{ fieldId: field.fieldId, header: headers[column]!, rows }];
   });
+}
+
+/**
+ * The exact sum of each number column over the rows to add, per currency: the
+ * figures the stored records must reproduce.
+ */
+export function sumAmounts(
+  amounts: readonly FileAmounts[],
+  rows: ReadonlySet<number>,
+): FileTotal[] {
+  return amounts.flatMap(({ fieldId, header, rows: cells }) => {
+    const sums = new Map<string | null, ExactDecimal>();
+    for (const [row, { value, currency }] of cells)
+      if (rows.has(row))
+        sums.set(currency, add(sums.get(currency) ?? ZERO, value));
+    return [...sums].map(([currency, sum]) => ({
+      fieldId,
+      header,
+      currency,
+      sum,
+    }));
+  });
+}
+
+/** Rows whose every cell is the same, in groups; the person says what they are. */
+export function repeatedRows(
+  source: readonly (readonly string[])[],
+  rows: readonly number[],
+): number[][] {
+  const groups = new Map<string, number[]>();
+  for (const row of rows) {
+    const content = JSON.stringify(source[row - 2]);
+    groups.set(content, [...(groups.get(content) ?? []), row]);
+  }
+  return [...groups.values()].filter((group) => group.length > 1);
+}
+
+/** The fields a person chose, or null when a choice is unknown or used twice. */
+export function chosenFields<F extends ImportField>(
+  fields: readonly F[],
+  choices: readonly (string | null)[] | undefined,
+  columns: number,
+): (F | null)[] | null {
+  if (!choices || choices.length !== columns) return null;
+  const used = choices.filter((id) => id !== null);
+  const chosen = choices.map((id) =>
+    id === null ? null : fields.find((f) => f.fieldId === id),
+  );
+  return used.length &&
+    new Set(used).size === used.length &&
+    chosen.every((f) => f !== undefined)
+    ? (chosen as (F | null)[])
+    : null;
 }
 
 export { add, equal, toDecimalString, ZERO, type ExactDecimal };

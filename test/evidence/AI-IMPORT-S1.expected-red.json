@@ -127,6 +127,150 @@
           "expected": "0 !== 1"
         }
       ]
+    },
+    {
+      "name": "file-import-currency-matched",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "claim": "A currency column is compared with the amount's field whether or not it is matched to a field: were a matched column skipped, 100 USD would be stored as 100 CAD with totals that agree.",
+      "original": "    if (other === column) continue;",
+      "replacement": "    if (other === column || choices[other]) continue;",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "a currency column matched to a field"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "a currency column matched to a field is still compared, row by row",
+          "expected": "100 USD was offered as CAD"
+        }
+      ]
+    },
+    {
+      "name": "file-import-currency-unreadable",
+      "file": "packages/runtime/src/import-profile/plan.ts",
+      "claim": "One unreadable cell refuses its own row and never makes a currency column an ordinary one: were every cell required to be a code, one n/a would let the USD rows through as CAD.",
+      "original": "    if (/^(?:currency(?: code)?|ccy|curr?)$/u.test(name)) return [column];",
+      "replacement": "    if (values.some((v) => typeof namedCurrency(v) !== 'object')) return [];",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "one unreadable currency cell"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "one unreadable currency cell refuses its row and switches nothing off",
+          "expected": "one unreadable cell switched the currency check off"
+        }
+      ]
+    },
+    {
+      "name": "file-import-slow-cell",
+      "file": "packages/runtime/src/import-profile/exact-decimal.ts",
+      "claim": "Reading a cell costs no more than its length: were a long cell searched for a trailing currency code again, a small file of spaces would hold the reader for seconds.",
+      "original": "  if (body === '' || body.length > MAX_AMOUNT_LENGTH) return null;",
+      "replacement": "  if (body === '' || /\\s*([A-Z]{3})$/u.exec(body)?.[1] === '') return null;",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "a long run of spaces"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "a long run of spaces in a cell costs no more than its length",
+          "expected": "took too long"
+        }
+      ]
+    },
+    {
+      "name": "file-import-slow-zeros",
+      "file": "packages/postgres-provider/src/record-import-mapping.ts",
+      "claim": "The engine's own number reader is linear too: were trailing zeros found by a pattern that restarts at each zero, a cell of zeros would hold the server's own thread.",
+      "original": "  let end = digits.length;\n",
+      "replacement": "  if (digits.length) return digits.replace(/0+$/u, '');\n  let end = digits.length;\n",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "a long run of zeros"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "a long run of zeros in a cell costs no more than its length",
+          "expected": "took too long"
+        }
+      ]
+    },
+    {
+      "name": "file-import-read-unbounded",
+      "file": "packages/postgres-provider/src/record-file-read.ts",
+      "claim": "A file's reader is ended when its time is up: without the timer a slow file would be read for as long as it takes.",
+      "original": "      timer = setTimeout(() => reject(new FileReadExpired()), milliseconds);",
+      "replacement": "      timer = setTimeout(() => undefined, milliseconds);",
+      "test": {
+        "files": ["test/unit/file-import-plan.test.ts"],
+        "namePattern": "a file is read in a worker"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-import-plan.test.ts",
+          "name": "a file is read in a worker that is ended when its time is up",
+          "expected": "read without a limit"
+        }
+      ]
+    },
+    {
+      "name": "file-import-bare-dollar",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "A bare \"$\" is never taken as the field's currency in silence: were Confirm not to need the person's word on it, the amounts would be stored as CAD unasked.",
+      "original": "              if (now.state.dollars.length && !file.dollars)",
+      "replacement": "              if (now.state.dollars.length < 0)",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "a bare \"$\" was taken as CAD"
+        }
+      ]
+    },
+    {
+      "name": "file-import-repeat-unasked",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "A line repeated inside one file is asked about: were the answer not needed, both copies would be added as two records with no word.",
+      "original": "        (!repeated.length || repeats !== undefined) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "a repeated row was added unasked"
+        }
+      ]
+    },
+    {
+      "name": "file-import-double-click",
+      "file": "packages/postgres-provider/src/record-file-import.ts",
+      "claim": "The second press of a double click says what the first one added: were it answered as a changed check, the person would read that nothing was added while the records exist.",
+      "original": "          if (done) return done;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-file-import.test.ts"],
+        "namePattern": "a file goes into one record type once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-file-import.test.ts",
+          "name": "a file goes into one record type once: reviewed fields, an honest check, whole or nothing, one company",
+          "expected": "a double click was told nothing was added"
+        }
+      ]
     }
   ]
 }

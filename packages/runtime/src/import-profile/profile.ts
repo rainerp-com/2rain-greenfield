@@ -244,6 +244,7 @@ const QUANTITY_WORDS =
   /\b(?:qty|quantity|count|counted|on\s*hand|hours|hrs|units|pcs)\b/iu;
 const KEY_WORDS =
   /\b(?:id|code|key|sku|no|num|number|ref|reference|acct|account|unit|invoice|contract|order|line)\b|#/iu;
+export const isTotalLabel = (text: string) => TOTAL_LABEL.test(text.trim());
 const CURRENCY_HEADER = /^(?:currency|ccy|cur|currency\s+code)$/iu;
 // INTEGRATIONS note I3 (substring match), plus lockbox/passcode: one
 // secret-shape classifier; INT-3 adopts or replaces it (finding 5). The

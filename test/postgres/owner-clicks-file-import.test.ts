@@ -98,7 +98,10 @@ test('the owner clicks a file in: a missing column becomes a reviewed field, the
         const checked = await o.text();
         assert.match(checked, /Ready to add 2 records/u, checked);
         assert.match(checked, /Columns left out Docks/u, checked);
-        await o.press('Add 2 records');
+        const company = await page
+          .locator('[data-import-company] strong')
+          .innerText();
+        await o.press('Add 2 records to ' + company);
         assert.match(await o.text(), /Added 2 records/u);
         await o.press('Open the list');
         await o.open('EAST');

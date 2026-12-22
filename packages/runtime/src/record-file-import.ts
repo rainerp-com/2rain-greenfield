@@ -15,6 +15,8 @@ export const FILE_IMPORT_LIMITS = Object.freeze({
   /** What one whole-or-nothing write fits with room to spare (measured). */
   records: 100,
   columns: 64,
+  /** The longest text a field holds is 4,000 characters. */
+  cellBytes: 8 * 1024,
 });
 
 export interface FileImportTarget {
@@ -42,7 +44,10 @@ export interface FileImportTotal {
   readonly agrees: boolean;
 }
 
-export type FileImportState =
+export type FileImportState = {
+  /** The company the records go into, by its name. */
+  readonly company?: string;
+} & (
   | { readonly stage: 'file'; readonly problem?: string }
   | {
       readonly stage: 'match';
@@ -73,6 +78,19 @@ export type FileImportState =
       }[];
       readonly ignored: readonly string[];
       readonly totals: readonly FileImportTotal[];
+      /** Rows that are the same in every cell and not all added before. */
+      readonly repeated: readonly (readonly number[])[];
+      /** What the person said they are; unanswered, nothing can be added. */
+      readonly repeats?: 'each' | 'one';
+      /** Amounts written with "$" alone, for the person to confirm once. */
+      readonly dollars: readonly {
+        readonly header: string;
+        readonly label: string;
+        /** Null: the field, or each record, does not have one currency. */
+        readonly currency: string | null;
+      }[];
+      /** Confirm was pressed without that confirmation. */
+      readonly dollarsUnconfirmed?: true;
       /** Present only when everything shown may be confirmed. */
       readonly token?: string;
       /** The confirmed check no longer matches: this is a fresh one. */
@@ -83,13 +101,26 @@ export type FileImportState =
       /** Counted by reading the stored records back after the commit. */
       readonly added: number;
       readonly already: number;
+      readonly leftOut: readonly {
+        readonly row: number;
+        readonly kind: string;
+      }[];
       readonly totals: readonly FileImportTotal[];
-    };
+      /** An earlier press added them; this one added nothing. */
+      readonly before?: true;
+      /** They are saved, and could not be read back to be counted. */
+      readonly uncounted?: true;
+    }
+);
 
 export interface FileImportFile {
   readonly bytes: Uint8Array;
   /** One per column: a field's id, or null to leave the column out. */
   readonly choices?: readonly (string | null)[];
+  /** Rows repeated in the file: each its own record, or one of each. */
+  readonly repeats?: 'each' | 'one';
+  /** The person confirmed what "$" means in this file. */
+  readonly dollars?: boolean;
 }
 
 /** One proposed field, drafted and reviewed exactly as the Builder does it. */
@@ -137,7 +168,10 @@ export interface RecordFileImportGateway {
     target: Omit<FileImportTarget, 'company'>,
   ): boolean;
   /** Refuses unless this person may create this record type here now. */
-  open(view: RequestRuntimeView, target: FileImportTarget): Promise<void>;
+  open(
+    view: RequestRuntimeView,
+    target: FileImportTarget,
+  ): Promise<{ readonly company?: string }>;
   match(
     view: RequestRuntimeView,
     target: FileImportTarget,

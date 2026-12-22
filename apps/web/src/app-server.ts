@@ -516,7 +516,13 @@ async function handleRequest(
     const fileImport = gateways.fileImport;
     const result = await entry
       .run({ headers: request.headers }, (view) =>
-        renderFileImport(view, url.href, fileImport, posted ? form! : null),
+        renderFileImport(
+          view,
+          url.href,
+          fileImport,
+          gateways.queryGateway,
+          posted ? form! : null,
+        ),
       )
       .catch(() =>
         renderApplicationDiagnostic(403, {
