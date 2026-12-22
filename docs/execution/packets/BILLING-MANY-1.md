@@ -1,7 +1,7 @@
 # BILLING-MANY-1 — a record type carries several named billing bindings, drafted by one button onto one invoice
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Branch `packet/BILLING-MANY-1`, main (batch 249) merged in. Gap G10. Money: Critical. No migration, no new grant. One reader rung, surface 119.
 
 ## Scope

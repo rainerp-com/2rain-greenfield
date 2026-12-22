@@ -1,7 +1,7 @@
 # OWNER-APPROVER-1 — the owner names who approves a record's approval step (gap G11)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Lane 2026-12-21, `packet/OWNER-APPROVER-1`; joined `origin/packet/BATCH-250` at `eab3c87c6`, then `684cb5e83` and `fd8e749ff`. Tier: Critical (approval authority, migration, RLS/grant SQL).
 Migration `0222_named_approver` (0219 in the lane; renumbered when joined to batch 251). No reader rung. No permission or grant added or widened.
 

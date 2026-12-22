@@ -1,7 +1,7 @@
 # BATCH-250C — STORAGE-RETIRE-2 joins batch 249; failed staff go-lives settle themselves; storage reviews stay off by default
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Critical paths touched: `module-storage-materializer.ts`, `db/migrations/0219` (the only new migration; provisional number). No grant added or widened. Stops: none.
 
 ## Start (what exists, what is missing, the slice)

@@ -1,7 +1,7 @@
 # UNIT-STOCK-1 — handing over a unit that is also stock moves its stock, in one step (gap G12, slice 1)
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50964737678
 Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined with `origin/packet/BATCH-250` 684cb5e83, then fd8e749ff, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0221_unit_stock_custody.sql`. Batch 251 numbers: migration 0221, reader rung 143, test shards 182 and 183. No table, role, permission, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds
