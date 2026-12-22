@@ -1,6 +1,6 @@
 # PRICED-SUPPLY-1 — Bill puts lines onto a document that prices its own lines, and a discount is taken once
 
-Status: PARTIAL (slice built; gates still running in lane, see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 Branch `packet/PRICED-SUPPLY-1` from `packet/BATCH-251L` b242149d0 with `packet/RENTAL-FORMS-1` merged. Money: Critical. No migration, permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
 
@@ -40,8 +40,13 @@ Billing plans onto priced documents (still refused); added charges, progress sch
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
 - Clean: typecheck; eslint and prettier on touched files; `regen-shared --check`; `expected-red validate` (4902 entries).
-- PostgreSQL, 0 failed: `priced-supply` 1/1 (new; 174 MB peak, under the 200 MB line), `line-pricing-posting` 2/2, `docgen-bill` 20/20, `builder-line-billing` 4/4, `billable-sources` 10/10.
-- Unit: `priced-supply` 9/9 (new). Running: the whole unit and architecture folders.
+- PostgreSQL, 0 failed: `priced-supply` 1/1 (new, about 60 s, 174 MB peak), `line-pricing-posting` 2/2, `docgen-bill` 20/20, `builder-line-billing` 4/4, `billable-sources` 10/10.
+- Unit folder: 3350 of 3351 (`priced-supply` 9/9 is new). The one failure, "the tree is packed", came from the join: BATCH-251L and RENTAL-FORMS-1 both put a file on shard 186 (710 s against 480). Fixed by moving `owner-clicks-rental` to 189 and this packet's file to 190; that file then passes 14/14. BATCH-252 has it on 191: take BATCH-252's numbers.
+- Three integration and compiler files that read Bill or the surface manifest: 70/70.
+- Architecture folder, file by file: all pass but six cases that need real Docker or a lease this sandbox cannot record: the matrix lock case in `repository-hygiene`, two lease cases in `test-lock-observability` (both files fail the same way without this change), and three planted-container cases in `dependency-boundaries` (not compared with the base).
+
+## Not verified
+Full CI. No browser test clicks this billing choice: the catalog, its key and its draft are unit tested, and the press runs through the operation gateway, not a signed-in page. The rest of the integration and compiler folders was not run.
 
 ## Test it yourself
 1. In Customize, build an order and an invoice whose lines have Quantity, Unit price, Percent off, Amount off, No charge and Amount, and price both Amounts (`test/helpers/priced-supply-fixture.ts` has the exact changes).
@@ -50,5 +55,5 @@ Billing plans onto priced documents (still refused); added charges, progress sch
 4. Or watch it (1 minute): `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/priced-supply.test.ts`
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PRICED-SUPPLY-1","base":"49ad9d70b00047317fb1aa1469e5146da53cbc3e","head":"8d4fd29e6062eb5050275f0709af0df7335f5a1c","changedPaths":[".github/workflows/ci.yml","package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/priced-supply.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/priced-bill-copies.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/evidence/PRICED-SUPPLY-1.expected-red.json","test/helpers/priced-supply-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/priced-supply.test.ts","test/unit/priced-supply.test.ts"],"symbols":[{"path":"packages/canonical-model/src/priced-supply.ts","name":"priceSuppliedLine"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"pricedBillProblem"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"takesDiscount"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"DOCGEN_PRICED_SURFACE_READER"},{"path":"packages/customization/src/priced-bill-copies.ts","name":"pricedBillCopies"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PRICED-SUPPLY-1","base":"49ad9d70b00047317fb1aa1469e5146da53cbc3e","head":"03299f879452c9740789fc142236c5a909e63b97","changedPaths":[".github/workflows/ci.yml","package.json","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/index.ts","packages/canonical-model/src/priced-supply.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/document-generation-draft.ts","packages/customization/src/priced-bill-copies.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/repository-hygiene.test.ts","test/evidence/PRICED-SUPPLY-1.expected-red.json","test/helpers/priced-supply-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/owner-clicks-rental.test.ts","test/postgres/priced-supply.test.ts","test/unit/priced-supply.test.ts"],"symbols":[{"path":"packages/canonical-model/src/priced-supply.ts","name":"priceSuppliedLine"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"pricedBillProblem"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"takesDiscount"},{"path":"packages/canonical-model/src/priced-supply.ts","name":"DOCGEN_PRICED_SURFACE_READER"},{"path":"packages/customization/src/priced-bill-copies.ts","name":"pricedBillCopies"}]}
 ```
