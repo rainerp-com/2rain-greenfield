@@ -960,6 +960,8 @@ export type DraftOutcome =
       readonly changeSet?: ChangeSetPreview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -2627,6 +2629,8 @@ export class PostgresCustomizationService {
           signal,
           actor,
         );
+        if (outcome.status === 'drafted' && drafted.assumed)
+          outcome = { ...outcome, assumed: drafted.assumed };
       }
       return classifyDraftOutcome(outcome);
     };

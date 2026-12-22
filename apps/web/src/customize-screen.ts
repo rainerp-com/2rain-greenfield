@@ -380,6 +380,8 @@ type DraftOutcome =
       readonly changeSet?: ChangeSetReview;
       /** SHARED-RECORD-TYPE-1: how each incoming record type was resolved. */
       readonly reuse?: readonly ReuseReport[];
+      /** CONTRACT-DRAFT-1: what the assistant filled in unasked, in words. */
+      readonly assumed?: readonly string[];
       readonly status: 'drafted';
     }
   | {
@@ -3449,7 +3451,7 @@ function renderDraft(
   }
   return page(
     'Review the change',
-    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
+    `${pageHeading('Review the change', 'Drafted — nothing is live yet')}${(outcome.assumed ?? []).map((words) => `<p role="status" data-customize-assumed>${escapeHtml(words)}</p>`).join('')}${reuseSummary(outcome.reuse)}${changeSetEffects(outcome.changeSet)}${diffBlock(outcome.renderedDiff)}${changeSetMembers(outcome.changeSet)}${preview}${button('approve', 'Approve', { patchId: outcome.patchId, ...(outcome.workflowReviewDigest && { reviewedDigest: outcome.workflowReviewDigest }) })}${backLink()}`,
     `data-customize-result="drafted" data-patch-id="${escapeHtml(outcome.patchId)}"`,
   );
 }
@@ -4576,7 +4578,7 @@ function documentTemplateForm(
     ${current ? retireLinks(current.revisionId) : ''}
     <label>Template name <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
     <label>Document kind <select name="documentKind" ${current ? 'disabled' : ''}>${options(kinds, current?.documentKind)}</select></label>
-    <label>Issued number <select name="identity" required>${options(identityOptions, current ? current.headerQueryId + '/' + current.identityFieldId : undefined)}</select></label>
+    <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${fieldSlots}

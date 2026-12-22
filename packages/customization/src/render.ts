@@ -10,7 +10,7 @@ import {
   guardMoveRuleSentence,
   signedGuardRemovedSentence,
 } from './guard-move.js';
-import { editLimitChanges } from './signed-terms.js';
+import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
@@ -158,6 +158,7 @@ export interface DiffDefinition extends LayoutDefinition {
         };
         readonly signers?: readonly {
           readonly label: string;
+          readonly capacityLabel: string;
           readonly party: { readonly relationId?: string };
         }[];
       }
@@ -1116,7 +1117,9 @@ export function renderReleaseDiff(input: {
     lines.push(
       `Selects revision ${revision.revisionId} of “${revision.label}” (${revision.documentKind}) on ${entityLabel(to, revision.entityId)}.`,
       `Prints on ${format.pageSize} using ${format.locale}, ${format.timeZone}, ${format.dateStyle} dates, ${format.currency} and ${format.numberGrouping ? 'grouped' : 'ungrouped'} numbers. ${revision.pageNumbers ? 'Shows page numbers.' : 'Omits page numbers.'}`,
-      `Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.` +
+      (revision.identityFieldId === null
+        ? `Prints no document number. Reads through ${revision.headerQueryId}.`
+        : `Prints “${fieldLabel(to, revision.identityFieldId)}” at the top as the document’s number. Reads issued identity ${revision.identityFieldId} through ${revision.headerQueryId}.`) +
         (revision.currencyFieldId
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
@@ -1405,11 +1408,12 @@ export function renderReleaseDiff(input: {
         ...(field.signers ?? []).flatMap((signer) =>
           signer.party.relationId
             ? [
-                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”, and signs as “${signer.capacityLabel}”.`,
               ]
             : [],
         ),
         `The signer accepts: ${quoted(field.consent.text)}`,
+        `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
       );
       continue;
     }
