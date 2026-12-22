@@ -21,7 +21,7 @@
     },
     {
       "name": "once-live-required-column-refused",
-      "claim": "A required column only a rolled back design names is not explained: every live save leaves it empty and would be refused. The mutant explains it; the other company's record type goes live over it.",
+      "claim": "A required column only a rolled back design names is not explained: every live save leaves it empty and would be refused. The mutant explains it; the other company's storage is finished and its records are then refused by the column.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      return nullable || generatedKind !== '';",
       "replacement": "      return nullable || !nullable || generatedKind !== '';",
@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/module-storage-after-roll-back.test.ts",
           "name": "a required column a rolled back design left is refused and named",
-          "expected": "a required column every live save leaves empty was accepted"
+          "expected": "module provider rejected the operation (sqlstate=23502"
         }
       ]
     },
