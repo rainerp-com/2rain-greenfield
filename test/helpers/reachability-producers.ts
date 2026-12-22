@@ -226,6 +226,11 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/three-in-one-setup.test.ts',
+    'test/unit/document-part-return.test.ts',
+    'test/unit/bill-differences.test.ts',
+    'test/unit/signed-move.test.ts',
+    'test/unit/record-invoiced-words.test.ts',
+    'test/unit/move-approval-form.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -323,6 +328,7 @@ export const reachabilityProducers = [
     'test/unit/charge-so-far.test.ts',
     'test/unit/postgres-failure-log.test.ts',
     'test/unit/rate-card.test.ts',
+    'test/unit/credit-note-draft.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

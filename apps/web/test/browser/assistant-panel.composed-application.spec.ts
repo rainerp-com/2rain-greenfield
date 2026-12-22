@@ -368,6 +368,11 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
                         },
                         {
                           text: 'Place order',
+                          // BATCH-254: figures read as label and value.
+                          review: {
+                            columns: ['Item', 'Amount'],
+                            rows: [['Frame bolt', 'CAD 7.50']],
+                          },
                           inputs: [
                             {
                               field: 'supplier reference',
@@ -422,6 +427,20 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
           '100',
         ]);
         await expect(steps.nth(2)).toContainText('supplier reference clears');
+        const figures = steps.nth(2).locator('td');
+        await expect(figures).toHaveText(['Frame bolt', 'CAD 7.50']);
+        expect(
+          await figures.evaluateAll((cells) =>
+            cells.map((cell) => [
+              getComputedStyle(cell, '::before').content,
+              cell.scrollWidth <= cell.clientWidth,
+            ]),
+          ),
+          'a figure on the assistant card has no name beside it',
+        ).toEqual([
+          ['"Item"', true],
+          ['"Amount"', true],
+        ]);
         await expect(timedOut).toContainText('Not done.');
         const input = panel.locator('textarea');
         await input.fill('My next request');

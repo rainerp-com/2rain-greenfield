@@ -628,6 +628,104 @@ export function purchasingWorkspace(
       ]),
     ],
   };
+  /**
+   * SUPPLIER-RETURN-1. Received goods sent back to the supplier: one return
+   * against the selected receipt, with a quantity typed on each line that goes
+   * back. Each line names the movement that brought the goods in and carries
+   * that line's own cost. The posting kernel refuses more than the line still
+   * holds, more than is on hand, and goods the supplier has already billed.
+   */
+  const returnToSupplier = {
+    actionId: id('action', 'return_to_supplier'),
+    label: 'Return to supplier',
+    stockImpacts: [
+      stockImpact(
+        namespace,
+        selected(f('goods_receipt_line_item_id')),
+        { ...selected(f('goods_receipt_location_id')), datasetId: receipts },
+        {
+          source: 'input',
+          inputId: id('input', 'return_to_supplier_quantity'),
+        },
+        'decrease',
+        'unchanged',
+      ),
+    ],
+    description:
+      'Sends goods from this receipt back to the supplier at the cost they were received at. A line left empty stays. Goods the supplier has already billed cannot be sent back here.',
+    orderKey: 33,
+    datasetId: receipts,
+    presentation: { placement: 'selection' },
+    conditions: reverseReceipt.conditions,
+    rows: reverseReceipt.rows,
+    inputs: [
+      {
+        inputId: id('input', 'return_to_supplier_quantity'),
+        label: 'Quantity to send back',
+        orderKey: 10,
+        type: 'quantity',
+        required: true,
+        perRow: {},
+      },
+      {
+        inputId: id('input', 'return_to_supplier_reason'),
+        label: 'Reason',
+        orderKey: 20,
+        type: 'text',
+        required: true,
+        presentation: { kind: 'multiline' },
+      },
+    ],
+    steps: [
+      create(
+        'supplier_return',
+        'goods_receipt',
+        {
+          state: literal(id('option', 'goods_receipt_state_draft')),
+          kind: literal(id('option', 'goods_receipt_kind_supplier_return')),
+          effective_at: generated('instant'),
+          // The goods leave from where the receipt put them.
+          location_id: selected(f('goods_receipt_location_id')),
+          reason_code: literal('RETURN_TO_SUPPLIER'),
+          reason_narrative: {
+            source: 'input',
+            inputId: id('input', 'return_to_supplier_reason'),
+          },
+          packing_slip: literal(null),
+          notes: literal(null),
+        },
+        { order: record('recordId'), supersedes: selected('recordId') },
+      ),
+      {
+        ...create(
+          'supplier_return_line',
+          'goods_receipt_line',
+          {
+            line_number: selected(f('goods_receipt_line_line_number')),
+            item_id: selected(f('goods_receipt_line_item_id')),
+            quantity: {
+              source: 'input',
+              inputId: id('input', 'return_to_supplier_quantity'),
+            },
+            unit_id: selected(f('goods_receipt_line_unit_id')),
+            cost_status: selected(f('goods_receipt_line_cost_status')),
+            unit_cost: selected(f('goods_receipt_line_unit_cost')),
+            currency: selected(f('goods_receipt_line_currency')),
+            reversal_of_movement_id: selected(metric('movement')),
+          },
+          {
+            receipt: stepValue('supplier_return', 'recordId'),
+            order_line: selected(metric('order_line')),
+          },
+        ),
+        each: true,
+      },
+      step('supplier_return_post', 'goods_receipt_return', [
+        bind(['recordId'], stepValue('supplier_return', 'recordId')),
+        bind(['expectedRevision'], stepValue('supplier_return', 'revision')),
+      ]),
+    ],
+  };
   const state = (operator: 'equals' | 'notEquals', local: string) => ({
     value: record(
       id('derived_state_field', 'machine.purchase_order_lifecycle'),
@@ -1132,6 +1230,7 @@ export function purchasingWorkspace(
       receiveLines(true),
       receiveLines(false),
       reverseReceipt,
+      returnToSupplier,
       receive(true),
       receive(false),
       {

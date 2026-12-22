@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "OWNER-PURCHASE-2",
+  "entries": [
+    {
+      "name": "billed-more-than-received-silent",
+      "file": "apps/web/src/saved-charge-differences.ts",
+      "claim": "A bill for more than arrived says so on its page before it is issued (billed more than received without a word): were the total not compared with the receipt, a bill for 5 of the 4 received would show no quantity difference.",
+      "original": "  if (total > received) {",
+      "replacement": "  if (false) {",
+      "test": {
+        "files": ["test/unit/bill-differences.test.ts"],
+        "namePattern": "a bill for more than arrived"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-differences.test.ts",
+          "name": "a bill for more than arrived, at another price, says both",
+          "expected": "1 EA above its saved quantity"
+        }
+      ]
+    },
+    {
+      "name": "same-arrival-billed-twice-silent",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "A second bill for an arrival that an issued bill already took names that bill before it is issued (the same arrival billed twice): were an issued bill not counted, the second draft would look like a first one.",
+      "original": "          item.states.open,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/owner-clicks-part-purchase.test.ts"],
+        "namePattern": "an owner alone buys an order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-part-purchase.test.ts",
+          "name": "an owner alone buys an order that arrives in parts, bills and pays it and uses a credit by clicking",
+          "expected": "the same arrival can be billed twice without a word"
+        }
+      ]
+    },
+    {
+      "name": "credit-against-unchosen-account",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A credit note posts against the account the owner chose and no other: were the choice dropped, a supplier credit would be booked as cash paid.",
+      "original": "  const role = creditRole ?? settled;\n",
+      "replacement": "  const role = settled;\n",
+      "test": {
+        "files": ["test/unit/credit-note-draft.test.ts"],
+        "namePattern": "a payable credit note posts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-note-draft.test.ts",
+          "name": "a payable credit note posts against the named account and approval rebuilds it",
+          "expected": "the credit does not go against the account the author named"
+        }
+      ]
+    },
+    {
+      "name": "credit-against-the-wrong-direction",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A supplier credit is never set against revenue, cash or a stock account, nor a customer credit against an expense: were the account not checked against the direction, the design would be offered.",
+      "original": "    staffCreditRoleLabel(target.direction, creditRole) === undefined\n",
+      "replacement": "    false\n",
+      "test": {
+        "files": ["test/unit/credit-note-draft.test.ts"],
+        "namePattern": "a credit note never takes cash"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-note-draft.test.ts",
+          "name": "a credit note never takes cash, stock or the other direction’s account",
+          "expected": "a credit note was drafted against cash, which nobody may choose here"
+        }
+      ]
+    },
+    {
+      "name": "part-purchase-request-beside-browser",
+      "file": "test/postgres/owner-clicks-part-purchase.test.ts",
+      "claim": "A step done beside the browser is caught: one signed-in request the test sends itself once the designs are live (the Node transport with the owner's own cookie and a browser's user agent) reaches the ERP listener and not the owner's page's own log, and the journey fails on the one-for-one comparison.",
+      "original": "        clock.mark('designs');\n",
+      "replacement": "        clock.mark('designs');\n        await (\n          await import('../helpers/staff-preview-client.js')\n        ).transport(\n          f,\n          (await page.context().cookies(realm.erpOrigin)).find(\n            (cookie) => cookie.name === '__Host-erp-session',\n          )!.value,\n        )('/', undefined, {\n          'user-agent':\n            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',\n        });\n",
+      "test": {
+        "files": ["test/postgres/owner-clicks-part-purchase.test.ts"],
+        "namePattern": "an owner alone buys an order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-part-purchase.test.ts",
+          "name": "an owner alone buys an order that arrives in parts, bills and pays it and uses a credit by clicking",
+          "expected": "a request reached the ERP beside the browser"
+        }
+      ]
+    },
+    {
+      "name": "credit-on-a-recognized-invoice",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A credit note is never designed for an invoice whose revenue is recognized over months: were it, the whole credit would lower revenue now while the remaining months kept adding the full amounts.",
+      "original": "  if (creditRole !== undefined && target.recognized) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/credit-note-draft.test.ts"],
+        "namePattern": "no credit note is drafted for an invoice recognized over months"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-note-draft.test.ts",
+          "name": "no credit note is drafted for an invoice recognized over months",
+          "expected": "a credit lowers the revenue at once and leaves the remaining months"
+        }
+      ]
+    },
+    {
+      "name": "credit-form-offers-a-recognized-invoice",
+      "file": "apps/web/src/component-registry.ts",
+      "claim": "The credit note form leaves out an invoice recognized over months and says why.",
+      "original": "receiptChoices.filter((choice) => !choice.recognized)",
+      "replacement": "receiptChoices.filter(() => true)",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder carries the chosen invoice and receipt terms through save and review"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder carries the chosen invoice and receipt terms through save and review",
+          "expected": "the credit form offers an invoice recognized over months"
+        }
+      ]
+    },
+    {
+      "name": "other-bill-type-not-counted",
+      "file": "packages/postgres-provider/src/staff-charge-sources.ts",
+      "claim": "What is left to bill of an arrival counts every type of bill that links to it: were only the type of the open bill looked at, an arrival billed on another type would read as unbilled.",
+      "original": "    if (item.direction !== own.direction || item.side !== own.side) return [];\n",
+      "replacement": "    if (item !== own) return [];\n",
+      "test": {
+        "files": ["test/unit/bill-differences.test.ts"],
+        "namePattern": "every type of bill that links to the arrival is looked at"
+      },
+      "kills": [
+        {
+          "file": "test/unit/bill-differences.test.ts",
+          "name": "every type of bill that links to the arrival is looked at",
+          "expected": "a type of bill for the same arrival is left out without a word"
+        }
+      ]
+    }
+  ]
+}

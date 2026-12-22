@@ -11,6 +11,10 @@ import {
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
+  previewApproval,
+  STAFF_APPROVAL_CONTROLS,
+} from './staff-approval-screen.js';
+import {
   type MapFrameDocument,
   type mapDisplayOrigins,
 } from './map-display-origins.js';
@@ -738,11 +742,14 @@ async function handleRequest(
     const refundReview = form.previewRefundReview;
     // ROLE-PUBLISH-SIGNED-1: a saved role has its own review control too.
     const roleReview = form.previewRoleReview;
+    // APPROVAL-FORM-2: and a saved approval of a move.
+    const approvalReview = form.previewApprovalReview;
     const previewOnly =
       save === undefined &&
       review === undefined &&
       refundReview === undefined &&
-      roleReview === undefined;
+      roleReview === undefined &&
+      approvalReview === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form, previewOnly);
     const charge = previewCharge(form);
@@ -752,6 +759,7 @@ async function handleRequest(
     const starter = previewStarter(form);
     const refund = previewRefund(form);
     const role = previewRole(form);
+    const approval = previewApproval(form);
     const payable = previewPayable(form);
     const additions = previewAdditions(form, previewOnly);
     const stock = form.previewStock;
@@ -831,6 +839,25 @@ async function handleRequest(
           form.previewType !== undefined)) ||
       refund === null ||
       role === null ||
+      approval === null ||
+      (approval &&
+        (review !== undefined ||
+          refundReview !== undefined ||
+          roleReview !== undefined ||
+          role ||
+          charge ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          document ||
+          fieldType !== 'text')) ||
+      (approvalReview !== undefined &&
+        (!approval ||
+          save !== undefined ||
+          !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+            approvalReview,
+          ))) ||
       (role && review !== undefined) ||
       (roleReview !== undefined &&
         (!role ||
@@ -926,6 +953,7 @@ async function handleRequest(
             ? bookingControls.filter((key) => Object.hasOwn(form, key)).length
             : 0) +
           (receipt ? 3 : 0) +
+          (form.previewCreditRole === undefined ? 0 : 1) +
           (starter
             ? 1 +
               (starter.second === undefined ? 0 : 1) +
@@ -934,6 +962,8 @@ async function handleRequest(
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
+          STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
+            .length +
           (payable ? payableControls.length : 0) +
           additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
@@ -977,6 +1007,8 @@ async function handleRequest(
       }),
       ...(refundReview !== undefined && { review: refundReview }),
       ...(role && { role }),
+      ...(approval && { approval }),
+      ...(approvalReview !== undefined && { review: approvalReview }),
       ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
       ...(additions && { additions }),
@@ -1976,6 +2008,7 @@ const lineControlNames = [
   'previewReceiptTarget',
   'previewReceiptPrefix',
   'previewApplication',
+  'previewCreditRole',
   'previewRefundCredit',
   'previewRefundPrefix',
   'previewRefundApplication',
@@ -1983,6 +2016,8 @@ const lineControlNames = [
   'previewRefundReview',
   'previewRolePermission',
   'previewRoleReview',
+  'previewApprovalReview',
+  ...STAFF_APPROVAL_CONTROLS,
 ];
 // STARTER-INSTALL-1: a starter's step and the names given to it. Nothing
 // else may ride along: the server makes the other choices from the starter.
@@ -2233,10 +2268,13 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
   const target = form.previewReceiptTarget;
   const applicationLabel = form.previewApplication;
   const prefix = form.previewReceiptPrefix;
+  // OWNER-PURCHASE-2: present only on a credit note.
+  const creditRole = form.previewCreditRole;
   if (
     target === undefined &&
     applicationLabel === undefined &&
-    prefix === undefined
+    prefix === undefined &&
+    creditRole === undefined
   )
     return undefined;
   if (
@@ -2246,10 +2284,17 @@ function previewReceipt(form: Readonly<Record<string, string>>) {
     !applicationLabel?.trim() ||
     applicationLabel.length > 80 ||
     !prefix ||
-    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix)
+    !/^[A-Z][A-Z0-9]{0,7}$/u.test(prefix) ||
+    (creditRole !== undefined &&
+      !CanonicalIdSchema.safeParse(creditRole).success)
   )
     return null;
-  return { target, applicationLabel: applicationLabel.trim(), prefix };
+  return {
+    target,
+    applicationLabel: applicationLabel.trim(),
+    prefix,
+    ...(creditRole !== undefined && { creditRole }),
+  };
 }
 
 // BUILDER-REFUND-SCREEN-1: the customer credit and two refund controls.

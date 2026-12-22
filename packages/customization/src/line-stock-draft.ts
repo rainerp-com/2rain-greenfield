@@ -573,7 +573,7 @@ export function lineStockSentence(
 ): string {
   if (target.adds === 'costObjectLink')
     return `${target.label} ${target.linesLabel} already take stock at moving average cost. When stock accounting is on, each slip confirmed from now on also records its cost of sales on its ${target.label}, so the parts count in its profit; a put back reverses it on the same ${target.label}. Slips already confirmed keep the posting they had.`;
-  return `Each ${target.linesLabel} line of a ${target.label} that names an Item takes that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
+  return `Each ${target.linesLabel} line of a ${target.label} that names an Item can take up to that many from stock when a person presses Take, and puts back what is returned. A person confirms every slip.${costing === 'withCost' ? ` Each slip is charged to its ${target.label} at moving average cost.` : ''}${costing === 'withCost' && recordsCost ? ` When stock accounting is on, the cost of sales is recorded on the ${target.label} and counts in its profit; a put back reverses it on the same ${target.label}.` : ''}`;
 }
 
 /**

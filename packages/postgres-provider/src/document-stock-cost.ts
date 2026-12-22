@@ -58,7 +58,6 @@ export interface BookInputs {
 }
 const wire = (v: Fraction): Rational => ({ n: String(v.n), d: String(v.d) });
 const read = (r: Rational) => fraction(BigInt(r.n), BigInt(r.d));
-const inverse = (r: Rational) => wire(neg(read(r)));
 function exponent(inputs: Pick<BookInputs, 'minorUnits'>, currency: string) {
   const scale = inputs.minorUnits[currency];
   if (scale === undefined)
@@ -89,15 +88,41 @@ function storedEffect(cost: FrozenCost): ValuationEffect {
     pools,
   };
 }
-function mirror(original: FrozenCost): FrozenCost {
+/** What a return brings back of one issued movement, at the cost it went out
+ * at: its exact share, and in cents the amount due for everything back so far
+ * (half up) less the cents already back, so the last part takes exactly the
+ * rest. A whole return is the exact opposite of the issue. */
+function putBack(
+  original: FrozenCost,
+  issued: Fraction,
+  returned: Fraction,
+  earlier: readonly { quantity: Fraction; cost: FrozenCost | undefined }[],
+): FrozenCost {
+  const share = divide(returned, issued);
+  const part = (r: Rational) => wire(multiply(read(r), neg(share)));
+  const due = divide(
+    earlier.reduce((sum, e) => add(sum, e.quantity), returned),
+    issued,
+  );
   return {
     ...original,
-    unvaluedQuantityDelta: inverse(original.unvaluedQuantityDelta),
+    unvaluedQuantityDelta: part(original.unvaluedQuantityDelta),
     components: original.components.map((c) => ({
       ...c,
-      coveredQuantityDelta: inverse(c.coveredQuantityDelta),
-      valueDelta: inverse(c.valueDelta),
-      minorDelta: String(-BigInt(c.minorDelta)),
+      coveredQuantityDelta: part(c.coveredQuantityDelta),
+      valueDelta: part(c.valueDelta),
+      minorDelta: String(
+        rounded(multiply(fraction(-BigInt(c.minorDelta)), due)) -
+          earlier.reduce(
+            (sum, e) =>
+              sum +
+              BigInt(
+                e.cost?.components.find((x) => x.currency === c.currency)
+                  ?.minorDelta ?? badEarlier(),
+              ),
+            0n,
+          ),
+      ),
     })),
   };
 }
@@ -111,11 +136,28 @@ function unknown(q: Fraction, reason: string): FrozenCost {
 }
 const invalidPool = 'invalid cost pool';
 const absent = 'receipt cost absent';
+/** The exact opposite: what a merge brings into the part that stays. */
+const inverse = (r: Rational) => wire(neg(read(r)));
+function mirror(original: FrozenCost): FrozenCost {
+  return {
+    ...original,
+    unvaluedQuantityDelta: inverse(original.unvaluedQuantityDelta),
+    components: original.components.map((c) => ({
+      ...c,
+      coveredQuantityDelta: inverse(c.coveredQuantityDelta),
+      valueDelta: inverse(c.valueDelta),
+      minorDelta: String(-BigInt(c.minorDelta)),
+    })),
+  };
+}
 const badReturn = () =>
   new InventoryPostingError(
     'INVENTORY_DOCUMENT_COST_POOL_INVALID',
     'The stored return cannot restore a valid cost pool.',
   );
+const badEarlier = (): never => {
+  throw badReturn();
+};
 interface Relief {
   id: string;
   item: string;
@@ -315,8 +357,19 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     quantities.set(m.item, after);
     if (m.reversal) {
       const original = inputs.facts.get(m.reversal);
-      if (!original) throw badReturn();
-      const cost = mirror(original);
+      const issued = inputs.history.find((h) => h.id === m.reversal);
+      if (!original || !issued || !exact(issued.quantity).n) throw badReturn();
+      const cost = putBack(
+        original,
+        neg(exact(issued.quantity)),
+        q,
+        inputs.history
+          .filter((h) => h.reversal === m.reversal && h.id !== m.id)
+          .map((h) => ({
+            quantity: exact(h.quantity),
+            cost: inputs.facts.get(h.id),
+          })),
+      );
       costs[m.sourceLine] = cost;
       stored.set(m.id, storedEffect(cost));
       if (cost.coverageReason === invalidPool) poisoned.add(m.id);

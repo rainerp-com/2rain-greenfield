@@ -30,6 +30,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
+import { lineStockPositionRead } from '../../packages/postgres-provider/src/line-stock-position-read.js';
 import { LINE_STOCK_DRAFT_FACTORY } from '../../packages/postgres-provider/src/line-stock-draft.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
@@ -260,8 +261,17 @@ async function setup(
         [recordId, item],
       )
     ).rows;
+  /** What the record page shows of its stock lines. */
+  const figures = (entityId: string, recordId: string) =>
+    runtime.entry.run(MANAGER, (view) =>
+      lineStockPositionRead(runtime.queryGateway)(view, COMPANY, {
+        entityId,
+        recordId,
+      }),
+    );
   return {
     world,
+    figures,
     pool,
     create,
     invoke,
@@ -467,6 +477,14 @@ test(
           [relation('shipment_lines_parent')]: shipment,
           [relation('shipment_lines_product')]: w.item,
         },
+      );
+      // Two packs of 4 read 8 EA, never a bare 8 (TAKE-QUANTITY-1).
+      const [table] = await w.figures(ns + 'entity.custom_shipment', shipment);
+      assert.deepEqual(
+        table?.status === 'ready' &&
+          table.lines.map((line) => [line.unit, line.ordered, line.owed]),
+        [['EA', '8', '8']],
+        'the figures do not name the stock unit',
       );
       await w.invoke('custom_shipment_lines_stock_draft_take', {
         recordId: shipment,

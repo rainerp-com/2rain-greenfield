@@ -142,14 +142,17 @@ export async function prepareCustomerSigning(input: {
   readonly directory: string;
   /** The realm settings every staff process shares. */
   readonly settings: Readonly<Record<string, string>>;
-  /** Permission and resource pairs the owner's seat lacks until P1. */
+  /** Permission and resource pairs the owner's seat lacks; [] for none. */
   readonly permissions: readonly (readonly [string, string])[];
   readonly debts: DebtLedger | undefined;
   readonly onClose: (close: () => Promise<unknown>) => void;
 }): Promise<CustomerSigning> {
   const { realm, databaseUrl: db } = input;
-  await fixtureGrantsSigningPermissions(input.debts, async () => {
-    for (const [permission, resource] of input.permissions) {
+  // BOOKED-STAGES-1: an owner whose design went live by clicking holds these
+  // rights already (DOC-GRANTS-1); an empty list gives none and owes nothing.
+  const { permissions } = input;
+  const grant = async () => {
+    for (const [permission, resource] of permissions) {
       const granted = await input.pool.query(
         `INSERT INTO platform.current_policy_permission_grants
            (tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -160,7 +163,9 @@ export async function prepareCustomerSigning(input: {
       // A permission the seat already has would fail here: drop the debt.
       assert.equal(granted.rowCount, 1, 'no owner seat for ' + permission);
     }
-  });
+  };
+  if (permissions.length)
+    await fixtureGrantsSigningPermissions(input.debts, grant);
 
   const dir = join(input.directory, 'signing');
   const sealerDirectory = join(dir, 'sealer');

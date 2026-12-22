@@ -161,10 +161,32 @@ export async function giveRole(
     .fill(given.company);
   await page.getByRole('button', { name: 'Find company staff roles' }).click();
   await page.getByRole('button', { name: given.role, exact: true }).click();
+  await confirmRole(page, [given.person, given.role]);
+}
+
+/** On Decisions: take the company role `staffId` holds away again. */
+export async function takeRole(
+  page: Page,
+  f: BrowserStaffFixture,
+  taken: { staffId: string; person: string; company: string },
+) {
+  await page.goto(f.realm.identityOrigin + '/decisions');
+  await page
+    .locator('select[name=kind]')
+    .selectOption({ label: 'Remove company staff role' });
+  await page.getByLabel('Target IDs').fill(taken.staffId);
+  await page
+    .getByLabel('Company ID for a company-scoped decision')
+    .fill(taken.company);
+  await confirmRole(page, [taken.person]);
+}
+
+/** Review the terms, which name each of `names`; confirm; wait until applied. */
+async function confirmRole(page: Page, names: readonly string[]) {
   await page.getByRole('button', { name: 'Review terms' }).click();
   await page.locator('#terms dt').first().waitFor();
   const terms = await page.locator('#terms').innerText();
-  for (const named of [given.person, given.role])
+  for (const named of names)
     assert.ok(terms.includes(named), 'the terms do not name ' + named);
   await page
     .getByRole('button', { name: 'Confirm with passkey', exact: true })
@@ -176,7 +198,7 @@ export async function giveRole(
     const shown = (await status.first().textContent()) ?? '';
     if (shown.startsWith('Decision recorded')) return;
     assert.doesNotMatch(shown, /^Not applied/u, shown);
-    assert.ok(Date.now() < deadline, 'the role was not given: ' + shown);
+    assert.ok(Date.now() < deadline, 'the decision was not applied: ' + shown);
     await page.waitForTimeout(2000);
   }
 }

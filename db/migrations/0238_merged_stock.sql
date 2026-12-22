@@ -150,7 +150,7 @@ CREATE OR REPLACE FUNCTION north_star_internal.inventory_reviewed_movements(a pl
  SET search_path TO 'pg_catalog', 'pg_temp'
 AS $function$
 DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; stored bigint;
-  effect text; role_option text; reversal_column text; basis jsonb; BEGIN
+  effect text; role_option text; reversal_column text; basis jsonb; part boolean; BEGIN
   plan:=north_star_internal.inventory_stock_plan(a.tenant_id,a.environment_id,a.release_id);
   IF a.reviewed ? 'merge' THEN RETURN north_star_internal.inventory_merge_movements(a,plan,tx,facts); END IF;
   SELECT v INTO route FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE
@@ -160,6 +160,10 @@ DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; sto
   IF (effect='transfer') IS DISTINCT FROM (a.reviewed ? 'custody') THEN RETURN false; END IF;
   IF effect='transfer' THEN RETURN north_star_internal.inventory_custody_movements(a,plan,route,tx,facts); END IF;
   IF effect IS NULL OR (effect='return')<>(a.reviewed ? 'originalTransaction') THEN RETURN false; END IF;
+  -- RETURN-PART-1: only a return with its own lines carries the part marker.
+  part:=route#>>'{block,bindingVersion}'='documentStock/v7';
+  IF (a.reviewed ? 'partReturn') IS DISTINCT FROM part OR (part AND a.reviewed->'partReturn' IS DISTINCT FROM 'true'::jsonb)
+    THEN RETURN false; END IF;
   -- Only a fresh receive may carry this review marker. Previously issued
   -- grants do not have it. Never derive the direction from an input sign.
   IF effect='receive' THEN
@@ -212,7 +216,9 @@ DECLARE plan jsonb; route jsonb; movement jsonb; cols jsonb; matched bigint; sto
     basis:=north_star_internal.inventory_issue_basis(a.tenant_id,a.environment_id,a.company_id,route#>>'{block,issueOperation}',
       (SELECT v#>>'{block,header,entity}' FROM jsonb_array_elements(plan#>'{documentStock,operations}') v WHERE
         v->>'operationId'=route#>>'{block,issueOperation}'),(a.reviewed->>'originalRecord')::uuid);
-    IF basis IS NULL OR jsonb_array_length(basis)<>jsonb_array_length(facts) OR EXISTS (
+    IF part THEN
+      IF basis IS NULL OR north_star_internal.inventory_part_return_matches(a,tx,basis,facts) IS NOT TRUE THEN RETURN false; END IF;
+    ELSIF basis IS NULL OR jsonb_array_length(basis)<>jsonb_array_length(facts) OR EXISTS (
       SELECT FROM jsonb_to_recordset(basis) src(movement_id uuid,transaction_id uuid,source_line_id uuid,item_id uuid,location_id uuid,
         cost_object_entity_id text,cost_object_record_id uuid,base_unit_id text,quantity_delta numeric,effective_at timestamptz,recorded_at timestamptz)
       WHERE src.transaction_id IS DISTINCT FROM (a.reviewed->>'originalTransaction')::uuid OR NOT EXISTS (
@@ -506,7 +512,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
   instant timestamptz:=(a.reviewed->>'effectiveAt')::timestamptz; revision bigint:=a.source_revision+1;
   b platform.stock_accounting_companies; books platform.ledger_companies; cur text; total bigint;
   original uuid; source platform.stock_accounting_outcomes; held text; entry uuid; ids uuid[];
-  counter_account uuid; incoming boolean:=coalesce(a.reviewed->>'effect'='receive',false); BEGIN
+  asset_account uuid; counter_account uuid; part boolean:=a.reviewed ? 'partReturn'; incoming boolean:=coalesce(a.reviewed->>'effect'='receive',false); BEGIN
   SELECT * INTO b FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   IF NOT FOUND THEN
     IF a.reviewed ? 'stockJournal' THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
@@ -562,9 +568,21 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
     original:=coalesce(source.entry_id,(SELECT r.entry_id FROM platform.stock_accounting_releases r
       WHERE (r.tenant_id,r.environment_id,r.company_id,r.transaction_id)=(t,e,c,source.transaction_id)));
     IF source.disposition='held' AND original IS NULL THEN RAISE EXCEPTION 'stockAccounting.heldReversal'; END IF;
+    IF part THEN
+      -- Chosen lines at the cost they went out at: each part's exact share, and
+      -- its cents by the one formula, were compared with the original by
+      -- inventory_reviewed_movements. Here: one posted issue, in one currency.
+      IF source.mirror_of IS NOT NULL OR source.returns_of IS NOT NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+            AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts issued
+              WHERE (issued.tenant_id,issued.environment_id,issued.company_id,issued.movement_id)=(t,e,c,m.reversal_of_movement_id)
+                AND issued.transaction_id=source.transaction_id AND issued.effect='issue' AND k.currency=cur
+                AND k.covered_quantity_delta=north_star_internal.stock_rational_of(m.quantity_delta)))
+        THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF; END IF;
     -- The full movement bijection, original issue and opposite quantities
     -- were checked by inventory_reviewed_movements. Mirror each frozen cent.
-    IF EXISTS (SELECT FROM platform.inventory_movement_facts m
+    IF NOT part AND EXISTS (SELECT FROM platform.inventory_movement_facts m
         JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
           AND NOT EXISTS (SELECT FROM platform.inventory_cost_components v JOIN platform.inventory_movement_facts issued
@@ -597,24 +615,34 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; tx 
   INSERT INTO platform.stock_accounting_obligations(tenant_id,environment_id,company_id,transaction_id,document_grant,document_xact)
     VALUES(t,e,c,tx,a.grant_id,pg_current_xact_id());
   IF total=0 THEN
-    INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,known_minor,mirror_of,movement_ids)
-      VALUES(t,e,c,tx,'zeroValue',cur,0,source.transaction_id,ids);
+    INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,known_minor,mirror_of,returns_of,movement_ids)
+      VALUES(t,e,c,tx,'zeroValue',cur,0,CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids);
     RETURN; END IF;
+  -- A part goes back to the accounts its issue used, not to today's settings.
+  asset_account:=b.asset_account;
+  IF part THEN
+    SELECT min(l.account_id::text) FILTER (WHERE l.role_id='northstar.ledger:role.inventory_asset')::uuid,
+        min(l.account_id::text) FILTER (WHERE l.role_id='northstar.ledger:role.cost_of_sales')::uuid INTO asset_account,counter_account
+      FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,original,cur);
+    IF asset_account IS NULL OR counter_account IS NULL THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF; END IF;
   -- The writer's closed-through row, FOR SHARE, decides open or held under the lock the writer itself takes.
   SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c) FOR SHARE;
   -- A mirror can legally use a retired account in the general writer.
   -- Freeze both mappings in writer order before deciding whether to hold.
   PERFORM FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c)
-    AND account_id IN (b.asset_account,counter_account) ORDER BY account_id FOR SHARE;
+    AND account_id IN (asset_account,counter_account) ORDER BY account_id FOR SHARE;
   IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';
   ELSIF (SELECT count(*) FROM platform.ledger_accounts WHERE (tenant_id,environment_id,company_id)=(t,e,c) AND active
-      AND account_id IN (b.asset_account,counter_account))<>2 THEN held:='missingMap'; END IF;
-  IF held IS NULL THEN
+      AND account_id IN (asset_account,counter_account))<>2 THEN held:='missingMap'; END IF;
+  IF held IS NULL AND part THEN
+    entry:=north_star_internal.stock_books_return_part(a.release_id,c,tx,cur,instant,original,'stock.shipmentPartReturn',revision);
+  ELSIF held IS NULL THEN
     entry:=north_star_internal.stock_books_write(a.release_id,c,tx,cur,instant,original,
       CASE WHEN incoming THEN 'stock.receipt' WHEN original IS NULL THEN 'stock.shipment' ELSE 'stock.shipmentMirror' END,revision); END IF;
   INSERT INTO platform.stock_accounting_outcomes(tenant_id,environment_id,company_id,transaction_id,disposition,currency_code,
-      known_minor,entry_id,hold_reason,mirror_of,movement_ids)
-    VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,source.transaction_id,ids); END $$;
+      known_minor,entry_id,hold_reason,mirror_of,returns_of,movement_ids)
+    VALUES(t,e,c,tx,CASE WHEN held IS NULL THEN 'posted' ELSE 'held' END,cur,total,entry,held,
+      CASE WHEN NOT part THEN source.transaction_id END,CASE WHEN part THEN source.transaction_id END,ids); END $$;
 
 -- 0224 whole, plus the merge of a document grant in this transaction.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
@@ -811,7 +839,7 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>north_star_internal.ledger_business_day(c,x.effective_at))
     THEN RAISE EXCEPTION 'stockAccounting.beforeFunding'; END IF; END $$;
 
--- 0165 whole, plus the merge: a receipt whose units were merged away is in use.
+-- 0231 (part returns) whole, plus the merge: a receipt whose units were merged away is in use.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_require_receipt_returnable(t uuid,e uuid,c uuid,src uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   IF EXISTS (
@@ -832,8 +860,9 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
           (x.effective_at,x.recorded_at,
           (CASE WHEN x.effect='receipt' THEN 'goodsReceipt' WHEN x.effect IN ('issue','return','mergeOut','mergeIn') THEN 'documentStock' ELSE x.effect END) COLLATE "C",
           (CASE WHEN x.effect IN ('issue','return','mergeOut','mergeIn') THEN x.transaction_id ELSE x.source_record_id END),x.source_line_id,x.effect COLLATE "C",x.movement_id)
-          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts back
-            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)))))
+          -- RETURN-PART-1: still out until everything taken is back.
+          AND coalesce((SELECT sum(back.quantity_delta) FROM platform.inventory_movement_facts back
+            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)),0)<-m.quantity_delta)))
     THEN RAISE EXCEPTION 'stockAccounting.receiptInUse'; END IF; END $$;
 
 -- 0169 whole: a merge's stored components must still sum to its decision, which is zero.
@@ -842,7 +871,7 @@ CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RET
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
-  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,m.movement_id,
+  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,o.returns_of,m.movement_id,
       m.effect='receive' AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
       CASE WHEN m.effect='receive' THEN
         o.mirror_of IS NOT NULL OR m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
@@ -862,6 +891,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   issued AS (SELECT f.movement_id,f.entry,f.minor,
       2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS asset_line
     FROM facts f WHERE f.effect='shipment' AND f.reverses IS NULL AND f.minor<>0),
+  -- RETURN-PART-1: a part return has its own lines, in its own order.
+  parts AS (SELECT f.movement_id,2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS asset_line
+    FROM facts f WHERE f.returns_of IS NOT NULL AND f.minor<>0),
+  -- What came back of one issued movement is worth its share of the issue's cents.
+  unshared AS (SELECT i.movement_id FROM facts i JOIN facts back ON back.reverses=i.movement_id AND back.code=i.code
+    WHERE i.effect='shipment' AND i.reverses IS NULL GROUP BY i.movement_id,i.minor,i.quantity_delta
+    HAVING bool_or(back.returns_of IS NOT NULL) AND sum(back.minor) IS DISTINCT FROM
+      north_star_internal.stock_part_minor(-i.minor,-i.quantity_delta,0,sum(back.quantity_delta))),
   -- Also compare the reverse direction. A component that shrinks to
   -- zero (or disappears) must not make its journal disappear from the check.
   -- Matched nonzero pairs below plus the exact line count exclude extra legs.
@@ -906,7 +943,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     WHERE f.changed_cost OR (f.effect='shipment' AND f.minor IS NULL)
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
-    WHERE f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
+    WHERE f.effect='shipment' AND f.returns_of IS NULL AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
       SELECT FROM issued i CROSS JOIN platform.stock_accounting_companies b
       JOIN platform.stock_cost_of_sales_accounts s USING(tenant_id,environment_id,company_id)
       JOIN platform.stock_books_claims claim USING(tenant_id,environment_id,company_id)
@@ -919,7 +956,28 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND (a.entry_id,a.currency_code,a.line_number,a.account_id,a.amount)=(f.entry,f.code,i.asset_line,b.asset_account,abs(f.minor))
         AND a.role_id='northstar.ledger:role.inventory_asset' AND a.side=CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END
         AND (x.line_number,x.account_id,x.amount)=(i.asset_line-1,s.cost_account,abs(f.minor))
-        AND x.role_id='northstar.ledger:role.cost_of_sales' AND x.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)),
+        AND x.role_id='northstar.ledger:role.cost_of_sales' AND x.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
+    UNION ALL
+    -- A booked part: debit stock, credit cost of sales, on the accounts and the
+    -- record of the line it puts back, for its own frozen cents.
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    WHERE f.returns_of IS NOT NULL AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
+      SELECT FROM parts p JOIN issued i ON i.movement_id=f.reverses
+      JOIN platform.stock_books_claims claim ON (claim.tenant_id,claim.environment_id,claim.company_id,claim.transaction_id)=(t,e,c,f.transaction_id)
+        AND claim.original_entry_id IS NULL
+      JOIN platform.ledger_lines a ON (a.tenant_id,a.environment_id,a.company_id,a.entry_id,a.currency_code,a.line_number)=
+        (t,e,c,f.entry,f.code,p.asset_line)
+      JOIN platform.ledger_lines x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id,x.currency_code,x.line_number)=
+        (t,e,c,f.entry,f.code,p.asset_line-1)
+      JOIN platform.ledger_lines oa ON (oa.tenant_id,oa.environment_id,oa.company_id,oa.entry_id,oa.currency_code,oa.line_number)=
+        (t,e,c,i.entry,f.code,i.asset_line)
+      JOIN platform.ledger_lines ox ON (ox.tenant_id,ox.environment_id,ox.company_id,ox.entry_id,ox.currency_code,ox.line_number)=
+        (t,e,c,i.entry,f.code,i.asset_line-1)
+      WHERE p.movement_id=f.movement_id AND (a.side,a.amount,x.side,x.amount)=('D',f.minor,'C',f.minor)
+        AND (a.account_id,a.role_id,x.account_id,x.role_id)=(oa.account_id,oa.role_id,ox.account_id,ox.role_id)
+        AND x.dimension_set_id IS NOT DISTINCT FROM ox.dimension_set_id)
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f JOIN unshared u ON u.movement_id=f.movement_id),
   -- Prefer the exact discrepant movement to a document-level discrepancy.
   -- Only fall back to the affected document if no broken pair can be named.
   problems AS (

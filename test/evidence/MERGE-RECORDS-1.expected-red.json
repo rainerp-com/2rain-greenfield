@@ -64,7 +64,7 @@
     {
       "name": "merge-stock-without-archive",
       "claim": "Stock leaves a duplicate only in the transaction that archives it into the same record; otherwise it could be moved and the part kept, and moved again. The mutant drops the database's check of the pair.",
-      "file": "db/migrations/0232_merged_stock.sql",
+      "file": "db/migrations/0238_merged_stock.sql",
       "original": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN EXISTS (",
       "replacement": "    AND CASE WHEN NEW.reviewed ? 'merge' THEN true OR EXISTS (",
       "test": {
@@ -154,7 +154,7 @@
     {
       "name": "merge-cost-shown-too-widely",
       "claim": "What a merge moved may have cost something a person may not read: it is valued only for one who may read every action behind it. The mutant shows it to anyone who may read one.",
-      "file": "db/migrations/0232_merged_stock.sql",
+      "file": "db/migrations/0238_merged_stock.sql",
       "original": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action\n",
       "replacement": "      CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN true\n",
       "test": {

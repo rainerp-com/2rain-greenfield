@@ -1,6 +1,11 @@
 import type { StaffDrafting } from './staff-drafting.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
+import {
+  raisedFromRead,
+  recordInvoicedRead,
+  storedInvoiceLinks,
+} from '../../../packages/postgres-provider/src/record-invoiced-read.js';
 import { lineStockPositionRead } from '../../../packages/postgres-provider/src/line-stock-position-read.js';
 import { staffChargeSources } from '../../../packages/postgres-provider/src/staff-charge-sources.js';
 import { accountLinkStates } from '../../../packages/postgres-provider/src/account-link-read-model.js';
@@ -17,6 +22,7 @@ import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
+import { supplierReturnReview } from '../../../packages/postgres-provider/src/supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
   bankMatchTaskInputReview,
@@ -25,6 +31,7 @@ import {
 import { createTaskJournal } from '../../../packages/postgres-provider/src/task-journal.js';
 import { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
 import { staffRoleDraft } from '../../../packages/postgres-provider/src/staff-role-draft.js';
+import { staffApprovalDraft } from '../../../packages/postgres-provider/src/staff-approval-draft.js';
 import pg from 'pg';
 import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import { assertZoneDataCurrentAt } from '../../../packages/postgres-provider/src/zone-data-guard.js';
@@ -237,6 +244,12 @@ export async function createPilotApplication(options: {
         accountLinkStates: (view, entityId, ids) =>
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
+        // REPAIR-EDGES-1: the stored link of a bill, read both ways.
+        recordInvoiced: recordInvoicedRead(
+          queryGateway,
+          storedInvoiceLinks(pool),
+        ),
+        raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
         activationSettings: staffActivationSettings(pool),
         // RENTAL-FORMS-1: the price form of a record a rate plan bills.
         ratePrices: ratePrices(pool),
@@ -303,6 +316,15 @@ export async function createPilotApplication(options: {
             losses: options.drafting.staffRoleHolderLosses,
           }),
         }),
+        // APPROVAL-FORM-1: the approval of a move, same draft writer.
+        ...(options.drafting && {
+          approvalDraft: staffApprovalDraft(pool, queryGateway, {
+            key: options.rateKey,
+            write: options.drafting.draftStaffPreview,
+            submit: options.drafting.requestStaffReview,
+            withheld: options.drafting.staffReviewWithheld,
+          }),
+        }),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }
@@ -321,6 +343,7 @@ export async function createPilotApplication(options: {
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
+          supplierReturnReview(pool, queryGateway),
         ),
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
         // signed-in person too; the journal runs on the ERP's own login.

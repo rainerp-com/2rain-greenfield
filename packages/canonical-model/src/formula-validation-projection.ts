@@ -91,17 +91,24 @@ const validationBinding = z.object({
     .optional(),
   aggregates: z.array(validationAggregate).min(1).optional(),
   contextDependencies: z.array(z.string()),
-  // X3: a transition guard's TRUE-only policy and its governed file evidence.
+  // X3: a transition guard's TRUE-only policy and its file or signature evidence.
   resultPolicy: z.literal('trueOnly').optional(),
   evidence: z
     .array(
-      z.strictObject({
-        fieldId: z.string(),
-        definition: z.strictObject({
-          fields: z.array(z.unknown()).length(1),
-          categories: z.array(z.unknown()),
+      z.union([
+        z.strictObject({
+          fieldId: z.string(),
+          definition: z.strictObject({
+            fields: z.array(z.unknown()).length(1),
+            categories: z.array(z.unknown()),
+          }),
         }),
-      }),
+        // SIGNED-MOVE-1: the kind says which reader decides it.
+        z.strictObject({
+          kind: z.literal('signature'),
+          fieldId: z.string(),
+        }),
+      ]),
     )
     .min(1)
     .optional(),
