@@ -39,15 +39,15 @@ test('a payment type made in Customize goes straight to the bank: approved, live
       await setUpCompany(shop, [], true);
       mark('company set up');
       const title = await clickSettlementDesign(o, {
-        section: 'New customer receipt',
-        button: 'Preview receipt',
-        nameLabel: 'Receipt record name',
+        section: 'New payment or receipt',
+        button: 'Preview settlement',
+        nameLabel: 'Payment or receipt record name',
         name: 'Bank transfers',
         title:
           'Bank transfers and Transfer uses: new record types and 7 more changes',
-        targetLabel: 'Invoice type',
-        target: 'Customer invoices · Party',
-        prefixLabel: 'Receipt number prefix',
+        targetLabel: 'Apply to',
+        target: 'Receive from customer · Customer invoices · Party',
+        prefixLabel: 'Number prefix',
         prefix: 'BT',
         application: 'Transfer uses',
         received: {

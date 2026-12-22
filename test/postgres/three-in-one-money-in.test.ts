@@ -12,7 +12,7 @@ import test from 'node:test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { companyToday } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import { ownerClicks } from '../helpers/owner-clicks.js';
 import {
   BANK,
   depositPage,
@@ -87,16 +87,19 @@ test("customers' money reaches the bank in one deposit, is undone and banked aga
     assert.deepEqual(await depositPage(o, page), waits);
     // Two people banked them again at the same moment: both reviewed, both
     // confirm. One deposit stands, the other person is told in words.
-    const beside = await page.context().newPage();
-    beside.setDefaultTimeout(15000);
-    const second = ownerClicks(
-      beside,
-      f.realm.erpOrigin,
-      f.realm.identityOrigin,
-    );
-    await second.visit(o.address());
-    await second.watch();
-    shop.joins(second);
+    const [beside, second] = await shop.unwatched(async () => {
+      const tab = await page.context().newPage();
+      tab.setDefaultTimeout(15000);
+      const person = ownerClicks(
+        tab,
+        f.realm.erpOrigin,
+        f.realm.identityOrigin,
+      );
+      await person.visit(o.address());
+      await person.watch();
+      shop.joins(person);
+      return [tab, person] as const;
+    });
     assert.deepEqual(await depositPage(second, beside), waits);
     const both = [o, second];
     for (const one of both) await reviewDepositOf(one, cheques, '75');
