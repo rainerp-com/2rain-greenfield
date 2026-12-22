@@ -85,7 +85,7 @@
       "name": "publish-speed-3-left-live-refused",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
       "claim": "Probe rows an earlier, failed attempt left live are dealt with before any scenario runs, never admitted by a second approval (review H1). PUBLISH-RETRY-1: they are now archived first (#recoverLeftovers) and the retry approved; without that step the retry repeats the failed attempt's probe values and is not approved.",
-      "original": "    await this.#recoverLeftovers(context, command, leftovers);\n",
+      "original": "    await timedStep('leftovers', () =>\n      this.#recoverLeftovers(context, command, leftovers),\n    );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/verification-cleanup-order.test.ts"],
