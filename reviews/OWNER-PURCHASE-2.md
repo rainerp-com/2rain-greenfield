@@ -1,43 +1,41 @@
 Verdict: ACCEPT
-SHA 74fdbef166de3b5e5cc4aa2f07d8760d6fad21c6
+SHA 2ce80aab95d76f8e2377a3edd8f04919d3f002bd
 
-Diff read: the packet's own commits c3739bb42..74fdbef16 over packet/OWNER-DISTRIBUTION-1 c12649b26. The merge 2cb4071f2 brings only that branch's review round (12 files, none touched by hand). No migration, grant, permission or Critical-list file in the packet's own commits.
+Round 2. Read: the packet's own commits after 74fdbef16 (82323e8ab, cf3b42395, a38408605, 2ce80aab9) and the hand-made parts of the two merges (01e1e7980 for BATCH-253, a6eebeff9 for older-controls-254). By reading only.
 
 ## Blocking defects
-None. I found no way for this diff to post or store a wrong amount or quantity by itself. The page sentences post nothing; issue is still decided by 0181.
+None.
 
-## What I checked
-- Received / ordered / billed. 0181 lines 245-312 refuses a closed receipt, any quantity other than the whole unbilled one, another amount, and another unit price. A bill of 5 against 4 received, or a second bill for the same arrival, cannot post. The new sentences are integer arithmetic at fixed scale; "above", "already billed", "left" and "unbilled" are right for one bill type (note 1).
-- Cost shown to someone who may not read it. Order price, receipt cost, other bill lines and bill numbers all come through the person's own governed list/get. A denied or incomplete list gives no sentence about other bills. Order price and currency are required stored fields, so reading them cannot make the older comparison disappear.
-- Credit account. Checked against the direction in one place (draftSettlement), used by the form, the assistant and approval. Approval rebuilds the whole change, and a changed account no longer matches. Payment and receipt designs come out as before. The settings kept from preview to save include the account, and a difference refuses.
-- Assistant: gets the same choices from the same readable list as the form, and no more.
-- Second press: this packet adds no new posting step; issue and application use the existing single-use confirmations.
-- The journey. Every step the record lists is a press, fill or choose in the browser. Database reads only assert. The request log is compared one for one, from the first click. The two debts are the hosting steps. The record is honest that goods back to a supplier is NOT delivered and that the duplicate bill was left unissued.
-- No industry word in runtime code. The variance account was not chosen: a price difference stays refused.
+## The three asked fixes
+1. Credit note on an invoice recognized over months: closed at the cause. `draftSettlement` (linked-document-draft.ts) refuses it. That one function builds the change for the form's preview and save, for the assistant, and for the rebuild at approval, so a hand-made post with such an invoice type is refused on the server too. The form and the assistant's list leave the type out, and the form says why. The mark is read from the invoice type's own bound posting rule. That rule can carry recognition dates only on a customer invoice with lines, so supplier bills and ordinary invoices are not refused; the test drafts a supplier credit and a payment on the same design. A posting rule cannot be edited after it is declared.
+2. "Already billed / left unbilled": closed. Every type of bill of the same direction whose lines link to the arrival's line is listed, the open bill's own type included. The open bill itself is left out by its record ID, so no bill is counted twice. Only open, part paid and paid bills count: drafts and voided bills do not. A list the person may not read, a list with more pages, over 100 lines in all, a hidden cell, another unit, or a design without a known quantity makes that type "not counted", in words; then neither "left to bill" nor "leaves N unbilled" is said. Currencies: these sentences add quantities only, never amounts, so no currencies are mixed; a price is compared only within one currency.
+3. The second Issue is pressed. The journey reads the refusal, compares the ledger before and after (equal), goes back to the bill, and the draft is still a draft without a number at the end. By reading 0181: what is still open is counted per stock movement of the arrival, over all bill types, so a bill of another type is refused the same way. The refusal comes at the review step, before any confirmation exists.
 
-## Non-blocking notes
-1. "Already billed / left to bill / leaves N unbilled" counts only bills of the SAME record type (staff-charge-sources.ts, issuedElsewhere lists line.entityId only). If an owner has two bill types on one arrival, and type A billed all 4, a type B draft for 2 says "This charge leaves 2 EA of this receipt line unbilled", which is false. Issue is refused, so no money moves. Fix: read every bill type that links to the receipt line, or say "on this type of bill". Claim 4 and the comment "every other issued bill" are too strong today.
-2. No test presses Issue on a second bill for an arrival already billed in full. The journey drafts it and stops; no test names billClaim.receiptClosed. The refusal is right by reading, but the harm the brief names deserves the press: in the journey, press Issue on "Bill 1 again", expect "Bill remains a draft", and check payable is unchanged.
-3. New credit note is offered for an invoice type that recognizes revenue over time, without the "credits this invoice" link that exists for that case. A CAD 1,200 credit on a 12-month CAD 1,200 invoice takes all 1,200 off Revenue now while the schedule keeps adding 100 a month: the total ends right, the months are wrong. The preview does say it debits Revenue, so it is not hidden. Leave such invoices out of the form, or set the link; at least list the gap.
-4. The refusal page says "The bill page compares it with the order, the receipt and other issued bills". For a bill with several lines this is true only after a line is selected (the record's gap 8), and it is not true for other bills when their list cannot be read.
-5. The refusal page names quantity and price only, but the same page also appears for a wrong supplier, order line, unit or currency, or a tax line. Add "supplier, order line, unit and currency".
-6. PROGRESS_EXCEEDED is also raised when an undo or a reduction would go below zero; there "Lower the quantity to what is left, or raise it on a new source record" does not fit. Rare, nothing is changed.
-7. Two unissued drafts for one arrival do not mention each other. Only the first can be issued.
-8. Up to 100 other bill lines cost two reads each on every page view of a bill.
-9. A supplier credit for stock lowers Expense, not stock cost. Form and record both say so; an owner will still use it for returned goods until gap 1 is built. Gap 1 should be next.
+## The merges
+- Compared mechanically with 74fdbef16, 3fe4ec9f6 and a970f63e3: no test file is missing from package.json, run-matrix.sh, reachability-producers.ts or ci.yml; no script and no file is lost (0219 was renumbered by batch 253). The one test name that is gone in price-lists and the one in record-import come from older-controls-254 itself, whose files are unchanged here; the price-lists checks were moved into the parent test.
+- app-server.ts keeps both the credit account and the starter in the exact count of posted fields. The form keeps the hidden credit account, the title, the refusal words and the credit form in batch 253's new layout.
+- Every control in the repository whose file differs from batch 253 still finds its `original` text exactly once, and no control names a test that disappeared.
+- No migration, grant or permission differs from batch 253.
 
 ## Controls
-- All five anchors occur once and each mutation removes the protection it names; the expected texts are the assertion's own messages.
-- same-arrival-billed-twice-silent covers the PAGE's silence only, not the posting (note 2). It removes only the "open" state; a bill already part paid or paid has no control.
-- credit-against-the-wrong-direction expects just "cash": genuine, but a very short match. Prefer a full sentence in the assertion.
-- "Goods sent back at the wrong cost" has no control because the step does not exist. That is stated.
+- All eight anchors occur once. The three new ones remove the rule they name, and each expected text is the assertion's own message.
+- Not covered by any control or test: the reader's own decision to put a type on the "not counted" list (staff-charge-sources.ts, `elsewhere!.uncountedBills.push(label)` and the three permission questions before it). The unit test hands the finished list to the sentence. If that line were dropped, an unreadable type would again read as "0 billed", and nothing would go red. The code is right today.
+
+## Non-blocking notes
+1. Add a small test of `staffChargeSources` (or of the loop, taken out as a function) with one type that may not be listed and one whose list has more pages, plus a control on the push. The record's "unit test only" for this point is a little too strong: only the sentence is tested.
+2. "Its revenue is recognized over months" is said of the invoice TYPE; one invoice of that type without a start date is not deferred, and is left out too. Better: "its lines can be recognized over months". The refusal is on the safe side.
+3. When a hand-made post names such a type, the refusal sentence speaks of the type, the account and the names, not of the months. The form under it says the reason.
+4. An owner can still build a credit member by member with the general posting forms, without the "credits this invoice" link. That was so before this packet; the reviewed text names the account it debits.
+5. Gap 10's last sentence (an invoice type that starts recognition after its credit type was made) can happen only by rolling the posting back and declaring it again. Keep it listed.
+6. When the units of bill and receipt differ, the page still stops at "The units differ" and says nothing about other bills. No smaller number is shown.
+7. The two quantity sentences on a bill with several lines still depend on the lines visible on the page (as in round 1).
+8. Each type of bill now costs three permission questions and a list on every view of a bill; fine for a few types.
 
 ## Join notes
-- Shard 181 is already taken on packet/BATCH-252 (180-189 in use): renumber in the test's first line, ci.yml, package.json and run-matrix.sh through regen-shared.
-- learn-tour counts submit buttons (18 to 19) and surface-runtime-contract counts forms (3 to 4, 4 to 5). BATCH-252, BATCH-253, AI-NEW-RECORD-1, PRICE-FORMS-2, STAFF-PICKERS-1 and LINKED-STEP-MOVE-2 edit the same tests: add up the counts, do not pick a side.
-- app-server.ts counts the exact number of posted form fields: keep "+ (form.previewCreditRole === undefined ? 0 : 1)" beside the others, or every credit preview is refused.
-- component-registry.ts, surface-runtime.ts, ai-draft.ts, ai-draft-kinds.ts, targets.ts, staff-field-preview.ts: several lanes add beside these lines (OWNER-DEPOSIT-1 too). plain-refusals.ts clashes with OWNER-COUNT-1. customization-ai-draft-gates.test.ts is edited by other rows and may need the new selection counted.
-- If STAFF-PICKERS-1 changes how a line is chosen, the journey's "First four" / "Last six" picks need a look.
+- Shard 203 is also taken on SUPPLIER-RETURN-1 (203, 204) and APPROVAL-FORM-2 (203 to 205): renumber through regen-shared.
+- learn-tour counts 27 submit buttons and surface-runtime-contract counts forms: add up with the other rows.
+- SUPPLIER-RETURN-1: once goods can go back, "left to bill" and "unbilled" here must take returned goods off the received quantity, or the page will offer to bill goods that went back. 0181 still decides at Issue. Check this at the join.
+- `billTypesOfReceiptLine` takes any type whose lines link to the arrival, so a new kind of supplier bill from another row is counted, or named as not counted, without a change here.
 
 ## Not verified
-Read only: I ran no test, control, type check or browser. Not checked by running: the 788 s journey and its database size; the lane's gate counts; that the sale, distribution and purchase journeys still pass; a customer credit clicked end to end; a real model drafting a credit note; the refusal of an arrival past its order on the page. I did not review the merged OWNER-DISTRIBUTION-1 round.
+Nothing was run: no test, control, type check or browser. Taken from the record: the 911 s journey, the eight controls red and restored, the six architecture reds said to be the same as before, tsc. Full CI has not run on this SHA. The other clicked journeys after the merge, a person without the list right through PostgreSQL, and a recognized invoice on the live form are untested, as the record says.
