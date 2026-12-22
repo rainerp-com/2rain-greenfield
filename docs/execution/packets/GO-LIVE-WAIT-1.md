@@ -1,6 +1,7 @@
 # GO-LIVE-WAIT-1 — a shorter, honest wait between "Send for review" and "live"
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/GO-LIVE-WAIT-1` from `origin/main` `817c849c7`. No migration, permission, grant or limit changed; no Critical path edited; no AI exception.
 
 ## Start (what exists, what is missing, the slice)
@@ -41,14 +42,18 @@ Tried for it, no gain, not kept: hot statements prepared once per connection (40
 4. A failed or unread request list keeps its lines and says it could not be refreshed, until a read succeeds. A list the server read and found empty still goes (BATCH-250 W5, its test unchanged).
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-(running)
+- PostgreSQL: `staff-worker-wake` 1/1 (new), `staff-review-recovery` 1/1 (touched), `staff-refund-draft` 2/2, `customize-release-switch` 2/2, `staff-review-requests` 1/1, `staff-storage-refusal` 2/2; `owner-clicks-purchase` six times up to its fourth design live (three on main, three here), 1/1 each.
+- Unit core 2878/2878 (953, 873, 1052); integration 467 of 469 (0 failed, 2 skipped); contract file 86/86.
+- Architecture 395/401: the six reds need a real docker or a non-root user and fail the same on main here.
+- Browser `message-catalog` 18/19 on the sandbox's Chromium: the red (`the slot renderer resolves`) fails the same on main here.
+- `tsc` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (4800 entries). SECTION-BLOCKS golden regenerated: only the page script differs, on 7 pages.
 
 ## Controls (`GO-LIVE-WAIT-1.expected-red.json`, all red and restored in the sandbox)
 `missed-wake-still-looked-for`, `approval-wakes-worker`, `two-workers-one-run`, `updated-needs-a-moved-release`, `updated-never-hides-a-refusal`. The first survived once: its mutation let the worker process end and be restarted, which found the request; it now waits for ever.
 
 ## Not verified
 - F4's "not available" was not reproduced live: the page is tested with the error it is believed to come from, and the log will now say. The refund screen's busy sentence shares the field and role code but is not clicked.
-- Full CI, hosted-runner times (shard 180, estimate 240 s, 82 s here), database peak size of the new test (it uses the shared 1 GB volume), and the sale journey.
+- Full CI, hosted-runner times (shard 180, estimate 240 s, 197 s here), database peak size of the new test (it uses the shared 1 GB volume), and the sale journey.
 
 ## Follow-ups
 - Preparation: scenarios are 60% of it. The next real cut is one release for several designs (PUBLISH-SET) or a proof that groups of scenarios are independent.
@@ -58,9 +63,13 @@ Tried for it, no gain, not kept: hot statements prepared once per connection (40
 
 ## Test it yourself
 1. Install PostgreSQL as the lane brief says; set `ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu`.
-2. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-worker-wake.test.ts` (under 2 minutes). Two workers look only every 10 minutes, yet it prints `live 1.1 s after approving`.
+2. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/staff-worker-wake.test.ts` (under 4 minutes). Two workers look only every 10 minutes, yet it prints `live 1.1 s after approving`.
 3. By hand: approve a design on Decisions and go back to Customize: its line reads "Live" within seconds.
 
 ## Decisions
 - The approval uses the existing channel, so the 3 s spacing and "a hint only" rule still hold.
 - Other lanes' files, minimal edits: `customization-service.ts`, `staff-field-preview.ts` and `component-registry.ts` (also in STORAGE-ON-1), `app-server.ts` and `surface-runtime.ts` (also in OWNER-REPAIR-1, RENTAL-FORMS-1).
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "GO-LIVE-WAIT-1", "base": "817c849c77ad828ca59a619a2592d0365a972546", "head": "880c0dfb87d1324c4b9a27b7421a6b5d2424f96f", "changedPaths": [".github/workflows/ci.yml", "apps/api/src/pilot-composition-root.ts", "apps/api/src/staff-identity.ts", "apps/web/src/app-server.ts", "apps/web/src/component-registry.ts", "apps/web/src/message-catalog.ts", "apps/web/src/staff-refund-screen.ts", "apps/web/src/staff-role-screen.ts", "apps/web/src/surface-client.ts", "apps/web/src/surface-runtime.ts", "apps/web/test/browser/message-catalog.spec.ts", "apps/web/test/surface-runtime-contract.test.ts", "docs/operations/staff-signin.md", "package.json", "packages/postgres-provider/package.json", "packages/postgres-provider/src/customization-service.ts", "packages/postgres-provider/src/go-live-probe.ts", "packages/postgres-provider/src/staff-field-preview.ts", "packages/postgres-provider/src/staff-refund-draft.ts", "packages/postgres-provider/src/staff-role-draft.ts", "packages/postgres-provider/src/staff-worker-wake.ts", "scripts/run-matrix.sh", "test/architecture/repository-hygiene.test.ts", "test/evidence/GO-LIVE-WAIT-1.expected-red.json", "test/fixtures/section-blocks-s1/golden-renders.json", "test/helpers/reachability-producers.ts", "test/helpers/staff-worker-process.ts", "test/integration/review-request-list-browser.test.ts", "test/postgres/staff-review-recovery.test.ts", "test/postgres/staff-worker-wake.test.ts", "test/unit/app-being-updated.test.ts"], "symbols": [{"path": "packages/postgres-provider/src/staff-worker-wake.ts", "name": "wakeStaffWorker"}, {"path": "packages/postgres-provider/src/go-live-probe.ts", "name": "goLiveProbe"}]}
+```
