@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "linked-approval-atomic",
-      "claim": "Both records move or neither does. The mutant commits the first record before the linked move runs, so atomicity itself is gone; the linked record then refuses and A4 finds one half done.",
+      "claim": "Both records move or neither does, and a refusal gives the approval back. The mutant swallows the refusal of the linked record's own rule, raised after its approval was taken; A4 then finds the delivery completed, the visit where it was. (Committing the first record early instead does not leave a half: tried, the confirm fails and neither record moves.)",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (reviewed.expect === 'move') {\n    try {\n",
-      "replacement": "  if (reviewed.expect === 'move') {\n    await client.query('COMMIT');\n    await client.query('BEGIN');\n    try {\n",
+      "original": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n",
+      "replacement": "      const reason = refusalForMoveCode(code);\n      if (reason === null) throw error;\n      if (reason === 'rule')\n        return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
       "test": {
         "files": ["test/postgres/linked-move-approval.test.ts"],
         "namePattern": "^(?:A4: the visit's own rule refuses after its approval was taken \\-> neither record moves and the approval is kept)$"
