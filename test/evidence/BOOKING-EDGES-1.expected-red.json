@@ -195,14 +195,14 @@
       "original": "    (condition) => !doneByOwnStep(revision, transition, condition),",
       "replacement": "    () => true,",
       "test": {
-        "files": ["test/unit/booking-edges.test.ts"],
+        "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "a rule on a move and a linked step on it give the same design, whichever came first"
       },
       "kills": [
         {
-          "file": "test/unit/booking-edges.test.ts",
+          "file": "test/unit/booking-edges-order.test.ts",
           "name": "a rule on a move and a linked step on it give the same design, whichever came first",
-          "expected": "the job waits for the unit it alone can bring back"
+          "expected": "Neither could ever be done"
         }
       ]
     },
@@ -213,12 +213,12 @@
       "original": "    delete transition.linkedSteps;\n",
       "replacement": "    delete transition.linkedSteps;\n    delete transition.conditions;\n",
       "test": {
-        "files": ["test/unit/booking-edges.test.ts"],
+        "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "taking the step off keeps the owner’s rule on that move, and says so"
       },
       "kills": [
         {
-          "file": "test/unit/booking-edges.test.ts",
+          "file": "test/unit/booking-edges-order.test.ts",
           "name": "taking the step off keeps the owner’s rule on that move, and says so",
           "expected": "the rule was dropped with the step"
         }
@@ -231,12 +231,12 @@
       "original": "    if (waiting)\n",
       "replacement": "    if (waiting && patches.length === 0)\n",
       "test": {
-        "files": ["test/unit/booking-edges.test.ts"],
+        "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "a rule that stops the giving-back move itself is refused in either order, naming both changes"
       },
       "kills": [
         {
-          "file": "test/unit/booking-edges.test.ts",
+          "file": "test/unit/booking-edges-order.test.ts",
           "name": "a rule that stops the giving-back move itself is refused in either order, naming both changes",
           "expected": "a dead end was accepted"
         }
@@ -249,12 +249,12 @@
       "original": "  if (mutualWait)\n",
       "replacement": "  if (mutualWait && maximumDiagnostics < 0)\n",
       "test": {
-        "files": ["test/unit/booking-edges.test.ts"],
+        "files": ["test/unit/booking-edges-order.test.ts"],
         "namePattern": "the compiler refuses the dead end too, whatever wrote it"
       },
       "kills": [
         {
-          "file": "test/unit/booking-edges.test.ts",
+          "file": "test/unit/booking-edges-order.test.ts",
           "name": "the compiler refuses the dead end too, whatever wrote it",
           "expected": "the compiler accepted a design in which two records wait for each other"
         }
