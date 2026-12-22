@@ -46,7 +46,7 @@ Not proved by reading. What I found:
 - It is not the known self-wait of RENTAL-FORMS-1: that read runs inside `withinHeldStaffSession`.
 
 ## The two journeys on GitHub
-- Measured in the sandbox: 687 and 707 s; 758 s. Other lanes saw GitHub take 1.7 to 2 times that: 1,200 to 1,520 s. The job itself stops at 30 minutes, so they would probably end, but over the 1,100 s ceiling for a file alone in its shard. The tags (690, 760) are sandbox seconds in a list that holds GitHub seconds, so the packing check passes on wrong figures.
+- The branch moved to 8a1be164c while I read: one line of the record, new times, each journey alone: 595 and 637 s (687 to 758 s beside other suites). Other lanes saw GitHub take 1.7 to 2 times the sandbox: 1,010 to 1,275 s. The job itself stops at 30 minutes, so they would probably end, but at or over the 1,100 s ceiling for a file alone in its shard. The tags (690, 760) are sandbox seconds in a list that holds GitHub seconds, so the packing check passes on wrong figures.
 - First run both once on GitHub on the joined tree: batches 254 to 256 made Customize faster. If one is over 1,100 s, the smallest honest split is by design, not by cutting assertions:
   signing: the form with the document only (one design), quote to signed Contract, Close; stock: the form with stock and the two supply designs, booked, out, back, value unmoved;
   billing: the form and the two price rules, out and back, 70.00 once, "Not billed yet"; deposit: the form, the receipt, the held money, the refund: held, given back, closing sentence.
