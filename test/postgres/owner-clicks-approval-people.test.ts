@@ -8,12 +8,17 @@ import {
   clickFirstLocation,
   clickProductAndParties,
 } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  COMPILE_WAIT,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
   clickApprovalDesign,
   clickRecordDesign,
   clickRoleDesign,
+  openBuilder,
   openDecisionsFromCustomize,
   waitUntilLive,
   type ClickedRecordDesign,
@@ -50,11 +55,16 @@ const QUOTES: ClickedRecordDesign = {
 };
 const DESK = {
   name: 'Quote desk',
-  permissions: ['Quotes read', 'Quoted lines read', 'Approve Open'],
+  permissions: [
+    'Quotes read',
+    'Quoted lines read',
+    'legal_entity read',
+    'Approve Open',
+  ],
 } as const;
 const READER = {
   name: 'Quote reader',
-  permissions: ['Quotes read', 'Quoted lines read'],
+  permissions: ['Quotes read', 'Quoted lines read', 'legal_entity read'],
 } as const;
 
 // APPROVAL-FORM-2, slice 3. From a blank company, through the deployed staff
@@ -132,6 +142,25 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
             undefined,
             design.sentence,
           );
+        // Read only: who approved releases, and how. The install's own are
+        // there before the first design and belong to no staff account.
+        const approvals = async () =>
+          (
+            await pool.query<{ by: string | null; own: string | null }>(
+              `SELECT u.display_name AS by, a.staff_own_approval->>'reason' AS own, count(*)::int AS n
+                 FROM platform.release_approvals a
+                 LEFT JOIN platform.staff_accounts u
+                   ON (u.tenant_id,u.environment_id,u.principal_id)
+                    = (a.tenant_id,a.environment_id,a.approving_human_id::uuid)
+                WHERE a.tenant_id=$1 AND a.environment_id=$2 GROUP BY 1, 2 ORDER BY 1 NULLS FIRST, 2`,
+              [realm.tenantId, realm.environmentId],
+            )
+          ).rows;
+        const installed = await approvals();
+        assert.ok(
+          installed.every(({ by, own }) => by === null && own === null),
+          'somebody approved a design before the first one was made',
+        );
         await goLive(await clickRecordDesign(o, QUOTES), 'Quotes');
         await approval({
           move: 'Quotes: Open',
@@ -162,7 +191,7 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
           await page.getByLabel('Enrollment link').inputValue()
         ).split('#invite=')[1];
         assert.ok(spare, 'Manage sign-in handed over no enrolment link');
-        page = await signsIn(spare, '127.0.0.2');
+        page = await signsIn(spare, '127.0.0.5');
         o = people.office = ownerClicks(
           page,
           realm.erpOrigin,
@@ -332,12 +361,11 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
             gone: ['Sam Desk'],
           },
         ]);
-        const { rows: designs } = await pool.query(
-          `SELECT a.staff_own_approval->>'reason' AS own, count(*)::int AS n
-             FROM platform.release_approvals a WHERE a.tenant_id=$1 AND a.environment_id=$2 GROUP BY 1`,
-          [realm.tenantId, realm.environmentId],
+        assert.deepEqual(
+          await approvals(),
+          [...installed, { by: 'Pilot owner', own: 'sole-owner', n: 6 }],
+          'a design was approved by someone else, or beside the pages',
         );
-        assert.deepEqual(designs, [{ own: 'sole-owner', n: 6 }]);
         const { rows: size } = await pool.query<{ mb: number }>(
           `SELECT ((SELECT sum(pg_database_size(oid)) FROM pg_database)
              + (SELECT sum(size) FROM pg_ls_waldir()))::bigint / 1048576 AS mb`,
@@ -352,6 +380,21 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
           all.flatMap(([, clicks]) => clicks.aborted()),
         );
         for (const [, clicks] of all) clicks.stop();
+
+        // Known limit (design finding B), unwatched because it answers 409:
+        // the same approval put back is one the service cannot record yet.
+        // Nothing is saved, and the page says so in the service's words.
+        await openBuilder(o);
+        const form = () => o.form('Preview approval');
+        await o.reveal('Approval of a move');
+        await o.fill('Move', 'Quotes: Open', form());
+        await o.press('Preview approval');
+        await o.press('Save draft', COMPILE_WAIT);
+        const again = await o.text();
+        assert.match(
+          again,
+          /Not saved this release is already recorded under a different parent or authorship; nothing was recorded Nothing was saved\./u,
+        );
       },
       {
         drafts: true,
