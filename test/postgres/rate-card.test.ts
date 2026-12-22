@@ -304,7 +304,7 @@ test(
                 [`${NS}field.${type.local}_starts_at`]: value(starts),
                 [`${NS}field.${type.local}_ends_at`]: value(ends),
                 ...(type === UNITS && {
-                  [`${NS}field.${type.local}_units`]: 2,
+                  [`${NS}field.${type.local}_units`]: '2',
                 }),
               },
               relations: { [`${NS}relation.${type.local}_customer`]: party },

@@ -171,6 +171,20 @@ test('the engine charges the cheapest combination and the words name its rates',
   );
 });
 
+test('three weeks billed every seven days: 400, 400, then only what is left of the month price', () => {
+  let billed = 0n;
+  const bills = [7, 14, 21].map((days) => {
+    const now = BigInt(charge(days * DAY).total) - billed;
+    billed += now;
+    return String(now);
+  });
+  assert.deepEqual(
+    bills,
+    ['40000', '40000', '20000'],
+    'a week was billed at the week price after the month price was reached',
+  );
+});
+
 test('a bill that falls because a longer rate took over says so; one that does not, does not', () => {
   assert.equal(
     charge(21 * DAY, '80000').words,

@@ -16,6 +16,8 @@ export type RentalDesign =
       readonly section: string;
       readonly button: string;
       readonly fields: readonly (readonly [label: string, value: string])[];
+      /** Boxes the owner ticks, by their labels. */
+      readonly ticks?: readonly string[];
       readonly says: readonly string[];
     }
   | Extract<ClickedDesign, { kind: 'settlement' }>;
@@ -64,6 +66,25 @@ export const DAILY_RULE_DESIGN: Extract<RentalDesign, { kind: 'form' }> = {
     'It bills the actual time: each hand-over to its return of Machines.',
     'If it comes back early: charge only until it is returned.',
     'This sets no price.',
+  ],
+};
+
+/** RATE-CARD-1: the same rule with four time prices instead of one. */
+export const TIME_RATES_DESIGN: Extract<RentalDesign, { kind: 'form' }> = {
+  ...DAILY_RULE_DESIGN,
+  fields: DAILY_RULE_DESIGN.fields.map(([label, value]) =>
+    label === 'Price rule name'
+      ? [label, 'Time rates']
+      : label === 'The price is'
+        ? [label, 'per hour']
+        : [label, value],
+  ),
+  ticks: ['Also per day', 'Also per week', 'Also per month'],
+  says: [
+    'Time rates holds 4 CAD prices for the time of each of the Rental orders: per hour, per day, per week and per month.',
+    'The cheapest combination of them is charged',
+    '3 weeks: monthly rate 1,000.00, cheaper than 3 x 400.00.',
+    'This sets no price. After it is live, publish all its prices together',
   ],
 };
 
