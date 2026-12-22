@@ -128,13 +128,19 @@ test('approval rebuilds a line credit whole', () => {
 });
 
 test('an invoice with sales tax is refused in words', () => {
-  const model = normalizeApplicationPackage(
-    structuredClone(apply(base, change())) as never,
+  const tax = recorded({
+    kind: 'declareDocumentTax',
+    schemaVersion: 'v6',
+    entity: intent.target,
+  });
+  // Taxed first: the form's builder makes no such credit.
+  assert.equal(
+    draftSettlement(apply(base, tax), 'Bill credit', intent),
+    null,
+    'a line credit was drafted for a taxed invoice',
   );
-  const result = bindOpenItems({
-    ...model,
-    documentTaxes: [{ entityId: intent.target }],
-  } as never);
+  // Credited first: the application with the tax added is refused.
+  const result = bind(apply(apply(base, change()), tax));
   assert.ok(
     result.status === 'refused',
     'a taxed invoice was credited line by line',
