@@ -106,6 +106,8 @@ export function stockIssueFixture(
 export function addFullReturn(
   f: ReturnType<typeof stockIssueFixture>,
   name: string,
+  /** RETURN-PART-1: the return gets its own lines (documentStock/v7). */
+  part = false,
 ) {
   const returnName = 'custom_material_return';
   const copy = <T>(value: T): T =>
@@ -124,7 +126,8 @@ export function addFullReturn(
   })) {
     const records: Authored[] = app[collection];
     for (const row of records.filter(
-      (r) => r[key].includes(name) && !r[key].includes(name + '_line'),
+      (r) =>
+        r[key].includes(name) && (part || !r[key].includes(name + '_line')),
     )) {
       const cloned = copy(row);
       if (typeof cloned.orderKey === 'number') cloned.orderKey += 500;
@@ -151,7 +154,27 @@ export function addFullReturn(
     effectiveAt: block.roles.effectiveAt,
     originalIssue: link.relationId,
   };
-  delete block.lines;
+  if (part) {
+    const line = block.header.entity + '_line';
+    const parent = copy(
+      app.relations.find(
+        (r: Authored) => r.relationId === f.block.lines.relation,
+      ),
+    );
+    const originalLine = structuredClone(link);
+    originalLine.relationId += '_line';
+    originalLine.orderKey += 1;
+    originalLine.sourceEntity.targetId = line;
+    originalLine.targetEntity.targetId = f.block.header.entity + '_line';
+    app.relations.push(parent, originalLine);
+    block.bindingVersion = 'documentStock/v7';
+    block.lines = {
+      entity: line,
+      relation: parent.relationId,
+      originalLine: originalLine.relationId,
+      quantity: copy(f.block.roles.quantity),
+    };
+  } else delete block.lines;
   return { operation, block, name: returnName };
 }
 
@@ -256,7 +279,7 @@ export function addValuedIssue(app: Authored) {
 
 /** The installable fixture keeps the same policy bindings as the renamed document. */
 export function stockIssueApplication(
-  withReturn = false,
+  withReturn: boolean | 'part' = false,
   valued = false,
   rails = false,
   effect: 'issue' | 'receive' = 'issue',
@@ -279,14 +302,20 @@ export function stockIssueApplication(
     (r: Authored) => r.relationId === block.roles.costObject,
   ).targetEntity.targetId = block.header.entity;
   const fullReturn = withReturn
-    ? addFullReturn({ app, block, operation }, name)
+    ? addFullReturn({ app, block, operation }, name, withReturn === 'part')
     : undefined;
   const take = priced ? addValuedIssue(app) : undefined;
   if (valued && !priced)
     for (const b of [block, ...(fullReturn ? [fullReturn.block] : [])]) {
-      b.bindingVersion = 'documentStock/v3';
+      if (b.bindingVersion !== 'documentStock/v7')
+        b.bindingVersion = 'documentStock/v3';
       b.costing = 'movingAverage';
     }
+  // RETURN-PART-1: the slip's own record type is where its cost is recorded.
+  if (withReturn === 'part' && valued) {
+    app.costObjects = [{ entityId: block.header.entity }];
+    block.costObjectLink = block.roles.costObject;
+  }
   if (rails) {
     for (const [operationId, family, effect, counter] of [
       [
@@ -333,7 +362,10 @@ export function stockIssueApplication(
     if (!second) return rows;
     const copies = rows.flatMap((row) => {
       const text = JSON.stringify(row);
-      if (!text.includes(name) || (fullReturn && text.includes(name + '_line')))
+      if (
+        !text.includes(name) ||
+        (fullReturn && withReturn !== 'part' && text.includes(name + '_line'))
+      )
         return [];
       return [JSON.parse(text.replaceAll(name, second.name)) as T];
     });

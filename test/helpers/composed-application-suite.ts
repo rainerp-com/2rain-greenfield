@@ -54,7 +54,10 @@ import {
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
-import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import {
+  RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+  SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
+} from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import {
   PostgresCurrentPolicyGateway,
   currentPolicyBindingsFromPermissions,
@@ -493,6 +496,7 @@ export async function assertApprovalEnforcementAndApprovedActivation(
       [
         INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
         RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+        SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
       ],
     ).executeSemanticCandidateAndPersist(context, {
       compiledRelease: application.compiled,
@@ -642,6 +646,7 @@ export async function assertApprovalRequiredForAdvancement(
         [
           INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
           RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+          SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
         ],
       ).executeSemanticCandidateAndPersist(context, {
         compiledRelease: application.compiled,
@@ -813,6 +818,7 @@ export async function assertReleaseServicesRejectNonExactReversePairs(
       [
         INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
         RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+        SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
       ],
     ).executeSemanticCandidateAndPersist(context, {
       compiledRelease: immediateTarget.compiled,
@@ -1900,6 +1906,7 @@ export async function assertFailClosedIdentitySeam(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+      SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
     ],
     compiledApplication,
     databaseUrl,
@@ -5635,6 +5642,7 @@ export function createRuntime(
     capabilityOperationExecutorFactories: [
       INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
       RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+      SUPPLIER_RETURN_CAPABILITY_EXECUTOR_FACTORY,
     ],
     databaseUrl,
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,

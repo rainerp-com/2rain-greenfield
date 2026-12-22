@@ -48,6 +48,7 @@ import {
   DRAFTER_EXCEPTIONS,
   DRAFTER_KINDS,
   applyCustomizationPatches,
+  composeMoveApproval,
   customizationTargets,
   draftDocumentGeneration,
   draftingSystemPrompt,
@@ -65,6 +66,7 @@ import {
   type CustomizationPatchKind,
   type CustomizationTargets,
   type DraftingModel,
+  type MoveApprovalChoice,
   type LinkedDocumentChoice,
 } from '../../packages/customization/src/index.js';
 import {
@@ -104,6 +106,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
+const APPROVAL = read('packages/postgres-provider/src/staff-approval-draft.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
 const CHANGE_KINDS_DIR = 'packages/customization/src/change-kinds';
 const appBase = JSON.parse(read('apps/web/release/app.authored.json')) as Row;
@@ -161,6 +164,9 @@ function staffModes(): string[] {
   modes.add('refund');
   assert.ok(STAFF.includes('draftReceiptPayable('));
   modes.add('chargeWithReceipt');
+  // APPROVAL-FORM-1: the approval of a move has its own staff provider.
+  assert.ok(APPROVAL.includes('composeMoveApproval('));
+  modes.add('approval');
   modes.add('field');
   return [...modes].sort();
 }
@@ -173,6 +179,14 @@ const DOCUMENT_ADDONS = [
   'openApproval',
   'recordCost',
   'timeEntries',
+] as const;
+/** The approval form's settings: put on, by whom, asker too, changed, off. */
+const APPROVAL_SETTINGS = [
+  'anyone',
+  'role',
+  'asker too',
+  'another role',
+  'taken off',
 ] as const;
 function expectedKeys(): string[] {
   const keys: string[] = [];
@@ -196,7 +210,10 @@ function expectedKeys(): string[] {
         assert.ok(STAFF.includes(`target.document.${addon}`), addon);
         keys.push(`staff document · ${addon}`);
       }
-    } else keys.push(`staff ${mode}`);
+    } else if (mode === 'approval')
+      for (const setting of APPROVAL_SETTINGS)
+        keys.push(`staff approval · ${setting}`);
+    else keys.push(`staff ${mode}`);
   }
   for (const call of ['draftReport', 'draftMeasure']) {
     assert.ok(REPORT.includes(call + '('));
@@ -423,6 +440,80 @@ const linkFixture = (() => {
     },
   };
 })();
+
+/**
+ * APPROVAL-FORM-1: one setting of the approval form on a move, composed as
+ * the form's provider composes it, and the same request to the drafter.
+ */
+async function approvalPair(
+  setting: (typeof APPROVAL_SETTINGS)[number],
+): Promise<Pair> {
+  const entity = ns + 'entity.custom_offer';
+  const right = ns + 'permission.custom_offer_approve_send';
+  const on = { kind: 'requireApproval', entity, action: 'Send' };
+  const role = (roleKey: string, label: string) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey,
+      label,
+      applicationPermissions: [right, ns + 'permission.custom_offer_read'],
+    },
+  });
+  const named = (roleKey: string) => ({
+    ...on,
+    approver: { kind: 'role', roleKey },
+  });
+  const made = appliedOver(
+    appBase,
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Offer',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text' }],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity,
+          initial: 'Draft',
+          states: [{ label: 'Draft' }, { label: 'Sent' }],
+          transitions: [{ label: 'Send', from: 'Draft', to: 'Sent' }],
+        },
+      ],
+    },
+    ...(setting === 'anyone' || setting === 'asker too'
+      ? []
+      : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
+    ...(setting === 'another role' ? [named('desk')] : []),
+  );
+  const [choice, ai] = {
+    anyone: [{ required: true }, on],
+    role: [{ required: true, roleKey: 'desk' }, named('desk')],
+    'asker too': [
+      { required: true, requesterMayDecide: true },
+      { ...on, requesterMayDecide: true },
+    ],
+    'another role': [{ required: true, roleKey: 'lead' }, named('lead')],
+    'taken off': [{ required: false }, { ...on, required: false }],
+  }[setting] as unknown as [Row, Row];
+  const composed = composeMoveApproval(
+    normalizeApplicationPackage(made),
+    made,
+    {
+      entity,
+      action: 'Send',
+      requesterMayDecide: false,
+      ...choice,
+    } as MoveApprovalChoice,
+  );
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  return {
+    builder: composed.change,
+    ai: await aiPatch(targetsOf(made), 'requireApproval', ai),
+  };
+}
 
 /** A linked request with priced lines and an invoice type the billing button can draft. */
 function billingFixture() {
@@ -1216,6 +1307,15 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'changeSet',
     status: { via: 'customerCreditRefundPreview' },
   },
+  ...Object.fromEntries(
+    APPROVAL_SETTINGS.map((setting) => [
+      `staff approval · ${setting}`,
+      {
+        kind: 'requireApproval',
+        status: measured(async () => approvalPair(setting)),
+      } satisfies Variation,
+    ]),
+  ),
   // ------------------------------------------------------- report page
   'report draftReport': {
     kind: 'addReportRevision',
@@ -1238,7 +1338,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareItemFlow',
   'addUploadCategory',
   'extendLifecycle',
-  'requireApproval',
   'declareDocumentTax',
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',

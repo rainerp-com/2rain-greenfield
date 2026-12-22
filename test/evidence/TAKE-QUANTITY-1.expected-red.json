@@ -73,6 +73,24 @@
           "expected": "hidden slips were shown as nothing taken"
         }
       ]
+    },
+    {
+      "name": "typed-quantity-sent",
+      "file": "apps/web/src/surface-composition.ts",
+      "claim": "The page sends the server the quantities the person confirmed (a wrong quantity taken): were the web step to drop them, a typed 2 would silently become a slip of everything still owed.",
+      "original": "      if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;\n",
+      "replacement": "      if (quantities?.length === 0) object[LINE_STOCK_QUANTITIES] = quantities;\n",
+      "test": {
+        "files": ["test/postgres/take-quantity.test.ts"],
+        "namePattern": "^TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still owed$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/take-quantity.test.ts",
+          "name": "the page shows the figures, and Take asks for each owed line",
+          "expected": "the slip is not what the person typed"
+        }
+      ]
     }
   ]
 }

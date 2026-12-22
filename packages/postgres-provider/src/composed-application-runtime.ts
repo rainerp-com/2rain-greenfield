@@ -153,12 +153,18 @@ import {
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
+import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import {
+  raisedFromRead,
+  recordInvoicedRead,
+  storedInvoiceLinks,
+} from './record-invoiced-read.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -292,6 +298,9 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
+  readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
+  readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -614,9 +623,15 @@ export async function createComposedApplicationRuntime(
         bankMatchTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        supplierReturnReview(runtimePool, queryGateway),
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      recordInvoiced: recordInvoicedRead(
+        queryGateway,
+        storedInvoiceLinks(runtimePool),
+      ),
+      raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

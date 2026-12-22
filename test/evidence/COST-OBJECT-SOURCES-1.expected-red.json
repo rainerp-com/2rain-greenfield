@@ -64,7 +64,7 @@
     {
       "name": "cos1-panel-once",
       "claim": "The panel counts each part once: parts and other cost partition the record's cost lines.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "'otherCost',round((cost - parts) /",
       "replacement": "'otherCost',round(cost /",
       "test": {
@@ -86,7 +86,7 @@
     {
       "name": "cos1-panel-not-included",
       "claim": "Parts taken for the record whose cost is not in its figures are counted, so the panel says so instead of showing a margin that silently leaves them out.",
-      "file": "db/migrations/0215_record_parts_put_back.sql",
+      "file": "db/migrations/0231_document_stock_part_return.sql",
       "original": "        AND m.effect='issue'\n",
       "replacement": "        AND false\n",
       "test": {
