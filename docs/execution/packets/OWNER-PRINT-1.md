@@ -1,7 +1,7 @@
 # OWNER-PRINT-1 — a paper copy of an owner-built document, designed by clicking
 
 Status: STOP (no signed-in person, the owner included, holds any file permission, and this brief allows no new grant; everything before that step is built)
-Lane 2026-12-22, `packet/OWNER-PRINT-1` on `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical (release-review SQL). Migration `0223_staff_document_design_review`, surface reader rung 144 and the shard tags (179, 184) are provisional.
+Lane 2026-12-22, `packet/OWNER-PRINT-1` on `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical (release-review SQL). Migration `0223_staff_document_design_review`, surface reader rung 144 and the shard tags (179, 189) are provisional.
 
 ## Start (what exists, what is missing, the slice)
 - Exists: an engine that prints a published template to a PDF, stores it and keeps it (`document-template-sources.ts`, `document-attachments.ts`, migration 0060), and the change kind `addDocumentTemplateRevision` with an AI drafter.
