@@ -1,7 +1,7 @@
 # BATCH-250B — The owner-by-clicking journeys join batch 249, with the review's fixes
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 Base `origin/packet/BATCH-249` `12dfe062d`; `origin/packet/OWNER-JOURNEYS-5` `9b4b1e110` (with -3, -4) merged in one commit (`ebf9d4ef2`); BATCH-249 merged again at `ee31a7a89` (`9c4b6458d`). No migration, no permission or grant, no Critical file edited, no workflow dispatched.
 
 **Start.** Exists: the click journeys on the deployed `staff-main.ts` processes (`test/postgres/owner-clicks-*.test.ts`), the change title (`change-title.ts`), the self-changing request list (`surface-client.ts`), Decisions titles (`staff-identity.ts`), the stock pages "Stock by item" and "Inventory value", and the company page's reports ("Trial balance", `record-inquiries.ts`). Missing: review R2-R10 and the owed OJ-4 items. Slice: those fixes, each with a test; the journeys end by reading stock and books on the product's pages. Listed follow-ups: under Gaps.

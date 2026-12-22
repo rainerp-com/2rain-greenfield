@@ -1,7 +1,7 @@
 # OWNER-JOURNEYS-5 — The owner alone builds and runs a purchase and a sale by clicking
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 JOURNEY-ROUND-2. Round 1 (`004245b`..`a4dfb74`, record at `80f31ec9c`) stopped on F1; this record claims round 2 (`b771bdae`, after both merges, to the head). Round 2 merges `origin/packet/BATCH-247` (`80fd6713b`, F1 fixed: the clean-up's start pass reads `plan.predecessors`), `origin/packet/OWNER-JOURNEYS-4` (`4e0ab5060`) and `origin/packet/BATCH-248B` (`0e2588a7`; its side taken in every shared conflict, then `regen-shared --after-merge`). No migration, no permission or grant, no Critical file edited, no workflow dispatched.
 
 **Start.** Exists: the click journeys on the deployed staff processes (round 1). Missing after F1: the purchase run on this tree, a design's own name on Decisions and Customize (F3), a link to Decisions, waiting without reloads (F2). Slice: one change title from the payload, a self-changing request list with plain waiting words and the link, journeys that use them. Follow-ups: listed under F2.
