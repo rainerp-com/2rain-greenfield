@@ -338,6 +338,12 @@ test(
           assert.equal(await move(record, 'revise'), 'succeeded');
           assert.equal(await price(record, '1000'), 'succeeded');
           await assert.rejects(sign(open), 'the old request is signed');
+          // The page offers nothing to send; a request made by hand for the old
+          // document cannot be signed either.
+          await assert.rejects(
+            sign(await request(definition, record, version)),
+            'an old document sent again is signed',
+          );
           assert.deepEqual(await offered(record), [], 'it can be sent');
           assert.match(await print(record), ONLY_APPROVED, 'made from a Quote');
           assert.notEqual(await move(record, 'contract'), 'succeeded');
