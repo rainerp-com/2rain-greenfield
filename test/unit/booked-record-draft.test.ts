@@ -588,6 +588,54 @@ test('parity: the AI drafter drafts the same booked record', async () => {
   assert.deepEqual(asRecorded(ai), asRecorded(form));
 });
 
+test('parity: the AI drafter drafts the same booked record with stock, stages and amounts', async () => {
+  const form = draftBookedRecord(base, full);
+  const relation = (name: string) => `${NS}relation.custom_rooms_${name}`;
+  const slotId = `${NS}slot.custom_service_visits_rooms`;
+  // Each member after the booking is the drafter's own input for its kind.
+  const own: Record<string, Row> = {
+    declareBookableResource: {
+      bookableResource: { action: 'declare', entityId: ROOMS },
+    },
+    declareBookingSlot: {
+      bookingSlot: {
+        action: 'declare',
+        ownerEntityId: ORDERS,
+        resourceEntityId: ROOMS,
+        role: 'rooms',
+        roleLabel: 'Rooms',
+        fulfilment: 'tracked',
+        maxBackdateDays: 2,
+      },
+    },
+    addBookingSlotTasks: {
+      bookingSlotTasks: {
+        action: 'linkStock',
+        slotId,
+        item: relation('stock_item'),
+        location: relation('kept_at'),
+        outLocation: relation('out_at'),
+      },
+    },
+    limitBookingStates: {
+      bookingStates: {
+        action: 'limit',
+        slotId,
+        states: ['Contracted'],
+        release: true,
+      },
+    },
+  };
+  const ai = await drafted(
+    base,
+    (members(form) as unknown as Row[]).map((member) => {
+      const input = own[String(member.kind)];
+      return input ? { kind: member.kind, ...input } : asDrafted(member);
+    }),
+  );
+  assert.deepEqual(asRecorded(ai), asRecorded(form));
+});
+
 test('parity: the AI drafter drafts the same price rules, with the same settings', async () => {
   for (const [authored, choice] of [
     [first.authored, rule()],
