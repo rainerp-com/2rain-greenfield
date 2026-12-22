@@ -4564,6 +4564,26 @@ test('a waiting review request says what for, links to Decisions and changes by 
       sent,
       /data-review-requests data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself\.<\/p>/u,
     );
+    // GO-LIVE-WAIT-1: a list that could not be read says so and keeps trying;
+    // it is no activation that was given up.
+    const unread = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Your review requests could not be read just now.',
+          failures: 0,
+          requestsUnread: true,
+        },
+      ],
+    });
+    assert.match(
+      unread,
+      /data-review-requests data-review-requests-unread data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-requests-stale role="status">Your review requests could not be read just now\. This list tries again by itself\.<\/p><ul><\/ul>/u,
+    );
+    assert.doesNotMatch(unread, /did not go live/u);
     const live = banner(
       'LIVE',
       'Live: approved and made live by the staff worker.',

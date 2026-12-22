@@ -19,6 +19,7 @@ import type {
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   submitConfirmed,
 } from './staff-refund-draft.js';
 import type { Pool, PoolClient } from 'pg';
@@ -218,6 +219,12 @@ type StaffBannerNotice =
         readonly status: StaffReviewRequestStatus['status'] | 'LIVE';
         readonly patchId: string;
       };
+    }
+  | {
+      readonly reason: string;
+      readonly failures: number;
+      /** GO-LIVE-WAIT-1: the author's request list could not be read. */
+      readonly requestsUnread: true;
     };
 
 export async function activationGiveUps(
@@ -585,9 +592,10 @@ export function staffFieldPreview(
       },
     );
     if (!source || source.status === 'eligible') return source;
-    if (target && drafts?.requests && drafts.submit)
+    if (target && drafts?.requests && drafts.submit) {
+      const lines = await drafts.requests(context);
       source.givenUp.push(
-        ...(await drafts.requests(context)).map((line) => ({
+        ...(lines ?? []).map((line) => ({
           reason: line.sentence,
           failures: 0,
           request: {
@@ -597,6 +605,14 @@ export function staffFieldPreview(
           },
         })),
       );
+      // GO-LIVE-WAIT-1: a failed read is said, never shown as an empty list.
+      if (lines === null)
+        source.givenUp.push({
+          reason: 'Your review requests could not be read just now.',
+          failures: 0,
+          requestsUnread: true,
+        });
+    }
     if (target) {
       const definition = parseNormalizedApplicationPackageJson(
         source.definition,
@@ -1034,16 +1050,9 @@ export function staffFieldPreview(
               // BATCH-250: a save pressed while a change is going live is
               // refused under the release lock. Nothing was saved, and it is
               // no permission matter: the page shows the service's sentence.
-              if (
-                submit &&
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
-              )
-                return Object.freeze({
-                  status: 'notSent' as const,
-                  message: error.message,
-                });
+              // GO-LIVE-WAIT-1: so is one that waited 10 s for that lock.
+              const waits = submit && staffSaveWaits(error);
+              if (waits) return waits;
               throw error;
             }
             if (outcome.status === 'drafted') {

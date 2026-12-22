@@ -259,6 +259,9 @@ export type CustomizationRefusalCode =
   // Fix round F4: a RECONCILING swap whose durable receipt could not be read.
   | 'CUSTOMIZE_ACTIVATION_UNCONFIRMED'
   | 'CUSTOMIZE_ACTIVATION_UNVERIFIED'
+  // GO-LIVE-WAIT-1: the staff worker holds the release lock (it is checking
+  // another change or making one live); nothing was recorded, retryable.
+  | 'CUSTOMIZE_RELEASE_BUSY'
   | 'CUSTOMIZE_RELEASE_REVISION_CONFLICT'
   | 'CUSTOMIZE_ROLLBACK_NOT_REVERSIBLE'
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
@@ -521,8 +524,7 @@ export const STAFF_REVIEW_REQUESTS_PER_AUTHOR = 3;
 export const STAFF_REVIEW_REQUESTS_PER_TENANT = 10;
 /** Requests one worker pass prepares at most (review R5). */
 export const STAFF_REVIEW_REQUESTS_PER_PASS = 2;
-/** The NOTIFY channel; its payload is always empty (ruling 5, review R4). */
-export const STAFF_REVIEW_REQUEST_CHANNEL = 'northstar_staff_review_requests';
+export { STAFF_REVIEW_REQUEST_CHANNEL } from './staff-worker-wake.js';
 
 /** The kinds a staff review admits today, by channel (vertical A). */
 const STAFF_REVIEWABLE: Readonly<Record<string, readonly string[]>> =
@@ -1419,6 +1421,9 @@ function staffReviewWaits(error: unknown): boolean {
 
 /** STAFF-DRAFTS-1: the ERP waits this long for the release-scope lock. */
 const STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS = 10_000;
+/** GO-LIVE-WAIT-1: what a person reads when that wait ends without the lock. */
+export const STAFF_RELEASE_BUSY =
+  'Another change is being checked or made live, so this one could not be saved yet. Try again in a minute.';
 
 export class PostgresCustomizationService {
   /** SANDBOXED-LOGIC-2: the people with a calculation check in flight. */
@@ -4160,11 +4165,11 @@ export class PostgresCustomizationService {
    * STAFF-APPROVAL-MERGE-1 (orchestrator ruling 4): the author's own most
    * recent review requests (at most five), each read through the
    * session-bound status function, for the drafting screens' status line.
-   * Nothing about anyone else's requests is read.
+   * Nothing about anyone else's requests is read. Null: the read failed.
    */
   async staffReviewRequestLines(
     actor: TrustedRequestContext,
-  ): Promise<readonly StaffReviewRequestLine[]> {
+  ): Promise<readonly StaffReviewRequestLine[] | null> {
     if (!isStaffRequest(actor)) return [];
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
@@ -4239,7 +4244,14 @@ export class PostgresCustomizationService {
         }
         return lines;
       },
-    ).catch(() => []);
+    ).catch((error: unknown) => {
+      // GO-LIVE-WAIT-1: a failed read is not an empty list. Null says so, the
+      // page keeps the lines it last showed, and the log keeps the reason.
+      console.error('STAFF_REVIEW_REQUEST_LINES_UNREAD', {
+        error: workerLogDetail(error),
+      });
+      return null;
+    });
   }
 
   /** STAFF-DRAFTS-1 (review R7): withdraw one's own undecided request. */
@@ -5945,11 +5957,13 @@ export class PostgresCustomizationService {
     // around recording, and never repairs scopes (the worker does, each pass);
     // it refuses while the live pointer is unproven. Both sides wait for the
     // lock a bounded time (review R5), so a held lock never hangs them.
-    if ('draftingOnly' in this.connection)
+    if ('draftingOnly' in this.connection) {
+      let entered = false;
       return withReleaseScopeLock(
         this.connection.runtimePool,
         this.connection.identities.runtime,
         async (client) => {
+          entered = true;
           const pointer = await this.#provenPointer(context);
           const state = await this.#state(
             context,
@@ -5959,7 +5973,22 @@ export class PostgresCustomizationService {
           return run(client, context, { ...state, pointer });
         },
         { lockTimeoutMilliseconds: STAFF_DRAFT_LOCK_TIMEOUT_MILLISECONDS },
-      );
+      ).catch((error: unknown) => {
+        // GO-LIVE-WAIT-1: only the wait for this lock is named so; a lock
+        // timeout inside the work keeps its own error.
+        if (
+          !entered &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === '55P03'
+        )
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_RELEASE_BUSY',
+            STAFF_RELEASE_BUSY,
+          );
+        throw error;
+      });
+    }
     return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,

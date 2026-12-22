@@ -260,3 +260,76 @@ test('the request list retries a failed answer, keeps focus, announces once, and
     }
   }
 });
+
+// GO-LIVE-WAIT-1 (4): a read that failed never empties the list a person is
+// looking at. The lines stay, the list says it could not refresh, and that
+// goes once a read succeeds. The server marks a list it could not read
+// (`data-review-requests-unread`), which is not the same as having none.
+test('a failed or unread refresh keeps the last lines and says so until a read succeeds', async () => {
+  const browser = await chromium.launch({
+    ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+    args: ['--no-proxy-server'],
+  });
+  const stale = '[data-review-requests-stale]';
+  const unread = page(true, []).replace(
+    'data-review-requests data-review-requests-waiting',
+    'data-review-requests data-review-requests-unread data-review-requests-waiting',
+  );
+  const kept =
+    'This list could not be refreshed just now. It shows what was last read and tries again by itself.';
+  try {
+    const { url, served } = await serve([
+      () => ({ status: 200, html: unread }),
+      () => ({ status: 503, html: '' }),
+      () => ({ status: 200, html: first }),
+      () => ({ status: 200, html: unread }),
+    ]);
+    firstPage = first;
+    const p = await browser.newPage();
+    await p.clock.install();
+    await p.goto(url);
+    const lines = await read(p, 'ul');
+    assert.match(lines, /Sent\..*Approved\./u);
+    await tick(p, 4000, served); // 200, but the server could not read it
+    assert.equal(await read(p, 'ul'), lines, 'an unread list lost its lines');
+    assert.equal(await read(p, stale), kept);
+    await tick(p, 4000, served); // 503
+    assert.equal(await read(p, 'ul'), lines, 'a failed read lost the lines');
+    assert.equal(await read(p, stale), kept);
+    assert.equal(
+      await p.evaluate(
+        (chosen) => document.querySelectorAll(chosen).length,
+        stale,
+      ),
+      1,
+    );
+    await tick(p, 8000, served); // read again: the sentence goes
+    assert.equal(served(), 4);
+    assert.equal(await read(p, 'ul'), lines);
+    assert.equal(await read(p, stale), '');
+
+    // Opened while it could not be read: it says that, then fills in.
+    const second = await serve([() => ({ status: 200, html: first })]);
+    firstPage = unread;
+    const q = await browser.newPage();
+    await q.clock.install();
+    await q.goto(second.url);
+    await tick(q, 4000, second.served);
+    assert.equal(await read(q, 'ul'), lines);
+    assert.equal(
+      await q.evaluate(() =>
+        document
+          .querySelector('[data-review-requests]')!
+          .hasAttribute('data-review-requests-unread'),
+      ),
+      false,
+    );
+  } finally {
+    firstPage = first;
+    await browser.close();
+    for (const server of servers) {
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+});

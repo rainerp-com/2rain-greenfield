@@ -356,6 +356,8 @@ export type SurfaceDataRenderState =
            * author as the sole owner (the reason says when).
            */
           readonly ownApproval?: { readonly label: string };
+          /** GO-LIVE-WAIT-1: the author's requests could not be read. */
+          readonly requestsUnread?: true;
         }[];
         /**
          * BUILDER-SUPPLIER-REOPEN-UI-1: the author's saved supplier
@@ -2628,6 +2630,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           !entry.waiting &&
           !entry.staging &&
           !entry.request &&
+          !entry.requestsUnread &&
           !entry.ownApproval,
       );
       // SOLE-OWNER-APPROVAL-1 (ruling 5): changes nobody else checked, for
@@ -2669,12 +2672,15 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       // This page was read before the change was sent: the list waits for
       // the new request and fills itself in (ruling 6).
       const justSent = outcome === 'submitted';
+      // GO-LIVE-WAIT-1: the list could not be read. It says so and asks
+      // again; the script keeps the lines a person already sees.
+      const unread = activationGiveUps.find((entry) => entry.requestsUnread);
       const requests =
-        requested.length || justSent
+        requested.length || justSent || unread
           ? // BATCH-250B (review R8): the section is not itself a live
             // region; the script announces one short sentence per change in
             // its own status line, and replaces only the list, keeping focus.
-            `<section class="panel" data-review-requests${requestsWait || justSent ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}<ul>` +
+            `<section class="panel" data-review-requests${unread ? ' data-review-requests-unread' : ''}${requestsWait || justSent || unread ? ' data-review-requests-waiting' : requestsWatch ? ' data-review-requests-watching' : ''}><h2>Your review requests</h2>${justSent ? '<p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself.</p>' : ''}${unread ? `<p data-review-requests-stale role="status">${escapeHtml(unread.reason)} This list tries again by itself.</p>` : ''}<ul>` +
             requested
               .map(
                 (entry) =>
