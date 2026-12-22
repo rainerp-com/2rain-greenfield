@@ -1335,7 +1335,7 @@ main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 /* What is read before Confirm hides no figure: each row reads as label and
    value pairs, on the page that posts and in a Task's sheet. */
 table.review-pairs{display:block;overflow-x:visible}
-table.review-pairs :is(tbody,tr){display:block}
+table.review-pairs :is(tbody,tr,th[scope=row]){display:block}
 table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 table.review-pairs tr{padding:8px 0;border-bottom:1px solid var(--rule)}
 table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:12px;padding:3px 0;overflow-wrap:anywhere}

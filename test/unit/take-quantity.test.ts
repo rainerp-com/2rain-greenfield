@@ -134,9 +134,18 @@ test('figures name the unit slips count in, and none when the line names another
       lines: units,
     },
   ]);
-  assert.match(table, /<th scope="col">Unit<\/th><th scope="col">Ordered/u);
-  assert.match(table, /Line 1 · KIT<\/th><td>EA<\/td><td>10<\/td>/u);
-  assert.match(table, /Line 3 · KIT<\/th><td>—<\/td><td>10<\/td>/u);
+  assert.match(
+    table,
+    /<th scope="col" role="columnheader">Unit<\/th><th scope="col" role="columnheader">Ordered/u,
+  );
+  assert.match(
+    table,
+    /Line 1 · KIT<\/th><td role="cell" data-column-label="Unit">EA<\/td><td role="cell" data-column-label="Ordered">10<\/td>/u,
+  );
+  assert.match(
+    table,
+    /Line 3 · KIT<\/th><td role="cell" data-column-label="Unit">—<\/td><td role="cell" data-column-label="Ordered">10<\/td>/u,
+  );
 });
 
 // BATCH-254: RETURN-PART-1 states what part returns put back; TAKE-QUANTITY-1's
@@ -200,7 +209,10 @@ test('a table that is withheld shows no number, and text is escaped', () => {
     },
   ]);
   assert.match(billed, /Billed by button<\/th>/u);
-  assert.match(billed, /<td>10<\/td><td>7<\/td>.*<td>Whole line<\/td>/u);
+  assert.match(
+    billed,
+    /data-column-label="Still owed">10<\/td><td role="cell" data-column-label="Billed by button">7<\/td>.*data-column-label="Billed by button">Whole line<\/td>/u,
+  );
   assert.equal(
     renderLinePosition([
       { ...base, status: 'ready', waiting: null, strays: false, lines: [] },
