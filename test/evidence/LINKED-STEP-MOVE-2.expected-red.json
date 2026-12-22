@@ -3,8 +3,8 @@
   "packet": "LINKED-STEP-MOVE-2",
   "entries": [
     {
-      "name": "linked-approval-atomic",
-      "claim": "Both records move or neither does. The mutant never runs the linked move the person confirmed; A4 then finds the delivery completed and the visit where it was. (Two other ways to leave a half were tried and fail safe, neither record moving: committing the first record early, and swallowing the linked refusal.)",
+      "name": "linked-move-skipped",
+      "claim": "The linked move the person confirmed is never skipped unseen. The mutant does not run it; A4 then finds the delivery completed and the visit where it was. It does not prove that the two commit together (LINKED-MOVE-ATOMIC-1).",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (reviewed.expect === 'move') {\n    try {\n",
       "replacement": "  if (reviewed.expect === 'move' && Date.now() < 0) {\n    try {\n",
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T4b: the visit edited after the review (same state, new revision) -> stale, nothing moved",
-          "expected": "Missing expected rejection"
+          "expected": "a visit changed after the review was moved"
         }
       ]
     },
@@ -89,6 +89,60 @@
           "file": "test/postgres/linked-move-approval.test.ts",
           "name": "A1: with no approval the review says so and gives no button; approved, one confirmation moves both and uses the approval up once",
           "expected": "needsApproval"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-exchange-said",
+      "claim": "Exchanging one linked step for another on the same action is never signed as no change. The mutant compares steps by ID alone again (review B1).",
+      "file": "packages/customization/src/render.ts",
+      "original": "  const same = (a: Step, b: Step) => canonicalize(a) === canonicalize(b);\n",
+      "replacement": "  const same = (a: Step, b: Step) => a.stepId === b.stepId;\n",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "exchanging the linked step of a move in one change set is said in words: another move, another booking step, another link",
+          "expected": "LINKED-STEP-MOVE-2 B1: a changed move reads as nothing"
+        }
+      ]
+    },
+    {
+      "name": "linked-step-approval-said",
+      "claim": "An approval put on a move that a live linked step does tells the approver that the first record waits too (review N1). The mutant says nothing about it.",
+      "file": "packages/customization/src/render.ts",
+      "original": "      if (waited !== waits)\n",
+      "replacement": "      if (waited !== waits && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:an approval put on or taken off a move that a live linked step does names the first record too)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "an approval put on or taken off a move that a live linked step does names the first record too",
+          "expected": "so it now waits too"
+        }
+      ]
+    },
+    {
+      "name": "approval-values-said",
+      "claim": "An approval taken off and put on again with values to enter is never signed as no change. The mutant does not compare the values.",
+      "file": "packages/customization/src/render.ts",
+      "original": "    if (was.asks !== asks)\n",
+      "replacement": "    if (was.asks !== asks && Date.now() < 0)\n",
+      "test": {
+        "files": ["test/unit/linked-move-approval.test.ts"],
+        "namePattern": "^(?:two more blocks that keep their ID: an approval that now covers values, and a new action on a lifecycle)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-move-approval.test.ts",
+          "name": "two more blocks that keep their ID: an approval that now covers values, and a new action on a lifecycle",
+          "expected": "LINKED-STEP-MOVE-2 B1: a changed move reads as nothing"
         }
       ]
     }

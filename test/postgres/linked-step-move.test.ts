@@ -563,9 +563,18 @@ test('M-T4b: the visit edited after the review (same state, new revision) -> sta
       [s.visit.recordId],
     );
     const before = await s.deliveryRevision();
-    await assert.rejects(s.confirm(prepared, key(41)), refusedWith('stale'));
+    // The refusal comes back as a value, so the records are read first.
+    const outcome: unknown = await s.confirm(prepared, key(41)).then(
+      () => 'done',
+      (error: unknown) => error,
+    );
+    assert.equal(
+      await s.visitState(),
+      RESERVED,
+      'a visit changed after the review was moved',
+    );
     assert.equal(await s.deliveryRevision(), before);
-    assert.equal(await s.visitState(), RESERVED);
+    refusedWith('stale')(outcome);
     assert.equal((await s.runs()).length, 0);
   });
 });

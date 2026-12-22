@@ -10,11 +10,21 @@ import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 import {
   renderSurfaceRuntimeWithData,
   submitSurfaceRuntimeIntent,
 } from '../../apps/web/src/surface-runtime.js';
+import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
+import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/inventory-posting-capability-executor.js';
+import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
+import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -24,12 +34,24 @@ import {
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { manager, visitWorld } from '../helpers/booking-slot-ui-world.js';
 import {
+  authoredPath,
+  compiledApplication,
+  firstPartyAuthored,
+  migrationsDirectory,
+  startRuntime,
+} from '../helpers/customization-fixture.js';
+import {
   deliveryId,
+  deliveryVisit,
   linkedMoveApprovalRelease,
   sendOutOp,
   visitId,
 } from '../helpers/linked-move-fixture.js';
 import { completeOp } from '../helpers/linked-step-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 type Prepared = {
   readonly review: LinkedStepPreview;
@@ -375,4 +397,148 @@ test('A6: on the delivery page, Complete says the visit needs an approval; appro
   const done = await press(hidden(shown.html));
   assert.ok(done.statusCode < 400, done.html);
   assert.deepEqual(await w.states(delivery, visit), ['completed', OUT]);
+});
+
+test('A7: an exchanged linked step is said in words on the draft page, on the Approved page and in the text stored for Decisions', async () => {
+  await withEphemeralPostgres(
+    'linked-exchange',
+    async ({ connection, pool }) => {
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const tenantSlug = 'linked-exchange';
+      const runtime = await startRuntime(databaseUrl, tenantSlug);
+      const opened = await openCustomizationService({
+        acknowledgement: readUnboundPermissionAcknowledgementFor(
+          authoredPath,
+          'northstar.app:package.application',
+        ),
+        capabilityOperationExecutorFactories: [
+          INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
+          RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+        ],
+        compiledApplication,
+        databaseUrl,
+        firstPartyAuthored,
+        localDemoIdentity: true,
+        migrationsDirectory,
+        providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+        writeInvariants: INVENTORY_WRITE_INVARIANTS,
+        tenantSlug,
+      });
+      try {
+        const { service } = opened;
+        const type = (label: string) => ({
+          kind: 'addRecordType',
+          label,
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text' }],
+        });
+        const doing = (action: string) => ({
+          kind: 'addLinkedStep',
+          entity: deliveryId,
+          action: 'Complete',
+          link: deliveryVisit,
+          operation: `${NS}:operation.custom_visit_action_${action}`,
+        });
+        const live = await service.draft(
+          {
+            kind: 'changeSet',
+            patches: [
+              type('Visit'),
+              type('Delivery'),
+              {
+                kind: 'addLink',
+                entity: deliveryId,
+                label: 'Visit',
+                target: visitId,
+              },
+              {
+                kind: 'declareLifecycle',
+                entity: visitId,
+                initial: 'Reserved',
+                states: [
+                  { label: 'Reserved' },
+                  { label: 'Out' },
+                  { label: 'Cancelled' },
+                ],
+                transitions: [
+                  { from: 'Reserved', to: 'Out', label: 'Send out' },
+                  {
+                    from: 'Reserved',
+                    to: 'Cancelled',
+                    label: 'Cancel visit',
+                    cancels: true,
+                  },
+                ],
+              },
+              {
+                kind: 'declareLifecycle',
+                entity: deliveryId,
+                initial: 'Open',
+                states: [{ label: 'Open' }, { label: 'Completed' }],
+                transitions: [
+                  { from: 'Open', to: 'Completed', label: 'Complete' },
+                ],
+              },
+              doing('send_out'),
+            ],
+          },
+          'declarativeEditor',
+        );
+        assert.equal(live.status, 'drafted', JSON.stringify(live));
+        if (live.status !== 'drafted') return;
+        await service.approve(live.patchId);
+        await service.activate(live.patchId);
+        // The exchange the review names, in one set.
+        const drafted = await service.draft(
+          {
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addLinkedStep',
+                entity: deliveryId,
+                action: 'Complete',
+                remove: true,
+              },
+              doing('cancel_visit'),
+            ],
+          },
+          'declarativeEditor',
+        );
+        assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
+        if (drafted.status !== 'drafted') return;
+        const says = (where: string, text: string) => {
+          assert.doesNotMatch(text, /No change a person would see/u, where);
+          for (const words of [
+            /does another linked step from now on: “Cancel visit” on the Visit/u,
+            /It no longer does “Send out” on the Visit/u,
+            /from Reserved to Cancelled \(Cancel visit\)/u,
+          ])
+            assert.match(text, words, where);
+        };
+        says('the drafted text', drafted.renderedDiff);
+        assert.equal(
+          drafted.changeSet?.members[0]?.title,
+          'Takes off a linked step between records',
+        );
+        const approved = await renderCustomizeScreen(
+          service as unknown as CustomizeScreenService,
+          'http://local/?customize',
+          { action: 'approve', patchId: drafted.patchId } as never,
+        );
+        assert.match(approved.html, /not live yet/u);
+        says('the Approved page', approved.html);
+        const { rows } = await pool.query<{ reviewed_diff: string }>(
+          `SELECT p.reviewed_diff FROM platform.release_activation_preparations p
+            WHERE p.target_release_id=$1 AND p.reviewed_diff IS NOT NULL`,
+          [drafted.releaseId],
+        );
+        assert.equal(rows.length, 1);
+        says('the text stored for Decisions', rows[0]!.reviewed_diff);
+      } finally {
+        await opened.close();
+        await runtime.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
 });
