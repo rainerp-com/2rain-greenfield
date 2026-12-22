@@ -6,7 +6,8 @@ import { Agent, request } from 'node:https';
 
 /**
  * OWNER-JOURNEYS-5. A staff listener started as a deployment starts it:
- * `node apps/api/src/staff-main.ts <mode>` (`erp` or `identity`) in its own
+ * `node apps/api/src/staff-main.ts <mode>` (`erp`, `identity` or, since
+ * SIGN-HOSTED-PROOF-1, `contact`) in its own
  * process, configured only through the documented deployment settings (its
  * own database login, TLS files, rate key file), bound to `address` on the
  * realm's port. The test's listener on 127.0.0.1 then forwards each request
@@ -29,18 +30,37 @@ const WITHHELD = [
   'STAFF_COMPILED_APPLICATION_FILE',
   'STAFF_AUTHORED_APPLICATION_FILE',
   'CONTACT_ORIGIN',
+  // SIGN-HOSTED-PROOF-1: signing settings reach a process only by its `env`.
+  'CONTACT_RP_ID',
+  'CONTACT_RESTORE_GENERATION',
+  'CONTACT_SIGNING_KEY_FILE',
+  'CONTACT_CHANNEL_KEY_FILE',
+  'CONTACT_READER_DATABASE_URL',
+  'DOCUMENT_SCANNER_DATABASE_URL',
+  'DOCUMENT_SCANNER_SOCKET',
+  'DOCUMENT_SCANNER_POLICY_REVISION',
+  'DOCUMENT_CLAMD_SOCKET',
+  'NORTHSTAR_RECEIPT_ROOT_KIDS',
+  'RECEIPT_SIGNER_DATABASE_URL',
+  'RECEIPT_SEALER_DIR',
 ];
 
+/** The test's environment without any withheld setting. */
+export function deployedEnvironment(): NodeJS.ProcessEnv {
+  const inherited = { ...process.env };
+  for (const name of WITHHELD) delete inherited[name];
+  return inherited;
+}
+
 export async function startDeployedStaffProcess(input: {
-  readonly mode: 'erp' | 'identity';
+  readonly mode: 'erp' | 'identity' | 'contact';
   readonly host: string;
   readonly port: number;
   readonly address: string;
   readonly ca: Buffer;
   readonly env: Readonly<Record<string, string>>;
 }): Promise<DeployedStaffProcess> {
-  const inherited = { ...process.env };
-  for (const name of WITHHELD) delete inherited[name];
+  const inherited = deployedEnvironment();
   const child = spawn(
     process.execPath,
     ['--import', 'tsx', 'apps/api/src/staff-main.ts', input.mode],

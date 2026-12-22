@@ -85,6 +85,10 @@ import {
   type DeployedStaffProcess,
 } from './staff-deployed-processes.js';
 import { writeFile } from 'node:fs/promises';
+import {
+  prepareCustomerSigning,
+  type CustomerSigning,
+} from './customer-signing-services.js';
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -161,6 +165,8 @@ export interface BrowserStaffFixture {
   locationTable: string;
   /** FROM-BLANK-JOURNEYS-1: records each operator or service step used. */
   debts?: DebtLedger;
+  /** SIGN-HOSTED-PROOF-1: the running customer origin, with `signing`. */
+  signing?: CustomerSigning;
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     /**
@@ -277,6 +283,21 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /**
+     * STORAGE-ON-1: runs once the first company is installed and before the
+     * staff realm is bootstrapped, the only moment the installer can add
+     * another company to the database (`staff-second-company.ts`).
+     */
+    afterInstall?: (installed: {
+      compiled: unknown;
+      databaseUrl: (user: string) => string;
+    }) => Promise<void>;
+    /**
+     * SIGN-HOSTED-PROOF-1: with `deployed`, also run the customer origin, the
+     * document scanner and the receipt sealer as a deployment does, and give
+     * the owner's seat the permissions listed (a named debt).
+     */
+    signing?: Parameters<typeof prepareCustomerSigning>[0]['permissions'];
     /**
      * STAFF-APPROVAL-MERGE-1 (review r2 R4): false opens the ERP drafting
      * service as `staff erp` does by default (STAFF_ERP_DRAFTING=no-storage).
@@ -403,6 +424,7 @@ export async function withStaffBrowser<T>(
       } finally {
         await app.close();
       }
+      await options.afterInstall?.({ compiled, databaseUrl: db });
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
       // OWNER-JOURNEYS-4: a failing close is reported after every other
@@ -921,6 +943,7 @@ export async function withStaffBrowser<T>(
             }
           : undefined;
         let deployedErp: DeployedStaffProcess | undefined;
+        let signing: CustomerSigning | undefined;
         if (options.deployed) {
           assert.ok(review && !filtered, 'a deployed fixture drafts alone');
           assert.ok(
@@ -938,6 +961,18 @@ export async function withStaffBrowser<T>(
             STAFF_TLS_CERT_FILE: join(dir, 'cert'),
             STAFF_RATE_KEY_FILE: join(dir, 'rate'),
           };
+          signing =
+            options.signing &&
+            (await prepareCustomerSigning({
+              pool,
+              realm: r,
+              databaseUrl: db,
+              directory: dir,
+              settings,
+              permissions: options.signing,
+              debts,
+              onClose: (close) => cleanup.push(close),
+            }));
           const identityProcess = await startDeployedStaffProcess({
             mode: 'identity',
             host: 'localhost',
@@ -947,6 +982,7 @@ export async function withStaffBrowser<T>(
             env: {
               ...settings,
               STAFF_IDENTITY_DATABASE_URL: db('north_star_identity'),
+              ...signing?.settings.identity,
             },
           });
           cleanup.push(() => identityProcess.stop());
@@ -965,9 +1001,11 @@ export async function withStaffBrowser<T>(
               // The documented deployment setting (docs/operations/
               // staff-signin.md): changes that add storage can be reviewed.
               STAFF_ERP_DRAFTING: 'on',
+              ...signing?.settings.erp,
             },
           });
           cleanup.push(() => deployedErp!.stop());
+          await signing?.start();
         }
         for (
           let i = 0;
@@ -1050,6 +1088,7 @@ export async function withStaffBrowser<T>(
           locationId: options.blank ? '' : locationId,
           locationTable: location.physicalTableName,
           ...(debts ? { debts } : {}),
+          ...(signing ? { signing } : {}),
           ...(review ? { review } : {}),
         });
       } finally {
