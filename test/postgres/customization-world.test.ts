@@ -144,6 +144,9 @@ test(
           const approvedAt = performance.now();
           await opened.service.activate(drafted.patchId);
           const activatedAt = performance.now();
+          // No activation worker runs here to repair a missed move, so this
+          // is the publish step's own scope move.
+          await assertScopesNamePointer(pool, runtime);
           assert.equal(
             (await opened.service.status()).activeReleaseRoot,
             drafted.releaseRoot,

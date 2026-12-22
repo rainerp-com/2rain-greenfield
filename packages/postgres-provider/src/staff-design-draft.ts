@@ -35,6 +35,7 @@ import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
+  staffSaveWaits,
   type StaffReviewNotSent,
 } from './staff-refund-draft.js';
 import {
@@ -270,12 +271,10 @@ export function staffDesignDraft(
           try {
             outcome = await drafts.write(change, context, generation);
           } catch (error) {
-            // As `staffFieldPreview`: a save while a change goes live.
-            if (coded(error, 'CUSTOMIZE_ACTIVATION_UNVERIFIED'))
-              return Object.freeze({
-                status: 'notSent' as const,
-                message: (error as Error).message,
-              });
+            // As `staffFieldPreview`: a save while a change goes live, or
+            // while another one is being checked (GO-LIVE-WAIT-1).
+            const waits = staffSaveWaits(error);
+            if (waits) return waits;
             throw error;
           }
           if (outcome.status === 'drafted') {

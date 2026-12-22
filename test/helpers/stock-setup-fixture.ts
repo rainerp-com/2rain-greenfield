@@ -106,8 +106,14 @@ export async function storedStockSetup(
       WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)`,
     keys,
   );
-  const routes = await pool.query<{ release: string; operation: string }>(
-    `SELECT release_id::text AS release, operation_id AS operation FROM platform.stock_document_routes
+  // `carried`: the release the go-live switch continued the row from; null
+  // when a person's setup wrote it (STOCK-BOOKS-CARRY-2).
+  const routes = await pool.query<{
+    release: string;
+    operation: string;
+    carried: string | null;
+  }>(
+    `SELECT release_id::text AS release, operation_id AS operation, carried_from::text AS carried FROM platform.stock_document_routes
       WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) ORDER BY release_id, operation_id`,
     keys,
   );

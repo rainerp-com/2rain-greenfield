@@ -1,7 +1,7 @@
 # RENTAL-FORMS-1 — an owner prices time and bills their own record type by clicking
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51031091816
 Branch `packet/RENTAL-FORMS-1` from `packet/BATCH-251`, merged again at f64ffd050 before the final gates and at 1265824f4 (documents only) after them. Money: Critical. No migration, reader rung, permission or grant.
 
 ## What existed, what was missing, what this builds

@@ -34,6 +34,12 @@ export const driverNote = id('field.custom_visit_driver_note');
 export const sendOutRule = id('rule.custom_visit_send_out_note');
 export const sendOutMessage = 'A driver note is needed to send out.';
 export { deliveryId, deliveryVisit, visitId };
+/** LINKED-STEP-MOVE-2: Send out runs only with its own approval. */
+export const approveSendOut = {
+  kind: 'requireApproval',
+  entity: visitId,
+  action: 'Send out',
+} as CustomizationPatch;
 
 /** The patches before the step, and the step itself. */
 export function linkedMoveChain(base: Row = linkedStepBase()): {
@@ -110,6 +116,20 @@ export function linkedMoveAuthored(
   const authored = result.authored;
   authored.package = base.package;
   return authored;
+}
+
+let approvedFixture: ReturnType<typeof nextPlatformRelease> | undefined;
+/** The same release where Send out needs its own approval. */
+export function linkedMoveApprovalRelease() {
+  if (!approvedFixture) {
+    const authored = linkedMoveAuthored([approveSendOut]);
+    approvedFixture = nextPlatformRelease(
+      readCompiledRelease('apps/web/release/app.compiled'),
+      authored,
+      customPermissionBindings(authored),
+    );
+  }
+  return approvedFixture;
 }
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;

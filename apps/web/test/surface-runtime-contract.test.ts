@@ -899,6 +899,28 @@ test('WRITE-FENCE-1: a write refused because the live release moved maps to the 
   assert.equal(new BusinessWriteFenceError().retryable, true);
 });
 
+test('HELD-SESSION-2: a wait PostgreSQL ended says other work was in the way', () => {
+  const metadata = {
+    columnName: null,
+    constraintName: null,
+    relationName: null,
+    sqlstate: '55P03',
+  };
+  for (const error of [
+    Object.assign(new Error('canceling statement'), { code: '55P03' }),
+    new ModuleRuntimeInterpreterError(
+      'MODULE_PROVIDER_FAILURE',
+      'rejected',
+      null,
+      {},
+      metadata,
+    ),
+  ])
+    assert.deepEqual(operationMessageRef(error), {
+      code: 'OPERATION_WAITED_TOO_LONG',
+    });
+});
+
 test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', async () => {
   const { LineStockDraftRefusal } =
     await import('../../../packages/postgres-provider/src/line-stock-draft.js');
@@ -2965,7 +2987,9 @@ test('the message catalog honours the vocabulary it declares', () => {
   // Sending a saved field to a separate reviewer has its own receipt.
   // TASKS-SURVIVE-1 adds the review drawn by another or restarted server.
   // LABOUR-COST-1 adds the take whose record cannot carry its cost.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 69);
+  // GO-LIVE-WAIT-1 adds the page a go-live interrupted.
+  // HELD-SESSION-2 adds the wait for another change that was ended.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -4241,6 +4265,37 @@ function previewRenderer(view: IssuedRequestRuntimeView) {
   };
 }
 
+test('OWNER-REPAIR-1: ticking clocked time says its rules are for the whole business', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const terms = (over: Record<string, unknown>) =>
+      render('publishDiff', {
+        base: 'a'.repeat(64),
+        back: '/',
+        entityLabel: 'Location',
+        invalid: false,
+        label: 'Visits',
+        fieldType: 'exactDecimal',
+        document: {
+          linesLabel: 'Lines',
+          valueLabel: 'Quantity',
+          timeEntries: true,
+          ...over,
+        },
+      });
+    assert.match(
+      terms({}),
+      /Time rules for the whole business: one job at a time; entries open more than 12 hours are marked\. Rules your business already has stay as they are\./u,
+      'the preview hides that the time rules are for the whole business',
+    );
+    assert.doesNotMatch(terms({ timeEntries: undefined }), /whole business/u);
+    assert.match(
+      terms({ openApproval: true }),
+      /The approval does not hold back billing/u,
+    );
+  });
+});
+
 test('the Builder keeps the selected field type in the preview, draft and review', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);
@@ -4307,6 +4362,92 @@ test('the Builder keeps the selected field type in the preview, draft and review
           'wrong field type on ' + action,
         );
       }
+    }
+  });
+});
+
+test('Add to a record type offers what is missing, says why not, and repeats its terms on save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const offer = {
+      entityId: 'northstar.app:entity.custom_jobs',
+      label: 'Jobs & more',
+      timeEntries: { state: 'present' as const },
+      recordCost: { state: 'unavailable' as const, why: 'No <cost> here.' },
+      billingCautions: ['“Open” does not hold back <billing>.'],
+      stockCaution: 'Confirm the stock accounts & go on.',
+      invoice: {
+        state: 'offered' as const,
+        choices: [
+          {
+            amount: 'northstar.app:field.custom_jobs_lines_charge',
+            customer: 'northstar.app:relation.custom_jobs_customer',
+            amountLabel: 'Charge',
+            customerLabel: 'Customer',
+            party: 'northstar.app:entity.party',
+          },
+        ],
+      },
+    };
+    const field = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      additionOffers: [offer],
+    };
+    const open = render('properties', field);
+    assert.match(open, /<summary>Add to Jobs &amp; more<\/summary>/u);
+    assert.match(open, /Jobs &amp; more already has clocked time\./u);
+    assert.match(open, /not possible\. No &lt;cost&gt; here\./u);
+    assert.doesNotMatch(open, /name="previewAdd(?:Time|Cost)"/u);
+    assert.match(open, />Charge · Customer<\/option>/u);
+    const { amount, customer } = offer.invoice.choices[0]!;
+    const chosen = {
+      ...field,
+      label: offer.label,
+      additions: {
+        target: offer.entityId,
+        boxes: { invoice: { label: 'Bill', prefix: 'CB', amount, customer } },
+      },
+    };
+    const token = 'b'.repeat(64);
+    const sentence = /check an older record before you press Bill lines\./u;
+    const cautions = ['<p>“Open” does not hold back &lt;billing&gt;.</p>'];
+    // STOCK-BOOKS-CARRY-2: only the box that changes the take stops it.
+    const accounts = '<p>Confirm the stock accounts &amp; go on.</p>';
+    assert.ok(!render('publishDiff', chosen).includes(accounts));
+    assert.ok(
+      render('publishDiff', {
+        ...chosen,
+        additions: { ...chosen.additions, boxes: { recordCost: true } },
+      }).includes(accounts),
+    );
+    assert.match(render('publishDiff', chosen), sentence);
+    for (const caution of cautions)
+      assert.ok(render('publishDiff', chosen).includes(caution), caution);
+    for (const [action, extra] of [
+      ['previewSave', { offer: { token, label: offer.label } }],
+      [
+        'previewReview',
+        {
+          outcome: 'saved' as const,
+          reviewOffer: { token, label: offer.label },
+        },
+      ],
+    ] as const) {
+      const form = render('properties', { ...chosen, ...extra })
+        .match(/<form method="post">.*?<\/form>/gu)!
+        .find((html) => html.includes(`name="${action}"`));
+      assert.ok(form, 'no ' + action);
+      assert.match(form, sentence);
+      for (const control of [
+        `name="previewAdd" value="${offer.entityId}"`,
+        'name="previewAddBill" value="Bill"',
+        `name="previewAddBillFrom" value="${amount}|${customer}"`,
+        ...cautions,
+      ])
+        assert.ok(form.includes(control), action + ' lost ' + control);
     }
   });
 });
@@ -4613,6 +4754,26 @@ test('a waiting review request says what for, links to Decisions and changes by 
       sent,
       /data-review-requests data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-waiting>The change you just sent appears here in a moment; this list changes by itself\.<\/p>/u,
     );
+    // GO-LIVE-WAIT-1: a list that could not be read says so and keeps trying;
+    // it is no activation that was given up.
+    const unread = component('draftBanner', {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+      activationGiveUps: [
+        {
+          reason: 'Your review requests could not be read just now.',
+          failures: 0,
+          requestsUnread: true,
+        },
+      ],
+    });
+    assert.match(
+      unread,
+      /data-review-requests data-review-requests-unread data-review-requests-waiting><h2>Your review requests<\/h2><p data-review-requests-stale role="status">Your review requests could not be read just now\. This list tries again by itself\.<\/p><ul><\/ul>/u,
+    );
+    assert.doesNotMatch(unread, /did not go live/u);
     const live = banner(
       'LIVE',
       'Live: approved and made live by the staff worker.',
@@ -5793,7 +5954,7 @@ test('the Builder keeps actual cost receipts optional through both signed decisi
       assert.ok(
         html.includes('Use one supported currency.') &&
           html.includes(
-            'an administrator must enable this action for the published version.',
+            'an administrator must enable this action once; it stays on until a design changes how the action works.',
           ) &&
           html.includes(
             'Confirmation debits inventory and credits the accrued liability for unbilled goods.',
@@ -6357,6 +6518,108 @@ test('the Builder offers full line billing for combined demand with a header lin
       }
     }
   });
+});
+
+test('the assistant is offered only where a model is set up, says what went wrong, and escapes the words', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const plain = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      invalid: false,
+    };
+    assert.doesNotMatch(render('properties', plain), /previewAsk/u);
+    const offered = render('properties', { ...plain, assistant: {} });
+    assert.match(offered, /<textarea name="previewAsk" maxlength="2000"/u);
+    assert.match(offered, /It saves nothing\./u);
+    assert.match(
+      offered,
+      /What you type here is sent to the AI provider this company uses/u,
+    );
+    for (const [refusal, words] of [
+      ['unsupported', /cannot fill in this form for that request/u],
+      ['invalid', /did not find choices this form accepts/u],
+      ['unavailable', /not available right now/u],
+    ] as const) {
+      const html = render('properties', {
+        ...plain,
+        assistant: { request: '</textarea><b>', refusal },
+      });
+      assert.match(html, words);
+      assert.match(html, /&lt;\/textarea&gt;&lt;b&gt;<\/textarea>/u);
+    }
+    const document = { linesLabel: 'Lines', valueLabel: 'Quantity' };
+    const proposal = {
+      ...plain,
+      label: 'Jobs',
+      document,
+      assistant: { request: 'Jobs', proposed: true as const },
+    };
+    assert.match(
+      render('draftBanner', proposal),
+      /You can save only what you have previewed yourself/u,
+    );
+    assert.doesNotMatch(render('properties', proposal), /previewSave/u);
+  });
+});
+
+test('a request to the assistant is bounded, stands alone and is refused before any read otherwise', async () => {
+  let reads = 0;
+  const server = createSurfaceRuntimeServer(
+    demoEntry(),
+    { fieldPreview: async () => null } as unknown as Parameters<
+      typeof createSurfaceRuntimeServer
+    >[1],
+    null,
+    undefined,
+    {
+      staffTransport: async () => ({
+        csrf: 'staff-test',
+        identityOrigin: 'https://staff.invalid',
+      }),
+      readSnapshot: async () => {
+        reads++;
+        throw new Error('Stop at the proposal read boundary.');
+      },
+    },
+  );
+  const origin = await listen(server);
+  try {
+    const send = async (fields: Record<string, string>, from = origin) =>
+      (
+        await fetch(origin + '/?surface=builder', {
+          method: 'POST',
+          headers: { origin: from },
+          body: new URLSearchParams({
+            _csrf: 'staff-test',
+            previewBase: 'a'.repeat(64),
+            previewAsk: 'Jobs with lines',
+            ...fields,
+          }),
+        })
+      ).status;
+    for (const fields of [
+      { previewAsk: '  ' },
+      { previewAsk: 'x'.repeat(2001) },
+      { previewBase: 'no' },
+      { previewSave: 'b'.repeat(64) },
+      { previewReview: 'b'.repeat(64) },
+      { previewLabel: 'Jobs' },
+    ])
+      assert.equal(
+        await send(fields),
+        400,
+        JSON.stringify(fields).slice(0, 60),
+      );
+    assert.equal(await send({}, 'https://elsewhere.invalid'), 400);
+    assert.equal(reads, 0);
+    // Alone and well formed it reaches the page's reads (stopped here), once.
+    assert.equal(await send({}), 403);
+    assert.equal(reads, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('signed-in Builder rejects incompatible invoice and progress rate choices before reading the proposal', async () => {

@@ -39,6 +39,7 @@ import {
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
+  LINE_STOCK_QUANTITIES,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
@@ -750,6 +751,35 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
+/** UNIT-STOCK-2: a stock-linked Hand over or Return, reviewed before it runs. */
+export interface UnitStockPreviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly recordId: string;
+  readonly bookingId: string;
+  readonly company: string;
+}
+/** A record the review names, and the released read a person's own grant opens. */
+export interface UnitStockRecord {
+  readonly entityId: string;
+  readonly queryId: string;
+  readonly recordId: string;
+}
+export interface UnitStockPreview {
+  readonly quantity: string;
+  readonly unit: string;
+  readonly item: UnitStockRecord;
+  readonly from: UnitStockRecord;
+  readonly to: UnitStockRecord;
+  /** What the confirmed input carries: another item or place is refused. */
+  readonly arguments: {
+    readonly stockItem: string;
+    readonly stockFrom: string;
+    readonly stockTo: string;
+  };
+}
+
 /**
  * RENTAL-FORMS-1: what one confirmed step of a Task would do, worked out by
  * its own executor and shown on the Task's review. It mints no grant and
@@ -763,6 +793,11 @@ export interface TaskStepPreviewRequest {
   readonly recordId: string;
   readonly expectedRevision: number;
   readonly company: string;
+  /**
+   * PRICE-FORMS-2: the request key of an earlier try of this step whose
+   * outcome is not known. When that try did commit, the answer is null.
+   */
+  readonly retryOf?: string;
 }
 export type TaskStepPreview =
   | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
@@ -775,7 +810,13 @@ export interface RegisteredCapabilityOperationExecutor {
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
-  previewTaskStep?(request: TaskStepPreviewRequest): Promise<TaskStepPreview>;
+  /** UNIT-STOCK-2: read-only; null when this press moves no stock. */
+  previewUnitStock?(
+    request: UnitStockPreviewRequest,
+  ): Promise<UnitStockPreview | null>;
+  previewTaskStep?(
+    request: TaskStepPreviewRequest,
+  ): Promise<TaskStepPreview | null>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1798,7 +1839,7 @@ export class SemanticOperationGateway {
     operationId: string,
     at: Pick<
       TaskStepPreviewRequest,
-      'recordId' | 'expectedRevision' | 'company'
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
     >,
   ): Promise<TaskStepPreview | null> {
     assertRequestRuntimeView(view);
@@ -1945,6 +1986,56 @@ export class SemanticOperationGateway {
       permission.policyVersion === epoch
       ? 'allow'
       : 'epoch';
+  }
+
+  /**
+   * UNIT-STOCK-2: what a Hand over or Return would move, for the person's
+   * review. Null when the operation moves no stock for this booking; refused
+   * when the booking is not one that could. Asked
+   * only of someone who may press both halves; `invoke` decides again.
+   */
+  async previewUnitStock(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    bookingId: string,
+    company: string,
+  ): Promise<UnitStockPreview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const stock =
+      definition.booking?.bindingVersion === 'booking.fulfilment/v1'
+        ? definition.booking.stock?.operationId
+        : undefined;
+    if (!stock) return null;
+    for (const needed of [operationId, stock])
+      if (
+        (await this.previewTaskEligibility(view, [needed], company)) !==
+        'eligible'
+      )
+        throw needed === stock
+          ? new Error('booking.stockNotPermitted')
+          : new SemanticOperationPolicyDeniedError(operationId, view);
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    if (!executor?.previewUnitStock)
+      throw new NoSuchRegisteredCapabilityError(
+        definition.effect.capability.targetId,
+        operationId,
+      );
+    return executor.previewUnitStock({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      bookingId,
+      company,
+    });
   }
 
   /** UNIT-STOCK-1: only the stock operation this booking operation names. */
@@ -2841,6 +2932,10 @@ function assertClosedOperationArguments(
     );
   }
   const admitted = new Set(contract.closedArgumentKeys);
+  // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
+  // name what to take per line. Its executor checks every entry.
+  if ('lineStock' in definition && definition.lineStock)
+    admitted.add(LINE_STOCK_QUANTITIES);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

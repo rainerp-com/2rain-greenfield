@@ -52,7 +52,7 @@
         {
           "file": "test/unit/document-match-customize.test.ts",
           "name": "a receipt payable draft composes priced lines and the guarded payable without a payment",
-          "expected": "the proposal lost its stock binding"
+          "expected": "the published payable lacked a comparison"
         }
       ]
     }

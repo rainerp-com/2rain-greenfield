@@ -1,4 +1,4 @@
-// postgres-suite: postgres-180 (estimate 618 s)
+// postgres-suite: postgres-194 (estimate 618 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
@@ -45,10 +45,9 @@ import {
 import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
 // OWNER-JOURNEYS-5, the sale clicked by the owner alone. As the purchase
-// (owner-clicks-purchase): three hosting steps first (BATCH-250B, review R1:
-// the hosting company installed the company, invited the owner and switched
-// on drafting of storage changes, STAFF_ERP_DRAFTING=on; the operations page
-// says to keep no-storage until its switch-on list is closed), then, through the
+// (owner-clicks-purchase): two hosting steps first (BATCH-250B, review R1:
+// the hosting company installed the company and invited the owner; changes that
+// add storage are sent for review by default, STORAGE-ON-1), then, through the
 // deployed staff ERP, identity and worker processes, the owner clicks the
 // first warehouse and designs each record type on Customize: the order with
 // its customer link, lines, fields, product link, stock issue at moving
@@ -60,9 +59,9 @@ import { SALE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // word for word), and watched on Customize until its line says Live. Then
 // the sale as OWNER-JOURNEYS-4 clicked it on those record types, with the
 // same amounts and balances. At the end the owner reads stock on hand and
-// the trial balance on the product's pages; the database read agrees, gives
-// the stock's value (no page shows it), and shows what is left over: CAD 25 of goods received from the
-// supplier and not billed (review R2). The page's request log matches the
+// the trial balance on the product's pages; the database read agrees and
+// shows what is left over: CAD 25 of goods received from the supplier and
+// not billed (review R2). The page's request log matches the
 // ERP listener's one for one for the whole journey.
 test('an owner alone builds and runs a sale by clicking', async (t) => {
   const clock = phaseClock();
@@ -338,12 +337,13 @@ test('an owner alone builds and runs a sale by clicking', async (t) => {
         // product's own pages, by clicking: 4 on hand, and a balanced trial
         // balance with revenue, cost of sales, the receipt not yet deposited,
         // CAD 10 of stock and, left over (review R2), CAD 25 received from the
-        // supplier and not billed. (Inventory value shows the 4 but no cost
-        // for stock received on an owner-built record type: listed gap.)
+        // supplier and not billed.
         const onScreen = await booksOnScreen(o, 'Seal kit');
         t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
         assert.equal(onScreen.stock?.['On hand'], '4', 'Stock by item');
         assert.equal(onScreen.value?.['On hand'], '4', 'Inventory value');
+        // OWNER-DISTRIBUTION-1: with its cost, as the ledger has it.
+        assert.equal(onScreen.value?.['Known value'], 'CAD 10.00');
         assert.deepEqual(
           onScreen.trial.map((table) => [table.caption, table.rows]),
           [

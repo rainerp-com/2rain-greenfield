@@ -5,6 +5,7 @@ import type { PoolClient } from 'pg';
 
 import {
   type CARRY_IN_BINDING_VERSION,
+  holdsMoney,
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
@@ -38,6 +39,7 @@ import {
   ReceiptCostRefusal,
   type IssueReviewRequest,
   type OperationReview,
+  parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -95,6 +97,9 @@ const DIGEST = /^[0-9a-f]{64}$/u;
 const AMOUNT = /^(?:0|[1-9]\d{0,19})(?:\.\d{1,18})?$/u;
 const MAXIMUM_APPLICATION_LINES = 100;
 const INVALID = 'openItem.invalidOperation';
+/** DEPOSIT-HOLD-1 (review B1): a sentence, so every page shows it as is. */
+const HOLD_NOT_VOIDED =
+  'Money released from this credit is still booked as held, because its hold is not voided yet. Void that hold first, then use the credit.';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
@@ -1213,6 +1218,48 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     return sum;
   }
 
+  /**
+   * DEPOSIT-HOLD-1 (review B1): releasing held money gives the credit its
+   * balance back at once, but the books keep the liability until the hold is
+   * voided. Used in that gap, the same money would be held twice, paid out or
+   * applied while still booked as owed. So a credit funds nothing while a hold
+   * it once funded is issued, not void and no longer fully funded. A release
+   * and a use both take the credit's row lock, so under that lock no release
+   * is missed; a void only ever lifts the refusal.
+   */
+  async #refuseUnvoidedHold(
+    client: PoolClient,
+    view: Execution['view'],
+    scope: { readonly tenantId: string; readonly environmentId: string },
+    credit: string,
+    recordId: string,
+  ): Promise<void> {
+    for (const op of parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )) {
+      const binding = 'openItem' in op ? op.openItem : undefined;
+      if (
+        !isOpenItemTargetIssue(binding) ||
+        !holdsMoney(binding) ||
+        binding.apply.source.entityId !== credit
+      )
+        continue;
+      const lines = this.#application(binding.apply.application);
+      const hold = this.#storage.item(binding.issue.item);
+      const { open, partiallySettled } = binding.issue.item.states;
+      const found = await client.query(
+        `SELECT 1 FROM ${lines.table} a
+           JOIN ${hold.table} h ON (h.tenant_id,h.environment_id,h.record_id)=(a.tenant_id,a.environment_id,a.${lines.target})
+          WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.${lines.source}=$3
+            AND a.archived_at IS NOT NULL AND h.archived_at IS NULL
+            AND h.${hold.column(binding.issue.item.stateFieldId)} IN ($4,$5)
+          LIMIT 1`,
+        [scope.tenantId, scope.environmentId, recordId, open, partiallySettled],
+      );
+      if (found.rows.length) return refused(HOLD_NOT_VOIDED);
+    }
+  }
+
   /** Refused unless the item's stored applied equals its ledger's live sum. */
   async #gate(
     client: PoolClient,
@@ -1608,6 +1655,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             state !== fields.states.partiallySettled
           )
             return refused('openItem.sourceNotOpen');
+          await withModuleRuntimeRole(client, () =>
+            this.#refuseUnvoidedHold(
+              client,
+              view,
+              context,
+              fields.entityId,
+              credit.source,
+            ),
+          );
           if (
             row[unquote(source.counterparty)] !==
             draft.row[unquote(item.counterparty)]
@@ -2373,6 +2429,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // A draft source's amount is still editable, and a void or settled one
       // has nothing to give.
       if (!live(source, sourceRow)) return refused('openItem.sourceNotOpen');
+      await this.#refuseUnvoidedHold(
+        client,
+        request.view,
+        request.context,
+        binding.source.entityId,
+        prepared.recordId,
+      );
       const currencyOf = (item: ItemStorage, row: Row) =>
         row[unquote(item.column(item.binding.currencyFieldId))];
       const partyOf = (item: ItemStorage, row: Row) =>

@@ -6,6 +6,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
+import { assertOwnerOpenAccounts } from '../helpers/staff-open-accounts.js';
 import { staffAppliedReceipt } from '../helpers/staff-applied-receipt.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { publishThroughReview } from '../helpers/staff-customer-credit.js';
@@ -321,6 +322,13 @@ test('from a blank company, a signed-in owner sets up and runs a sale', async (t
         'the sale did not book revenue, cost of sales, receivable, cash and stock',
       );
       await check(0, 0, 4);
+      await assertOwnerOpenAccounts(
+        visit,
+        f.company,
+        'receivable',
+        customer,
+        '33.06',
+      );
 
       clock.mark('invoice, payment and application');
       await assertReviewerApprovals(f, actor.principalId, 4);

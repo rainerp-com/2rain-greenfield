@@ -1,4 +1,4 @@
-// postgres-suite: postgres-184 (estimate 130 s)
+// postgres-suite: postgres-125 (estimate 130 s)
 /**
  * RENTAL-FORMS-1 on PostgreSQL, over the web server a person uses: the price
  * form of a record a rate plan bills, and the charge preview, posted as the
@@ -47,7 +47,7 @@ const at = (days: number) => {
 };
 const words = (html: string) =>
   html
-    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gu, ' ')
+    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/giu, ' ')
     .replace(/<[^>]+>/gu, ' ')
     .replace(/&quot;|&#34;/gu, '"')
     .replace(/&#39;/gu, "'")

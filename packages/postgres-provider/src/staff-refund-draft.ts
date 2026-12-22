@@ -101,6 +101,24 @@ export function staffReviewNotSent(
 }
 
 /**
+ * GO-LIVE-WAIT-1: a save refused only because a change is going live or being
+ * checked (the release lock is held, or the switch is not verified yet).
+ * Nothing was saved and it is no permission matter: the field, refund and
+ * role screens show the service's sentence. Every other error still fails.
+ */
+export function staffSaveWaits(error: unknown): StaffReviewNotSent | undefined {
+  if (
+    error instanceof Error &&
+    error.name === 'CustomizationServiceRefusal' &&
+    'code' in error &&
+    (error.code === 'CUSTOMIZE_ACTIVATION_UNVERIFIED' ||
+      error.code === 'CUSTOMIZE_RELEASE_BUSY')
+  )
+    return Object.freeze({ status: 'notSent', message: error.message });
+  return undefined;
+}
+
+/**
  * Review r2 R4: what a save returns when "Send for review" may follow: the
  * signed review token, or (storage reviews off for this change) the sentence
  * shown in its place.
@@ -257,25 +275,42 @@ export function staffRefundDraft(
         const verified = savedCustomerCreditRefund(authored, patch);
         if (!verified) continue;
         // Only these editable fields cross the provider boundary.
-        const { label, credit, applicationLabel, prefix } = verified;
-        const choice = { label, credit, applicationLabel, prefix };
+        const { label, credit, applicationLabel, prefix, heldFor } = verified;
+        const choice = {
+          label,
+          credit,
+          applicationLabel,
+          prefix,
+          ...(heldFor === undefined ? {} : { heldFor }),
+        };
         const reopened = await staffRefundPreview(
           queries,
           view,
           definition,
           choice,
+          true,
         );
         if (reopened.status !== 'preview') continue;
         return {
           ...staffRefundDisplay(
-            { status: 'ready', choices: reopened.choices },
+            {
+              status: 'ready',
+              choices: reopened.choices,
+              heldTargets: reopened.heldTargets,
+            },
             paired.label,
           ),
           saved: choice,
         };
       }
     }
-    const result = await staffRefundPreview(queries, view, definition, refund);
+    const result = await staffRefundPreview(
+      queries,
+      view,
+      definition,
+      refund,
+      true,
+    );
     const display = staffRefundDisplay(result, paired.label);
     if (result.status !== 'preview') return display;
 
@@ -366,11 +401,14 @@ export function staffRefundDraft(
           if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
           if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
             return 'stale' as const;
-          const outcome = await drafts.write(
-            result.change,
-            context,
-            generation,
-          );
+          let outcome: Awaited<ReturnType<typeof drafts.write>>;
+          try {
+            outcome = await drafts.write(result.change, context, generation);
+          } catch (error) {
+            const waits = submit && staffSaveWaits(error);
+            if (waits) return waits;
+            throw error;
+          }
           if (outcome.status === 'drafted') {
             const status = outcome.reused
               ? ('reused' as const)

@@ -436,6 +436,8 @@ export type BoardTaskResult =
 export async function boardTask(
   c: BoardContext,
   form: SurfaceRuntimeSubmission,
+  /** What a person reads above Confirm when the card still holds money. */
+  heldWarning: () => Promise<string | undefined>,
 ): Promise<BoardTaskResult> {
   const { body } = c.board;
   const stages = c.stages;
@@ -545,8 +547,10 @@ export async function boardTask(
             ),
           )
         : null;
+    const warning = await heldWarning();
     return task(
       `<p>${h(c.moveLabel(move))} moves ${title} from ${h(start)} to ${h(stages.find((s) => s.stateId === move.toStateId)!.label)}.</p>` +
+        (warning ? `<p role="alert" data-held-money>${h(warning)}</p>` : '') +
         formStart('confirm', key, seal(frame, [...intent, opId])) +
         hidden('operationId', opId) +
         (grant ? hidden('confirmationGrant', grant) : '') +

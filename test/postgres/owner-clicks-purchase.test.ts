@@ -43,11 +43,10 @@ import {
 } from '../helpers/staff-record-pages.js';
 import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 
-// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. Three hosting
+// OWNER-JOURNEYS-5, the purchase clicked by the owner alone. Two hosting
 // steps come first (BATCH-250B, review R1): the hosting company installed
-// the company, invited the owner and switched on drafting of storage changes
-// (STAFF_ERP_DRAFTING=on; the operations page says to keep no-storage until
-// its switch-on list is closed). The staff ERP and the identity service run as a
+// the company and invited the owner. Changes that add storage are sent for
+// review by default (STORAGE-ON-1; STAFF_ERP_DRAFTING is unset). The staff ERP and the identity service run as a
 // deployment runs them, each its own `staff-main.ts` process with its own
 // database login, beside the staff worker process; the test's listeners
 // only forward requests. In one Chromium page the owner enrols, signs in,
@@ -64,7 +63,7 @@ import { PURCHASE_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 // amounts and balances (the bill's product picked as a fast person picks).
 // At the end the owner reads stock on hand and the trial balance on the
 // product's pages; the database read agrees, and the stock's value is read
-// in the database only (no page shows it). The page's request log
+// in the database and on Inventory value. The page's request log
 // matches the ERP listener's one for one for the whole journey; any console
 // error, failed resource or error answer fails it.
 test('an owner alone builds and runs a purchase by clicking', async (t) => {
@@ -294,13 +293,13 @@ test('an owner alone builds and runs a purchase by clicking', async (t) => {
 
         // BATCH-250B: the owner reads the stock and the books on the
         // product's own pages, by clicking: 5 on hand, and a balanced trial
-        // balance with CAD 20 of inventory paid from cash. (Inventory value
-        // shows the 5 but no cost for stock received on an owner-built record
-        // type: its value is checked in the database below; listed gap.)
+        // balance with CAD 20 of inventory paid from cash.
         const onScreen = await booksOnScreen(o, 'Seal kit');
         t.diagnostic('books on screen: ' + JSON.stringify(onScreen));
         assert.equal(onScreen.stock?.['On hand'], '5', 'Stock by item');
         assert.equal(onScreen.value?.['On hand'], '5', 'Inventory value');
+        // OWNER-DISTRIBUTION-1: with its cost, as the ledger has it.
+        assert.equal(onScreen.value?.['Known value'], 'CAD 20.00');
         assert.deepEqual(
           onScreen.trial.map((table) => [table.caption, table.rows]),
           [

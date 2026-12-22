@@ -193,9 +193,14 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1), and three for the
-    // booked record and price rule forms (RENTAL-FORMS-1).
-    '<button type="submit">': 21,
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
+    // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
+    // bookings that move stock (UNIT-STOCK-2).
+    // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
+    // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
+    // STARTER-INSTALL-1 adds one: Preview step on the starter app's panel.
+    // AGEING-STATEMENTS-1 adds Show, on the open accounts page.
+    '<button type="submit">': 26,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -243,7 +248,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="primary-action">': 1,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
-    '<button class="primary-action" type="submit">': 3,
+    // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
+    '<button class="primary-action" type="submit">': 4,
     '<button name="action" value="retry">': 1,
     '<button name="action" value="cancel">': 1,
     '<button name="action" value="approve">': 1,
@@ -326,7 +332,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   );
   const design = registry.slice(
     registry.indexOf('function bookedRecordForm('),
-    registry.indexOf('function refundForm('),
+    registry.indexOf('function starterStepForm('),
   );
   assert.deepEqual(
     [
@@ -340,10 +346,22 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     [
       'Preview booking record',
       'Preview price rule',
+      'Preview additions',
       'Save draft',
       'Send for review',
     ],
     'the Builder must list each distinct booking and price rule decision',
+  );
+  const starter = registry.slice(
+    registry.indexOf('function starterStepForm('),
+    registry.indexOf('function refundForm('),
+  );
+  assert.deepEqual(
+    [...starter.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview step'],
+    'the starter app adds one button; saving and sending stay the Builder’s',
   );
   const refund = registry.slice(
     registry.indexOf('function refundForm('),

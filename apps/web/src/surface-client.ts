@@ -68,6 +68,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // section's own status line; nothing is fetched while the tab is hidden.
   // BATCH-250B: a line ready on Decisions (waiting for a person, who may
   // approve in another page) is watched every 15 seconds instead of 4.
+  // GO-LIVE-WAIT-1: a read that failed (no answer, or a page that says it
+  // could not read the requests) keeps the lines last shown and says that the
+  // list could not refresh, until a read succeeds.
   const selector = '[data-review-requests]';
   if (!document.querySelector(selector + '[data-review-requests-waiting], ' + selector + '[data-review-requests-watching]')) return;
   const pace = () => (document.querySelector(selector + '[data-review-requests-waiting]') ? 4000 : 15000);
@@ -78,7 +81,19 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   const again = (ms) => { clearTimeout(timer); timer = setTimeout(update, ms); };
   const lineKey = (line) => (line.querySelector('strong')?.textContent || '') + '\u0000' + line.getAttribute('data-review-request');
   const lineTitle = (line) => line.querySelector('strong')?.textContent || '';
+  const stale = (shown, words) => {
+    let note = shown.querySelector('[data-review-requests-stale]');
+    if (!words) { note?.remove(); return; }
+    if (!note) {
+      note = document.createElement('p');
+      note.setAttribute('data-review-requests-stale', '');
+      note.setAttribute('role', 'status');
+      shown.querySelector('ul').before(note);
+    }
+    if (note.textContent !== words) note.textContent = words;
+  };
   const stop = (shown) => {
+    stale(shown, '');
     const said = shown.querySelector('[data-review-requests-stopped]');
     if (said) { said.textContent = 'This list stopped changing by itself after the server did not answer. Reload the page to see the latest.'; said.hidden = false; }
     const status = shown.querySelector('[data-review-requests-announce]');
@@ -101,6 +116,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
         emptied = !next && page.querySelector('h1') !== null && page.querySelector('h1').textContent === document.querySelector('h1')?.textContent;
       }
     } catch { next = null; }
+    if (next && next.hasAttribute('data-review-requests-unread')) next = null;
     if (emptied) {
       failed = 0;
       if (!shown.querySelector('[data-review-request]')) { again(pace()); return; }
@@ -112,10 +128,15 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     if (!next) {
       failed += 1;
       if (failed > retries) { stop(shown); return; }
+      stale(shown, shown.querySelector('[data-review-request]')
+        ? 'This list could not be refreshed just now. It shows what was last read and tries again by itself.'
+        : 'Your review requests could not be read just now. This list tries again by itself.');
       again(Math.max(pace(), 4000 * failed));
       return;
     }
     failed = 0;
+    stale(shown, '');
+    shown.removeAttribute('data-review-requests-unread');
     const list = shown.querySelector('ul');
     const fresh = next.querySelector('ul');
     if (list && fresh && list.innerHTML !== fresh.innerHTML) {
@@ -238,6 +259,10 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     region.replaceChildren();
     review.hidden = false;
     if (!form.checkValidity()) return;
+    // BOOKING-TIMES-1: a stated time that was refused is not offered again by
+    // itself: its sentence stays until the time changes or Review is pressed.
+    const refusedWhen = form.querySelector('[data-task-when-refused]');
+    if (refusedWhen && [...refusedWhen.querySelectorAll('input')].every(input => input.value === input.defaultValue) && [...refusedWhen.querySelectorAll('option')].every(option => option.selected === option.defaultSelected)) return;
     previewTimer = setTimeout(() => {
       previewRequest = previewRequest.then(async () => {
         if (submitting || generation !== previewGeneration || !form.isConnected) return;
