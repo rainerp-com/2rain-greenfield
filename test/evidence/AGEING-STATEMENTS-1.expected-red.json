@@ -38,6 +38,11 @@
           "file": "test/unit/open-item-history.test.ts",
           "name": "an application counts between its own days and never before both ends",
           "expected": "a later payment reached an earlier day"
+        },
+        {
+          "file": "test/unit/open-item-history.test.ts",
+          "name": "a charge moves through the chosen bands and credits stay beside them",
+          "expected": "a later payment reached an earlier day"
         }
       ]
     },

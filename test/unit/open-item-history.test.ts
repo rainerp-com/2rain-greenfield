@@ -140,14 +140,11 @@ test('two currencies are never one total', () => {
 
 test('a charge moves through the chosen bands and credits stay beside them', () => {
   const at = (day: string) => ageOpenItems(history, day, bands)[0]!.total;
-  assert.deepEqual(at('2026-02-01').bands, [
-    '100.00',
-    '0.00',
-    '0.00',
-    '0.00',
-    '0.00',
-    '0.00',
-  ]);
+  assert.deepEqual(
+    at('2026-02-01').bands,
+    ['100.00', '0.00', '0.00', '0.00', '0.00', '0.00'],
+    'a later payment reached an earlier day',
+  );
   assert.equal(at('2026-02-02').bands[1], '100.00');
   assert.equal(at('2026-03-03').bands[1], '100.00');
   assert.equal(at('2026-03-04').bands[2], '100.00');

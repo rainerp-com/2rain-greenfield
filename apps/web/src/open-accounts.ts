@@ -118,6 +118,7 @@ const REFUSALS: Record<
   narrow:
     'There are too many documents to add up at once. Open one customer or supplier instead.',
   futureDay: 'Choose today or an earlier day.',
+  wrongDays: 'Choose a first day that is not after the last day.',
   unproven:
     'The stored documents do not add up with their own history, so no total is shown. Ask for help before relying on these balances.',
 };
