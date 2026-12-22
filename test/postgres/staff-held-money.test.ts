@@ -4,13 +4,11 @@ import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import {
-  boardMove,
   heldMoneyBench,
   HOLD,
   HOLD_LINE,
   ORDER,
   publishCreditUse,
-  publishOrderBoard,
   RECEIPT,
   REFUND,
   BILL,
@@ -41,7 +39,6 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         application: 'Refund application',
         prefix: 'RF',
       });
-      const board = await publishOrderBoard(session);
       const b = await heldMoneyBench(f, session, model.permissions);
       const ns = 'northstar.app:';
       const customer = await b.create('party', { number: 'C-01', name: 'A' });
@@ -103,24 +100,6 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         (await page()) ?? '',
         /CAD 300\.00 still held for this record and owed back[\s\S]*before you close or cancel/u,
         'the record hides the money it holds',
-      );
-      // OWNER-DEPOSIT-1 (review B1): so does the board's own review page.
-      const move = async (from: string, label: string) =>
-        boardMove(
-          f,
-          session,
-          board,
-          { id: order, revision: await b.revision(ORDER, order) },
-          from,
-          label,
-        );
-      const moved = await (await move('Draft', 'Open')).confirm();
-      assert.match(moved.html, /Open completed/u);
-      const closing = async () => (await move('Open', 'Close')).warning ?? '';
-      assert.match(
-        await closing(),
-        /^Still booked as held for this record and owed back: CAD 300\.00\. .*first release the money/u,
-        'the board closes a record without a word about the money it holds',
       );
       // The receipt keeps its ordinary invoice form beside held money.
       assert.match(
@@ -187,11 +166,6 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         /CAD 300\.00 was released but is still booked as held\.[\s\S]*Void the hold/u,
       );
       assert.doesNotMatch(between, /still held for this record/u);
-      assert.match(
-        await closing(),
-        /owed back: CAD 300\.00\. .*first void the hold/u,
-        'the board passes over money released but not voided',
-      );
       await b.voidHold(held.id);
       assert.equal(await b.agree(), 0);
       assert.equal(
@@ -203,7 +177,6 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         (await page()) ?? '',
         /Nothing is held for this record now/u,
       );
-      assert.equal(await closing(), '', 'the board warns of money not held');
 
       // ---- apply part, return part, hold the rest again
       await b.apply(receipt.id, invoice.id, '80.05');

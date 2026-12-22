@@ -99,13 +99,13 @@
       "original": "    const warning = await heldWarning();\n",
       "replacement": "    const warning = '' as string | undefined;\n",
       "test": {
-        "files": ["test/postgres/staff-held-money.test.ts"],
-        "namePattern": "money held for a record is owed back"
+        "files": ["test/postgres/board-held-money.test.ts"],
+        "namePattern": "a board names the money a record still holds"
       },
       "kills": [
         {
-          "file": "test/postgres/staff-held-money.test.ts",
-          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "file": "test/postgres/board-held-money.test.ts",
+          "name": "a board names the money a record still holds before its card is closed or cancelled",
           "expected": "the board closes a record without a word about the money it holds"
         }
       ]
