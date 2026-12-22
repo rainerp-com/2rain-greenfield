@@ -5,6 +5,14 @@ import { z } from 'zod';
 import { RecordTypeReuseListSchema } from './record-type-reuse-schema.js';
 import { ConditionPredicateSchema } from '../../canonical-model/src/schemas.js';
 import {
+  STAFF_LINE_FORMATS,
+  STAFF_LINE_VALUE_TYPES,
+  STAFF_STOCK_PLANS,
+  isStaffStockPlan,
+  type StaffLineValueType,
+} from '../../canonical-model/src/record-members.js';
+import type { LinkedDocumentChoice } from './linked-document-draft.js';
+import {
   ResourceBlockDraft,
   ResourceEligibilityDraft,
 } from './booking-rules.js';
@@ -951,6 +959,140 @@ export function drafterToolSchema(
 
 // The manual settlement builder checks length before trimming.
 const settlementName = z.string().max(80).trim().min(1);
+const numberPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, such as JOB' });
+
+/**
+ * AI-NEW-RECORD-1: every choice of the signed-in Builder's form "New record
+ * with lines", in the form's own words. The first listed choice is the record
+ * type the form was opened on; the others are the links the author may read.
+ */
+const linkedDocumentInput = ([, ...links]: readonly [string, ...string[]]) => {
+  const link = z.strictObject({
+    target: z
+      .enum(links as [string, ...string[]])
+      .meta({ description: 'A listed record type ID' }),
+    label: settlementName,
+  });
+  const linked = {
+    headerReference: link
+      .optional()
+      .meta({ description: 'A required link on each record, e.g. Customer' }),
+    reference: link
+      .optional()
+      .meta({ description: 'A required link on each line, e.g. Item' }),
+  };
+  return z.strictObject({
+    kind: z.literal('linkedDocument'),
+    label: settlementName.meta({ description: 'The new record type' }),
+    // With no readable record type the two links are not offered at all.
+    ...(links.length ? linked : ({} as typeof linked)),
+    linesLabel: settlementName.meta({ description: 'The line table' }),
+    valueLabel: settlementName.meta({
+      description: 'The main field of each line, e.g. Quantity',
+    }),
+    valueType: z.enum(STAFF_LINE_VALUE_TYPES),
+    columns: z
+      .array(
+        z.strictObject({
+          label: settlementName,
+          format: z.enum(STAFF_LINE_FORMATS),
+        }),
+      )
+      .max(3)
+      .optional()
+      .meta({ description: 'Up to three more required line fields' }),
+    timeEntries: z.boolean().optional(),
+    stock: z.enum(['take', 'valued', ...STAFF_STOCK_PLANS]).optional(),
+    enteredUnits: z.boolean().optional(),
+    stockLimitLabel: settlementName.optional(),
+    progressLabel: settlementName.optional(),
+    progressBaseUnit: z.boolean().optional(),
+    progressRateLabel: settlementName.optional(),
+    openApproval: z.boolean().optional(),
+    recordCost: z.boolean().optional(),
+    invoice: z
+      .strictObject({
+        label: settlementName,
+        amountLabel: settlementName.meta({
+          description: 'The label of one money column',
+        }),
+        prefix: numberPrefix,
+        receipt: z
+          .strictObject({
+            label: settlementName,
+            prefix: numberPrefix,
+            applicationLabel: settlementName,
+          })
+          .optional()
+          .meta({ description: 'The customer payment for this invoice' }),
+      })
+      .optional(),
+  });
+};
+
+/** AI-NEW-RECORD-1: what the form would post for the same choices. */
+export interface LinkedDocumentProposal {
+  readonly label: string;
+  readonly fieldType: StaffLineValueType;
+  readonly document: LinkedDocumentChoice;
+}
+export function linkedDocumentProposal(
+  selection: z.infer<ReturnType<typeof linkedDocumentInput>>,
+): LinkedDocumentProposal {
+  const {
+    kind: _kind,
+    label,
+    valueType,
+    stock,
+    columns,
+    timeEntries,
+    enteredUnits,
+    progressBaseUnit,
+    openApproval,
+    recordCost,
+    headerReference,
+    reference,
+    stockLimitLabel,
+    progressLabel,
+    progressRateLabel,
+    invoice,
+    ...names
+  } = selection;
+  void _kind;
+  // An unticked box or an empty control is absent, as when it is posted.
+  return {
+    label,
+    fieldType: valueType,
+    document: {
+      ...names,
+      ...(columns?.length && { columns }),
+      ...(headerReference && { headerReference }),
+      ...(reference && { reference }),
+      ...(stock === 'take' && { stock: true as const }),
+      ...(stock === 'valued' && { stock: 'withCost' as const }),
+      ...(isStaffStockPlan(stock) && { stock }),
+      ...(stockLimitLabel && { stockLimitLabel }),
+      ...(progressLabel && { progressLabel }),
+      ...(progressRateLabel && { progressRateLabel }),
+      ...(progressBaseUnit && { progressBaseUnit: true as const }),
+      ...(enteredUnits && { enteredUnits: true as const }),
+      ...(openApproval && { openApproval: true as const }),
+      ...(recordCost && { recordCost: true as const }),
+      ...(timeEntries && { timeEntries: true as const }),
+      ...(invoice && {
+        invoice: {
+          label: invoice.label,
+          amountLabel: invoice.amountLabel,
+          prefix: invoice.prefix,
+          ...(invoice.receipt && { receipt: invoice.receipt }),
+        },
+      }),
+    },
+  };
+}
 
 /**
  * BUILDER-REFUND-CHOICE-1: a change set may be drafted as one typed
@@ -1131,6 +1273,34 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
   },
+  /**
+   * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only
+   * `proposeLinkedDocument` lists choices for it, and its answer fills in the
+   * form; it is never saved from here.
+   */
+  linkedDocument: {
+    choices: (targets: {
+      linkedDocuments?: {
+        readonly parent: { readonly target: string };
+        readonly links: readonly { readonly target: string }[];
+      };
+    }) =>
+      targets.linkedDocuments
+        ? [
+            targets.linkedDocuments.parent.target,
+            ...targets.linkedDocuments.links.map((link) => link.target),
+          ]
+        : [],
+    input: linkedDocumentInput,
+    guidance: [
+      'To propose a new record type with lines, draft {kind: "changeSet", selection: {kind: "linkedDocument", label, linesLabel, valueLabel, valueType, ...}} with no patches. The answer only fills in a form a person then checks, previews and saves; nothing is saved by it.',
+      'Every record already has a required Name and a required link to the record type the form was opened on, and every line a line number and a required Description: do not add them again. A money column adds one Currency to the record.',
+      'headerReference is one more required link on the record (the customer or supplier); reference is one required link on each line (the item). Both name a listed record type ID. columns are up to three more required line fields.',
+      'stock needs reference and valueType number or exactDecimal: "take" takes the lines from stock by quantity, "valued" at moving average cost; "supply" plans incoming stock, "demand" outgoing; "demandAndTake" plans outgoing stock and takes it on confirmation, "demandAndTakeWithCost" the same at moving average cost; "receive", "receiveAgainstLines", "receiveAgainstSupply" and "receiveAgainstSupplyWithCost" receive stock and need headerReference and exactDecimal (the last three name the source record type as headerReference).',
+      'timeEntries: people clock in and out on each record. openApproval: opening a record needs an approval (supply, demand and the two demandAndTake actions only). recordCost: the cost of taken stock is recorded on each record (demandAndTakeWithCost only). enteredUnits: lines may be entered in any unit (take, valued or a receive action, exactDecimal). stockLimitLabel names an optional maximum per slip (demandAndTake actions, exactDecimal). progressLabel names a second record type that tracks partial quantities (supply or demand, exactDecimal), with optional progressBaseUnit and progressRateLabel.',
+      'invoice bills the lines: it needs headerReference (the customer), a demandAndTake action and amountLabel naming one money column; its receipt records the customer payment, with another prefix. Leave out everything the person did not ask for.',
+    ].join(' '),
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -1143,6 +1313,10 @@ export function offeredChangeSetSelections(targets: {
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
   recordAdditions?: readonly { entityId: string }[];
+  linkedDocuments?: {
+    readonly parent: { readonly target: string };
+    readonly links: readonly { readonly target: string }[];
+  };
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

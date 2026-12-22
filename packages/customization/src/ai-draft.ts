@@ -62,6 +62,8 @@ import {
   drafterKindsOf,
   drafterToolSchema,
   isDrafterKind,
+  linkedDocumentProposal,
+  type LinkedDocumentProposal,
   offeredChangeSetSelections,
   offeredDrafterKinds,
   type ChangeSetSelectionKind,
@@ -81,6 +83,7 @@ import {
   type RecordAdditions,
 } from './record-additions.js';
 import {
+  draftLinkedDocument,
   draftCustomerReceipt,
   draftSupplierSettlement,
   staffLineReferenceTargets,
@@ -193,6 +196,8 @@ export type DraftedRequest =
        * against the generation those choices were offered from.
        */
       readonly guided?: ChangeSetSelectionKind;
+      /** AI-NEW-RECORD-1: the form choices behind a `linkedDocument` patch. */
+      readonly proposal?: LinkedDocumentProposal;
     }
   | { readonly draft: WorkflowDraft; readonly status: 'workflowDraft' }
   | UnsupportedCustomization
@@ -343,6 +348,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               }),
             }),
           ),
+        ]
+      : []),
+    ...(targets.linkedDocuments
+      ? [
+          'The new record type is linked to this one (changeSet selection linkedDocument; do not name it yourself):',
+          JSON.stringify({ label: targets.linkedDocuments.parent.label }),
+          'Record types its records or lines may link to (target is the ID):',
+          ...(targets.linkedDocuments.links.length
+            ? targets.linkedDocuments.links.map((choice) =>
+                JSON.stringify({ target: choice.target, label: choice.label }),
+              )
+            : ['(none)']),
         ]
       : []),
     ...(targets.customerLinkTargets?.length
@@ -1099,6 +1116,7 @@ function withGuidedChoices<T>(
     supplierSettlements: _planted,
     customerReceipts: _receipts,
     recordAdditions: _additions,
+    linkedDocuments: _documents,
     ...rest
   } = targets;
   void _ignored;
@@ -1106,6 +1124,7 @@ function withGuidedChoices<T>(
   void _planted;
   void _receipts;
   void _additions;
+  void _documents;
   const suppliers =
     options.definition && options.supplierReadable
       ? supplierSettlementChoices(options.definition, options.supplierReadable)
@@ -1266,6 +1285,62 @@ export async function draftPatchFromRequest<T = never>(
       (kind) => kinds.includes(kind) || drafted.kinds.includes(kind),
     );
   }
+}
+
+/**
+ * AI-NEW-RECORD-1: plain English to the choices of the signed-in Builder's
+ * form "New record with lines". The model is offered that one selection over
+ * exactly the links the author may read (the trusted provider's list) and is
+ * told of no other record type. The result is what the person would have typed:
+ * the page fills the form with it, and the person's own Preview and Save run
+ * unchanged. Nothing here records, compiles or saves.
+ */
+export async function proposeLinkedDocument(
+  model: DraftingModel,
+  request: string,
+  options: {
+    readonly definition: Readonly<Record<string, unknown>>;
+    readonly parent: StaffLineReference;
+    readonly readable: readonly StaffLineReference[];
+    readonly signal?: AbortSignal;
+  },
+): Promise<
+  | (LinkedDocumentProposal & { readonly status: 'proposed' })
+  | UnsupportedCustomization
+  | { readonly issues: readonly string[]; readonly status: 'invalid' }
+> {
+  const text = request.trim();
+  if (text === '')
+    return { issues: ['the request is empty'], status: 'invalid' };
+  const linkedDocument = {
+    parent: options.parent,
+    links: supplierSettlementChoices(options.definition, options.readable),
+  };
+  const drafted = await draftWithKinds(
+    model,
+    text,
+    {
+      recordTypes: [],
+      choiceFields: [],
+      lists: [],
+      linkedDocuments: linkedDocument,
+    },
+    {
+      definition: options.definition,
+      ...(options.signal && { signal: options.signal }),
+    },
+    ['changeSet'],
+    [],
+    linkedDocument,
+  );
+  if (drafted.status === 'parsed' && drafted.proposal)
+    return { status: 'proposed', ...drafted.proposal };
+  if (drafted.status === 'unsupported' || drafted.status === 'invalid')
+    return drafted;
+  return {
+    status: 'invalid',
+    issues: ['the answer was not a new record with lines'],
+  };
 }
 
 export const CHOOSE_CUSTOMIZATION_KINDS_TOOL =
@@ -1502,6 +1577,8 @@ async function draftWithKinds<T>(
   options: DraftingOptions<T>,
   kinds: readonly DrafterKindName[],
   askable: readonly DrafterKindName[],
+  /** AI-NEW-RECORD-1: set only by `proposeLinkedDocument`. */
+  linkedDocument?: NonNullable<CustomizationTargets['linkedDocuments']>,
 ): Promise<
   | DraftedRequest
   | CheckedDraft<T>
@@ -1589,6 +1666,7 @@ async function draftWithKinds<T>(
     refundReadable: options.refundReadable,
     supplierReadable: options.supplierReadable,
     receiptReadable: options.receiptReadable,
+    linkedDocument,
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1715,6 +1793,9 @@ interface DraftContext {
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
   /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
   readonly receiptReadable?: readonly StaffLineReference[] | undefined;
+  /** AI-NEW-RECORD-1: the opened record type and the author's readable links. */
+  readonly linkedDocument?:
+    NonNullable<CustomizationTargets['linkedDocuments']> | undefined;
 }
 
 /**
@@ -2552,6 +2633,57 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'recordAdditions' }
       : invalid('selection: the additions do not parse.');
+  },
+  linkedDocument(selection, context, invalid) {
+    if (!context.definition || !context.linkedDocument)
+      return invalid(
+        'selection: a new record with lines is proposed from its own form in the signed-in Builder; draft another change or report unsupported.',
+      );
+    const { parent, links } = context.linkedDocument;
+    for (const role of ['headerReference', 'reference'] as const) {
+      const link = selection[role] as { target?: unknown } | undefined;
+      if (link && !links.some((choice) => choice.target === link.target))
+        return invalid(
+          `selection.${role}: target is not a record type you can link to; choose a listed one.`,
+        );
+    }
+    const request = CHANGE_SET_SELECTIONS.linkedDocument
+      .input([parent.target, ...links.map((link) => link.target)])
+      .safeParse(selection);
+    if (!request.success)
+      return invalid(
+        `selection: ${request.error.issues
+          .map((issue) => `${issue.path.join('.') || 'keys'}: ${issue.message}`)
+          .join('; ')}`,
+      );
+    const proposal = linkedDocumentProposal(request.data);
+    // The form's own builder and the preview's own model check, so a proposal
+    // the form would refuse goes back to the model instead of to the person.
+    const base = canonicalAuthoredProjection(
+      catalogDefinition(context.definition),
+    ) as unknown as Record<string, unknown>;
+    const parsed = parseCustomizationPatch(
+      draftLinkedDocument(
+        base,
+        parent.target,
+        proposal.label,
+        proposal.fieldType,
+        proposal.document,
+      ),
+    );
+    const applied =
+      parsed.status === 'parsed' &&
+      applyCustomizationPatches(base, [parsed.patch], undefined, true);
+    return parsed.status === 'parsed' && applied && applied.status === 'applied'
+      ? {
+          status: 'parsed',
+          patch: parsed.patch,
+          guided: 'linkedDocument',
+          proposal,
+        }
+      : invalid(
+          'selection: the form does not accept these choices together. Give the record type, line table and every field a new, different name (Name, Currency, Description and Line number are taken), and combine stock, invoice and the boxes only as described.',
+        );
   },
 };
 

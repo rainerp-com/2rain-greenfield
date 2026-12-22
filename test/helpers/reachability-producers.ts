@@ -218,6 +218,7 @@ export const reachabilityProducers = [
     'test/unit/booked-record-draft.test.ts',
     'test/unit/task-sections.test.ts',
     'test/unit/discovery-step.test.ts',
+    'test/unit/new-record-proposal.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

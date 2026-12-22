@@ -444,7 +444,28 @@ type FieldPreviewRequest = {
   label: string;
   save?: string;
   review?: string;
+  /**
+   * AI-NEW-RECORD-1: the assistant filled these choices in, nobody has
+   * previewed them. The page shows the form and offers no Save.
+   */
+  proposed?: { readonly request: string };
 };
+
+/** AI-NEW-RECORD-1: the choices the assistant may fill the form with. */
+export type ProposedDocument = {
+  readonly label: string;
+  readonly fieldType: StaffLineValueType;
+  readonly document: DocumentLabels;
+};
+type AssistantRequest = {
+  readonly base: string;
+  readonly request: string;
+  /** Given the proposal; the caller then opens the form filled in with it. */
+  readonly proposed: (choices: ProposedDocument) => void;
+};
+type AssistantAnswer =
+  | (ProposedDocument & { readonly status: 'proposed' })
+  | { readonly status: 'unsupported' | 'invalid' | 'unavailable' };
 
 /**
  * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
@@ -604,6 +625,8 @@ export interface SurfaceRuntimeGateways {
     | {
         status: 'ready' | 'invalid';
         entityLabel: string;
+        /** AI-NEW-RECORD-1: only on 'ready', only where a model is set up. */
+        propose?: (request: string) => Promise<AssistantAnswer>;
         referenceChoices?: readonly StaffLineReference[];
         chargeChoices?: readonly StaffChargeTarget[];
         bookingOffered?: true;
@@ -921,6 +944,7 @@ export async function renderSurfaceRuntimeWithData(
   reads: {
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
+    readonly ask?: AssistantRequest;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
@@ -945,6 +969,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   reads: {
     readonly finishReads: () => Promise<void>;
     readonly preview?: FieldPreviewRequest;
+    readonly ask?: AssistantRequest;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -1030,7 +1055,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   const building = selection.selected.archetype === 'builder';
   if (
     (building && (!reads || !gateways.fieldPreview)) ||
-    (reads?.preview && !building)
+    ((reads?.preview || reads?.ask) && !building)
   )
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   let binding: CompiledSurfaceDataBinding;
@@ -2197,6 +2222,7 @@ async function renderSurfaceRuntimeWithDataInContext(
   }
   let writeDraft:
     (() => Promise<FieldDraftOutcome | FieldReviewOutcome>) | undefined;
+  let askAssistant: (() => Promise<AssistantAnswer>) | undefined;
   if (
     reads &&
     gateways.fieldPreview &&
@@ -2247,6 +2273,10 @@ async function renderSurfaceRuntimeWithDataInContext(
           )
           .digest('hex');
         if (reads.preview && base !== reads.preview.base)
+          return renderApplicationDiagnostic(409, {
+            code: 'FIELD_PREVIEW_STALE',
+          });
+        if (reads.ask && base !== reads.ask.base)
           return renderApplicationDiagnostic(409, {
             code: 'FIELD_PREVIEW_STALE',
           });
@@ -2529,7 +2559,21 @@ async function renderSurfaceRuntimeWithDataInContext(
             return renderApplicationDiagnostic(409, {
               code: 'FIELD_PREVIEW_STALE',
             });
-          const draft = result.status === 'preview' ? result.draft : undefined;
+          // AI-NEW-RECORD-1: a proposal has no Save, whatever the gateway
+          // offers. Only the person's own Preview of the form brings one.
+          const proposed = reads.preview?.proposed;
+          const draft =
+            result.status === 'preview' && !proposed ? result.draft : undefined;
+          const propose =
+            result.status === 'ready' ? result.propose : undefined;
+          const ask = reads.ask;
+          if (ask) {
+            if (!propose)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            askAssistant = () => propose(ask.request);
+          }
           const own =
             reads.preview?.refund ||
             reads.preview?.role ||
@@ -2560,6 +2604,15 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              ...((propose || proposed) && {
+                assistant: {
+                  ...(ask && { request: ask.request }),
+                  ...(proposed && {
+                    request: proposed.request,
+                    proposed: true as const,
+                  }),
+                },
+              }),
               ...(result.status === 'preview' &&
                 result.stockAvailable === true && {
                   stockAvailable: true as const,
@@ -2905,6 +2958,33 @@ async function renderSurfaceRuntimeWithDataInContext(
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
   await reads?.finishReads();
+  if (
+    askAssistant &&
+    reads?.ask &&
+    data.status === 'READY' &&
+    data.fieldPreview
+  ) {
+    const answer = await askAssistant();
+    if (answer.status === 'proposed')
+      reads.ask.proposed({
+        label: answer.label,
+        fieldType: answer.fieldType,
+        document: answer.document,
+      });
+    else {
+      data = {
+        ...data,
+        fieldPreview: {
+          ...data.fieldPreview,
+          assistant: {
+            request: reads.ask.request,
+            refusal: answer.status,
+          },
+        },
+      };
+      statusCode = answer.status === 'unavailable' ? 503 : 422;
+    }
+  }
   if (
     writeDraft &&
     reads?.preview &&

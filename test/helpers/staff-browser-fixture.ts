@@ -282,6 +282,10 @@ export async function withStaffBrowser<T>(
       >;
     };
     beforeSwap?: () => void;
+    /** AI-NEW-RECORD-1: a scripted model for the Builder's assistant. */
+    assistantModel?: Parameters<
+      typeof createPilotApplication
+    >[0]['assistantModel'];
     /**
      * STORAGE-ON-1: runs once the first company is installed and before the
      * staff realm is bootstrapped, the only moment the installer can add
@@ -1001,6 +1005,9 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(drafting && { drafting }),
+            ...(options.assistantModel && {
+              assistantModel: options.assistantModel,
+            }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

@@ -197,7 +197,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
     // bookings that move stock (UNIT-STOCK-2).
     // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
-    '<button type="submit">': 23,
+    // AI-NEW-RECORD-1: "Fill in the form" on the Builder; it saves nothing.
+    '<button type="submit">': 24,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
