@@ -3084,7 +3084,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (stopped.some(
             (entry) => entry.change === 'an upgrade' && !entry.closed,
           )
-            ? '<p>Upgrade: fix the cause, then have it approved again on Decisions.</p>'
+            ? `<p>${escapeHtml(UPGRADE_AGAIN)}</p>`
             : '') +
           // STORAGE-ON-1 (N5): one the worker closed is off Decisions for
           // good; the installation drafts it again when it starts.
@@ -7719,6 +7719,10 @@ function renderPivotTable(
  */
 const REDRAFT_NOT_LIVE =
   'To try a change again, fix the cause and draft it again. If nothing else has gone live since, make some difference in it (for example its label): the same change is not reviewed twice.';
+
+// STORAGE-ON-1 (review note 2): storage an approval finished belongs to it.
+const UPGRADE_AGAIN =
+  'Upgrade: fix the cause, then have it approved again on Decisions. If that is refused because its storage was already finished, approving it once more does not help: send another change, and once that is live the upgrade is closed and this page says how to prepare it again.';
 
 const UPGRADE_CLOSED =
   'Upgrade: the application changed since this upgrade was prepared, so it cannot be approved any more. Ask whoever runs this installation to start the new version again: it is then prepared for the application as it is now and appears on Decisions.';
