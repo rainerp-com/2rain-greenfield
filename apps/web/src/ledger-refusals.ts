@@ -42,6 +42,6 @@ export function issueAccountGuidance(error: unknown): string | null {
     );
   if (!match) return null;
   return match[1] === 'cash'
-    ? 'More than one active cash account matches this posting. Ask your bookkeeper to check which cash account is assigned before you try again.'
-    : 'More than one active account matches this posting. Ask your bookkeeper to check the account assignment before you try again.';
+    ? 'More than one active cash account matches this posting. Ask your bookkeeper to open the company, then Posting accounts, and choose the cash account to use, then try again.'
+    : 'More than one active account matches this posting. Ask your bookkeeper to open the company, then Posting accounts, and choose the account to use, then try again.';
 }

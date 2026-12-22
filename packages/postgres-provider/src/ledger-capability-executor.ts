@@ -42,6 +42,11 @@ import {
   type ConfirmedAccount,
   type StockSetupSlot,
 } from './stock-setup-review.js';
+import {
+  choiceRefusal,
+  parseConfirmedChoice,
+  readAccountChoices,
+} from './account-choice-review.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -236,6 +241,10 @@ interface LedgerAction {
   ) => Promise<void>;
   /** The page's text arguments made into the apply's (bank steps only). */
   readonly bankStep?: BankStep;
+  /** The confirmed arguments made into the apply's, or null when malformed. */
+  readonly ledgerArguments?: (
+    args: Readonly<Record<string, unknown>>,
+  ) => Readonly<Record<string, unknown>> | null;
   /**
    * A confirmed depreciation run: after the confirmation commits, each of its
    * lines is posted in a transaction of its own (the writer's one entry per
@@ -470,6 +479,55 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
   target: 'company',
 });
 
+/**
+ * ACCOUNT-MAP-1: a choice made on the page arrives as the token its review
+ * showed (account id, code, name and map version). The apply receives the id
+ * and the version; a plain account id keeps the engine's own contract.
+ */
+const isChoiceToken = (args: Readonly<Record<string, unknown>>) =>
+  typeof args.accountId === 'string' && args.accountId.startsWith('{');
+
+function accountChoiceArguments(
+  args: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | null {
+  if (!isChoiceToken(args)) return args;
+  const choice = parseConfirmedChoice(args.accountId);
+  if (
+    !choice ||
+    Object.keys(args).some((key) => !['roleId', 'accountId'].includes(key))
+  )
+    return null;
+  return {
+    roleId: args.roleId,
+    accountId: choice.accountId,
+    expectedVersion: choice.version,
+  };
+}
+
+/** The reviewed choice read again in the write transaction: shown is stored. */
+async function reviewAccountChoice(
+  client: PoolClient,
+  request: Execution,
+  company: string,
+): Promise<void> {
+  const args = object(request.input) ? request.input.arguments : undefined;
+  if (!object(args)) return refused();
+  if (!isChoiceToken(args)) return;
+  const choice = parseConfirmedChoice(args.accountId);
+  if (!choice) return refused();
+  const reason = choiceRefusal(
+    await readAccountChoices(
+      client,
+      request.view.release.releaseId.toLowerCase(),
+      request.view.pointer.fence,
+      company.toLowerCase(),
+    ),
+    args.roleId,
+    choice,
+  );
+  if (reason) return refused(reason);
+}
+
 const MAP_PUT: LedgerAction = Object.freeze({
   capabilityId: LEDGER_MAP_PUT_CAPABILITY,
   apply: 'platform.ledger_apply_map_put',
@@ -481,7 +539,12 @@ const MAP_PUT: LedgerAction = Object.freeze({
     'expectedVersion',
   ]),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  // Which account money posts to: a role must name the permission (0226).
+  explicitRoleOnly: true,
+  localDemoOwnerWithheld: true,
   target: 'company',
+  review: reviewAccountChoice,
+  ledgerArguments: accountChoiceArguments,
 });
 
 const CHART_SETUP: LedgerAction = Object.freeze({
@@ -997,6 +1060,16 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       ledgerInput = {
         ...request.input,
         arguments: page.arguments as unknown as typeof ledgerInput,
+      };
+    }
+    if (this.action.ledgerArguments) {
+      const args = this.action.ledgerArguments(
+        object(request.input.arguments) ? request.input.arguments : {},
+      );
+      if (!args) return refused();
+      ledgerInput = {
+        ...request.input,
+        arguments: args as typeof ledgerInput,
       };
     }
     await this.service.approvalPool.query(

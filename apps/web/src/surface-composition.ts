@@ -2552,6 +2552,32 @@ export function renderCompositionMenu(
   return `${tasks.map((action) => actionLink(action, data, view)).join('')}${printLink}`;
 }
 
+/** The record's other pages: record surfaces over the same registered read. */
+function otherRecordPages(
+  surface: CompiledSurfaceDefinition,
+  data: CompositionData,
+  view: RequestRuntimeView,
+): string {
+  const links = readCompiledSurfaceManifest(view)
+    .surfaces.filter(
+      (page) =>
+        page.surfaceId !== surface.surfaceId &&
+        page.lifecycle === 'active' &&
+        page.surfaceRole === 'record' &&
+        page.composition &&
+        page.dataSourceQueryId === surface.dataSourceQueryId,
+    )
+    .map((page) => {
+      const url = new URL(data.url, 'http://surface-runtime.local');
+      url.searchParams.set('surface', page.surfaceId);
+      url.searchParams.delete('returnTo');
+      return `<a class="secondary-action" data-record-page="${h(page.surfaceId)}" href="${h(url.pathname + url.search)}">${h(ownerLabel(page))}</a>`;
+    });
+  return links.length
+    ? `<nav class="composition-local-actions" aria-label="More pages for this record">${links.join('')}</nav>`
+    : '';
+}
+
 export function renderCompositionActions(
   surface: CompiledSurfaceDefinition,
   data: CompositionData,
@@ -2629,7 +2655,7 @@ export function renderCompositionActions(
       : '';
     // No prose and no section links: the heading names the context and, when
     // a row is selected, that row (LOOK-1 round 2).
-    return `${back}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
+    return `${back}${otherRecordPages(surface, data, view)}${notices}${linkedStepDoorForms(data, surface.composition!.actions)}${context && (controls || tasks) ? `<section class="composition-context"><div class="composition-context-heading"><div><h2>${h(context.label)}</h2>${selection ? `<p>${h(selection)}</p>` : ''}</div>${controls ? `<div class="composition-local-actions" aria-label="Selected record actions">${controls}</div>` : ''}${tasks}</div></section>` : ''}${loose}`;
   }
   const actions = ordered(surface.composition!.actions)
     .filter((action) => applicable(action, data))

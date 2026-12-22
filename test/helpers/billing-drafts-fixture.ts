@@ -605,12 +605,18 @@ function withPostingMap(
     );
     assert.ok(base);
     const capability = 'northstar.ledger:capability.ledger_map_put';
-    authored.capabilityRequirements.push({
-      ...authored.capabilityRequirements.find(
-        (c: Authored) => c.capabilityId === base.effect.capability.targetId,
-      ),
-      capabilityId: capability,
-    });
+    // The base application declares it since ACCOUNT-MAP-1.
+    if (
+      !authored.capabilityRequirements.some(
+        (c: Authored) => c.capabilityId === capability,
+      )
+    )
+      authored.capabilityRequirements.push({
+        ...authored.capabilityRequirements.find(
+          (c: Authored) => c.capabilityId === base.effect.capability.targetId,
+        ),
+        capabilityId: capability,
+      });
     authored.operations.push({
       ...base,
       operationId: NS + ':operation.bookkeeping_map_put',

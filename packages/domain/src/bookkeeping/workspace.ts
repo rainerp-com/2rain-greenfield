@@ -124,6 +124,43 @@ export function bookkeepingCompanyWorkspace(
 }
 
 /**
+ * The company's posting accounts (ACCOUNT-MAP-1): a second page of the same
+ * company record, because the company page already carries the 24 Tasks a page
+ * may hold. It shows the company's name and offers "Choose account".
+ */
+export function bookkeepingPostingAccountsWorkspace(
+  namespace: string,
+  title: BookkeepingCompanyColumn,
+): Record<string, unknown> {
+  const id = (kind: string, name: string) => `${namespace}:${kind}.${name}`;
+  const column = id('column', 'bookkeeping_posting_accounts_company');
+  return {
+    kind: 'surfaceComposition',
+    schemaVersion: 'v6',
+    presentation: {
+      header: { title: column, subtitle: [], facts: [] },
+      context: {
+        label: 'Posting accounts',
+        description:
+          'When this company has more than one active account of a kind, choose the one new postings use. Each change is confirmed before it changes anything.',
+      },
+      recordActions: 'progressive',
+      technicalDetails: 'progressive',
+    },
+    fields: [
+      {
+        columnId: column,
+        label: title.label,
+        orderKey: 10,
+        field: title.field,
+      },
+    ],
+    children: [],
+    actions: [accountChooseAction(id)],
+  };
+}
+
+/**
  * "Put account": add an account to the company's chart by a new code, or
  * change the label or active state of the account with that code. The person
  * types the label and active state they expect to replace (both empty for a
@@ -190,6 +227,62 @@ function accountPutAction(id: (kind: string, name: string) => string) {
             value: {
               source: 'input',
               inputId: id('input', `bookkeeping_account_put_${name}`),
+            },
+          })),
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * "Choose account" (ACCOUNT-MAP-1): when a company has more than one active
+ * account of a kind, the person picks the one postings of that use go to. The
+ * task offers the uses in words and the active accounts by code and name; the
+ * review shows the account next to the current choice, and the confirmation
+ * binds that exact account.
+ */
+function accountChooseAction(id: (kind: string, name: string) => string) {
+  const inputs = [
+    ['use', 'roleId', 'Used for (such as Cash)'],
+    ['account', 'accountId', 'Account (code, or pick from the list)'],
+  ] as const;
+  return {
+    actionId: id('action', 'bookkeeping_account_choose'),
+    label: 'Choose account',
+    description:
+      'Choose which active account new postings use when this company has more than one of a kind, such as Cash on hand and Bank. Entries already posted do not change.',
+    orderKey: 10,
+    conditions: [],
+    inputs: inputs.map(([name, , label], index) => ({
+      inputId: id('input', `bookkeeping_account_choose_${name}`),
+      label,
+      orderKey: (index + 1) * 10,
+      type: 'text',
+      required: true,
+    })),
+    steps: [
+      {
+        stepId: id('step', 'bookkeeping_account_choose'),
+        operation: {
+          kind: 'operationReference',
+          schemaVersion: 'v6',
+          targetId: id('operation', 'bookkeeping_account_choose'),
+        },
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'record', field: 'revision' },
+          },
+          ...inputs.map(([name, argument]) => ({
+            path: ['arguments', argument],
+            value: {
+              source: 'input',
+              inputId: id('input', `bookkeeping_account_choose_${name}`),
             },
           })),
         ],

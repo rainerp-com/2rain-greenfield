@@ -12,7 +12,10 @@ import {
 } from '../sales/workspace.js';
 import { journalInquiryQueries } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
-import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
+import {
+  bookkeepingCompanyWorkspace,
+  bookkeepingPostingAccountsWorkspace,
+} from '../bookkeeping/workspace.js';
 import { integrationHubModuleDefinition } from '../integrations/definition.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
@@ -555,11 +558,43 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     surfaces: [
       ...application.surfaces,
       fieldPreviewSurface(application.surfaces, 'location_detail'),
+      postingAccountsSurface(application.surfaces),
       warehouseSurface(APPLICATION_NAMESPACE),
       // The landing page (LOOP-1): the day's work in the loop.
       todaySurface(APPLICATION_NAMESPACE),
     ].map(withDestinationPresentation),
   });
+}
+
+/**
+ * ACCOUNT-MAP-1: the company's second page, over the same registered read as
+ * its record page. Declared after it, so "the company's page" stays the first.
+ */
+function postingAccountsSurface(
+  surfaces: readonly Record<string, unknown>[],
+): Record<string, unknown> {
+  const prefix = APPLICATION_NAMESPACE + ':surface.';
+  const owner = surfaces.find(
+    (surface) => surface.surfaceId === prefix + 'legal_entity_detail',
+  );
+  if (owner?.surfaceRole !== 'record')
+    throw new TypeError('Missing company record');
+  return {
+    ...owner,
+    surfaceId: prefix + 'legal_entity_posting_accounts',
+    label: 'Posting accounts',
+    composition: bookkeepingPostingAccountsWorkspace(APPLICATION_NAMESPACE, {
+      field: APPLICATION_NAMESPACE + ':field.legal_entity_name',
+      label: 'Name',
+    }),
+    slots: (owner.slots as Record<string, unknown>[]).map((slot) => ({
+      ...slot,
+      slotId: String(slot.slotId).replace(
+        'legal_entity_detail',
+        'legal_entity_posting_accounts',
+      ),
+    })),
+  };
 }
 
 // Mount a contextual Builder over the exact same registered read as its

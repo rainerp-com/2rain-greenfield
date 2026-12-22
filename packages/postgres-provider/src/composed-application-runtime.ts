@@ -151,6 +151,7 @@ import {
 } from './current-policy.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
+import { accountChoiceTaskInputReview } from './account-choice-review.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
@@ -604,6 +605,7 @@ export async function createComposedApplicationRuntime(
         bankMatchTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),
+        accountChoiceTaskInputReview(runtimePool),
       ),
       taskJournal: createTaskJournal(runtimePool),
       documents,

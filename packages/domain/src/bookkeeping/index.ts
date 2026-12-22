@@ -9,6 +9,7 @@ export {
 } from './definition.js';
 export {
   bookkeepingCompanyWorkspace,
+  bookkeepingPostingAccountsWorkspace,
   type BookkeepingCompanyColumn,
 } from './workspace.js';
 export {

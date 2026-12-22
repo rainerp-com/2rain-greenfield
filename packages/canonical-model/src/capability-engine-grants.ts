@@ -40,7 +40,8 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
   Object.freeze([
     row('ledger_books_start', 'books_configure', 'books'),
     row('ledger_account_put', 'books_configure', 'books'),
-    row('ledger_map_put', 'books_configure', 'books'),
+    // ACCOUNT-MAP-1 (migration 0226): explicit-only.
+    row('ledger_map_put', 'books_configure', 'books', '', true),
     row('ledger_chart_setup', 'books_configure', 'books'),
     row('ledger_books_close', 'books_close', 'books'),
     row('ledger_books_close', 'journal_read', 'journal'),

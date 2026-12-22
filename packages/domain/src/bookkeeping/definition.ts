@@ -34,6 +34,9 @@ export const LEDGER_BOOKS_START_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_books_start' as const;
 export const LEDGER_ACCOUNT_PUT_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_account_put' as const;
+/** ACCOUNT-MAP-1: which active account a posting role uses. */
+export const LEDGER_MAP_PUT_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_map_put' as const;
 export const LEDGER_CHART_SETUP_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_chart_setup' as const;
 /** STOCK-ACCOUNT-SETUP-1: the stock accounts and each stock action's route. */
@@ -58,6 +61,7 @@ function ids(namespace: string) {
     moduleId: `${namespace}:module.bookkeeping_books`,
     namespace,
     operationIds: {
+      accountChoose: `${namespace}:operation.bookkeeping_account_choose`,
       accountPut: `${namespace}:operation.bookkeeping_account_put`,
       booksStart: `${namespace}:operation.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:operation.bookkeeping_chart_setup`,
@@ -65,6 +69,7 @@ function ids(namespace: string) {
     },
     packageId: `${namespace}:package.bookkeeping_books`,
     permissionIds: {
+      accountChoose: `${namespace}:permission.bookkeeping_account_choose`,
       accountPut: `${namespace}:permission.bookkeeping_account_put`,
       booksStart: `${namespace}:permission.bookkeeping_books_start_set`,
       chartSetup: `${namespace}:permission.bookkeeping_chart_setup`,
@@ -171,6 +176,7 @@ export function bookkeepingModuleDefinition(
       ...[
         LEDGER_BOOKS_START_CAPABILITY_ID,
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
+        LEDGER_MAP_PUT_CAPABILITY_ID,
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         LEDGER_STOCK_SETUP_CAPABILITY_ID,
         LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
@@ -220,6 +226,13 @@ export function bookkeepingModuleDefinition(
         'Put account',
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
         definitionIds.permissionIds.accountPut,
+      ),
+      // ACCOUNT-MAP-1: its own permission; no role's "all" includes it.
+      ledgerOperation(
+        definitionIds.operationIds.accountChoose,
+        'Choose account',
+        LEDGER_MAP_PUT_CAPABILITY_ID,
+        definitionIds.permissionIds.accountChoose,
       ),
       ledgerOperation(
         definitionIds.operationIds.chartSetup,
@@ -314,6 +327,10 @@ export function bookkeepingModuleDefinition(
         'Set books start',
       ),
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
+      ledgerPermission(
+        definitionIds.permissionIds.accountChoose,
+        'Choose account',
+      ),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
       ledgerPermission(
         definitionIds.permissionIds.stockSetup,

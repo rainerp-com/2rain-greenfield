@@ -8,6 +8,7 @@ import {
 import { staffRefundDraft } from '../../../packages/postgres-provider/src/staff-refund-draft.js';
 import { intercompanyTaskInputReview } from '../../../packages/postgres-provider/src/intercompany-review.js';
 import { fixedAssetTaskInputReview } from '../../../packages/postgres-provider/src/fixed-asset-review.js';
+import { accountChoiceTaskInputReview } from '../../../packages/postgres-provider/src/account-choice-review.js';
 import { stockSetupTaskInputReview } from '../../../packages/postgres-provider/src/stock-setup-review.js';
 import {
   bankCompletionTaskInputReview,
@@ -247,6 +248,8 @@ export async function createPilotApplication(options: {
           intercompanyTaskInputReview(pool),
           // FIXED-ASSETS-WIRING-1: every fixed-asset Task's review.
           fixedAssetTaskInputReview(pool),
+          // ACCOUNT-MAP-1: which account a posting role uses.
+          accountChoiceTaskInputReview(pool),
         ),
         // TASKS-SURVIVE-3 (B2): a confirmed Task survives a restart for a
         // signed-in person too; the journal runs on the ERP's own login.
