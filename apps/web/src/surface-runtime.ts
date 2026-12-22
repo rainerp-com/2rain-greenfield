@@ -55,7 +55,6 @@ import { recordInquirySection } from './record-inquiries.js';
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
-  openAccountsBody,
   openAccountsHref,
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
@@ -190,6 +189,7 @@ import {
   findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  openAccountsBody,
   openItemAccountsHtml,
   statementAccountActionsHtml,
   renderDocumentSection,

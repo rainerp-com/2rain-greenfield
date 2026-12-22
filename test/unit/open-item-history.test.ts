@@ -16,9 +16,9 @@ import {
   type DatedOpenItem,
   type OpenItemHistory,
 } from '../../packages/canonical-model/src/open-item-history.js';
+import { openAccountsBody } from '../../apps/web/src/component-registry.js';
 import {
   groupedAmount,
-  openAccountsBody,
   readOpenAccountsAsk,
 } from '../../apps/web/src/open-accounts.js';
 import {
