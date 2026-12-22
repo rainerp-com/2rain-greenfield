@@ -193,8 +193,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
-    // same three for a staff role (ROLE-PUBLISH-SIGNED-1).
-    '<button type="submit">': 18,
+    // same three for a staff role (ROLE-PUBLISH-SIGNED-1) and for the menu
+    // (MENU-VISIBILITY-1).
+    '<button type="submit">': 21,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -335,7 +336,7 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   );
   const role = registry.slice(
     registry.indexOf('function roleForm('),
-    registry.indexOf('function renderFieldPreview('),
+    registry.indexOf('function menuForm('),
   );
   assert.deepEqual(
     [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
@@ -343,6 +344,17 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     ),
     ['Preview role', 'Save draft', 'Send for review'],
     'the Builder must list three distinct staff role decisions',
+  );
+  const menu = registry.slice(
+    registry.indexOf('function menuForm('),
+    registry.indexOf('function renderFieldPreview('),
+  );
+  assert.deepEqual(
+    [...menu.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
+      (match) => match[1],
+    ),
+    ['Preview menu', 'Save draft', 'Send for review'],
+    'the Builder must list three distinct menu decisions',
   );
   assert.match(
     registry,
