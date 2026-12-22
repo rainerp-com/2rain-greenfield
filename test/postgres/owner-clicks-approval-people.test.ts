@@ -320,7 +320,8 @@ test('an owner puts an approval on a move, names who decides, has it decided by 
         clock.mark('replaced and opened');
 
         // Off. A second quote was still waiting when it went live: it opens
-        // with no question, and its page says what became of the request.
+        // with no question. The request disappears from its page without a
+        // word (packet record, Found); what the page says is only printed.
         const waiting = await quote('Quote 2');
         await ask(waiting);
         await approval({
