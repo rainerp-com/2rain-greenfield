@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 200 s)
+// postgres-suite: postgres-212 (estimate 200 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
@@ -102,24 +102,15 @@ test('a credit follows what became of its invoice: paid, part paid, voided, clos
       await inUse(true);
 
       // ---- booked on two accounts: the entry does not say which line is where
-      const split = (account: string, amount: number) =>
-        c.tamper(
-          `INSERT INTO platform.ledger_lines(tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,side,currency_code,amount)
-           SELECT l.tenant_id,l.environment_id,l.entry_id,99,l.company_id,$5,l.role_id,l.side,l.currency_code,$6
-             FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
-            WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
-              AND x.reason_code='openItem.issue' AND l.side='C'`,
-          [...scope, elsewhere.id, account, amount],
-        );
       const elsewhere = await c.bill(customer, '10');
-      const {
-        rows: [first],
-      } = await f.pool.query<{ id: string }>(
-        `SELECT account_id AS id FROM platform.ledger_accounts
-          WHERE (tenant_id,environment_id,company_id,account_code)=($1,$2,$3,'4000')`,
-        scope,
+      await c.tamper(
+        `INSERT INTO platform.ledger_lines(tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,side,currency_code,amount)
+         SELECT l.tenant_id,l.environment_id,l.entry_id,99,l.company_id,$5,'northstar.ledger:role.discounts_given',l.side,l.currency_code,1
+           FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
+          WHERE (x.tenant_id,x.environment_id,x.company_id,x.record_id)=($1,$2,$3,$4)
+            AND x.reason_code='openItem.issue' AND l.side='C'`,
+        [...scope, elsewhere.id, later!.id],
       );
-      await split(first!.id, 1);
       await refusedAs(
         await credit(elsewhere, [[elsewhere.lines[0]!, '5']]),
         /booked on more than one account/u,

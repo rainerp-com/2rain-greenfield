@@ -63,13 +63,13 @@
       "original": "leg || jsonb_build_object('accountId', booked[1])",
       "replacement": "leg",
       "test": {
-        "files": ["test/postgres/credit-invoice-lines.test.ts"],
-        "namePattern": "part of an issued invoice is credited once, on its own accounts, never above what was billed"
+        "files": ["test/postgres/credit-invoice-after.test.ts"],
+        "namePattern": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere"
       },
       "kills": [
         {
-          "file": "test/postgres/credit-invoice-lines.test.ts",
-          "name": "part of an issued invoice is credited once, on its own accounts, never above what was billed",
+          "file": "test/postgres/credit-invoice-after.test.ts",
+          "name": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere",
           "expected": "the credit did not go back to the account the invoice was booked on"
         }
       ]
@@ -99,12 +99,12 @@
       "original": "return commitConfirmedSteps(this.pool, context, attemptId, work);",
       "replacement": "return attemptId ? work() : commitConfirmedSteps(this.pool, context, attemptId, work);",
       "test": {
-        "files": ["test/postgres/held-money-one-step.test.ts"],
+        "files": ["test/postgres/held-money-refused.test.ts"],
         "namePattern": "one press uses held money: all of its steps, or none, and never twice"
       },
       "kills": [
         {
-          "file": "test/postgres/held-money-one-step.test.ts",
+          "file": "test/postgres/held-money-refused.test.ts",
           "name": "one press uses held money: all of its steps, or none, and never twice",
           "expected": "a refused press left part of its steps behind"
         }
@@ -125,6 +125,60 @@
           "file": "test/unit/credit-invoice-lines.test.ts",
           "name": "an invoice with sales tax is refused in words",
           "expected": "a taxed invoice was credited line by line"
+        }
+      ]
+    },
+    {
+      "name": "typed-credit-not-counted",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "A credit of any kind that is used on an invoice counts before its lines are credited, so the same invoice is not credited twice.",
+      "original": "IF own + others > (invoice",
+      "replacement": "IF own > (invoice",
+      "test": {
+        "files": ["test/postgres/credit-invoice-typed.test.ts"],
+        "namePattern": "typed and line credits together never take more than the invoice billed, in either order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-typed.test.ts",
+          "name": "typed and line credits together never take more than the invoice billed, in either order",
+          "expected": "an invoice credited by a typed credit was credited again"
+        }
+      ]
+    },
+    {
+      "name": "typed-credit-after-line-credit",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "A credit note used on an invoice that has line credits is held to what the invoice billed.",
+      "original": "IF taken > doc.billed IS NOT FALSE THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/credit-invoice-typed.test.ts"],
+        "namePattern": "typed and line credits together never take more than the invoice billed, in either order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-typed.test.ts",
+          "name": "typed and line credits together never take more than the invoice billed, in either order",
+          "expected": "a typed credit took more than the line credits left"
+        }
+      ]
+    },
+    {
+      "name": "credit-on-one-of-two-accounts",
+      "file": "db/migrations/0231_open_item_credit_lines.sql",
+      "claim": "An invoice booked on several accounts is not credited to one of them by guess.",
+      "original": "(t,e,entry)) <> 2 THEN",
+      "replacement": "(t,e,entry)) < 2 THEN",
+      "test": {
+        "files": ["test/postgres/credit-invoice-after.test.ts"],
+        "namePattern": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-invoice-after.test.ts",
+          "name": "a credit follows what became of its invoice: paid, part paid, voided, closed or booked elsewhere",
+          "expected": "a credit chose one of two accounts by itself"
         }
       ]
     }

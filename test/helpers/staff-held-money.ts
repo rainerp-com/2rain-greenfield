@@ -466,3 +466,37 @@ export async function heldMoneyBench(
     setAside,
   };
 }
+
+/** CREDIT-PART-1: an order of the customer, holds for it from a receipt, and
+ * the whole state a refused or repeated press must leave alone. */
+export async function heldPresses(
+  b: Awaited<ReturnType<typeof heldMoneyBench>>,
+  customer: string,
+  location: string,
+) {
+  const order = await b.create(
+    ORDER,
+    { name: 'Order 1', currency: 'CAD' },
+    { location, customer },
+  );
+  const hold = async (amount: string, receipt: string) => {
+    const { number, balance } = await b.header(RECEIPT, receipt);
+    const left = (Number(balance) - Number(amount)).toFixed(2);
+    const held = await b.use(
+      HOLD,
+      await b.draftUse(HOLD, customer, amount, order),
+      receipt,
+      `Apply CAD ${Number(amount).toFixed(2)} from ${String(number)}. Available CAD ${Number(balance).toFixed(2)}. Remaining CAD ${left}.`,
+    );
+    const lines = await b.applied(HOLD_LINE);
+    return { held, line: lines.find((l) => l.amount === amount)!.id };
+  };
+  const state = async (type: string, id: string) =>
+    (await b.header(type, id)).state.slice((ns + 'state.' + type + '_').length);
+  const everything = async (...records: [string, string][]) => ({
+    books: await b.ledger(),
+    lines: [await b.applied(HOLD_LINE), await b.applied(PAYMENT_LINE)],
+    records: await Promise.all(records.map(([t, id]) => b.header(t, id))),
+  });
+  return { hold, state, everything };
+}

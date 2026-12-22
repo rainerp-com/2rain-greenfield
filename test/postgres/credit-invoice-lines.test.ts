@@ -30,7 +30,7 @@ test('part of an issued invoice is credited once, on its own accounts, never abo
         c;
 
       const invoice = await bill(customer, '35', '65');
-      const [goods, work] = invoice.lines as [string, string];
+      const [goods] = invoice.lines as [string, string];
       const theirs = await bill(other, '50');
 
       // ---- one press: issued, and the invoice owes less
