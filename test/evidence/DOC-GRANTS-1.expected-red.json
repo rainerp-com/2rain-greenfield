@@ -5,7 +5,7 @@
     {
       "name": "owner-documents-owner-role-only",
       "claim": "Only the owner seat receives the document and signing rights; a colleague holding the widest published role gets none (wider grant).",
-      "file": "db/migrations/0223_owner_document_grants.sql",
+      "file": "db/migrations/0231_owner_document_grants.sql",
       "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n",
       "replacement": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.revoked_at IS NULL\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "owner-documents-listed-fields-only",
       "claim": "The seat may disclose to a customer only the company name and the fields the live customer links print (wider grant).",
-      "file": "db/migrations/0223_owner_document_grants.sql",
+      "file": "db/migrations/0231_owner_document_grants.sql",
       "original": "SELECT disclosed FROM links\n             CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(link #> '{purpose,disclosedFieldIds}','[]')) disclosed\n",
       "replacement": "SELECT declared->>'fieldId' FROM jsonb_array_elements(coalesce(definition->'fields','[]')) declared WHERE EXISTS (SELECT FROM links)\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "owner-documents-links-only-when-declared",
       "claim": "A design without a customer link gives nobody the right to invite a customer (wider grant).",
-      "file": "db/migrations/0223_owner_document_grants.sql",
+      "file": "db/migrations/0231_owner_document_grants.sql",
       "original": "FROM unnest(ARRAY['issue','enroll']) action WHERE EXISTS (SELECT FROM links)",
       "replacement": "FROM unnest(ARRAY['issue','enroll']) action",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "owner-documents-revoked-stays-revoked",
       "claim": "A document right taken from the owner seat does not come back at the next go-live (wider grant).",
-      "file": "db/migrations/0223_owner_document_grants.sql",
+      "file": "db/migrations/0231_owner_document_grants.sql",
       "original": "  GET DIAGNOSTICS added = ROW_COUNT;\n",
       "replacement": "  UPDATE platform.current_policy_permission_grants g SET revoked_at=NULL FROM platform.current_policy_roles r\n   WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)\n     AND (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND g.revoked_at IS NOT NULL;\n  GET DIAGNOSTICS added = ROW_COUNT;\n",
       "test": {
