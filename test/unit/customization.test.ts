@@ -64,6 +64,7 @@ import {
   matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
+  receiptLineSource,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -6386,6 +6387,20 @@ test('a signed supply receipt changes only its published open supply after confi
     null,
     'a demand plan offered to settle incoming stock',
   );
+  // The offer reads the plan here first; both it and the draft must refuse.
+  assert.ok(
+    receiptLineSource(setup, plan.recordType, true),
+    'the published supply plan was not read',
+  );
+  assert.equal(
+    receiptLineSource(
+      replacePlan({ direction: 'demand' }),
+      plan.recordType,
+      true,
+    ),
+    null,
+    'a demand plan was read as the supply a receipt settles',
+  );
   const alreadySettled = replacePlan({
     settled: {
       kind: 'field',
@@ -6969,7 +6984,7 @@ test('a signed priced supply receipt uses its own unit cost and currency without
   );
   assert.ok(
     step.rendered.text.includes(
-      'With stock accounting, an administrator must enable this action for the published version.',
+      'With stock accounting, an administrator must enable this action once; it stays on until a design changes how the action works.',
     ) &&
       step.rendered.text.includes(
         'Confirmation debits inventory and credits the accrued liability for unbilled goods in one supported currency.',

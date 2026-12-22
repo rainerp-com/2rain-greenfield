@@ -30,6 +30,9 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   period's end and the fixed way to correct it, never a deposit, an asset
  *   or another record.
  *
+ * - HELD-SESSION-2: a save stopped because one of its own checks would have
+ *   waited for it (`STAFF_SESSION_HELD`). One fixed sentence, naming nothing.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -40,6 +43,7 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
   // that already moved at a cost. One fixed sentence, naming no record.
   'INVENTORY_DOCUMENT_COST_ORDER',
+  'INVENTORY_STOCK_ACTION_NOT_ENABLED',
 ]);
 
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
@@ -76,6 +80,8 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'InventoryPostingError' &&
     PLAIN_STOCK_REFUSAL_CODES.has(code)
   )
+    return message;
+  if (error.name === 'StaffSessionHeldError' && code === 'STAFF_SESSION_HELD')
     return message;
   if (error.name === 'Error' && code === 'SEMANTIC_OPERATION_INPUT_INVALID')
     return message;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-181 (estimate 420 s)
+// postgres-suite: postgres-196 (estimate 420 s)
 // BATCH-250C fix round 2 (review D2, D3, D4), through the staff worker, with
 // the owner's words read from the served Customize page:
 //  D2.1 an approved change closed because another went live first is shown,
@@ -8,6 +8,9 @@
 //  D2.3 one closed after its go-live ended with a recorded outcome is not
 //       "refused 1 times";
 //  D2.4 the page says what works to try it again;
+//  N3.  (STORAGE-ON-1) the same for an approved change without storage, a staff
+//       role another change overtook: its line no longer says for ever that the
+//       staff worker makes it live;
 //  D4.  the settle waits for a held pointer 5 s at most, then the next pass
 //       settles it;
 //  D3.  a switch that read its storage as ready before the settle took the
@@ -175,6 +178,16 @@ test('an approved change the worker closed says so in plain words, and a settled
       // D2.1. A choice field is approved; before it goes live, a staff role
       // approved on the same base does.
       const ramp = await approved(choiceField('Ramp state', 'entity.location'));
+      const late = await approved({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: 'overtaken-reader',
+          label: 'overtaken reader',
+          applicationPermissions: [
+            `${ns}permission.inventory_transaction_read`,
+          ],
+        },
+      });
       const role = await approved({
         kind: 'saveStaffRole',
         role: {
@@ -243,6 +256,22 @@ test('an approved change the worker closed says so in plain words, and a settled
         ramp.attempt,
         'Ramp state',
         'Another change went live before it, so the staff worker closed it.',
+      );
+      await shows(
+        late.attempt,
+        'overtaken reader',
+        'Another change went live before it, so the staff worker closed it.',
+      );
+      // The role that did go live is not reported as closed.
+      assert.equal(
+        (
+          await pool.query(
+            'SELECT 1 FROM platform.staff_activation_give_ups WHERE activation_attempt_id=$1',
+            [role.attempt],
+          )
+        ).rowCount,
+        0,
+        'a change that went live was reported as closed',
       );
 
       // D2.3. Its go-live ended with a recorded outcome while its approval

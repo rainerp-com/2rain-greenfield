@@ -392,6 +392,22 @@ The runtime design remains one generic interpreter of compiled projections.
 No module-specific Q0/O0 handler, SQL, route, tool, kernel branch, or registry
 is emitted or admitted.
 
+*Amended 2026-12-22 (STORAGE-ON-1).* Two companies share the managed tables, so
+one company's plan must not stop another's. A live root that has not run its
+go-live is **pending** on what its own plan leaves to it: checks, foreign keys,
+indexes, folded columns and the search key's segments. While no root that ran
+its plan declares such an object it may be missing, for every company, in a
+preparation and in the final check of an attempt. One that is there is compared
+with its design. An object a recorded step applied, and everything of a release
+that is or was live, may never be missing. A plan that entered an attempt and
+never switched explains the columns it added, and its rules only where they
+stand on columns no live design names; every kind so admitted accepts an empty
+value. An index that is not unique enforces nothing and is explained over any
+column. A design that names such a column with other rules is refused. A rule on a
+live column and a column a backfill wrote stay unaccounted. A platform upgrade's
+generation is EXPIRED only once the live fence has moved past it. Nothing is
+dropped.
+
 ## Consequences
 
 - P2a proves deterministic representability and compiler rejection only; it

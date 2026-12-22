@@ -131,7 +131,7 @@
     {
       "name": "time-list-reads-heads",
       "claim": "C9: the Time list reads the current revision of each entry only, so a closed entry is listed once.",
-      "file": "db/migrations/0133_time_entries.sql",
+      "file": "db/migrations/0228_time_entry_notes.sql",
       "original": "    JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id,revision)",
       "replacement": "    JOIN platform.time_entry_revisions v USING (tenant_id,environment_id,entry_id)",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "time-closed-late-mark",
       "claim": "A5: a clock-closed entry longer than the declared limit carries the 'Closed after N h M min' mark, so a forgotten clock-out closed late is visible.",
-      "file": "db/migrations/0133_time_entries.sql",
+      "file": "db/migrations/0228_time_entry_notes.sql",
       "original": "        WHEN v.state='closed' AND v.end_source='clock' AND v.seconds>limit_s THEN",
       "replacement": "        WHEN false THEN",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "time-worker-frozen",
       "claim": "C27: the worker on an entry is the one linked at its start; a later relink never rewrites it.",
-      "file": "db/migrations/0133_time_entries.sql",
+      "file": "db/migrations/0228_time_entry_notes.sql",
       "original": "'workerRecordId',v.worker_record_id,",
       "replacement": "'workerRecordId',(SELECT l.record_id FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.principal_id)=(v.tenant_id,v.environment_id,v.principal_id) AND l.unlinked_at IS NULL),",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "time-read-company-boundary",
       "claim": "C4: the Time list read filters on the entry's company, so a company A reader never reads company B entries, through the serving query.",
-      "file": "db/migrations/0133_time_entries.sql",
+      "file": "db/migrations/0228_time_entry_notes.sql",
       "original": "      AND h.company_id IS NOT DISTINCT FROM company),'[]'::jsonb);",
       "replacement": "      ),'[]'::jsonb);",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "time-indicator-own-entries",
       "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
-      "file": "db/migrations/0133_time_entries.sql",
+      "file": "db/migrations/0228_time_entry_notes.sql",
       "original": "(h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')",
       "replacement": "(h.tenant_id,h.environment_id,h.state)=(t,e,'open')",
       "test": {

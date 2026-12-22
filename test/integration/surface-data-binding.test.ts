@@ -39,7 +39,10 @@ import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
-import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
+import {
+  InventoryPostingError,
+  STOCK_ACTION_NOT_ENABLED_SENTENCE,
+} from '../../packages/postgres-provider/src/inventory-posting-error.js';
 
 import {
   canonicalize,
@@ -2100,6 +2103,14 @@ for (const [name, failure, shown] of [
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted.',
   ],
   [
+    'a stock action nobody enabled (STOCK-BOOKS-CARRY-2)',
+    new InventoryPostingError(
+      'INVENTORY_STOCK_ACTION_NOT_ENABLED',
+      STOCK_ACTION_NOT_ENABLED_SENTENCE,
+    ),
+    'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.',
+  ],
+  [
     // POSTED-FREEZE-1: the freeze of an issued value says its sentence.
     'the freeze of an issued value',
     Object.assign(
@@ -3802,6 +3813,219 @@ test('the merged command bar renders both halves on the same two transition form
     (form) => /<button type="submit"[^>]*>([^<]+)<\/button>/.exec(form)?.[1],
   );
   assert.deepEqual(labels, ['Release', 'Cancel']);
+});
+
+/**
+ * OWNER-REPAIR-1: a move that needs an approval, pressed on the record page.
+ * Without one the page offers to ask; while one waits it says so; with one it
+ * is the ordinary confirmation. A request or an approval of an earlier version
+ * never blocks or misdescribes asking again. Asking submits exactly this move
+ * of this version and invokes no operation.
+ */
+test('a move that needs an approval is asked for, waited for, and never run without it', async () => {
+  const namespace = FIXTURE_IDS.namespace;
+  const definition = JSON.parse(
+    JSON.stringify(twoTransitionPackage())
+      .replaceAll('"v5"', '"v6"')
+      .replaceAll(
+        /northstar\.normalization\/v\d/gu,
+        'northstar.normalization/v6',
+      ),
+  ) as Record<string, unknown>;
+  const reference = (kind: string, targetId: string) => ({
+    kind,
+    schemaVersion: 'v6',
+    targetId,
+  });
+  const [machine] = definition.stateMachines as Record<string, unknown>[];
+  const [release] = machine!.transitions as Record<string, unknown>[];
+  const approve = `${namespace}:permission.master_approve_release`;
+  (definition.permissions as unknown[]).push({
+    action: 'transition',
+    kind: 'permissionDefinition',
+    label: 'Approve release',
+    permissionId: approve,
+    resource: reference('entityReference', FIXTURE_IDS.entityIds.parent),
+    schemaVersion: 'v6',
+  });
+  release!.approval = {
+    decider: reference('permissionReference', approve),
+    kind: 'moveApproval',
+    schemaVersion: 'v6',
+  };
+  for (const operation of definition.operations as Record<string, unknown>[])
+    if (String(operation.operationId).endsWith('master_release'))
+      operation.confirmation = 'humanRequired';
+  const policy = new RecordingPolicy('ALLOW');
+  const view = await issuedView(
+    runtimeEntry(compileFixture(definition), policy, {
+      a: identity(tenantA, environmentA, principalA),
+    }),
+    'a',
+  );
+  const record: SemanticRecordDto = {
+    archived: false,
+    entityId: FIXTURE_IDS.entityIds.parent,
+    recordId: randomUUID(),
+    revision: 3,
+    values: {},
+  };
+  let invoked = 0;
+  const submitted: unknown[][] = [];
+  // Oldest first, as the engine lists them. `live` is a request for exactly
+  // this version of the record, whoever made it: the engine keeps only one.
+  let history: { status: string; decisionReason?: string }[] = [];
+  let live = false;
+  const operationMediation = new SemanticOperationMediationAuthority();
+  const gateways = {
+    queryGateway: fixedQueryGateway('exact', [record]),
+    operationMediation,
+    operationGateway: new SemanticOperationGateway(
+      policy,
+      {
+        async execute() {
+          invoked++;
+          throw Object.assign(new Error('needs an approval'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_REQUIRED',
+          });
+        },
+        async recordNonAccepted() {},
+      },
+      operationMediation,
+    ),
+    recordApprovals: {
+      submit: async (...args: unknown[]) => {
+        submitted.push(args.slice(1));
+        if (live)
+          throw Object.assign(new Error('already asked'), {
+            name: 'ModuleRuntimeInterpreterError',
+            code: 'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+          });
+        return randomUUID();
+      },
+      history: async () =>
+        history.map((request) => ({
+          operationId: `${namespace}:operation.master_release`,
+          decisionReason: null,
+          ...request,
+        })),
+      worklist: async () => [],
+      decide: async () => 'notDecidable',
+    },
+  } as unknown as SurfaceRuntimeGateways;
+  const url = `/?surface=${encodeURIComponent(`${namespace}:surface.master_record`)}&record=${record.recordId}`;
+  const press = (more: Record<string, string> = {}) =>
+    submitSurfaceRuntimeIntent(
+      view,
+      url,
+      {
+        operationId: `${namespace}:operation.master_release`,
+        recordId: record.recordId,
+        expectedRevision: '3',
+        idempotencyKey: randomUUID(),
+        ...more,
+      },
+      gateways,
+    );
+  const step = (html: string) => /data-move-approval="(\w+)"/u.exec(html)?.[1];
+
+  const none = await press();
+  assert.deepEqual([none.statusCode, step(none.html)], [200, 'ask']);
+  assert.match(none.html, />Ask for approval</u);
+  assert.equal(submitted.length, 0, 'pressing the move asked by itself');
+
+  const asked = await press({ askApproval: 'yes' });
+  assert.deepEqual([asked.statusCode, step(asked.html)], [200, 'asked']);
+  assert.deepEqual(submitted, [
+    [
+      `${namespace}:operation.master_release`,
+      { expectedRevision: 3, recordId: record.recordId },
+      null,
+    ],
+  ]);
+
+  for (const [had, shown] of [
+    ['PENDING', 'waiting'],
+    // A declined or used approval is no approval: ask again.
+    ['DECLINED', 'ask'],
+    ['CONSUMED', 'ask'],
+  ] as const) {
+    history = [{ status: had }];
+    assert.equal(step((await press()).html), shown, had);
+  }
+  // Review N9: the person who asked reads that it was declined, and why.
+  history = [{ status: 'DECLINED', decisionReason: 'Price <not> agreed' }];
+  assert.match(
+    (await press()).html,
+    /The last request was declined: Price &lt;not&gt; agreed/u,
+  );
+
+  history = [{ status: 'APPROVED' }];
+  const confirm = await press();
+  assert.equal(step(confirm.html), undefined);
+  assert.equal(invoked, 0, 'the move ran before it was confirmed');
+  // The record changed since: the engine refuses, and the page says why.
+  const stale = await press({
+    confirmationGrant: hiddenValue(confirm.html, 'confirmationGrant'),
+  });
+  assert.deepEqual(
+    [stale.statusCode, step(stale.html), invoked],
+    [409, 'unusable', 1],
+  );
+  assert.match(stale.html, />Ask for approval</u);
+
+  // Review N2: a waiting request may be for an earlier version of the record,
+  // so the page that says one waits also lets the person ask again.
+  history = [{ status: 'PENDING' }];
+  const waiting = await press();
+  assert.equal(step(waiting.html), 'waiting');
+  assert.match(
+    waiting.html,
+    />Ask again</u,
+    'a request for an older version blocks asking again',
+  );
+  submitted.splice(0);
+  assert.equal(step((await press({ askApproval: 'yes' })).html), 'asked');
+  assert.equal(submitted.length, 1);
+
+  // Review N3: an old approval nobody used never hides the newer request.
+  history = [{ status: 'APPROVED' }, { status: 'PENDING' }];
+  assert.equal(
+    step((await press()).html),
+    'waiting',
+    'an old approval misdescribes the request that waits',
+  );
+  // The newer approval is used, whatever was left waiting before it.
+  history = [{ status: 'PENDING' }, { status: 'APPROVED' }];
+  assert.equal(step((await press()).html), undefined);
+
+  // Review N4: a colleague is shown no request of another person. Asking for
+  // the version already asked for goes on to the confirmation, which the
+  // engine lets through only with an approval; asking itself runs nothing.
+  history = [];
+  live = true;
+  const before = invoked;
+  const colleague = await press({ askApproval: 'yes' });
+  assert.equal(
+    colleague.statusCode,
+    200,
+    'a colleague cannot go on with an approval someone else asked for',
+  );
+  assert.match(colleague.html, /data-confirmation-step="preview"/u);
+  assert.doesNotMatch(colleague.html, /name="askApproval"/u);
+  assert.equal(invoked, before, 'asking ran the move');
+  const refused = await press({
+    confirmationGrant: hiddenValue(colleague.html, 'confirmationGrant'),
+  });
+  assert.deepEqual([refused.statusCode, step(refused.html)], [409, 'unusable']);
+  assert.match(refused.html, /may still be waiting for a decision/u);
+
+  // A move with no approval declared is untouched.
+  const cancel = await press({
+    operationId: `${namespace}:operation.master_cancel`,
+  });
+  assert.equal(step(cancel.html), undefined);
 });
 
 /** `ordinaryModuleV1` restamped at v5, carrying a two-transition machine. */
@@ -8252,7 +8476,7 @@ test('Milestone B: the fragment transport is same-origin, header-bound and falls
       page.headers.get('content-security-policy')!,
       /connect-src 'self';/,
     );
-    assert.match(html, /<script>/);
+    assert.match(html, /<script>/i);
     const session = hiddenValue(html, 'draftSession');
     const header =
       /name="draft:([0-9a-f-]{36}):northstar\.app:field\.sales_order_currency"/.exec(
@@ -11586,12 +11810,14 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
   );
   assert.equal(target.searchParams.get('returnTo'), null);
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the invoice still serves; restored, it reads again.
+  // says so (SHARED-LISTS-2: a dash would say there is no order) and the
+  // invoice still serves; restored, it reads again.
   f.deniedReads.add(id('permission', 'sales_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /INV-000007/u);
+  assert.doesNotMatch(withheld.html, /SO-000321/u);
   f.deniedReads.delete(id('permission', 'sales_order_read'));
   assert.equal(
     fact((await renderSurfaceRuntimeWithData(f.view, path, gateways)).html),
@@ -12179,9 +12405,13 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
           [id('field', 'sales_order_line_ordered_quantity')]: ordered,
           [id('field', 'sales_order_line_unit_id')]: 'EA',
           ...Object.fromEntries(
-            ['unit_price', 'list_price', 'discount_percent', 'tax_code_id'].map(
-              (name) => [id('field', `sales_order_line_${name}`), null],
-            ),
+            [
+              'unit_price',
+              'list_price',
+              'price_list_id',
+              'discount_percent',
+              'tax_code_id',
+            ].map((name) => [id('field', `sales_order_line_${name}`), null]),
           ),
           [id('relation', 'sales_order_line_order')]: order,
         },
@@ -12309,6 +12539,36 @@ test('ORDER-PARITY: an order page names the lines it is short and shows where it
     ),
   );
   assert.match(confirmed.html, /aria-label="Next action: Invoice"/u);
+  // OWNER-REPAIR-1 (review N1): Invoice names no line, but it bills them all.
+  // While the lines cannot be read it is refused, not confirmed blind.
+  const invoice = () =>
+    submitSurfaceRuntimeIntent(
+      f.view,
+      path(released.order),
+      { compositionAction: id('action', 'invoice_shipped') },
+      gateways,
+    );
+  assert.match((await invoice()).html, /name="taskToken"/u);
+  f.deniedReads.add(id('permission', 'sales_order_line_read'));
+  assert.doesNotMatch(
+    (await invoice()).html,
+    /name="taskToken"/u,
+    'Invoice was offered while the order lines could not be read',
+  );
+  f.deniedReads.delete(id('permission', 'sales_order_line_read'));
+  // SHARED-LISTS-2 (batch 253): lines that are shown but whose product the
+  // person may not name are no better: Invoice still bills them all.
+  f.deniedReads.add(id('permission', 'item_read'));
+  const called = f.executor.calls.length;
+  const unnamed = (await invoice()).html;
+  assert.match(
+    unnamed,
+    /COMPOSITION_TASK_UNAVAILABLE/u,
+    'Invoice went on over lines whose product the person may not name',
+  );
+  assert.doesNotMatch(unnamed, /name="taskToken"/u);
+  assert.equal(f.executor.calls.length, called);
+  f.deniedReads.delete(id('permission', 'item_read'));
   // A cancelled order stopped at every step, with nothing next -- even with
   // figures that would otherwise offer a step.
   const cancelled = seedOrder('cancelled');
@@ -12925,7 +13185,7 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     scope,
   );
   // Current policy decides the label on every request: withheld, the fact
-  // reads "—" and the bill still serves.
+  // says so (SHARED-LISTS-2) and the bill still serves.
   f.deniedReads.add(id('permission', 'purchase_order_read'));
   const withheld = await renderSurfaceRuntimeWithData(
     f.view,
@@ -12933,9 +13193,66 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     billGateways,
   );
   assert.equal(withheld.statusCode, 200);
-  assert.equal(fact(withheld.html), '—');
+  assert.equal(fact(withheld.html), 'not shown to you');
   assert.match(withheld.html, /BILL-000007/u);
+  assert.doesNotMatch(withheld.html, /PO-000042/u);
   f.deniedReads.delete(id('permission', 'purchase_order_read'));
+});
+
+test('SHARED-LISTS-2: lines whose product may not be named are shown and say so; the tasks on them and the printed order stay refused', async () => {
+  const f = await orderEntryWitness(true);
+  const id = (kind: string, local: string) => `${f.ns}:${kind}.${local}`;
+  const {
+    order,
+    lines: [line],
+  } = seedPurchaseOrder(f, ['3']);
+  const gateways = statingGateways(f, { commercial: () => '1' });
+  const parameters = {
+    surface: id('surface', 'purchase_order_detail'),
+    record: order,
+    [id('parameter', 'commercial_purchase_order_get_legal_entity_scope')]:
+      f.scopes[0]!,
+  };
+  const open = (more: Record<string, string> = {}) =>
+    renderSurfaceRuntimeWithData(
+      f.view,
+      `/?${new URLSearchParams({ ...parameters, ...more }).toString()}`,
+      gateways,
+    );
+  const receive = `name="compositionAction" value="${id('action', 'receive_lines_known')}"`;
+  const named = await open();
+  assert.match(named.html, /Readable product/u);
+  assert.ok(named.html.includes(receive));
+  f.deniedReads.add(id('permission', 'item_read'));
+  const page = await open();
+  assert.equal(page.statusCode, 200);
+  const section = new RegExp(
+    `<section id="${regexpText(id('dataset', 'purchasing_lines'))}"[\\s\\S]*?</section>`,
+    'u',
+  ).exec(page.html)?.[0];
+  assert.ok(section, 'the lines did not load');
+  assert.ok(section.includes(`data-record-id="${line!}"`), 'no line is shown');
+  assert.match(section, /not shown to you/u);
+  assert.doesNotMatch(page.html, /Readable product/u);
+  assert.ok(!page.html.includes(f.item), 'the page shows the product ID');
+  assert.ok(
+    !page.html.includes(receive),
+    'a task on lines the person cannot name is offered',
+  );
+  // Sent anyway, the task is refused before anything is written.
+  const calls = f.executor.calls.length;
+  const forced = await submitSurfaceRuntimeIntent(
+    f.view,
+    `/?${new URLSearchParams(parameters).toString()}`,
+    { compositionAction: id('action', 'receive_lines_known') },
+    gateways,
+  );
+  assert.match(forced.html, /COMPOSITION_TASK_UNAVAILABLE/u);
+  assert.equal(f.executor.calls.length, calls);
+  const printed = await open({ print: 'document' });
+  assert.doesNotMatch(printed.html, /data-print-document/u);
+  f.deniedReads.delete(id('permission', 'item_read'));
+  assert.match((await open()).html, /Readable product/u);
 });
 
 test('INVENTORY-PARITY: the item page lists the stock and movements of one company by the item field, picks the company like an entry and re-authorizes every read', async () => {
@@ -14419,11 +14736,17 @@ test('REPLENISHMENT: the item form chooses its preferred location from the locat
       'u',
     ),
   );
-  // Withheld, the item's details are refused, as any field read through a
-  // get current policy withholds is; nothing of the location is disclosed.
+  // Withheld, the item's details still read and that one field says it is not
+  // shown (SHARED-LISTS-2); nothing of the location is disclosed, its ID
+  // included.
   const withheld = await itemPage();
-  assert.match(withheld.html, /data-message="COMPOSITION_CHILD_FAILED"/u);
+  assert.equal(preferred(withheld.html), 'not shown to you');
+  assert.match(
+    withheld.html,
+    /<div><dt>Standard cost \(CAD\)<\/dt><dd>12\.50</u,
+  );
   assert.doesNotMatch(withheld.html, /Vancouver warehouse/u);
+  assert.ok(!withheld.html.includes(vancouver));
   f.deniedReads.delete(id('permission', 'location_read'));
   // An archived location is gone from the choice and from the page alike:
   // the page still reads, the empty field unlisted (LOOK-1 round 3: Details
@@ -15344,7 +15667,7 @@ test('WAREHOUSE-MODE: the warehouse opens each List view with its count in the c
   assert.match(
     unchosen.html,
     new RegExp(
-      `<a href="/\\?surface=${encodeURIComponent(warehouse).replace(/%/gu, '%')}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
+      `<a href="/\\?surface=${encodeURIComponent(warehouse)}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
       'u',
     ),
   );

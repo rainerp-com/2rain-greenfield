@@ -149,7 +149,11 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
-import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
+import {
+  billingReleaseTerms,
+  RUNNING_CHARGE_SURFACE_READER,
+} from '../../canonical-model/src/billing.js';
+import { listNeedsRunningChargeReader } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   POPUP_READER,
@@ -2114,6 +2118,12 @@ function surfaceManifestPayload(
       listNeedsListFilterReader((surface as { list?: unknown }).list),
     )
       ? LIST_FILTER_SURFACE_READER
+      : 0,
+    // RUNNING-CHARGE: a List column read per row through a plan's quote.
+    original.surfaces.some((surface) =>
+      listNeedsRunningChargeReader((surface as { list?: unknown }).list),
+    )
+      ? RUNNING_CHARGE_SURFACE_READER
       : 0,
     original.entities.some(
       (entity) => 'reportSource' in entity && entity.reportSource,
