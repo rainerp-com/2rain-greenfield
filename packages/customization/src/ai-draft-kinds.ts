@@ -959,6 +959,10 @@ const settlementName = z.string().max(80).trim().min(1);
  * only a listed choice and its own words. Each entry is offered only when
  * the caller's targets list a choice for it; add an entry to add a selection.
  */
+const additionPrefix = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9]{0,7}$/u)
+  .meta({ description: 'A number prefix in capitals, each one different' });
 export const CHANGE_SET_SELECTIONS = {
   customerCreditRefund: {
     /** The listed choices this selection draws on, or none (not offered). */
@@ -1081,6 +1085,52 @@ export const CHANGE_SET_SELECTIONS = {
     guidance:
       'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. Nothing is posted or deposited by drafting it.',
   },
+  /**
+   * BUILDER-EXISTING-1: the Customize form "Add to <record type>"
+   * (draftRecordAdditions). The reader checks the boxes against the type's
+   * own offers; the form is where the author changes and saves them.
+   */
+  recordAdditions: {
+    choices: (targets: { recordAdditions?: readonly { entityId: string }[] }) =>
+      (targets.recordAdditions ?? []).map((choice) => choice.entityId),
+    input: (types: readonly [string, ...string[]]) =>
+      z.strictObject({
+        kind: z.literal('recordAdditions'),
+        target: z
+          .enum(types)
+          .meta({ description: 'A listed existing record type ID' }),
+        timeEntries: z.literal(true).optional(),
+        recordCost: z.literal(true).optional(),
+        invoice: z
+          .strictObject({
+            label: settlementName.meta({
+              description: 'The new customer invoice record type',
+            }),
+            prefix: additionPrefix,
+            amount: z
+              .string()
+              .meta({ description: 'A listed amount ID of that type' }),
+            customer: z
+              .string()
+              .meta({ description: 'The customer ID listed with it' }),
+            receipt: z
+              .strictObject({
+                label: settlementName.meta({
+                  description: 'The new customer payment record type',
+                }),
+                prefix: additionPrefix,
+                applicationLabel: settlementName.meta({
+                  description:
+                    'The new record type applying a payment to an invoice',
+                }),
+              })
+              .optional(),
+          })
+          .optional(),
+      }),
+    guidance:
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them.',
+  },
 } as const;
 export type ChangeSetSelectionKind = keyof typeof CHANGE_SET_SELECTIONS;
 export const CHANGE_SET_SELECTION_KINDS = Object.freeze(
@@ -1092,6 +1142,7 @@ export function offeredChangeSetSelections(targets: {
   heldMoneyTargets?: readonly { target: string }[];
   supplierSettlements?: readonly { target: string }[];
   customerReceipts?: readonly { target: string }[];
+  recordAdditions?: readonly { entityId: string }[];
 }): Readonly<
   Partial<Record<ChangeSetSelectionKind, readonly [string, ...string[]]>>
 > {

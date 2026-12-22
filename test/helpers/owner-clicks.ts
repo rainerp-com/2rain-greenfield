@@ -629,6 +629,11 @@ export function ownerClicks(
       });
     },
 
+    /** BUILDER-EXISTING-1: the hidden control naming what a form is for. */
+    valued(name: string, value: string): Locator {
+      return page.locator(`input[name="${name}"][value="${value}"]`);
+    },
+
     /** OWNER-JOURNEYS-5: open the folded section whose heading is `summary`. */
     async reveal(summary: string, within: Locator = main) {
       note('reveal ' + summary);

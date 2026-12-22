@@ -4343,6 +4343,77 @@ test('the Builder keeps the selected field type in the preview, draft and review
   });
 });
 
+test('Add to a record type offers what is missing, says why not, and repeats its terms on save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const offer = {
+      entityId: 'northstar.app:entity.custom_jobs',
+      label: 'Jobs & more',
+      timeEntries: { state: 'present' as const },
+      recordCost: { state: 'unavailable' as const, why: 'No <cost> here.' },
+      invoice: {
+        state: 'offered' as const,
+        choices: [
+          {
+            amount: 'northstar.app:field.custom_jobs_lines_charge',
+            customer: 'northstar.app:relation.custom_jobs_customer',
+            amountLabel: 'Charge',
+            customerLabel: 'Customer',
+            party: 'northstar.app:entity.party',
+          },
+        ],
+      },
+    };
+    const field = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      additionOffers: [offer],
+    };
+    const open = render('properties', field);
+    assert.match(open, /<summary>Add to Jobs &amp; more<\/summary>/u);
+    assert.match(open, /Jobs &amp; more already has clocked time\./u);
+    assert.match(open, /not possible\. No &lt;cost&gt; here\./u);
+    assert.doesNotMatch(open, /name="previewAdd(?:Time|Cost)"/u);
+    assert.match(open, />Charge · Customer<\/option>/u);
+    const { amount, customer } = offer.invoice.choices[0]!;
+    const chosen = {
+      ...field,
+      label: offer.label,
+      additions: {
+        target: offer.entityId,
+        boxes: { invoice: { label: 'Bill', prefix: 'CB', amount, customer } },
+      },
+    };
+    const token = 'b'.repeat(64);
+    const sentence = /check an older record before you press Bill lines\./u;
+    assert.match(render('publishDiff', chosen), sentence);
+    for (const [action, extra] of [
+      ['previewSave', { offer: { token, label: offer.label } }],
+      [
+        'previewReview',
+        {
+          outcome: 'saved' as const,
+          reviewOffer: { token, label: offer.label },
+        },
+      ],
+    ] as const) {
+      const form = render('properties', { ...chosen, ...extra })
+        .match(/<form method="post">.*?<\/form>/gu)!
+        .find((html) => html.includes(`name="${action}"`));
+      assert.ok(form, 'no ' + action);
+      assert.match(form, sentence);
+      for (const control of [
+        `name="previewAdd" value="${offer.entityId}"`,
+        'name="previewAddBill" value="Bill"',
+        `name="previewAddBillFrom" value="${amount}|${customer}"`,
+      ])
+        assert.ok(form.includes(control), action + ' lost ' + control);
+    }
+  });
+});
+
 test('a saved or reused field offers a separate review form only when a token is available', async () => {
   const label = 'Reference & note';
   const base = 'a'.repeat(64);

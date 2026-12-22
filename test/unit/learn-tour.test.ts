@@ -196,7 +196,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
     // booked record and price rule forms (RENTAL-FORMS-1), and the preview of
     // bookings that move stock (UNIT-STOCK-2).
-    '<button type="submit">': 22,
+    // BUILDER-EXISTING-1: + Preview additions, on Add to a record type.
+    '<button type="submit">': 23,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).

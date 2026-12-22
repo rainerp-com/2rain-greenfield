@@ -667,6 +667,7 @@ async function handleRequest(
     const refund = previewRefund(form);
     const role = previewRole(form);
     const payable = previewPayable(form);
+    const additions = previewAdditions(form, previewOnly);
     const stock = form.previewStock;
     const progressLabel = form.previewProgress?.trim();
     const progressRateLabel = form.previewProgressRate?.trim();
@@ -718,6 +719,17 @@ async function handleRequest(
       chain === null ||
       booking === null ||
       payable === null ||
+      additions === null ||
+      (additions &&
+        (charge ||
+          booking ||
+          chain ||
+          receipt ||
+          payable ||
+          refund ||
+          role ||
+          document ||
+          fieldType !== 'text')) ||
       receipt === null ||
       refund === null ||
       role === null ||
@@ -820,6 +832,7 @@ async function handleRequest(
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
           (role ? 1 : 0) +
           (payable ? payableControls.length : 0) +
+          additionControls.filter((name) => form[name] !== undefined).length +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -862,6 +875,7 @@ async function handleRequest(
       ...(role && { role }),
       ...(roleReview !== undefined && { review: roleReview }),
       ...(payable && { payable }),
+      ...(additions && { additions }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1707,9 +1721,22 @@ const bookingControls = [
   'previewBookedOut',
   'previewBookedLate',
 ];
+// BUILDER-EXISTING-1: "Add to <record type>".
+const additionControls = [
+  'previewAdd',
+  'previewAddTime',
+  'previewAddCost',
+  'previewAddBill',
+  'previewAddBillPrefix',
+  'previewAddBillFrom',
+  'previewAddReceipt',
+  'previewAddReceiptPrefix',
+  'previewAddApplication',
+];
 const lineControlNames = [
   ...bookingControls,
   ...payableControls,
+  ...additionControls,
   'chargeTarget',
   'chargeAccount',
   'chargeProduct',
@@ -1887,6 +1914,87 @@ function previewPayable(form: Readonly<Record<string, string>>) {
     paymentLabel: paymentLabel.trim(),
     applicationLabel: applicationLabel.trim(),
   };
+}
+
+// BUILDER-EXISTING-1: the ticked boxes. Text left blank by a browser is no
+// invoice (or no payment); a signed decision carries only what was chosen.
+function previewAdditions(
+  form: Readonly<Record<string, string>>,
+  previewOnly: boolean,
+) {
+  if (!additionControls.some((key) => Object.hasOwn(form, key)))
+    return undefined;
+  const group = (keys: readonly string[]) => {
+    const values = keys.map((key) => form[key]?.trim());
+    const sent = values.filter((value) => value !== undefined).length;
+    if (values.every((value) => !value))
+      return sent && !previewOnly ? null : undefined;
+    return values.every((value) => value && value.length <= 400)
+      ? (values as string[])
+      : null;
+  };
+  const bill = group([
+    'previewAddBill',
+    'previewAddBillPrefix',
+    'previewAddBillFrom',
+  ]);
+  const paid = group([
+    'previewAddReceipt',
+    'previewAddReceiptPrefix',
+    'previewAddApplication',
+  ]);
+  const prefixed = /^[A-Z][A-Z0-9]{0,7}$/u;
+  if (
+    !form.previewAdd?.includes(':entity.') ||
+    !CanonicalIdSchema.safeParse(form.previewAdd).success ||
+    !form.previewLabel ||
+    ['previewAddTime', 'previewAddCost'].some(
+      (box) => form[box] !== undefined && form[box] !== 'yes',
+    ) ||
+    bill === null ||
+    paid === null ||
+    (paid && !bill)
+  )
+    return null;
+  const [amount, customer, extra] = bill?.[2]?.split('|') ?? [];
+  if (
+    bill &&
+    (bill[0]!.length > 80 ||
+      !prefixed.test(bill[1]!) ||
+      extra !== undefined ||
+      !amount?.includes(':field.') ||
+      !customer?.includes(':relation.') ||
+      !CanonicalIdSchema.safeParse(amount).success ||
+      !CanonicalIdSchema.safeParse(customer).success)
+  )
+    return null;
+  if (
+    paid &&
+    (paid[0]!.length > 80 || !prefixed.test(paid[1]!) || paid[2]!.length > 80)
+  )
+    return null;
+  const boxes = {
+    ...(form.previewAddTime && { timeEntries: true as const }),
+    ...(form.previewAddCost && { recordCost: true as const }),
+    ...(bill &&
+      amount &&
+      customer && {
+        invoice: {
+          label: bill[0]!,
+          prefix: bill[1]!,
+          amount,
+          customer,
+          ...(paid && {
+            receipt: {
+              label: paid[0]!,
+              prefix: paid[1]!,
+              applicationLabel: paid[2]!,
+            },
+          }),
+        },
+      }),
+  };
+  return { target: form.previewAdd, boxes };
 }
 
 function previewReceipt(form: Readonly<Record<string, string>>) {

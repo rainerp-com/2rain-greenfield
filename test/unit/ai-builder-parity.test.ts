@@ -148,7 +148,7 @@ function staffModes(): string[] {
   const modes = new Set(
     [
       ...STAFF.matchAll(
-        /target\.(booking|charge|chain|payable|receipt|document)\b/gu,
+        /target\.(booking|charge|chain|payable|receipt|document|additions)\b/gu,
       ),
     ].map((m) => m[1]!),
   );
@@ -1081,6 +1081,12 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'staff payable': {
     kind: 'changeSet',
     status: { via: 'draftSupplierSettlement' },
+  },
+  // BUILDER-EXISTING-1: "Add to <record type>"; bytes compared in
+  // record-additions.test.ts.
+  'staff additions': {
+    kind: 'changeSet',
+    status: { via: 'draftRecordAdditions' },
   },
   'staff refund': {
     kind: 'changeSet',
