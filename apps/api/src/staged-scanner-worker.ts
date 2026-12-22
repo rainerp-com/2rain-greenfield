@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { chmod } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
+import { survivePoolClientErrors } from '@north-star/postgres-provider/pool-client-errors';
 import pg from 'pg';
 import { z } from 'zod';
 import { pilotDocumentScanner } from './contact-document-scanner.js';
@@ -22,11 +23,15 @@ export async function startDocumentScanner(
   if (!isAbsolute(socketPath))
     throw new Error('Configure an absolute worker socket path.');
   const scanner = pilotDocumentScanner(clamSocket, revision);
-  const pool = new pg.Pool({
-    connectionString: databaseUrl,
-    max: 2,
-    connectionTimeoutMillis: 3000,
-  });
+  // A connection that ends fails the scan using it (503, never a verdict); the
+  // process stays up and the next scan opens a new connection.
+  const pool = survivePoolClientErrors(
+    new pg.Pool({
+      connectionString: databaseUrl,
+      max: 2,
+      connectionTimeoutMillis: 3000,
+    }),
+  );
   try {
     const { rows } =
       await pool.query(`SELECT current_user='north_star_document_scanner' AND session_user=current_user

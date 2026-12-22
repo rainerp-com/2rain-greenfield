@@ -18,6 +18,12 @@ import {
   start as startSealer,
 } from '../../apps/api/src/receipt-sealer.js';
 import {
+  backends,
+  endBackends,
+  startService,
+  until,
+} from '../helpers/service-process.js';
+import {
   intentText,
   sha256Hex,
   trustedKeys,
@@ -1103,6 +1109,109 @@ test(
               verifyReceiptBundle(files, { rootKids: [root] }).text,
               'valid — revocation not checked (no current key set supplied)',
             );
+          },
+        );
+
+        // WORKER-POOLS-1: the sealer run as its deployed process.
+        await t.test(
+          'a sealer whose database connection ends, idle or busy, stays up and seals each signature once',
+          async () => {
+            const login = 'north_star_receipt_signer';
+            const service = startService(
+              ['apps/api/src/receipt-sealer.ts', 'start'],
+              {
+                RECEIPT_SIGNER_DATABASE_URL: f.databaseUrl.replace(
+                  /\/\/[^@]+@/u,
+                  '//' + login + '@',
+                ),
+                RECEIPT_SEALER_DIR: sealerDir,
+              },
+            );
+            const signOne = async (name: string) => {
+              const a = await agreement(name);
+              const i = await requested(a.record, await publish(a.record));
+              const [signed] = await signNow(i);
+              return { record: a.record, outcome: signed!.outcome };
+            };
+            const seals = async (outcome: string) =>
+              (
+                await f.pool.query<{ n: number }>(
+                  'SELECT count(*)::int AS n FROM platform.signature_receipt_seals WHERE outcome_id=$1',
+                  [outcome],
+                )
+              ).rows[0]!.n;
+            const sealed = (outcome: string) =>
+              until(service, 'a seal', async () => (await seals(outcome)) > 0);
+            // Ends the sealer's connection while its query waits on the lock.
+            const endBlocked = async (
+              mode: string,
+              start: () => Promise<void>,
+              when: string,
+            ) => {
+              const lock = await f.pool.connect();
+              try {
+                await lock.query('BEGIN');
+                await lock.query(
+                  `LOCK TABLE platform.signature_receipt_seals IN ${mode} MODE`,
+                );
+                await start();
+                await until(service, 'the blocked query', async () => {
+                  return (await backends(f.pool, login, true)).length > 0;
+                });
+                await endBackends(f.pool, service, login);
+                service.assertAlive(when);
+              } finally {
+                await lock.query('ROLLBACK');
+                lock.release();
+              }
+            };
+            try {
+              await until(service, 'its first connection', async () => {
+                return (await backends(f.pool, login)).length > 0;
+              });
+              // Idle. The test's own sealer pool shares the login: close none
+              // of it in use here.
+              await endBackends(f.pool, service, login);
+              service.assertAlive('with its idle connection');
+              const idle = await signOne('Sealed after an idle loss');
+              await sealed(idle.outcome);
+
+              // Busy, reading the work list.
+              await endBlocked(
+                'ACCESS EXCLUSIVE',
+                async () => undefined,
+                'with its work read in flight',
+              );
+              const read = await signOne('Sealed after a read loss');
+              await sealed(read.outcome);
+
+              // Busy, writing a seal: the list reads, the insert waits.
+              let write!: Awaited<ReturnType<typeof signOne>>;
+              await endBlocked(
+                'SHARE',
+                async () => {
+                  write = await signOne('Sealed after a write loss');
+                },
+                'with its seal write in flight',
+              );
+              await sealed(write.outcome);
+              await service.stop();
+
+              for (const one of [idle, read, write])
+                assert.equal(await seals(one.outcome), 1, 'sealed once');
+              assert.match(service.stderr(), /database-connection-lost/u);
+              assert.match(service.stderr(), /seal-refused/u);
+              const files = readReceiptBundle(
+                (await officeBundle(write.record, write.outcome)).bytes,
+              );
+              assert.equal(files.seals.length, 1);
+              assert.equal(
+                verifyReceiptBundle(files, { rootKids: [root] }).text,
+                'valid — revocation not checked (no current key set supplied)',
+              );
+            } finally {
+              await service.stop();
+            }
           },
         );
 

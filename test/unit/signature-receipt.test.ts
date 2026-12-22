@@ -879,6 +879,40 @@ test('receipt sealer', async (t) => {
     },
   );
 
+  await t.test('only a lost database connection is waited out', async () => {
+    const { db, opts, alarms } = await sealer();
+    await initRoot(opts);
+    db.addOutcome(receipt);
+    const work = db.sealWork.bind(db);
+    let failure: Error | undefined = Object.assign(new Error('terminating'), {
+      code: '57P01',
+    });
+    const stop = new AbortController();
+    db.sealWork = (...args: Parameters<FakeDb['sealWork']>) => {
+      const error = failure;
+      if (args[0] === 0 || !error) return work(...args);
+      failure = undefined;
+      return Promise.reject(error);
+    };
+    const seal = db.seal.bind(db);
+    db.seal = (...args: Parameters<FakeDb['seal']>) => {
+      stop.abort();
+      return seal(...args);
+    };
+    await start(opts, { signal: stop.signal, pollMs: 1 });
+    assert.deepEqual(
+      alarms.map((a) => a.alarm),
+      ['database-connection-lost'],
+    );
+    assert.equal(db.seals.length, 1);
+    failure = Object.assign(new Error('permission denied'), {
+      code: '42501',
+    });
+    await assert.rejects(start(opts, { pollMs: 1 }), /permission denied/u);
+    failure = Object.assign(new Error('terminating'), { code: '57P01' });
+    await assert.rejects(start(opts, { once: true }), /terminating/u);
+  });
+
   await t.test(
     'proposes sealedAt from db_now with a host clock 6 s off',
     async () => {

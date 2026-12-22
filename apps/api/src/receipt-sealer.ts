@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 import { canonicalize } from '../../../packages/canonical-model/src/canonicalize.js';
+import { survivePoolClientErrors } from '../../../packages/postgres-provider/src/pool-client-errors.js';
 import {
   kidOf,
   rotationStatement,
@@ -537,6 +538,21 @@ export async function reseal(
   }
 }
 
+/** The database connection ended or cannot be opened yet: nothing else. */
+function lostConnection(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as NodeJS.ErrnoException).code ?? '';
+  return (
+    /^(?:08|57P0[123]$)/u.test(code) ||
+    ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'ENOENT'].includes(
+      code,
+    ) ||
+    /^(?:Connection terminated|timeout exceeded when trying to connect)/u.test(
+      error.message,
+    )
+  );
+}
+
 export async function start(
   opts: SealerOptions,
   run: { once?: boolean; signal?: AbortSignal; pollMs?: number } = {},
@@ -544,7 +560,18 @@ export async function start(
   const { kid, key } = await activeKey(opts);
   const skipped = new Set<string>();
   for (;;) {
-    const written = await sealBatch(opts, kid, key, null, skipped);
+    let written = 0;
+    try {
+      written = await sealBatch(opts, kid, key, null, skipped);
+    } catch (error) {
+      // The long-running sealer outlives a database restart: it says so and
+      // reads the work list again. `--once` and every other error still fail.
+      if (run.once || !lostConnection(error)) throw error;
+      (opts.alarm ?? stderrAlarm)({
+        alarm: 'database-connection-lost',
+        detail: (error as Error).message,
+      });
+    }
     if (run.once || run.signal?.aborted) return;
     if (written === 0)
       await sleep(run.pollMs ?? 2000, undefined, { signal: run.signal }).catch(
@@ -568,11 +595,14 @@ async function main(args: string[]): Promise<void> {
       'Set RECEIPT_SIGNER_DATABASE_URL and an absolute RECEIPT_SEALER_DIR.',
     );
   await refuseStaleZoneDataAt(url);
-  const pool = new pg.Pool({
-    connectionString: url,
-    max: 2,
-    connectionTimeoutMillis: 3000,
-  });
+  // A connection that ends fails the query using it; it never ends the process.
+  const pool = survivePoolClientErrors(
+    new pg.Pool({
+      connectionString: url,
+      max: 2,
+      connectionTimeoutMillis: 3000,
+    }),
+  );
   try {
     const { rows } = await pool.query<{ ok: boolean }>(
       "SELECT current_user='north_star_receipt_signer' AND session_user=current_user AS ok",
