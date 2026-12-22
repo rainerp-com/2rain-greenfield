@@ -9113,14 +9113,17 @@ async function ensureSearchVocabularyTriggers(
   );
   const missing = expected.filter((trigger) => !present.has(trigger.name));
   if (missing.length === 0 && stale.length === 0) return;
-  await client.query(
-    `GRANT TRIGGER ON ${table} TO north_star_module_materializer`,
-  );
-  for (const row of stale)
-    await client.query(`DROP TRIGGER ${quoted(row.name)} ON ${table}`);
-  for (const trigger of missing) await client.query(trigger.definition);
-  await client.query(
-    `REVOKE TRIGGER ON ${table} FROM north_star_module_materializer`,
+  // STORAGE-DEADLOCK-1: the table is locked before TRIGGER is lent.
+  await withMaterializerGrant(
+    client,
+    'TRIGGER',
+    entity.physicalTableName,
+    [entity.physicalTableName],
+    async () => {
+      for (const row of stale)
+        await client.query(`DROP TRIGGER ${quoted(row.name)} ON ${table}`);
+      for (const trigger of missing) await client.query(trigger.definition);
+    },
   );
 }
 
