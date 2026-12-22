@@ -36,7 +36,11 @@ import {
   PRICE_LENGTH_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../packages/customization/src/pricing-window-words.js';
-import { quoteBillingService } from '../../packages/domain/src/billing/quote.js';
+import {
+  quoteBillingCycle,
+  quoteBillingService,
+} from '../../packages/domain/src/billing/quote.js';
+import { owedThrough } from '../../packages/domain/src/billing/running-total.js';
 import { ratePrices } from '../../packages/postgres-provider/src/rate-prices.js';
 import {
   priceRuleExample,
@@ -169,6 +173,8 @@ function charge(length: number, on: Hire = {}) {
   });
   const total = quote.lines[0]!.entitlementCents;
   return {
+    plan,
+    quote,
     total,
     words: timeChargeWords(plan as never, quote.timeWindows!, {
       before,
@@ -689,4 +695,35 @@ test('the posted ticks round-trip, and only a tick is one', () => {
   assert.deepEqual(staffDesignChoice(form), choice);
   assert.equal(staffDesignChoice({ ...form, designAlso_week: 'on' }), null);
   assert.equal(staffDesignChoice({ ...form, designAlso_year: '1' }), null);
+});
+
+test('BATCH-255: a total through an earlier day is the same amount, without the searches behind its reasons', () => {
+  const { plan, quote } = charge(38 * DAY);
+  const { evidence } = quote.inputs;
+  const through = (days: number) =>
+    new Date(Date.parse(evidence.anchor) + days * DAY).toISOString();
+  const { componentId, occurrence } = quote.lines[0]!;
+  const owed = owedThrough(plan as never, evidence);
+  for (const [days, cents] of [
+    [7, '40000'],
+    [14, '80000'],
+    [21, '100000'],
+    [28, '100000'],
+  ] as const) {
+    const whole = quoteBillingCycle(plan as never, evidence, through(days));
+    const amounts = quoteBillingCycle(
+      plan as never,
+      evidence,
+      through(days),
+      false,
+    );
+    assert.ok(whole.timeWindows?.length);
+    assert.equal(amounts.timeWindows, undefined);
+    assert.deepEqual(amounts.lines, whole.lines);
+    assert.equal(amounts.resultDigest, whole.resultDigest);
+    assert.equal(
+      owed(componentId, occurrence, Date.parse(through(days))),
+      BigInt(cents),
+    );
+  }
 });

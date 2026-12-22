@@ -210,12 +210,15 @@ export function quoteBillingCycle(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   through: string,
+  /** False for amounts alone: the searches behind `timeWindows` are skipped. */
+  explained = true,
 ) {
   return calculate(
     plan,
     { ...evidence, coverageThrough: through },
     undefined,
     planCalculation(plan, BILLING_CYCLE_CALCULATION),
+    explained,
   );
 }
 export function replayBillingQuote(
@@ -354,6 +357,8 @@ function calculate(
   evidenceInput: unknown,
   pinned?: CalendarPin,
   algorithm: CalculationVersion = BILLING_CALCULATION_VERSION,
+  /** Whether each rated window says why it costs what it does. */
+  explained = true,
 ) {
   const { plan, digest: planDigest } = compileRatePlan(planInput);
   const e = BillingQuoteEvidenceSchema.parse(evidenceInput);
@@ -758,7 +763,7 @@ function calculate(
         const t = terms(w.start).table,
           values = t.values;
         const cover = priceCover(segments, w.monthDays, c, values, budget);
-        if (choosesRates(c))
+        if (explained && choosesRates(c))
           ratedWindows.push(
             ratedWindow(
               c,

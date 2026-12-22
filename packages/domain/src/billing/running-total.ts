@@ -34,6 +34,8 @@ export function owedThrough(
           allocations: [],
         },
         at,
+        // Asked once per instant, and only the amounts are read.
+        false,
       );
       return new Map(
         lines.map((line) => [
