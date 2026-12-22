@@ -384,3 +384,20 @@ export function unknownCoveragePlans(
 ): string[] {
   return [...new Set(livePlanIds)].filter((id) => !boundPlanIds.has(id)).sort();
 }
+
+/**
+ * BATCH-251L (review B1): the live lines whose component the plan version now
+ * drafted does not have. Coverage is kept per plan ID, so an ID used again for
+ * other work finds the old charges, but a review compares them only when it
+ * rates something: "not due" ends before them, and an advance-only review
+ * drops them. Another plan would then bill the same days again. A newer
+ * version that keeps its components has none. A component ID used again for
+ * another KIND of charge is not seen here: that needs the stored plan version.
+ */
+export function unaccountedLines(
+  live: readonly BillingCoverageLine[],
+  plan: { readonly components: readonly { readonly id: string }[] },
+): BillingCoverageLine[] {
+  const rated = new Set(plan.components.map((c) => c.id));
+  return live.filter((line) => !rated.has(line.componentId));
+}
