@@ -575,19 +575,15 @@ export class StaffIdentity {
     const rows = await this.listChoices(identity, search, after);
     const listed = rows.filter((row) => row.kind === 'approver');
     const shown = listed.slice(0, PEOPLE_PAGE);
-    const { rows: names } = await this.scoped((c) =>
+    const { rows: people } = await this.scoped((c) =>
       c.query<{ id: string; name: string }>(
         `SELECT principal_id AS id,display_name AS name FROM platform.staff_accounts
-          WHERE principal_id=ANY($1::uuid[]) AND status='active'`,
+          WHERE principal_id=ANY($1::uuid[]) AND status='active' ORDER BY display_name,principal_id`,
         [shown.map((row) => row.target)],
       ),
     );
-    const byId = new Map(names.map(({ id, name }) => [id, name]));
     return {
-      people: shown.flatMap(({ target }) => {
-        const name = byId.get(target);
-        return name === undefined ? [] : [{ id: target, name }];
-      }),
+      people,
       next:
         listed.length > PEOPLE_PAGE ? shown[shown.length - 1]!.target : null,
     };

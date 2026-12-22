@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "STAFF-PICKERS-1",
+  "entries": [
+    {
+      "name": "picker-name-is-the-signed-id",
+      "claim": "A name resolves only to the ID that is signed: words naming one contact or company are never shown beside the ID of another (a role or link given to somebody else).",
+      "file": "apps/api/src/staff-names.ts",
+      "original": "  check(!chosen || (chosen.kind === kind && chosen.id === id));",
+      "replacement": "  void kind;",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "a name was shown beside another ID"
+        }
+      ]
+    },
+    {
+      "name": "picker-link-words-are-signed",
+      "claim": "The passkey ceremony for a link starts only for the person, contact and act whose words were shown (a sign-in linked to another contact).",
+      "file": "apps/api/src/staff-identity.ts",
+      "original": "            (await this.reviewLink(identity, input)).digest === input.reviewed,",
+      "replacement": "            Boolean((await this.reviewLink(identity, input)).digest),",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "another contact than the one shown was signed"
+        }
+      ]
+    },
+    {
+      "name": "picker-choice-is-one-persons",
+      "claim": "A vouched name can be used only by the person the ERP read it for (a crafted link showing the owner a false choice).",
+      "file": "apps/api/src/staff-names.ts",
+      "original": "      JSON.stringify([holder.tenantId, holder.environmentId, holder.principal]),",
+      "replacement": "      JSON.stringify([holder.tenantId, holder.environmentId]),",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "a name vouched for one person was used by another"
+        }
+      ]
+    },
+    {
+      "name": "picker-people-already-offered",
+      "claim": "The people list offers nobody the Decisions list withholds from this owner (a wider read).",
+      "file": "apps/api/src/staff-identity.ts",
+      "original": "WHERE principal_id=ANY($1::uuid[]) AND status='active' ORDER BY",
+      "replacement": "WHERE cardinality($1::uuid[])>0 ORDER BY",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "the list offers somebody the Decisions list withholds"
+        }
+      ]
+    },
+    {
+      "name": "picker-only-the-erp-vouches",
+      "claim": "A browser request cannot have a name vouched for (a false name under a true seal).",
+      "file": "apps/api/src/staff-identity-http.ts",
+      "original": "        check(!req.headers.origin && !req.headers['sec-fetch-site']);",
+      "replacement": "        check(!req.headers['sec-fetch-site']);",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "a browser could vouch for a name"
+        }
+      ]
+    },
+    {
+      "name": "wait-never-names-an-account",
+      "claim": "Only the count of the network address says to wait; the limit of one account or passkey keeps the plain refusal, so a stranger never learns that an account exists.",
+      "file": "apps/api/src/staff-identity.ts",
+      "original": "    await this.spend('completion', limitKey, 5);",
+      "replacement": "    await this.spendByAddress('completion', limitKey, 5);",
+      "test": {
+        "files": ["test/postgres/staff-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-names.test.ts",
+          "name": "a chosen name stands for the signed ID and its own person only, and the wait never tells that an account exists",
+          "expected": "a refused sign-in told a stranger about an account"
+        }
+      ]
+    }
+  ]
+}
