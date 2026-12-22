@@ -73,6 +73,8 @@ export async function walkNarrowScreens(
   // Parts for a job: clock in, take them, clock out.
   await page.goto(w.detail('custom_repair_order', repair));
   await see('job with lines');
+  // A button beside a long name keeps its words whole.
+  expect(await buttonBesideLongName(page)).not.toContain('broken word');
   await run(/^Clock in\b/u, 'clocking in');
   await page.goto(w.detail('custom_repair_order', repair));
   await see('job, clocked in');
@@ -93,7 +95,36 @@ export async function walkNarrowScreens(
     await expect(values).toHaveCount(2);
     for (const value of await values.all())
       await expect(value).toBeInViewport({ ratio: 1 });
+    // One warning: a confirmation this server cannot read any more (a restart
+    // between the check and Confirm) is said, and Review again goes on.
+    await page
+      .locator('input[name="confirmationGrant"]')
+      .evaluate((input: HTMLInputElement) => {
+        input.value = 'no-longer-readable';
+      });
+    await button(/^Confirm\b/u).tap();
+    await expect(button('Review again')).toBeVisible();
+    await see('taking stock, the check ran out');
+    await button('Review again').tap();
+    await expect(button(/^Confirm\b/u)).toBeVisible();
   });
+
+  // Taking more than there is.
+  await page.goto(w.detail('custom_repair_order', w.shortages[walk]!));
+  await run(/^Take parts from stock$/u, 'preparing too many parts');
+  await page.goto(w.detail('custom_repair_order', w.shortages[walk]!));
+  await button(/Open parts slip/u).tap();
+  const takeTooMany = button(/^Take from stock$/u);
+  await page.waitForLoadState('networkidle');
+  if (!(await takeTooMany.isVisible()))
+    await page.getByLabel('More record actions', { exact: true }).tap();
+  await takeTooMany.tap();
+  await page.waitForLoadState('networkidle');
+  await see('too many parts, taking');
+  // One refusal, met at Confirm: nothing is taken and the page says why.
+  await button(/^Confirm\b/u).tap();
+  await expect(page.getByText('Not enough stock').first()).toBeVisible();
+  await see('too many parts, refused');
 
   // A unit goes out and comes back.
   await page.goto(w.detail('custom_visit', visit));
@@ -146,7 +177,30 @@ async function plantedInSheet(page: Page): Promise<string> {
     figure.id = 'planted';
     figure.textContent = 'planted figure';
     figure.style.width = '900px';
-    document.querySelector('dialog:modal .composition-task-body')!.append(figure);
+    document
+      .querySelector('dialog:modal .composition-task-body')!
+      .append(figure);
+  });
+  await page.evaluate('globalThis.__name ??= (value) => value');
+  const found = await page.evaluate(measureNarrow);
+  await page.evaluate(() => document.getElementById('planted')!.remove());
+  return found.join('\n');
+}
+
+/** The measurement of a button in a tight row, planted and taken away. */
+async function buttonBesideLongName(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    const row = document.createElement('div');
+    row.id = 'planted';
+    row.style.display = 'flex';
+    row.style.width = '200px';
+    const name = document.createElement('span');
+    name.textContent = 'Repair order parts slip for the frame RP-000001';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Open parts slip';
+    row.append(name, button);
+    document.querySelector('main')!.prepend(row);
   });
   await page.evaluate('globalThis.__name ??= (value) => value');
   const found = await page.evaluate(measureNarrow);

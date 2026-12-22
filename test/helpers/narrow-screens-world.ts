@@ -36,6 +36,8 @@ export interface NarrowScreensWorld {
   readonly visits: readonly string[];
   /** A record with two lines of the item the walk receives, one for each walk. */
   readonly repairs: readonly string[];
+  /** A record that asks for far more of that item than there is, per walk. */
+  readonly shortages: readonly string[];
   /** The page of one record, in its company. */
   detail(local: string, recordId: string): string;
   list(local: string): string;
@@ -77,9 +79,13 @@ export async function withNarrowScreensWorld(
         );
         const visits: string[] = [];
         const repairs: string[] = [];
+        const shortages: string[] = [];
         for (let walk = 1; walk <= walks; walk++) {
           visits.push(await bookedVisit(world, walk));
           repairs.push(await repairOrder(world, walk));
+          shortages.push(
+            await repairOrder(world, walk + walks, ['999999', '1']),
+          );
         }
         await admin.query(
           `UPDATE public.booking_test_clock SET instant =
@@ -94,6 +100,7 @@ export async function withNarrowScreensWorld(
           admin,
           visits,
           repairs,
+          shortages,
           detail: (local, recordId) =>
             `${query(`${local}_detail`)}&record=${recordId}&${encodeURIComponent(`${NS}:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`,
           list: (local) => query(`${local}_list`),
@@ -149,6 +156,7 @@ async function bookedVisit(
 async function repairOrder(
   world: ReturnType<typeof worldOver>,
   walk: number,
+  quantities: readonly string[] = ['2', '1.5'],
 ): Promise<string> {
   // The demo seed is already in the tenant (startComposedApplication seeds it).
   const seeded = (value: string) => {
@@ -167,7 +175,7 @@ async function repairOrder(
     { name: `RP-${String(walk)}` },
     { take_from: location },
   );
-  for (const [index, qty] of ['2', '1.5'].entries())
+  for (const [index, qty] of quantities.entries())
     await world.create(
       'custom_repair_order_lines',
       {

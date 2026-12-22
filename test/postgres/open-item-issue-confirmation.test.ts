@@ -65,9 +65,9 @@ function confirmation(html: string) {
   return { confirmationGrant: grant, idempotencyKey: key };
 }
 function table(html: string) {
-  const body = /<tbody>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '';
-  return [...body.matchAll(/<tr>(.*?)<\/tr>/gsu)].map((row) =>
-    [...row[1]!.matchAll(/<td>(.*?)<\/td>/gsu)].map((cell) => cell[1]),
+  const body = /<tbody[^>]*>(.*?)<\/tbody>/su.exec(html)?.[1] ?? '';
+  return [...body.matchAll(/<tr[^>]*>(.*?)<\/tr>/gsu)].map((row) =>
+    [...row[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/gsu)].map((cell) => cell[1]),
   );
 }
 test('the Issue task binds exactly the four displayed legs and reopens review after a remap', async (t) => {

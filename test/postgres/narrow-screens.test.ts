@@ -50,7 +50,7 @@ test(
       }
       assert.deepEqual(findings, []);
       // The walk went to its end at both widths, not past an early return.
-      assert.ok(steps >= 28 * NARROW_DEVICES.length, `only ${String(steps)}`);
+      assert.ok(steps >= 33 * NARROW_DEVICES.length, `only ${String(steps)}`);
     });
   },
 );
