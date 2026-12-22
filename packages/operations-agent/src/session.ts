@@ -292,6 +292,19 @@ interface ChildSnapshot {
   readonly rows: readonly (readonly [string, number])[];
 }
 
+/** The sentences an engine committed with; nothing when it said none. */
+function committedNotes(result: ImmutableJsonValue | undefined): {
+  readonly notes?: readonly string[];
+} {
+  const notes =
+    result && typeof result === 'object' && 'notes' in result
+      ? result.notes
+      : undefined;
+  return Array.isArray(notes) && notes.length
+    ? { notes: notes.filter((n): n is string => typeof n === 'string') }
+    : {};
+}
+
 interface StepResult {
   readonly step: number;
   readonly operationId: string;
@@ -299,6 +312,8 @@ interface StepResult {
   readonly recordId: string | null;
   readonly revision: number | null;
   readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
+  readonly notes?: readonly string[];
   readonly error?: string;
 }
 
@@ -2714,6 +2729,7 @@ export class OperationsAgentSession {
           ...(result.readBack
             ? { values: compactValues(result.readBack.values) }
             : {}),
+          ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
         });
       } catch (error) {
         stopped = true;

@@ -103,8 +103,56 @@ export function billOrder(
   };
 }
 
+/**
+ * Orders whose discount column has another name than the invoice's.
+ * `named_order` keeps a typed Amount and no rules, so nothing says that
+ * “Rebate percent” is a discount. `mixed_order` has a second amount, Net,
+ * priced from it: its own rules say so.
+ */
+const RENAMED = [
+  ['named_order', 'Named order', []],
+  ['mixed_order', 'Mixed order', ['Net']],
+] as const;
+const otherNames = ([local, label, extra]: (typeof RENAMED)[number]) =>
+  change({
+    kind: 'changeSet',
+    patches: JSON.parse(
+      JSON.stringify(
+        renamed(pricedDocument('priced_order'), 'priced_order', local, label),
+      )
+        .replaceAll('Percent off', 'Rebate percent')
+        .replace(/(\{"label":"Amount",[^{}]*\{[^{}]*\}\})/u, (amount) =>
+          [
+            amount,
+            ...extra.map((name) => amount.replace('"Amount"', `"${name}"`)),
+          ].join(','),
+        ),
+    ) as unknown[],
+  });
+const net = () => {
+  const at = (name: string) => field(`mixed_order_lines_${name}`);
+  const { value, ...rest } = pricingChange('priced_order');
+  return change({
+    ...rest,
+    entity: entity('mixed_order_lines'),
+    value: {
+      kind: 'derived',
+      fieldId: at('net'),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: at('quantity') },
+        right: { kind: 'field', fieldId: at('unit_price') },
+      },
+      pricing: { percentOffFieldId: at('rebate_percent') },
+    },
+  });
+};
+
 /** The record types, no Bill button yet. */
 export const supplyTypes = () => [
+  ...RENAMED.map(otherNames),
+  net(),
   ...pricedChanges(['priced_order', 'priced_invoice']),
   change({
     kind: 'changeSet',
@@ -134,6 +182,11 @@ export const supplyButtons = () => [
   ]),
   billOrder('priced_order', 'taxed_invoice', ['item'], TAX),
   billOrder('plain_order', 'taxed_priced', ALL_COPIES, TAX),
+  billOrder('named_order', 'priced_invoice', [
+    'item',
+    'quantity',
+    'unit_price',
+  ]),
 ];
 
 export const applyTo = (on: unknown, members: readonly unknown[]) =>

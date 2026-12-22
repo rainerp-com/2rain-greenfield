@@ -30,7 +30,10 @@ import type {
  * discount is taken once: a source amount that is itself priced is after its
  * discount and must equal the document's result; any other source amount is
  * before discount and must equal the document's gross. A difference refuses
- * the line by name; it is never billed at either figure.
+ * the line by name; it is never billed at either figure. The check cannot see
+ * a discount the source keeps in a field nobody named: the binder refuses a
+ * button that leaves out a discount the source line's own rules name
+ * (`discountsNotCopied`), and the preview says what stays blank.
  *
  * Tax on a discount is the owner's decision and is not made here: a line with
  * a discount is refused on a taxed document (`DISCOUNT_ON_TAXED_BILL`).
@@ -132,6 +135,46 @@ export function billsPricedLines(
   return (bill.lines.copy ?? []).some((m) => priced.includes(m.to));
 }
 
+const RULES = [
+  'noChargeFieldId',
+  'percentOffFieldId',
+  'amountOffFieldId',
+] as const;
+
+/**
+ * The discounts of a source line this button would leave behind: rules of
+ * the source line type whose field is not copied into the same rule of the
+ * document line, when the named amount is before discount. Each with the
+ * document field it belongs in (absent when the document has no such rule).
+ * Empty when the named amount is already after its discount: then the amount
+ * itself carries it, and must equal the document's result.
+ */
+export function discountsNotCopied(
+  def: VersionedNormalizedApplicationPackage,
+  bill: {
+    readonly sourceLineEntityId: string;
+    readonly sourceAmountFieldId: string;
+    readonly documentLineEntityId: string;
+    readonly copy: readonly { readonly from: string; readonly to: string }[];
+  },
+): readonly { readonly from: string; readonly to?: string }[] {
+  const source = derivationsOf(def, bill.sourceLineEntityId);
+  if (pricingBehind(source, bill.sourceAmountFieldId).length) return [];
+  const target = derivationsOf(def, bill.documentLineEntityId).find(
+    (d) => d.pricing,
+  )?.pricing;
+  const out = new Map<string, { from: string; to?: string }>();
+  for (const { pricing } of source)
+    for (const rule of RULES) {
+      const from = pricing?.[rule];
+      if (from === undefined) continue;
+      const to = target?.[rule];
+      if (!bill.copy.some((m) => m.from === from && m.to === to))
+        out.set(from, { from, ...(to !== undefined && { to }) });
+    }
+  return [...out.values()];
+}
+
 interface PricedBill {
   readonly documentLabel: string;
   readonly documentLineEntityId: string;
@@ -226,6 +269,13 @@ export function pricedBillProblem(def: Def, bill: PricedBill): string | null {
       if (pricingBehind(source, from).length)
         return `${label(from)} already has its discount taken off; copy the amount before discount into ${label(id)}, or do not copy the discount.`;
     }
+  // A discount the source line's own rules know, left out of a price taken
+  // before discount: the check at the press could not see it.
+  const [left] = discountsNotCopied(def, bill);
+  if (left)
+    return left.to === undefined
+      ? `${label(left.from)} on ${bill.sourceLinesLabel} is a discount, and ${bill.documentLabel} lines have no field for it; bill the amount after discount, or choose a document whose pricing has that discount.`
+      : `${label(left.from)} on ${bill.sourceLinesLabel} is a discount this button does not copy; copy it into ${label(left.to)}, or bill the amount after discount.`;
   // The named amount checks the whole price, so one part of it cannot be it.
   for (const [to, from] of filled)
     if (
@@ -337,7 +387,7 @@ export function priceSuppliedLine(
   if (source.discounted ? !same(amount) : !gross.some(same))
     return refuse(
       source.discounted
-        ? `is ${source.amount} after its discount, but the invoice's own pricing gives ${amount}; nothing was billed, so a discount is never missed or taken twice.`
+        ? `is ${source.amount} after its discount, but the pricing of the document it is billed on gives ${amount}; correct it and bill again.`
         : `is ${source.amount}, but its quantity and price give ${gross[0] ?? 'nothing'} before any discount; correct it and bill again.`,
     );
   delete computed[amountFieldId];

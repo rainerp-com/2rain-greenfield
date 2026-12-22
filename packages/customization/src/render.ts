@@ -10,6 +10,7 @@ import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { bindingNameOf, bindingWords } from './billing-binding.js';
+import { blankDiscounts } from './priced-bill-copies.js';
 import { emptyStockLinks } from './booking-slot-stock.js';
 import { relationLabels } from './relation-labels.js';
 import { formulaText } from './formula-text.js';
@@ -23,10 +24,7 @@ import type {
   DerivedTerm,
 } from '../../canonical-model/src/line-totals-schema.js';
 import {
-  billsPricedLines,
-  pricedOperandIds,
   pricingBehind,
-  pricingFieldIds,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import type {
@@ -3310,36 +3308,31 @@ function pricedBillWords(
   named: (id: string) => string,
 ): string {
   const def = to as unknown as VersionedNormalizedApplicationPackage;
-  const derived =
-    (
-      to as unknown as {
-        derivedDecimals?: readonly DerivedDecimalDeclaration[];
-      }
-    ).derivedDecimals ?? [];
   const lines = bill.lines;
-  const discounted = pricingBehind(derived, lines.amountFieldId).length > 0;
-  const copied = new Set((lines.copy ?? []).map((m) => m.to));
-  const rules = billsPricedLines(def, bill)
-    ? derived.find(
-        (d) =>
-          d.pricing &&
-          [...pricedOperandIds(def, d.entityId)].some((id) => copied.has(id)),
-      )?.pricing
-    : undefined;
-  const left = rules
-    ? pricingFieldIds(rules).filter((id) => !copied.has(id))
-    : [];
+  const priced = blankDiscounts(def, lines);
+  const discounted =
+    pricingBehind(
+      (
+        to as unknown as {
+          derivedDecimals?: readonly DerivedDecimalDeclaration[];
+        }
+      ).derivedDecimals ?? [],
+      lines.amountFieldId,
+    ).length > 0;
   return (
-    (rules
+    (priced
       ? `${document} works out each line's amount with its own pricing from the copied values, once, rounded half to even. ` +
-        `${named(lines.amountFieldId)} is the amount ${discounted ? 'after' : 'before'} discount and must agree with it; a line that does not is refused, so a discount is never missed or taken twice. ` +
-        left
+        `${named(lines.amountFieldId)} is the amount ${discounted ? 'after' : 'before'} discount and must agree with it; a line that does not is refused. ` +
+        priced.fieldIds
           .map(
             (id) => `Nothing is copied into ${named(id)}, so it stays blank. `,
           )
-          .join('')
+          .join('') +
+        (priced.fieldIds.length && !priced.after
+          ? 'A discount on the source line is not carried over; the line is billed before that discount. '
+          : '')
       : '') +
-    (lines.taxCode && (rules || discounted)
+    (lines.taxCode && (priced || discounted)
       ? `${document} is taxed, and how tax applies to a discount is not decided yet, so a line with a discount is refused. `
       : '')
   );

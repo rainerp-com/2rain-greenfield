@@ -16,7 +16,7 @@ import { z } from 'zod';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
-import { pricedBillCopies } from './priced-bill-copies.js';
+import { blankDiscounts, pricedBillCopies } from './priced-bill-copies.js';
 import {
   DeclareDocumentGenerationSchema,
   type DeclareDocumentGeneration,
@@ -868,6 +868,16 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
         const copied = copy.length
           ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
           : '';
+        const blank = blankDiscounts(def, {
+          amountFieldId: String(amount.fieldId),
+          copy,
+        });
+        const names = blank?.fieldIds.map((id) =>
+          String(fields.find((f) => f.fieldId === id)?.label),
+        );
+        const uncopied = names?.length
+          ? ` · ${names.join(', ')} ${names.length > 1 ? 'stay' : 'stays'} blank: ${blank!.after ? 'a line with that discount is refused' : 'a discount on the line is not carried over'}`
+          : '';
         for (const customer of customers) {
           const choice: LineBillingTarget = {
             source: String(header.entityId),
@@ -877,7 +887,7 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
             ...(copy.length && { copy }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${uncopied}`,
           };
           if (
             generationChoiceProblem(

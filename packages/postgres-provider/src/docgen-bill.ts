@@ -68,10 +68,12 @@ import { holdBusinessWriteFence } from './write-fence.js';
  *    re-drafted); a draft row whose line is gone (A4) or whose source left the
  *    hold states (N5) is withdrawn; an issued row whose line moved is named
  *    (`alreadyInvoiced`), never re-drafted;
- * 3. a press always commits its withdrawals (N2): when the draft part
- *    refuses (a blank role or earned day, a negative amount, or the gate),
- *    the withdrawals still commit and the refusals are named in the result;
- *    a zero or blank amount is skipped and named (N6);
+ * 3. a line that must go is withdrawn whatever else the press says (N2), and
+ *    named. When the draft part refuses (a blank role or earned day, an
+ *    amount that does not agree, the gate) nothing is drafted, and a stale
+ *    row that issue refuses anyway stays on its draft (PRICED-SUPPLY-1): the
+ *    invoice waits instead of losing the line. A zero or blank amount is
+ *    skipped and named (N6);
  * 4. write: the draft header (reused when a live draft holds this source's
  *    rows for the same customer, currency and company; else a new one),
  *    then the source lines and header FOR SHARE at the revisions read (W1:
@@ -91,6 +93,27 @@ function refused(reason: string): never {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
 }
+
+/**
+ * The refusals of one press as the page can show them (plain-refusals.ts
+ * takes at most 600 characters): the last one says what happens to the lines
+ * already drafted, so it is always kept, and what is left out is counted.
+ */
+export function oneSentenceEach(refusals: readonly string[]): string {
+  const whole = refusals.join(' ');
+  if (whole.length <= REFUSAL_CHARACTERS) return whole;
+  const last = refusals.at(-1)!;
+  const said: string[] = [];
+  let room = REFUSAL_CHARACTERS - last.length - 40;
+  for (const refusal of refusals.slice(0, -1)) {
+    room -= refusal.length + 1;
+    if (room < 0) break;
+    said.push(refusal);
+  }
+  const left = refusals.length - 1 - said.length;
+  return [...said, `${String(left)} more like this.`, last].join(' ');
+}
+const REFUSAL_CHARACTERS = 600;
 
 const STALE = 'Something changed while you were billing; try again.';
 
@@ -145,12 +168,13 @@ function billKey(
 
 /**
  * PRICED-SUPPLY-1: the pinned derivations of one line type, as its own create
- * operation computes them (empty when nothing on the line is computed).
+ * operation computes them (empty when nothing on the line is computed;
+ * undefined when the release has no such operation to read them from).
  */
 function lineDerivations(
   operationPayload: unknown,
   entityId: string,
-): readonly CompiledDerivedField[] {
+): readonly CompiledDerivedField[] | undefined {
   for (const op of parsePinnedOperationCatalog(operationPayload))
     if (
       op.effect.kind === 'createRecordEffect' &&
@@ -165,7 +189,7 @@ function lineDerivations(
           }
         ).inputContract?.derivedFields ?? []
       );
-  return [];
+  return undefined;
 }
 
 /**
@@ -321,11 +345,13 @@ export async function executeBill(
   // the rules already behind the source amount (is it after its discount?).
   const operations = r.view.projections.operation.payload;
   const documentLines = lineDerivations(operations, item.lines!.entityId);
+  // Never bill onto a line whose own rules cannot be read.
+  if (!documentLines) throw unbound();
   const documentAmount = documentLines.find(
     (d) => d.fieldId === item.lines!.amountFieldId,
   );
   const sourceRules = pricingBehind(
-    lineDerivations(operations, lineEntity.entityId),
+    lineDerivations(operations, lineEntity.entityId) ?? [],
     bill.lines.amountFieldId,
   );
   const sourceRuleFields = [...new Set(sourceRules.flatMap(pricingFieldIds))];
@@ -505,6 +531,15 @@ export async function executeBill(
             cell.key === fenceNow[k]!.key && cell.value === fenceNow[k]!.value,
         );
       const withdraw: string[] = [];
+      /**
+       * PRICED-SUPPLY-1: draft rows to replace, by source line. `kept`: issue
+       * refuses the row as it stands, so it can wait on its draft while its
+       * line cannot be drafted again. `shown`: it is on a live draft.
+       */
+      const stale = new Map<
+        string,
+        { rowId: string; kept: boolean; shown: boolean }
+      >();
       const notes: string[] = [];
       const refusals: string[] = [];
       const covered = new Set<string>();
@@ -544,16 +579,26 @@ export async function executeBill(
           notes.push(`Removed ${nameOf(line)} from its open invoice.`);
           continue;
         }
-        const stale =
+        const shown =
+          !!now && !now.archived && !now.documentArchived && now.documentDraft;
+        // What issue compares itself (openItem.lineSourceChanged).
+        const moved =
           String(row.sources[0]?.revision) !== line.revision ||
+          row.header_fence.some((cell) =>
+            fenceNow.some((f) => f.key === cell.key && f.value !== cell.value),
+          ) ||
+          now?.revision !== Number(row.line_revision);
+        if (
+          moved ||
+          !shown ||
           !sameFence(row.header_fence) ||
-          row.declaration_digest !== digest ||
-          !now ||
-          now.archived ||
-          now.documentArchived ||
-          !now.documentDraft ||
-          now.revision !== Number(row.line_revision);
-        if (stale) withdraw.push(row.line_id);
+          row.declaration_digest !== digest
+        )
+          stale.set(lineId, {
+            rowId: row.line_id,
+            kept: moved || !shown,
+            shown,
+          });
         else covered.add(lineId);
       }
       // 3. What to draft: every live line with no live row (new or stale).
@@ -571,6 +616,7 @@ export async function executeBill(
         readonly earned: string | undefined;
       })[] = [];
       let skipped = 0;
+      const unbilled: { lineId: string; words: string }[] = [];
       const pending = read.lines.filter((l) => !covered.has(l.record_id));
       if (pending.length && !ready)
         refusals.push(
@@ -614,9 +660,10 @@ export async function executeBill(
           }
           if (amount === null || amount === 0n) {
             skipped += 1;
-            notes.push(
-              `${nameOf(line)} is ${amount === null ? 'blank' : '0.00'} and was not billed.`,
-            );
+            unbilled.push({
+              lineId: line.record_id,
+              words: `${nameOf(line)} is ${amount === null ? 'blank' : '0.00'} and was not billed`,
+            });
             continue;
           }
           if (amount < 0n) {
@@ -705,10 +752,31 @@ export async function executeBill(
             earned: earned ?? undefined,
           });
         }
-      // N2: a refused draft part drafts nothing; the withdrawals commit.
+      // N2: a refused draft part drafts nothing; what must go still goes.
       const lines = refusals.length ? [] : drafts;
+      const waiting: string[] = [];
+      for (const [lineId, row] of stale)
+        if (refusals.length && row.kept) {
+          if (row.shown) waiting.push(nameOf(liveLines.get(lineId)!));
+        } else {
+          withdraw.push(row.rowId);
+          if (refusals.length)
+            notes.push(
+              `${nameOf(liveLines.get(lineId)!)} was taken off its open invoice, because the rules of this button changed since it was drafted.`,
+            );
+        }
+      for (const { lineId, words } of unbilled)
+        notes.push(
+          !refusals.length && stale.get(lineId)?.shown
+            ? `${words}; its earlier line was taken off the open invoice.`
+            : `${words}.`,
+        );
+      if (waiting.length)
+        refusals.push(
+          `${waiting.length === 1 ? `${waiting[0]!} stays` : `${String(waiting.length)} lines of ${recordName} stay`} on ${waiting.length === 1 ? 'its' : 'their'} open invoice as ${waiting.length === 1 ? 'it was' : 'they were'}. That invoice cannot be issued until this is corrected and the button is pressed again.`,
+        );
       if (!lines.length && !withdraw.length) {
-        if (refusals.length) refused(refusals.join(' '));
+        if (refusals.length) refused(oneSentenceEach(refusals));
         // N6: every live line is zero or blank.
         if (skipped && skipped === read.lines.length)
           refused(

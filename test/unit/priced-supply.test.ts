@@ -20,6 +20,12 @@ import {
   DOCGEN_BILL_SURFACE_READER,
   documentGenerationProblems,
 } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  pressNotes,
+  pressNotesHtml,
+  pressOutcomeWords,
+} from '../../apps/web/src/press-notes.js';
+import { oneSentenceEach } from '../../packages/postgres-provider/src/docgen-bill.js';
 import { renderReleaseDiff } from '../../packages/customization/src/index.js';
 import {
   draftLineBilling,
@@ -170,7 +176,8 @@ test('a priced bill takes its own reader rung; another bill keeps its rung', () 
 test('the form and the AI drafter list a priced mapping with its copies, and a stale key never drafts', () => {
   const targets = lineBillingTargets(types).filter(
     (t) =>
-      t.document === entity('priced_invoice') && t.source.endsWith('_order'),
+      t.document === entity('priced_invoice') &&
+      /custom_(?:plain|priced)_order$/u.test(t.source),
   );
   assert.deepEqual(targets.map((t) => t.source).sort(), [
     entity('plain_order'),
@@ -203,6 +210,125 @@ test('the form and the AI drafter list a priced mapping with its copies, and a s
       'Bill lines',
     ),
   );
+});
+
+test('a discount column with another name is said to stay blank, in the list and in the approved text', () => {
+  const target = lineBillingTargets(types).find(
+    (t) =>
+      t.source === entity('named_order') &&
+      t.document === entity('priced_invoice'),
+  )!;
+  assert.match(
+    target.description,
+    / · copying Quantity, Unit price, Amount off, No charge · Percent off stays blank: a discount on the line is not carried over$/u,
+  );
+  const text = preview(
+    draftLineBilling([target], lineBillingKey(target), 'Bill lines').member,
+  );
+  assert.match(
+    text,
+    /Nothing is copied into .*Percent off.*, so it stays blank\. A discount on the source line is not carried over; the line is billed before that discount\./u,
+  );
+  // No approved sentence promises what the press cannot see.
+  for (const order of ['priced_order', 'plain_order'])
+    assert.doesNotMatch(
+      preview(billOrder(order, 'priced_invoice')),
+      /never missed|not carried over/u,
+    );
+});
+
+test('a discount the source line itself knows is copied, or the button is refused naming both fields', () => {
+  const from = (name: string) => field(`mixed_order_lines_${name}`);
+  const to = (name: string) => field(`priced_invoice_lines_${name}`);
+  const bill = (
+    copies: readonly (readonly [string, string])[],
+    amount = 'amount',
+    document = 'priced_invoice',
+  ) =>
+    billOrder('mixed_order', document, [], {
+      amount: from(amount),
+      copy: copies.map(([a, b]) => ({
+        from: from(a),
+        to: to(b).replace('priced_invoice', document),
+      })),
+    });
+  const price = [
+    ['quantity', 'quantity'],
+    ['unit_price', 'unit_price'],
+  ] as const;
+  assert.match(
+    refusal(bill(price)),
+    /^Rebate percent on .* is a discount this button does not copy; copy it into Percent off, or bill the amount after discount\.$/u,
+  );
+  accepted(bill([...price, ['rebate_percent', 'percent_off']]));
+  // After its discount the amount carries it: a missing copy is refused at
+  // the press, by the amounts.
+  accepted(bill(price, 'net'));
+  // The list matches the two by what they are, not by their names.
+  const listed = lineBillingTargets(types).filter(
+    (t) =>
+      t.source === entity('mixed_order') &&
+      t.document === entity('priced_invoice'),
+  );
+  assert.deepEqual(listed.map((t) => t.amount).sort(), [
+    from('amount'),
+    from('net'),
+  ]);
+  for (const t of listed)
+    assert.ok(
+      t.copy!.some(
+        (m) => m.from === from('rebate_percent') && m.to === to('percent_off'),
+      ),
+      t.description,
+    );
+  // A document without that rule cannot take it.
+  const without = applyTo(types, [
+    {
+      ...pricingChange('priced_invoice', {
+        amountOffFieldId: field('priced_invoice_lines_amount_off'),
+      }),
+    },
+  ]);
+  if (without.status === 'applied')
+    assert.match(
+      refusal(bill(price), without.authored),
+      /is a discount, and Priced invoice lines have no field for it;/u,
+    );
+});
+
+test('the page says what a press left out, and never "done" when it drafted nothing', () => {
+  const said = pressNotes({
+    drafted: 0,
+    withdrawn: 1,
+    notes: ['A <b> was taken off.'],
+  });
+  assert.equal(pressOutcomeWords(said), 'nothing new was drafted');
+  assert.equal(
+    pressNotesHtml(said),
+    '<ul data-task-notes><li>A &lt;b&gt; was taken off.</li></ul>',
+  );
+  assert.equal(
+    pressOutcomeWords(pressNotes({ drafted: 2, notes: ['x'] })),
+    'done, with notes',
+  );
+  for (const plain of [undefined, null, 'x', { drafted: 1, notes: [] }]) {
+    assert.equal(pressOutcomeWords(pressNotes(plain)), 'done');
+    assert.equal(pressNotesHtml(pressNotes(plain)), '');
+  }
+});
+
+test('many refusals of one press still fit the page, the last one always', () => {
+  const lines = Array.from(
+    { length: 40 },
+    (_, k) => `Line ${String(k)} on Order 1 has no tax code.`,
+  );
+  const text = oneSentenceEach([...lines, 'They stay on their open invoice.']);
+  assert.ok(text.length <= 600);
+  assert.match(
+    text,
+    /^Line 0 .* \d+ more like this\. They stay on their open invoice\.$/u,
+  );
+  assert.equal(oneSentenceEach(lines.slice(0, 2)), lines.slice(0, 2).join(' '));
 });
 
 test('the preview says the price is worked out once, what must agree, and what a taxed document refuses', () => {
