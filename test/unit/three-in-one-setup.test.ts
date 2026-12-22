@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import {
   CUSTOMIZATION_MEMBER_SCHEMAS,
+  recordCostJournal,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
@@ -96,4 +97,9 @@ test('the technician holds no permission on money, prices or approvals', () => {
       'books',
     ])
       assert.ok(!held.includes(word), `the technician holds ${word}`);
+});
+
+test('gap R5: once jobs collect cost, no second record type can', () => {
+  assert.ok(recordCostJournal(base), 'the shipped application offers it');
+  assert.ok(!recordCostJournal(authored), 'a rental could collect cost too');
 });

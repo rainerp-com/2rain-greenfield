@@ -141,6 +141,11 @@ test('the same company runs a repair job with parts, technician time, invoice an
       await issue(o);
       await applyTo(o, `${invoice.number} · CAD 165.00`, '165.00');
       await o.visit(job.address);
+      // Gap R4: the invoiced CAD 165 does not reach the job's own margin.
+      assert.deepEqual(
+        (await o.tables()).find((table) => table.caption === 'Margin')?.rows,
+        [['CAD', '0.00', '7.50', '0.00', '7.50', '-7.50']],
+      );
       await move(o, 'Close');
       mark('invoiced and paid');
 
