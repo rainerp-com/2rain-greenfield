@@ -306,6 +306,22 @@ function billedEntity(storage: StorageTargetPayloadV1, entityId: string) {
   return entity;
 }
 
+type ChargePlan = ReturnType<typeof billingPlansIn>[number];
+type ChargeBindings = NonNullable<ChargePlan['bindings']>;
+/** The plans one Generate drafts together. Named, so the package's
+ * declarations never infer a type through another package's own path. */
+export interface ChargeGroup {
+  readonly group: readonly {
+    readonly plan: ChargePlan;
+    readonly b: ChargeBindings;
+    readonly drafts: NonNullable<ChargeBindings['drafts']>;
+  }[];
+  readonly documentEntityId: string;
+  readonly currency: ChargePlan['currency'];
+  readonly entity: BilledEntity;
+  readonly scopeColumn: string;
+}
+
 /**
  * The plans the operation drafts, in the one fixed order they are locked
  * and drafted in (plan ID ascending, by code unit). The compiler holds them
@@ -318,7 +334,7 @@ export function chargeGroup(
   op: string,
   read: string,
   entityId: string,
-) {
+): ChargeGroup {
   const group = plans
     .flatMap((plan) =>
       plan.bindings?.drafts?.generateOperationId === op
