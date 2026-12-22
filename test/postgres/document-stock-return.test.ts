@@ -255,6 +255,58 @@ test(
           },
         );
         await t.test(
+          'a whole return is the whole slip: the database refuses a shorter one',
+          async () => {
+            const whole = await draft('0.75');
+            await post(await review(whole.id));
+            const back = await createReturn(whole.id);
+            await executeReturn(await review(back, returnOp));
+            const deps = f.storage.documentStock;
+            assert.ok(deps && 'members' in deps);
+            const movement = f.storage.entities.find(
+              (e) => e.entityId === deps.members.movementEntity,
+            )!;
+            const quantity = escapeIdentifier(
+              movement.factStorage!.fieldColumns.quantityDelta!,
+            );
+            const client = await pool.connect();
+            // Review, movement and fact all say `restored`; only the comparison
+            // with the issue can tell that the rest of it is missing.
+            const admitted = async (restored: string) => {
+              await client.query(
+                `UPDATE ${table(movement.entityId)} m SET ${quantity}=$2::numeric FROM platform.inventory_movement_facts x
+                  WHERE x.source_record_id=$1 AND m.record_id=x.movement_id`,
+                [back, restored],
+              );
+              return (
+                await client.query<{ admitted: boolean }>(
+                  `SELECT north_star_internal.inventory_reviewed_movements(
+                     jsonb_populate_record(g,jsonb_build_object('reviewed',jsonb_set(g.reviewed,'{lines,0,quantity}',to_jsonb($2::text)))),
+                     g.transaction_id,(SELECT jsonb_agg(to_jsonb(x)||jsonb_build_object('quantity_delta',$2::numeric))
+                       FROM platform.inventory_movement_facts x WHERE x.transaction_id=g.transaction_id)) AS admitted
+                   FROM platform.inventory_document_grants g WHERE g.source_record_id=$1 AND g.consumed_at IS NOT NULL`,
+                  [back, restored],
+                )
+              ).rows[0]!.admitted;
+            };
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              assert.equal(await admitted('0.75'), true);
+              assert.equal(
+                await admitted('0.5'),
+                false,
+                'a whole return of less than the slip was admitted',
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          },
+        );
+        await t.test(
           'competing full returns and retries restore every movement exactly once',
           async () => {
             const requests = [first, second],

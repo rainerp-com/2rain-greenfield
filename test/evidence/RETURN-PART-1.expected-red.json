@@ -115,20 +115,26 @@
       "name": "return-part-old-cost",
       "claim": "A part comes back at the cost it went out at: at today's average, 2 parts that cost 10.00 would come back as another amount.",
       "file": "packages/postgres-provider/src/document-stock-cost.ts",
-      "original": "      const cost = putBack(\n        original,",
-      "replacement": "      const today = state!;\n      const cost = putBack(\n        {\n          ...original,\n          components: original.components.map((c) => ({\n            ...c,\n            minorDelta: String(\n              rounded(\n                multiply(\n                  multiply(\n                    divide(\n                      today.pools.get(c.currency)!.value,\n                      today.pools.get(c.currency)!.quantity,\n                    ),\n                    exact(issued.quantity),\n                  ),\n                  fraction(power(c.minorScale)),\n                ),\n              ),\n            ),\n          })),\n        },",
+      "original": "      costs[m.sourceLine] = cost;\n      stored.set(m.id, storedEffect(cost));",
+      "replacement": "      for (const c of cost.components) {\n        const p=state?.pools.get(c.currency);\n        if(p?.quantity.n) c.minorDelta=String(rounded(multiply(read(c.coveredQuantityDelta),multiply(divide(p.value,p.quantity),fraction(power(c.minorScale))))));\n      }\n      costs[m.sourceLine] = cost;\n      stored.set(m.id, storedEffect(cost));",
       "test": {
         "files": ["test/unit/inventory-valuation.test.ts"],
         "namePattern": "^full monetary return mirrors stored relief after the average changes$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "full monetary return mirrors stored relief after the average changes",
+          "expected": "return repriced the stored relief"
+        }
+      ]
     },
     {
       "name": "return-part-replay",
       "claim": "A retry answers with its own return: were it judged on what is left, a retry after a later return would be refused or put back another quantity.",
-      "file": "db/migrations/0227_document_stock_part_return.sql",
-      "original": "'own_quantity',(",
-      "replacement": "'own_quantity',(SELECT NULL::numeric WHERE false),'unused_quantity',(",
+      "file": "packages/postgres-provider/src/document-stock.ts",
+      "original": "...(b.part ? { partReturn: true } : {}),",
+      "replacement": "...(b.part ? { partReturn: true, back: result?.rows.map((r) => r.returned) } : {}),",
       "test": {
         "files": ["test/postgres/document-stock-part-return-books.test.ts"]
       },
@@ -136,7 +142,7 @@
         {
           "file": "test/postgres/document-stock-part-return-books.test.ts",
           "name": "a retry answers with its own return, also after a later one",
-          "expected": ""
+          "expected": "The reviewed document changed|INVENTORY_DOCUMENT_REVIEW_CHANGED"
         }
       ]
     },
@@ -183,7 +189,18 @@
       "test": {
         "files": ["test/postgres/document-stock-part-return-books.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-part-return-books.test.ts",
+          "name": "a held part releases its own cents; the other parts do not wait",
+          "expected": "the release posted another amount than the held part|the stock books disagree"
+        },
+        {
+          "file": "test/postgres/document-stock-part-return-books.test.ts",
+          "name": "the job keeps the cost of what is still out",
+          "expected": "10\\.00"
+        }
+      ]
     },
     {
       "name": "return-part-held-release",
@@ -228,29 +245,47 @@
       "test": {
         "files": ["test/postgres/line-stock-part-return.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-part-return.test.ts",
+          "name": "2 of 6 back: 2 are needed again, 4 are out",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
     },
     {
       "name": "return-part-other-slip",
       "claim": "A return puts back only lines of its own slip.",
       "file": "packages/postgres-provider/src/document-stock-part-return.ts",
-      "original": "    if (!line || !source)\n      return refuse('A line to put back is not a line of this slip.');",
-      "replacement": "    if (!line || !source) continue;",
+      "original": "  for (const { line, quantity } of typed) {",
+      "replacement": "  for (const { line: typedLine, quantity } of typed) {\n    const line = issued.some((l) => l.id === typedLine) ? typedLine : issued[0]!.id;",
       "test": {
         "files": ["test/postgres/document-stock-part-return-books.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-part-return-books.test.ts",
+          "name": "what cannot come back is refused in words",
+          "expected": "a line of another slip was accepted"
+        }
+      ]
     },
     {
       "name": "return-part-whole-unchanged",
       "claim": "A design with whole returns still returns the whole slip: the database compares every movement.",
       "file": "db/migrations/0227_document_stock_part_return.sql",
-      "original": "ELSIF basis IS NULL OR jsonb_array_length(basis)<>jsonb_array_length(facts) OR EXISTS (",
-      "replacement": "ELSIF basis IS NULL OR jsonb_array_length(facts)=0 OR (false AND basis IS NULL) OR false AND EXISTS (",
+      "original": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id,x.quantity_delta)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id,-src.quantity_delta)",
+      "replacement": "WHERE (x.reversal_of_movement_id,x.source_line_id,x.item_id,x.location_id,x.cost_object_entity_id,x.cost_object_record_id,\n          x.base_unit_id)=(src.movement_id,src.source_line_id,src.item_id,src.location_id,src.cost_object_entity_id,\n          src.cost_object_record_id,src.base_unit_id)",
       "test": {
         "files": ["test/postgres/document-stock-return.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-return.test.ts",
+          "name": "a whole return is the whole slip: the database refuses a shorter one",
+          "expected": "a whole return of less than the slip was admitted"
+        }
+      ]
     }
   ]
 }
