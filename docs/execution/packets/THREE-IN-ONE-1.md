@@ -1,6 +1,7 @@
 # THREE-IN-ONE-1 — One configured company sells from stock, repairs and rents, on owner-built record types only
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/older-controls-254`. Tests and test data only: no product code, migration, reader rung, permission kind, grant, dependency or limit changed. Shards 203 to 207 are provisional.
 
 ## Start
@@ -49,10 +50,13 @@ Not run here: supplier bill and payment (configured; run by STARTER-INSTALL-1).
 - The two hosting steps (install, owner invitation), as in every clicked journey. The staff worker runs with its documented setting `STAFF_WORKER_UPGRADES=hold`. Home, the Staff and Decisions pages and handed-over addresses are opened by address.
 
 ## Controls (`test/evidence/THREE-IN-ONE-1.expected-red.json`)
-CONTROLS_PLACEHOLDER
+Six, each red for its declared reason and restored green here, in a worktree of its own: `tio-return-wrong-cost` (distribution), `tio-technician-sees-invoices` (repair), `tio-quote-booked-unapproved` and `tio-rental-billed-agreed-time` (rental), `tio-unit-in-repair-booked` (fleet), `tio-deposit-as-income` (together). Three change the configuration, three change the product. On an earlier order of the fleet journey the fifth also showed the unit being booked while in repair.
 
 ## Gates (sandbox PostgreSQL 16, Chromium, Node 22.22.2)
-GATES_PLACEHOLDER
+- PostgreSQL, 1/1 each: `three-in-one-distribution` 242 s, `-repair` 237 s, `-rental` 234 s, `-fleet` 266 s, `-together` 268 s, measured with one to three other jobs beside them (`-rental` 280 s with three). About 85 to 110 s of each is the install. Database 114 MB at the end; the fixture uses `LINEAGE_INSTALL_VOLUME`.
+- Unit `three-in-one-setup` 5/5. Architecture, whole suite: 398 of 404; the six reds are the known ones that need a real docker or a non-root user (four matrix lock cases, two lease cases).
+- `tsc` (5120 MB) 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red `validate` OK (5086 entries).
+- **Not verified:** full CI and hosted runners; the older journeys (no file of theirs was edited); the configuration sent through review and approval; what a worker without the `hold` setting does to this application.
 
 ## Test it yourself
 1. Install PostgreSQL as the lane brief says; `export ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu PATH=/tmp/fakebin:$PATH`.
@@ -64,3 +68,7 @@ GATES_PLACEHOLDER
 - A rental order cannot be closed while its unit is out (the existing "release first" choice). A repair of our own unit is a job for a party named "Own fleet".
 - The starter chart has two cash accounts and a refund needs one, so 1000 is switched off, as in the earlier journeys. No tax, currency or variance account was chosen.
 - Five files rather than three, so each stays under 300 s.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "THREE-IN-ONE-1", "base": "a970f63e3ff8cfeed98984dc830af63d17d9bdf6", "head": "c8513ecb11d69c578e67d84714a499a377490336", "changedPaths": [".github/workflows/ci.yml", "package.json", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/THREE-IN-ONE-1.expected-red.json", "test/helpers/reachability-producers.ts", "test/helpers/three-in-one-setup.ts", "test/helpers/three-in-one.ts", "test/postgres/three-in-one-distribution.test.ts", "test/postgres/three-in-one-fleet.test.ts", "test/postgres/three-in-one-rental.test.ts", "test/postgres/three-in-one-repair.test.ts", "test/postgres/three-in-one-together.test.ts", "test/unit/three-in-one-setup.test.ts"], "symbols": [{"path": "test/helpers/three-in-one-setup.ts", "name": "composeThreeInOne"}, {"path": "test/helpers/three-in-one.ts", "name": "withThreeInOne"}]}
+```
