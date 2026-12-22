@@ -119,6 +119,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { PRICING_WINDOW_WORDS } from './pricing-window-words.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -546,7 +547,11 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          `Best price across ${offers} in each ${plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          `Best price across ${offers} in each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow} window. Tail policy ${c.partialTime}.` +
+          (Object.keys(c.rates).length > 1 &&
+          (plan.pricingWindow === 'month' || plan.pricingWindow === 'fourWeek')
+            ? ` ${PRICING_WINDOW_WORDS[plan.pricingWindow]}`
+            : '') +
           (c.cap ? ` Cap at “${c.cap}”.` : '') +
           (c.minimumMoney
             ? ` Minimum “${c.minimumMoney}” ${c.minimumScope}.`
@@ -2536,6 +2541,10 @@ function billingBindingSentence(
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
+    if (drafts.wordsFieldId)
+      lines.push(
+        `the rates used and why in “${label(to.fields, 'fieldId', drafts.wordsFieldId)}” on each line`,
+      );
     if (joins) adds += `; “${generate!}” drafts these charges too`;
     adds += ` (drafts “${document}”${lines.length ? ': ' + lines.join('; ') : ''})`;
     // The two fields Generate cannot fill become optional (design §1.1): the

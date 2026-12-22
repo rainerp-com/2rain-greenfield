@@ -667,6 +667,8 @@ export async function clickFormDesign(
     readonly section: string;
     readonly button: string;
     readonly fields: readonly (readonly [label: string, value: string])[];
+    /** Boxes the owner ticks, by their labels. */
+    readonly ticks?: readonly string[];
     readonly says: readonly string[];
   },
 ) {
@@ -677,6 +679,7 @@ export async function clickFormDesign(
   const opened = form.filter({ visible: true });
   for (const [label, value] of design.fields)
     await o.fill(label, value, opened);
+  for (const label of design.ticks ?? []) await o.tick(label, opened);
   await o.press(design.button);
   const shown = await o.text();
   for (const line of design.says)

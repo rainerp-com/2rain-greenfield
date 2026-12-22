@@ -16,6 +16,7 @@ import {
   dayIn,
   lastDayIn,
   priceWords,
+  slotsInOrder,
   slotUnit,
   slotWords,
 } from '../../customization/src/rate-price-words.js';
@@ -35,6 +36,7 @@ import {
 import { billingPlansIn, billingRoleBindingsIn } from './billing-quote.js';
 import { checkedRateTable, ratePlanDigest } from './billing-terms.js';
 import { readEngineRoles } from './engine-role-reader.js';
+import { rateSetNotes } from './rate-set-notes.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /**
@@ -56,6 +58,9 @@ export interface RatePriceRow {
   readonly from: string;
   /** Each amount in words, such as "CAD 45.00 per day". */
   readonly prices: readonly string[];
+  /** RATE-CARD-1: of a stored proposal with several time prices, a warning
+   * for one that is never used and an example. */
+  readonly notes?: readonly string[];
 }
 /** PRICE-FORMS-2: whom a proposal is for. The three ranks are ADR-0083's. */
 export type RatePriceScope =
@@ -76,6 +81,7 @@ export interface ScopedRatePrice {
   readonly until: string | null;
   /** Empty when a list is given to a customer: that sets no amount. */
   readonly prices: readonly string[];
+  readonly notes?: readonly string[];
 }
 /** The prices that can apply to one record's customer, and the reason. */
 export interface CustomerRatePrices {
@@ -121,6 +127,14 @@ const plansOf = (view: RequestRuntimeView, termsQueryId: string) =>
       ? [{ plan, b, zone: b.agreedInterval.zone }]
       : [];
   });
+
+const notesOf = (
+  plan: AuthoredBillingPlan,
+  table: Pick<BillingRateTable, 'values'>,
+) => {
+  const notes = rateSetNotes(plan, table.values);
+  return notes.length ? { notes } : {};
+};
 
 type PublishedTable = BillingRateTable & { publishedAt: string };
 const LATEST = Number.MAX_SAFE_INTEGER;
@@ -335,7 +349,7 @@ export function ratePrices(pool: Pool) {
         assignmentOperationId: b.assignmentOperationId,
         termsFieldId: b.termsFieldId,
         zone,
-        slots: plan.slots.map((slot) => ({
+        slots: slotsInOrder(plan).map((slot) => ({
           id: slot.id,
           label: `${slotWords(plan, slot)} (${slotUnit(slot)})`,
         })),
@@ -420,7 +434,7 @@ export function ratePrices(pool: Pool) {
           refusal:
             'Name the price list with letters, digits, spaces, dots or dashes.',
         };
-      for (const slot of scope.kind === 'assign' ? [] : plan.slots) {
+      for (const slot of scope.kind === 'assign' ? [] : slotsInOrder(plan)) {
         const value = amounts[slot.id] ?? '';
         const places =
           slot.kind === 'money' ? Math.min(slot.scale, 2) : slot.scale;
@@ -498,6 +512,7 @@ export function ratePrices(pool: Pool) {
           ? {
               from: dayIn(table.effectiveFrom, found.zone),
               prices: priceWords(found.plan, table),
+              ...notesOf(found.plan, table),
             }
           : null;
       } catch {
@@ -545,6 +560,7 @@ export function ratePrices(pool: Pool) {
           list: selector.kind === 'priceList' ? selector.listId : null,
           ...span(table),
           prices: priceWords(plan, table),
+          ...notesOf(plan, table),
         };
       } catch {
         return null;

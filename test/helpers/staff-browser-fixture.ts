@@ -303,7 +303,7 @@ export async function withStaffBrowser<T>(
     }) => Promise<void>;
     /**
      * SIGN-HOSTED-PROOF-1: with `deployed`, also run the customer origin, the
-     * document scanner and the receipt sealer as a deployment does, and give
+     * document scanner and the receipt sealer as a deployment does;
      * the owner's seat must hold the permissions listed.
      */
     signing?: Parameters<typeof prepareCustomerSigning>[0]['permissions'];

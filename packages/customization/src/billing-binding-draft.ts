@@ -2,6 +2,7 @@ import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
 import type { z } from 'zod';
 
+import { BILLING_LINE_WORDS_LIMIT } from '../../canonical-model/src/billing.js';
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isTenantId, localOf } from './apply/shared.js';
@@ -91,6 +92,9 @@ export interface RatePlanBindingTargets {
     readonly roleIds: readonly string[];
     /** A taxed invoice: every drafted line names a tax code. */
     readonly taxed: boolean;
+    /** Plain text fields of its lines, one of which may take the reason for
+     * each amount; absent when they have none. */
+    readonly lineTexts?: readonly BindingChoice[];
   }[];
 }
 
@@ -264,6 +268,24 @@ export function ratePlanBindingTargets(
           )
             return [];
           const counterRole = item.posting?.counterRole;
+          const classifying = [
+            counterRole?.lineRoleFieldId,
+            binding.tax?.lineTaxCodeFieldId,
+            binding.tax?.lineExemptionReasonFieldId,
+            binding.tax?.lineExemptComponentsFieldId,
+          ];
+          const lineTexts = fields
+            .filter(
+              (f) =>
+                targetOf(f.entity) === item.lines!.entityId &&
+                (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
+                Number((f.fieldType as Row).maximumLength) >=
+                  BILLING_LINE_WORDS_LIMIT &&
+                f.presence === 'optional' &&
+                !classifying.includes(String(f.fieldId)),
+            )
+            .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))
+            .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
           return [
             {
               entityId: item.entityId,
@@ -274,6 +296,7 @@ export function ratePlanBindingTargets(
                   ? [...counterRole.allowedRoleIds]
                   : [],
               taxed: binding.tax?.lineTaxCodeFieldId !== undefined,
+              ...(lineTexts.length && { lineTexts }),
             },
           ];
         })
@@ -426,6 +449,14 @@ export function draftRatePlanBinding(
       throw new Error(
         `Choose a required customer link to the record the ${invoice.label} is addressed to.`,
       );
+    const { wordsField } = choice.drafts;
+    if (
+      wordsField !== undefined &&
+      !listed(invoice.lineTexts ?? [], wordsField)
+    )
+      throw new Error(
+        `Choose a listed text field on the lines of ${invoice.label} for the reason of each amount.`,
+      );
     const lines = choice.drafts.lines ?? [];
     const seen = new Set<string>();
     for (const line of lines) {
@@ -493,6 +524,9 @@ export function draftRatePlanBinding(
       drafts: {
         documentType: choice.drafts.documentType,
         ...(choice.drafts.lines && { lines: choice.drafts.lines }),
+        ...(choice.drafts.wordsField && {
+          wordsField: choice.drafts.wordsField,
+        }),
       },
     }),
   } as BindRatePlan;
