@@ -3322,6 +3322,26 @@ export async function submitCompositionAction(
  * there is no such journal for this person, page, action and record.
  */
 /**
+ * BILL-TAKEN-1: the sentence a Task's engine refused with (bill, collect,
+ * raise: `SEMANTIC_OPERATION_INPUT_INVALID` in words, plain-refusals.ts).
+ * It is thrown inside the step's own transaction, which rolled back, so it is
+ * a certain "no". Null for anything else, a message that is only a key
+ * included.
+ */
+function engineRefusalSentence(failure: unknown): string | null {
+  if (
+    !(failure instanceof Error) ||
+    failure.name !== 'Error' ||
+    !('code' in failure) ||
+    failure.code !== 'SEMANTIC_OPERATION_INPUT_INVALID'
+  )
+    return null;
+  // Only the engine's own words: a key the page has words for stays as it was.
+  const words = plainRefusalSentence(failure);
+  return words === failure.message.trim() ? words : null;
+}
+
+/**
  * TASKS-SURVIVE-3 (B1): an answer from the door itself that it refused, as
  * opposed to an error whose outcome is unknown (a lost connection, an
  * executor failure, anything unrecognised). BATCH-249F (R1): an allow-list
@@ -3333,6 +3353,7 @@ export async function submitCompositionAction(
 export function typedRefusal(failure: unknown): boolean {
   if (!(failure instanceof Error)) return false;
   if (uncertainFailure(failure)) return false;
+  if (engineRefusalSentence(failure)) return true;
   if (failure.message === 'The operation was refused.') return true;
   if (
     [
@@ -5306,6 +5327,14 @@ async function submitTaskStage(
             `<div role="alert" data-booking-refusal><p>${h(refusal.sentence)}</p></div>${previewInputs()}${back}`,
         );
       else {
+        // BILL-TAKEN-1: the first step's engine said no, in its own words.
+        const words =
+          current.next === 0 ? engineRefusalSentence(failure) : null;
+        if (words)
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(words)}</p></div>${previewInputs()}${back}`,
+          );
         const ref = operationMessageRef(failure);
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
