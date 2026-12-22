@@ -12,10 +12,13 @@ import test from 'node:test';
 
 import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
 import {
+  buyer,
+  permissionGrant,
   chargePages,
   chargeReads,
   chargeRentals,
 } from '../helpers/charge-so-far-reads.js';
+import { AGREEMENT } from '../helpers/role-binding-fixture.js';
 
 test(
   'RUNNING-CHARGE-2: the charge so far of a rule billed once, at the end',
@@ -70,6 +73,46 @@ test(
                 await pages.list(),
                 /data-charge-split>240\.00 billed, 0\.00 not yet billed</u,
               );
+            },
+          );
+
+          await t.test(
+            'MERGE-RECORDS-1: time that is not billed yet keeps its record from being merged away',
+            async () => {
+              const { runtime } = w.world;
+              const mine = await rental('Rowan old', 8, 40);
+              const recordId = mine.s.hire.recordId;
+              const blockers = () =>
+                runtime.entry.run(buyer, async (view) => {
+                  const answer = await runtime.recordMerges.preview(view, {
+                    entityId: AGREEMENT,
+                    duplicateId: recordId,
+                    keepId: id,
+                  });
+                  assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+                  return [
+                    ...answer.guards,
+                    ...answer.blockers.flatMap((group) =>
+                      group.shown.map((one) => one.recordId),
+                    ),
+                  ];
+                });
+              await mine.back(await mine.start());
+              assert.deepEqual(
+                await blockers(),
+                [recordId],
+                '240.00 of time that was never billed was taken for finished',
+              );
+              assert.equal(await w.generate(recordId), 'succeeded');
+              assert.deepEqual(await blockers(), []);
+              // A person who may not see the charge is told why it stops.
+              const read = 'custom_agreement_billing_quote';
+              await permissionGrant(w, read, true);
+              try {
+                assert.deepEqual(await blockers(), ['chargesUnread']);
+              } finally {
+                await permissionGrant(w, read, false);
+              }
             },
           );
         } finally {
