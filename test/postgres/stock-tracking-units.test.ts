@@ -210,7 +210,10 @@ test(
               });
               // Its number is not one of this item's: nothing leaves.
               const stranger = await book(await tool('D-77'));
-              assert.match(await refused(stranger.start()), /PROBE/u);
+              assert.match(
+                await refused(stranger.start()),
+                /INVENTORY_STOCK_NEGATIVE/u,
+              );
               assert.deepEqual(await held(drill), {
                 'D-1': '1',
                 'D-2': '1',
