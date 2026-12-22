@@ -20,8 +20,20 @@ Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined wi
 5. The link can be removed once every unit is back, and the next hand-over then moves no stock.
 6. An owner alone does all of it by clicking from a blank company, under the purchase journey's honesty rules.
 
+## Review round 1 (`reviews/UNIT-STOCK-2.md`, ACCEPT, no blocking defect): what changed
+- Notes 1, 2: on a first link the reviewer no longer reads "cannot go live under the old setting"; they read that a unit already out is not moved and its return moves no stock.
+- Note 3: a review of a booking that is no longer live is refused ("reload"), never described as moving no stock.
+- Note 6: a transfer dated before the books start is refused (`stockAccounting.beforeBooks`, in words), as a legacy location transfer is.
+- Note 7: a start-up or operator rollback that the units stop says so, with the way out; the old release stays live.
+- Note 8: the staff worker asks before it prepares a review, and the author reads the reason. No staff design removes a link today, so only the sentence is tested.
+- Note 9: the header of 0221 points to the next migration.
+- Weak controls: `unit-stock-neutral-decision` now writes NO outcome, which also exercises the document arm of `stock_movement_complete`; `unit-stock-instant-compared` removes the database's own comparison; rollback is tested and has `unit-stock-rollback-waits`.
+- Not fixed, listed (ruling): note 4, a second tracked role for a linked record type is added only after every unit is back: unlink, add, link again; the refusals do not say so. Note 5, if the application clock runs ahead of the database's, a hand-over right after a receipt of the same item can be refused; a retry clears it.
+- Not tested: a hand-over racing an activation (it holds by reading: the pointer row is locked FOR SHARE).
+
 ## Controls (`test/evidence/UNIT-STOCK-2.expected-red.json`)
-11/11 red in the sandbox, each restored green: `unit-stock-neutral-decision`, `unit-stock-books-company`, `unit-stock-books-transfer-only`, `unit-stock-review-binding`, `unit-stock-review-reread`, `unit-stock-one-instant`, `unit-stock-release-waits`, `unit-stock-release-changed-link`, `unit-stock-release-said-first`, `unit-stock-design-rebuilt`, `unit-stock-link-adds-no-option`. For `unit-stock-neutral-decision` and `unit-stock-one-instant` a second check still stops the harm: they prove the refusal at commit.
+Added or changed in round 1, CONTROL_RESULT: `unit-stock-neutral-decision`, `unit-stock-instant-compared`, `unit-stock-before-books`, `unit-stock-stale-review`, `unit-stock-rollback-waits`, `unit-stock-release-said-first` (its line moved).
+11/11 red in the sandbox before the review, each restored green: `unit-stock-neutral-decision`, `unit-stock-books-company`, `unit-stock-books-transfer-only`, `unit-stock-review-binding`, `unit-stock-review-reread`, `unit-stock-one-instant`, `unit-stock-release-waits`, `unit-stock-release-changed-link`, `unit-stock-release-said-first`, `unit-stock-design-rebuilt`, `unit-stock-link-adds-no-option`. For `unit-stock-one-instant` the check at commit still stops the harm.
 Older controls whose text moved with a function into 0222, or gained the new design's name, follow it with the same mutation: `document-books-retire`, `unit-stock-company`, `unit-stock-owner-company`, `x22-movement-anchor`, `x22-movement-outcome`, `x22-transfer-fact-values`, `receipt-books-hold`, `receipt-books-asset`, `builder-charge-exclusive`, `header-link-epoch`. Of these only `builder-charge-exclusive` was run (red, restored), and `plan-chain-approval`, whose file changed. "Stock moved without the booking" keeps slice 1's `unit-stock-pairing` and `unit-stock-transfer-alone`.
 
 ## Gates (lane, Node 22.22.2)
