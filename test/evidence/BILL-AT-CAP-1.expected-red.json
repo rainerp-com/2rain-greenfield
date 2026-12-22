@@ -94,7 +94,7 @@
         {
           "file": "test/unit/bill-at-cap.test.ts",
           "name": "refused, in words, where the price could still change or the bill could not say why",
-          "expected": "ladder"
+          "expected": "price could still fall is accepted"
         }
       ]
     },

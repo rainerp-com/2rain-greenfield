@@ -393,7 +393,11 @@ test('refused, in words, where the price could still change or the bill could no
       /several time prices/u,
     ],
   ] as const)
-    assert.match(why(more), reason, JSON.stringify(more).slice(0, 200));
+    assert.match(
+      why(more),
+      reason,
+      `a rule whose price could still fall is accepted: ${JSON.stringify(more)}`,
+    );
 });
 
 test('a rule without the setting keeps its bytes and its reader', () => {
