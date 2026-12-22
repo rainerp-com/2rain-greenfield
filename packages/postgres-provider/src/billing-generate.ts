@@ -763,7 +763,7 @@ function mergedPins({
  * Generate would write nothing, so nothing more is due. Never stored.
  */
 export function coverageAfter(review: ReviewedBinding): BillingCoverage | null {
-  const { coverage, set, closed, due, current, customerId } = review;
+  const { coverage, set, closed, due, customerId } = review;
   if (set.status !== 'draft') return null;
   const chargeSetId = `next:${String(coverage.chargeSets.length)}`;
   const withdrawn = new Set(set.withdraw);
