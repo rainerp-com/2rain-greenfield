@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined with it at f64ffd050 (its record did not exist yet, so nothing there reads BUILT). Critical: posting kernel, stock value. Migration `0222_unit_stock_books.sql`, test shards 184 to 186: provisional. No table, role, permission kind, table grant or EXECUTE grant added.
+Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined with it at f64ffd050 and again at 1265824f4, where its record reads BUILT (documents only since the gates). Critical: posting kernel, stock value. Migration `0222_unit_stock_books.sql`, test shards 184 to 186: provisional. No table, role, permission kind, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds
 - Existed (UNIT-STOCK-1): the engine. `documentStock/v6` transfer, `postUnitTransfer`, the deferred pairing (`0221`). Only an authored release could declare the link; a company with stock accounting was refused; the confirmation did not say what would move.
@@ -21,14 +21,17 @@ Branch `packet/UNIT-STOCK-2` from `origin/packet/BATCH-251` df7329037, joined wi
 6. An owner alone does all of it by clicking from a blank company, under the purchase journey's honesty rules.
 
 ## Controls (`test/evidence/UNIT-STOCK-2.expected-red.json`)
-@@CONTROLS@@
+11/11 red in the sandbox, each restored green: `unit-stock-neutral-decision`, `unit-stock-books-company`, `unit-stock-books-transfer-only`, `unit-stock-review-binding`, `unit-stock-review-reread`, `unit-stock-one-instant`, `unit-stock-release-waits`, `unit-stock-release-changed-link`, `unit-stock-release-said-first`, `unit-stock-design-rebuilt`, `unit-stock-link-adds-no-option`. For `unit-stock-neutral-decision` and `unit-stock-one-instant` a second check still stops the harm: they prove the refusal at commit.
 Older controls whose text moved with a function into 0222, or gained the new design's name, follow it with the same mutation: `document-books-retire`, `unit-stock-company`, `unit-stock-owner-company`, `x22-movement-anchor`, `x22-movement-outcome`, `x22-transfer-fact-values`, `receipt-books-hold`, `receipt-books-asset`, `builder-charge-exclusive`, `header-link-epoch`. Of these only `builder-charge-exclusive` was run (red, restored), and `plan-chain-approval`, whose file changed. "Stock moved without the booking" keeps slice 1's `unit-stock-pairing` and `unit-stock-transfer-alone`.
 
 ## Gates (lane, Node 22.22.2)
-@@GATES@@
+Typecheck, eslint and prettier on touched files, `regen-shared --check`, manifest validation (4874 entries): green. `db/schema.snapshot.json` regenerated on a C.UTF-8 cluster: only this packet's objects differ. The fresh-tenant replay snapshot, regenerated, is unchanged.
+Unit, compiler, web and architecture: 387 passed in 15 files (parity 23, `unit-stock-customize` 8, `unit-stock-compile` 10, `customization` 78, `surface-runtime-contract` 87, others). `repository-hygiene` 12/13: the one red is the matrix-lock test that needs a real `docker ps`, as in slice 1.
+PostgreSQL (sandbox, fake docker), added or touched: `owner-clicks-unit-stock` 1/1, `unit-stock-books` 5/5, `unit-stock-publish` 1/1, `unit-stock-custody` 17/17, `unit-stock-costs` 10/10.
+Neighbours, 0 failed: `owner-clicks-purchase` 1, `staff-stock-planning-part-1` 1, `document-stock-issue` 13, `-return` 10, `-valued` 2, `stock-accounting-rails` 18, `stock-books-receive` 23, `stock-account-setup` 2, `booking-commitments` 41, `booking-slot-tracked` 2, `booking-slot-ui-states-set` 1, `booking-start-guard` 4, `linked-step` 14, `linked-step-return` 7, `combined-business-rental` 3, `write-fence-swap` 1, `derived-chains-customize` 2, `line-stock-hold` 8, `builder-line-billing` 4.
 
 ## Not verified
-Full CI. The nine older controls named above that were not run. The fresh-tenant replay snapshot: @@REPLAY@@. The staff Builder has no form to remove or change a link; the Customize screen of the composed app has it (tested there). The refusal when read access changes between previewing and saving the new design (the check is the one the other designs use, and theirs is tested).
+Full CI. The nine older controls named above that were not run. The staff Builder has no form to remove or change a link; the Customize screen of the composed app has it (tested there). The refusal when read access changes between previewing and saving the new design (the check is the one the other designs use, and theirs is tested).
 
 ## Test it yourself
 On the staff ERP: open any location, More, Customize, "Bookings that move stock". Name what is booked (say Tool) and what books it (say Visit), Preview booking, Save draft, Send for review, approve on Decisions, wait for Live. Receive five of an item. Make a second location for "out". Make a Tool with its item, where it is kept and where it is when out. Make a Visit, Hold the Tool from the next minute, Confirm, and when its hours begin press Hand over: read what will move, confirm. "Stock by location" shows four and one; "Stock by item" and "Inventory value" still show five; the trial balance has not moved. Press Return: five again.
