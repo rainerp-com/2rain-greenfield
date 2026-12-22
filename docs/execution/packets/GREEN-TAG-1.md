@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/GREEN-TAG-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (2c352ce08) and `packet/BOOKING-EDGES-1` (4e435dfe6). Critical by path: migration 0238, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, dependency or AI exception added.
+Branch `packet/GREEN-TAG-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` (2c352ce08) and `packet/BOOKING-EDGES-1` (14aaa8c40). Critical by path: migration 0238, the inventory posting service's connection, the booking executor's transaction. No permission, grant, table, dependency or AI exception added.
 
 ## Start
 - **Exists, reused:** a unit's stages that block booking; `addLinkedStep` (a move also moves the linked record); the hold of a record between its "take in" and "give back" moves (`record-holds.ts`); `guardMove` with refuse or warn; line stages (LINE-ROWS-1); parts from stock at cost (`line-stock*`); the clock on a record.
@@ -35,7 +35,7 @@ Branch `packet/GREEN-TAG-1` from `packet/BATCH-253`, with `claude/older-controls
 - Damage charged to the customer is a typed invoice line; tax on it is the owner's.
 
 ## Join notes
-- Migration 0238 replaces 0237's `booking_move_open` body and carries it whole (adds `clocks`; same name, arguments, grants). If BOOKING-EDGES-1 changes 0237 again, copy its body here. Its last commit did not yet say `review round 1 done`: that merge is owed.
+- Migration 0238 replaces 0237's `booking_move_open` body and carries it whole (adds `clocks`; same name, arguments, grants). If BOOKING-EDGES-1 changes 0237 again, copy its body here.
 - Provisional: reader rungs 147 (surface; BOOKING-EDGES-1's period, moved from 145 because RATE-CARD-1 holds it), 148 and 149 (operation); shards 231 to 233.
 - COST-MANY-1: let Fleet units collect cost through the repair's link `custom_jobs_fleet_unit`; nothing here changes for it.
 - BOOKED-STAGES-1 locks edits by stage and renames `settleSignedTerms` to `settleEditLimits`: `editableStages` (`apply/lifecycle.ts`) must keep refusing signed types.
