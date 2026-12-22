@@ -11647,9 +11647,32 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. Restore the record or ask for access to it, then try again; the cost is never posted without its record.',
 };
 
+/** BOOKED-STOCK-1: one fixed sentence each; the figures go in the details. */
+const BOOKED_STOCK_REFUSALS: Readonly<Record<string, string>> = {
+  'stock.heldByBooking':
+    'This stock is booked, or is out with somebody on a booking, so it is not free to take. Nothing was moved. Return it or cancel its booking first, then try again.',
+  'stock.bookingChanging':
+    'A booking of a unit of this item is being changed right now. Nothing was moved. Try again.',
+};
+
+function bookedStockDetails(error: unknown): Readonly<Record<string, string>> {
+  const detail = postgresErrorProperty(error, 'detail');
+  return detail ? (JSON.parse(detail) as Record<string, string>) : {};
+}
+
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
+  const bookedRefusal =
+    code === 'P0001'
+      ? BOOKED_STOCK_REFUSALS[String(postgresErrorProperty(error, 'message'))]
+      : undefined;
+  if (bookedRefusal)
+    return postingError(
+      'INVENTORY_STOCK_BOOKED',
+      bookedRefusal,
+      bookedStockDetails(error),
+    );
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

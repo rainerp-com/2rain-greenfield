@@ -1,0 +1,148 @@
+// postgres-suite: postgres-208 (estimate 170 s)
+/**
+ * BOOKED-STOCK-1: a unit that is also stock and is booked, or out on a booking,
+ * is not free to leave stock some other way. On hand and value never change
+ * because of a booking; items nobody books keep today's figures.
+ */
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+
+import {
+  seededId,
+  withAgentWorlds,
+  type AgentWorld,
+} from '../agent/agent-world.js';
+import { f, NAMES, q, salesOrder, ship } from '../agent/arrange.js';
+import { costedStockWork } from '../helpers/unit-stock-costs.js';
+import { costedUnitStock } from '../helpers/unit-stock-fixture.js';
+import {
+  unitStockWorld,
+  type UnitStockWorld,
+} from '../helpers/unit-stock-world.js';
+
+const { release, take, back } = costedUnitStock();
+
+let world!: AgentWorld;
+let admin!: pg.Pool;
+let u!: UnitStockWorld;
+let supplier = '';
+let finish!: () => void;
+let running!: Promise<unknown>;
+before(async () => {
+  await new Promise<void>((ready, failed) => {
+    running = withAgentWorlds('booked-stock', async (worlds) => {
+      world = await worlds.fresh('booked-stock', release);
+      admin = new pg.Pool({ connectionString: world.databaseUrl });
+      try {
+        u = await unitStockWorld(world, admin);
+        const party = await admin.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${u.table('party')} LIMIT 1`,
+        );
+        supplier = party.rows[0]!.id;
+        ready();
+        await new Promise<void>((done) => (finish = done));
+      } finally {
+        await admin.end();
+        await (world as AgentWorld & { close(): Promise<void> }).close();
+      }
+    }).catch(failed);
+  });
+});
+after(async () => {
+  finish?.();
+  await running;
+});
+
+const work = () => costedStockWork({ world, admin, supplier, take, back });
+const heldBack = (free: string, booked: string) => (error: unknown) => {
+  const { code, details } = error as {
+    code?: string;
+    details?: Record<string, string>;
+  };
+  assert.equal(code, 'INVENTORY_STOCK_BOOKED', String(error));
+  assert.deepEqual([details?.freeAfter, details?.booked], [free, booked]);
+  return true;
+};
+/** A sales shipment of one, through the order, reservation and slip. */
+const sell = async (item: string, at: string) => {
+  const order = await salesOrder(world, seededId(NAMES.lethbridge), [
+    { item, quantity: '1', price: '25.00' },
+  ]);
+  await ship(world, order, item, '1', at);
+};
+/** What a refused sale still reserves is let go, as a person would. */
+const letGo = async (at: string) => {
+  const rows = await world.list(q('reservation_list'), {
+    fieldFilters: [{ fieldId: f('reservation_location_id'), value: at }],
+  });
+  for (const row of rows)
+    await world.invoke('reservation_release', {
+      recordId: row.recordId,
+      expectedRevision: row.revision,
+    });
+};
+
+test('a booked unit cannot be shipped to somebody else, by a sale or by a slip; on hand does not change', async () => {
+  const s = await u.stockedUnit();
+  const v = await u.confirmedVisit(s.unit);
+  await assert.rejects(sell(u.item, s.from), heldBack('-1', '1'));
+  assert.deepEqual(await u.sides(s), [1, 0], 'nothing moved');
+  await letGo(s.from);
+  // Released, it is stock like any other.
+  await v.press('cancel', {
+    bookingId: v.bookingId,
+    bookingRevision: v.revision,
+    reason: 'released',
+  });
+  await sell(u.item, s.from);
+  assert.deepEqual(await u.sides(s), [0, 0]);
+});
+
+test('a unit out with a customer cannot be shipped from the place where it is out', async () => {
+  const s = await u.stockedUnit();
+  const v = await u.confirmedVisit(s.unit);
+  const sent = await v.handOver();
+  await assert.rejects(sell(u.item, s.out), heldBack('-1', '1'));
+  assert.deepEqual(await u.sides(s), [0, 1]);
+  await letGo(s.out);
+  await v.giveBack(sent.revision);
+  assert.deepEqual(await u.sides(s), [1, 0]);
+  await sell(u.item, s.from);
+});
+
+test('one unit with two bookings is held once, and the rest of the item stays free', async () => {
+  const [from, out] = [await u.location('Yard'), await u.location('Out')];
+  const { newItem, receive, takeOut } = work();
+  const item = await newItem();
+  await receive(item, from);
+  const unit = await u.unitOf(from, out, item);
+  await u.confirmedVisit(unit);
+  const later = (await world.create('custom_visit', { name: 'Later' }))
+    .recordId;
+  await world.invoke('custom_visit_rental_hold', {
+    recordId: later,
+    expectedRevision: (await world.read('custom_visit', later)).revision,
+    arguments: {
+      resourceId: unit,
+      quantity: '1',
+      interval: { kind: 'time', start: u.local(30), end: u.local(36) },
+    },
+  });
+  // Twenty on hand, one held: nineteen may go, the twentieth may not.
+  await assert.rejects(takeOut(item, from, '20'), heldBack('-1', '1'));
+  const { cost } = await takeOut(item, from, '19');
+  assert.equal(cost, 'issue -19 complete CAD -19000');
+  assert.equal(await u.onHand(from, item), 1);
+});
+
+test("an item that is nobody's unit keeps today's figures while others are booked", async () => {
+  const at = await u.location('Shelf');
+  const { newItem, receive, takeOut } = work();
+  const item = await newItem();
+  await receive(item, at);
+  assert.equal(
+    (await takeOut(item, at, '20')).cost,
+    'issue -20 complete CAD -20000',
+  );
+});
