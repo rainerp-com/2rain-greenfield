@@ -93,6 +93,7 @@ const suiteDefinitions = [
       'test/unit/contract-signing-http.test.ts',
       'test/unit/cost-object-sources-followups.test.ts',
       'test/unit/custody.test.ts',
+      'test/unit/customer-credit-hold.test.ts',
       'test/unit/customer-credit-refund-parity.test.ts',
       'test/unit/customer-credit-refund.test.ts',
       'test/unit/customer-decision-admission.test.ts',

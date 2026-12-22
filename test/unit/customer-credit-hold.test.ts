@@ -17,6 +17,7 @@ import {
   matchesCustomerCreditRefund,
   savedCustomerCreditRefund,
 } from '../../packages/customization/src/customer-credit-refund.js';
+import { applicationDocument } from '../../packages/customization/src/linked-document-draft.js';
 import {
   applyCustomizationPatches,
   CHOOSE_CUSTOMIZATION_KINDS_TOOL,
@@ -119,10 +120,12 @@ test('held money posts Dr receivable / Cr the liability, for one required record
       op.issue.item.entityId === hold,
   );
   assert.ok(issue?.bindingVersion === 'openItem.issueApply/v2');
-  assert.deepEqual(issue.issue.item.posting?.counterRole, {
-    defaultRoleId: HELD_MONEY_ROLE,
-    allowedRoleIds: [HELD_MONEY_ROLE],
-  });
+  const liability = 'northstar.ledger:role.other_current_liability';
+  assert.deepEqual(
+    issue.issue.item.posting?.counterRole,
+    { defaultRoleId: liability, allowedRoleIds: [liability] },
+    'held money was not booked as owed back',
+  );
   const link = (next.relations as Json[]).find(
     (r) =>
       (r.sourceEntity as Json).targetId === hold &&
@@ -175,6 +178,39 @@ test('the liability counter needs the funding step and admits nothing beside it'
       'refused',
       'held money could count as ' + role,
     );
+});
+
+test('a hold never draws on a credit the books did not record, whenever it is added', () => {
+  // The same receipt type without its posting, beside the posted one.
+  const receipts = draftCustomerReceipt(base, 'Unposted receipt', {
+    target: ns + 'entity.custom_customer_bill',
+    prefix: 'UR',
+    applicationLabel: 'Unposted allocation',
+  }) as { patches: Json[] };
+  const drafted = draftCustomerCreditRefund(base, 'Held money', choice);
+  assert.ok(drafted.status === 'drafted');
+  const held = apply(
+    apply(base, {
+      kind: 'changeSet',
+      patches: receipts.patches.filter(
+        (member) => member.kind !== 'declareOpenItemPosting',
+      ),
+    }),
+    drafted.change,
+  );
+  const later = applied(held, {
+    kind: 'changeSet',
+    patches: applicationDocument(
+      ns + 'entity.custom_other_allocation',
+      'Other allocation',
+      ns + 'entity.custom_unposted_receipt',
+      hold,
+      'Credit',
+      'Hold',
+    ),
+  });
+  assert.equal(later.status, 'refused', 'a hold accepted an unposted credit');
+  assert.match(JSON.stringify(later), /customer credit that has posted/u);
 });
 
 test('the preview offers company records a person creates, and refuses every other target', () => {

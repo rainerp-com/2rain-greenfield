@@ -138,7 +138,7 @@ test('a signed-in author saves a refund draft of a live customer credit only thr
       assert.match(first.draft.token, /^[a-f0-9]{64}$/u);
       assert.doesNotMatch(
         JSON.stringify(first),
-        /patch|desired_state|"change"|definition|postings/u,
+        /(?<!dis)patch|desired_state|"change"|definition|postings/iu,
         'refund draft preview exposed the change',
       );
       assert.deepEqual(await stored(), patches, 'refund preview saved');

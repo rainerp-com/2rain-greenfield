@@ -120,16 +120,8 @@ export async function heldMoneyBench(
     ],
     'form',
   );
-  const {
-    entry,
-    operationGateway,
-    request,
-    invoke,
-    table,
-    link,
-    live,
-    ledger,
-  } = await staffBillingCommands(f, handle);
+  const { entry, operationGateway, request, invoke, table, live, ledger } =
+    await staffBillingCommands(f, handle);
   const { create } = await staffStockCommands(f, handle);
   const scope = [f.realm.tenantId, f.realm.environmentId, f.company];
   const column = (local: string) =>

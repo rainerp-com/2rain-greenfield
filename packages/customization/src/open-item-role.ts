@@ -1,5 +1,6 @@
 import {
   CanonicalIdSchema,
+  HELD_MONEY_ROLE,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -464,13 +465,16 @@ export function applyDeclareOpenItemApplication(
       (
         (rule.counterRole as Json | undefined)?.allowedRoleIds as
           unknown[] | undefined
-      )?.includes('northstar.ledger:role.cash'),
+      )?.some(
+        // DEPOSIT-HOLD-1: nor may money be held that the books never took in.
+        (id) => id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,
+      ),
   );
   if (
     cashRefund &&
     !postings.some((rule) => rule.openItemEntityId === source.entityId)
   )
-    return 'A refund pays out only a customer credit that has posted.';
+    return 'A refund or a hold draws only on a customer credit that has posted.';
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&

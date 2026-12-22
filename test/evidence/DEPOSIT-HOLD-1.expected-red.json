@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "DEPOSIT-HOLD-1",
+  "entries": [
+    {
+      "name": "held-money-is-not-income",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "claim": "Money held for a record is booked as owed back, never as income.",
+      "original": "  'northstar.ledger:role.other_current_liability' as const;",
+      "replacement": "  'northstar.ledger:role.revenue' as never;",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue",
+          "expected": "held money was not booked as owed back"
+        }
+      ]
+    },
+    {
+      "name": "hold-needs-received-money",
+      "file": "packages/customization/src/apply/open-item-posting.ts",
+      "claim": "No design can show money as held without the credit that funds it.",
+      "original": "application.targetIssue !== undefined",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "the liability counter needs the funding step and admits nothing beside it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "the liability counter needs the funding step and admits nothing beside it",
+          "expected": "an unfunded hold was admitted"
+        }
+      ]
+    },
+    {
+      "name": "hold-draws-on-posted-credit",
+      "file": "packages/customization/src/open-item-role.ts",
+      "claim": "A hold never draws on a credit the books did not record, whenever the application is added.",
+      "original": "id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,",
+      "replacement": "id === 'northstar.ledger:role.cash',",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "a hold never draws on a credit the books did not record, whenever it is added"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "a hold never draws on a credit the books did not record, whenever it is added",
+          "expected": "a hold accepted an unposted credit"
+        }
+      ]
+    },
+    {
+      "name": "hold-is-no-invoice",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "claim": "A hold is never offered as an invoice for a new receipt to settle.",
+      "original": "(id) => id === HELD_MONEY_ROLE,",
+      "replacement": "() => false,",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "held money posts Dr receivable / Cr the liability, for one required record, funded by its own issue",
+          "expected": "a hold was offered as an invoice"
+        }
+      ]
+    },
+    {
+      "name": "record-counts-live-holds-only",
+      "file": "apps/web/src/surface-runtime.ts",
+      "claim": "The record's held figure leaves out released money, so it equals the liability account.",
+      "original": "held: state !== item.states.void,",
+      "replacement": "held: true,",
+      "test": {
+        "files": ["test/unit/customer-credit-hold.test.ts"],
+        "namePattern": "the record shows issued holds only, and nothing when a figure is missing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customer-credit-hold.test.ts",
+          "name": "the record shows issued holds only, and nothing when a figure is missing",
+          "expected": "a released hold still counts, or a draft does"
+        }
+      ]
+    },
+    {
+      "name": "held-more-than-received",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "No more is held than the chosen receipt still has.",
+      "original": "if (available < amount) return refused('openItem.exceedsBalance');",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "more was held than received"
+        }
+      ]
+    },
+    {
+      "name": "held-from-another-customer",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "Another customer's money is never held.",
+      "original": "          if (\n            row[unquote(source.counterparty)] !==\n            draft.row[unquote(item.counterparty)]\n          )\n            return refused('openItem.counterpartyMismatch');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "another customer's money was held"
+        }
+      ]
+    },
+    {
+      "name": "funded-hold-not-voided",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "claim": "A hold is not voided while its money is still applied, so nothing is given back twice.",
+      "original": "        applied !== 0n ||\n",
+      "replacement": "        false &&\n",
+      "test": {
+        "files": ["test/postgres/staff-held-money.test.ts"],
+        "namePattern": "money held for a record is owed back, used in parts, and never lost or doubled"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-held-money.test.ts",
+          "name": "money held for a record is owed back, used in parts, and never lost or doubled",
+          "expected": "a funded hold was voided"
+        }
+      ]
+    }
+  ]
+}

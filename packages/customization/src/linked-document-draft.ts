@@ -1282,13 +1282,16 @@ export function staffSettlementTargets(
       (item.direction !== 'receivable' && item.direction !== 'payable') ||
       item.side !== 'debit' ||
       !item.posting ||
-      // A receivable debit crediting cash is a refund paid out, and one
-      // crediting the held-money liability is a hold (DEPOSIT-HOLD-1), not
-      // an invoice: no receipt settles either.
+      // A receivable debit crediting cash is a refund paid out, not an
+      // invoice: no receipt settles it.
       (item.direction === 'receivable' &&
-        item.posting.counterRole.allowedRoleIds.some(
-          (id) => id === 'northstar.ledger:role.cash' || id === HELD_MONEY_ROLE,
+        item.posting.counterRole.allowedRoleIds.includes(
+          'northstar.ledger:role.cash',
         )) ||
+      // DEPOSIT-HOLD-1: nor does one settle money held for a record.
+      item.posting.counterRole.allowedRoleIds.some(
+        (id) => id === HELD_MONEY_ROLE,
+      ) ||
       !isTenantId(item.entityId) ||
       item.scale !== 2
     )
