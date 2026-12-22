@@ -24,8 +24,8 @@
       "name": "line-returned",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
       "claim": "A slip returned in full to the order no longer counts.",
-      "original": "if (read.record.values[s.returnStateFieldId] === s.returnedState)",
-      "replacement": "if (false)",
+      "original": "if (read.record.values[s.returnStateFieldId] !== s.returnedState)",
+      "replacement": "if (true)",
       "test": {
         "files": ["test/unit/reservation-line-figures.test.ts"],
         "namePattern": "net shipped counts taken slips of this line, less full returns"
@@ -209,8 +209,8 @@
       "name": "line-fresh-pass",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
       "claim": "Each pass reads every slip and return afresh; a slip cache carried into the second pass leaves its reads out of that pass, so the passes disagree and even a stable count refuses.",
-      "original": "    const slipCancelled = new Map<string, Promise<boolean>>();",
-      "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<boolean>> }).slipCache ??= new Map<string, Promise<boolean>>());",
+      "original": "    const slipCancelled = new Map<\n      string,\n      Promise<ReadonlyMap<string, bigint> | null>\n    >();",
+      "replacement": "    const slipCancelled = ((globalThis as { slipCache?: Map<string, Promise<ReadonlyMap<string, bigint> | null>> }).slipCache ??= new Map<string, Promise<ReadonlyMap<string, bigint> | null>>());",
       "test": {
         "files": ["test/unit/reservation-line-figures.test.ts"],
         "namePattern": "net shipped counts taken slips of this line, less full returns"
@@ -245,7 +245,7 @@
       "name": "line-reference-echo",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
       "claim": "A list must echo the reference scope it applied.",
-      "original": "coverage.referenceScope?.relationId !== relationId ||\n        coverage.referenceScope.recordId !== recordId ||",
+      "original": "coverage[through]?.relationId !== relationId ||\n        coverage[through].recordId !== recordId ||",
       "replacement": "",
       "test": {
         "files": ["test/unit/reservation-line-figures.test.ts"],
@@ -389,7 +389,7 @@
       "name": "line-negative",
       "file": "packages/postgres-provider/src/reservation-line-figures.ts",
       "claim": "A negative slip line refuses.",
-      "original": "if (quantity < 0n)",
+      "original": "if (quantity < 0n || back < 0n || back > quantity)",
       "replacement": "if (false)",
       "test": {
         "files": ["test/unit/reservation-line-figures.test.ts"],

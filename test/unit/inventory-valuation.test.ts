@@ -929,6 +929,38 @@ test('full monetary return mirrors stored relief after the average changes', () 
     'return repriced the stored relief',
   );
 });
+test('RETURN-PART-1: each part takes the cents due so far less the cents already back', () => {
+  // [cost of one unit, zero-cost units beside it, put back, cents]
+  for (const [paid, free, parts, cents] of [
+    ['10', '2', ['1', '1', '1'], '333 334 333'],
+    ['0.01', '2', ['1', '1', '1'], '0 1 0'],
+    ['10', '6', ['2', '3', '2'], '286 428 286'],
+    ['0.05', '1', ['1', '1'], '3 2'],
+  ] as const) {
+    const b = bookInput(
+      [movement('1', '1'), movement('2', free)],
+      costs([
+        ['1', paid],
+        ['2', '0'],
+      ]),
+    );
+    const out = String(1 + Number(free));
+    freeze(b, issue('3', '-' + out));
+    const back = parts.map((quantity, index) =>
+      freeze(b, {
+        ...issue(String(4 + index), quantity),
+        reversal: '3',
+        role: 'return',
+      }),
+    );
+    assert.equal(
+      back.map((c) => c.components[0]?.minorDelta).join(' '),
+      cents,
+      `${parts.join(' + ')} of ${out} for ${paid}`,
+    );
+    assert.equal(back[0]!.components[0]!.coveredQuantityDelta.n, parts[0]);
+  }
+});
 test('the last unit exhausts the book cents actually left after earlier issues', () => {
   const b = bookInput(
     [movement('1', '1'), movement('2', '2')],
