@@ -1817,6 +1817,32 @@ export async function renderCustomizeScreen(
         'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
         code,
       );
+    // STORAGE-DEADLOCK-1: the database cancelled this because another session
+    // was using the same tables. Say what that means, never its own words.
+    if (databaseConflict(error)) {
+      const patchId = submission?.patchId;
+      if (submission?.action === 'approve' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this change was not approved. Nothing was changed. Pressing Approve again is safe.',
+          code,
+          button('approve', 'Approve', {
+            patchId,
+            ...(submission.reviewedDigest && {
+              reviewedDigest: submission.reviewedDigest,
+            }),
+          }),
+        );
+      if (submission?.action === 'activate' && patchId)
+        return failure(
+          'The database was busy with something else at the same moment, so this did not finish. Pressing Activate again is safe: it carries on from where it stopped, and does nothing more if the change is already live.',
+          code,
+          button('activate', 'Activate', { patchId }),
+        );
+      return failure(
+        'The database was busy with something else at the same moment, so this did not finish. Open Customize again to see where it stands, then try again.',
+        code,
+      );
+    }
     return failure(
       error instanceof Error ? error.message : String(error),
       code,
@@ -3731,14 +3757,50 @@ function backLink(): string {
   return '<p><a href="/?customize">Back to Customize</a></p>';
 }
 
+/** A serialization failure, a deadlock or a lock wait that ran out: PostgreSQL
+ *  rolled the statement's transaction back because of another session. */
+const DATABASE_CONFLICTS = new Set(['40001', '40P01', '55P03']);
+
+/** BATCH-253: refusals about an earlier check's test records already carry
+ *  their own sentence and the records' names, whatever database error caused
+ *  them. The same codes as the provider's VERIFICATION_REFUSAL_SENTENCES
+ *  (a unit test compares the two lists). */
+export const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set([
+  'VERIFICATION_PROBE_RECORDS_LEFT_LIVE',
+  'VERIFICATION_PROBE_RECORDS_TOUCHED',
+  'VERIFICATION_LEFTOVER_CLEANUP_FAILED',
+  'VERIFICATION_PROBE_RECORD_UNREADABLE',
+  'VERIFICATION_CLEANUP_INCOMPLETE',
+  'VERIFICATION_CLEANUP_CONNECTION_WAIT',
+]);
+
+function databaseConflict(error: unknown): boolean {
+  const own = error as { code?: unknown; cleanupError?: { code?: unknown } };
+  if (
+    [own?.code, own?.cleanupError?.code].some((code) =>
+      SPEAKS_FOR_ITSELF.has(String(code)),
+    )
+  )
+    return false;
+  for (
+    let cause = error, depth = 0;
+    typeof cause === 'object' && cause !== null && depth < 8;
+    cause = (cause as { cause?: unknown }).cause, depth += 1
+  )
+    if (DATABASE_CONFLICTS.has(String((cause as { code?: unknown }).code)))
+      return true;
+  return false;
+}
+
 function renderFailure(
   page: RenderPage,
   message: string,
   code: string | null = null,
+  again = '',
 ): CustomizeScreenResponse {
   return page(
     'Customize',
-    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${backLink()}`,
+    `${pageHeading('That did not work')}<p data-customize-refusal="${escapeHtml(code ?? 'ERROR')}">${escapeHtml(message)}</p>${again}${backLink()}`,
     'data-customize-result="refused"',
     409,
   );
