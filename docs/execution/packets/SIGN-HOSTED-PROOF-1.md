@@ -1,6 +1,6 @@
 # SIGN-HOSTED-PROOF-1 — A customer signs a contract in their own browser on the hosted pages
 
-Status: PARTIAL (gates still running in the lane; see Gates)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending
 
 Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-251L` (`cacd284d7`). No product code, migration, permission, role or grant; no Critical path; no workflow dispatched.
@@ -42,7 +42,13 @@ Tests and test helpers only (RENTAL-JOURNEY-1, P5). Base `origin/packet/BATCH-25
 
 ## Gates
 
-Sandbox: PostgreSQL 16, Node 22.22.2, Chromium already on the machine. Still running: both controls, `owner-clicks-purchase`.
+Sandbox: PostgreSQL 16, Node 22.22.2, Chromium already on the machine; code at `e35d9ef4a`.
+
+- PostgreSQL: `contract-sign-browser` 1/1 (129 s); files that share the edited helpers: `owner-clicks-second-approver` 1/1, `owner-clicks-purchase` 1/1 (410 s), `staff-signin` 10/10.
+- Controls: both killed as declared and restored green, each in its own worktree. `expected-red validate` OK.
+- Unit (from-blank-debts, signature-receipt, contract-signing-http, staff-services): 52/52. `tsc` 0 errors; ESLint and Prettier clean on touched files; `regen-shared --check` current.
+- Architecture (hygiene, expected-red target, reachability, lock, egress): 70/73. The 3 reds are lock tests that also fail on the untouched base here ("matrix lock and legacy-process waits", two "cannot record its lease").
+- Not run: full CI, hosted runners, `owner-clicks-sale`, the from-blank journeys and other files on the staff fixture. The peak database size was not measured; the fixture's `LINEAGE_INSTALL_VOLUME` preset is used.
 
 ## Test it yourself
 
