@@ -1,6 +1,7 @@
 /**
  * BOOKED-STOCK-1: what live bookings add to posting one slip of 100 lines, each
- * of which takes stock away. About a minute, in a throwaway database, in no suite:
+ * of which takes stock away. In a throwaway database, in no suite. The timing is
+ * half a minute; making the database and its release takes a minute and a half:
  *
  *   node --import tsx scripts/perf/booked-stock-lines.ts
  *
