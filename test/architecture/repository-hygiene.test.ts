@@ -240,6 +240,7 @@ const suiteDefinitions = [
       'test/unit/rate-card.test.ts',
       'test/unit/rate-prices.test.ts',
       'test/unit/rate-start-lengths.test.ts',
+      'test/unit/rate-start-search.test.ts',
       'test/unit/rate-start.test.ts',
       'test/unit/rated-sources.test.ts',
       'test/unit/reader-rung-registry.test.ts',

@@ -188,8 +188,8 @@ test('a corrected hand-over keeps the prices that were billed, whatever was publ
       [10 * 60_000, 0, 100000],
       [-10 * 60_000, 0, 100000],
       [3 * DAY, 0, 100000],
-      // Ten days more at the prices that were billed: 31 days, then a week.
-      [-HOUR, 17 * DAY, 140000],
+      // More time at the prices that were billed: a month and a week.
+      [HOUR, 17 * DAY, 140000],
     ] as const) {
       const corrected = {
         ...billed,
