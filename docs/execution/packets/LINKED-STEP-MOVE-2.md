@@ -5,13 +5,8 @@ CI tier: pending full
 Lane 2026-12-22, `packet/LINKED-STEP-MOVE-2` from `origin/packet/BATCH-251L` `cacd284d7`. Tier: Critical by subject (approval authority). No migration, permission, grant, reader rung, change kind or dependency added. PostgreSQL shard 189 taken (provisional).
 
 ## Start (what exists, what is missing, the slice)
-- **The gap was mostly closed already.** LINKED-MOVE-REDO-1 (batch 241) ported the quarry's slice S1a: `addLinkedStep` may name a move of the linked type, and `runLinkedMove` / `#runLinkedMove` run it in the first record's transaction, with its own permission, rules, company and reviewed revision. The Builder form and the assistant already offer it. Baseline before any edit: `linked-step-move` 13/13.
-- `guardMove linkedIn` only makes a move *wait* for a linked record's stage; it moves nothing. Unchanged.
-- **Missing 1.** A linked move that needs an approval was refused at compile (rule M2: "cannot be a linked step yet"), so the brief's "that record's own approval" did not exist.
-- **Missing 2.** No form and no assistant draft could take a linked step off, though the refusal for a second step says "take it off first to change it".
-- **Missing 3.** No expected-red control for the wrong linked record, a linked record changed after the review, or an approval.
-- **Slice.** Lift M2, show a missing approval in the review, add the take-off form and draft, add the controls.
-- **Quarry not ported:** its migration (join table and two grants; dropped by REDO-1), its other controls over that migration.
+- LINKED-MOVE-REDO-1 already lets a confirmed move also run a move of the linked record, with its own permission, rules, company and reviewed revision. Missing: a linked move that needs an approval was refused at compile (M2); nobody could take a step off; no control for a wrong or changed linked record, or for an approval.
+- **Slice.** Lift M2, show a missing approval in the review, add the take-off form and draft, add the controls. `guardMove linkedIn` (a move that waits) is unchanged.
 - **Follow-ups (not built):** booking hand-over *and* move in one confirmation (quarry S1b); a linked move that asks for values, records progress, posts, or is on a line; types customers sign or decide on; a linked step with a stock hand-over (another packet).
 
 ## Claims
@@ -28,28 +23,38 @@ Lane 2026-12-22, `packet/LINKED-STEP-MOVE-2` from `origin/packet/BATCH-251L` `ca
 - Existing test edited, not weakened: three assertions in `test/unit/linked-step-move.test.ts` stated M2 itself (not offered, refused at compile, reason `refused`); each now states the new rule.
 - Files another topic could own: none (`customize-screen.ts`, `ai-draft.ts`, `targets.ts` only at the linked-step lines).
 
-## Controls (`test/evidence/LINKED-STEP-MOVE-2.expected-red.json`; 5/5 red as declared and restored)
+## Review round 1 (REVISE; `reviews/LINKED-STEP-MOVE-2.md`)
+- **B1, right, reproduced red first.** Steps were compared by ID, and the ID holds only the record type and the action. Exchanging "Send out" for "Cancel visit", Hand over for Return, or one link for another in one change set read "No change a person would see." Now operation, link and kind are compared; the text says which step comes, which goes, and the full sentence of the new one. The draft page, the Approved page, the assistant's chat and the text stored for Decisions all carry this one text; A7 reads three of them through PostgreSQL, the chat passes on the drafted text unchanged (read, not run).
+- **The same fault elsewhere, found and fixed:** an approval taken off and put on again with values to enter; a new action between existing stages of a lifecycle.
+- **Compared by content already:** approver, asker and stages of an approval; posting rules; stages a booking holds in; resource plans, blocks and eligibility; booking classes; item flows; structures; customer links; workflows (there is no separate notification block); computed values.
+- **Compared by ID only, but a second declaration is refused, so nothing can change under the ID today:** ledger posting, tax and match of a document, document buttons, price plan versions and bindings, booking roles, line fills, progress, time entries, work logs. Whoever makes one of these editable must also compare its content.
+- N1: an approval put on or taken off a move that a live step does now names the first record too. N2: a change that takes a step off is titled so (effects, sections, chat, Decisions). N3: the new sentence says "unless that record has already moved"; the older one is unchanged. N4: no change (no harm found).
+
+## Controls (`test/evidence/LINKED-STEP-MOVE-2.expected-red.json`)
 | Name | Mutant → red |
 |---|---|
-| `linked-approval-atomic` | the linked move never runs → A4 "one half was done" |
-| `linked-approval-current` | an approval of an older version counts (0222) → A3 "moved on an approval of an older version" |
-| `linked-wrong-record` | no comparison with the reviewed record → A5 "a visit nobody reviewed was moved" |
-| `linked-changed-record` | live revision used, not the reviewed one → M-T4b "Missing expected rejection" |
-| `linked-review-keeps-approval` | the review's trial is kept → A1: approval gone at the second review |
+| `linked-step-exchange-said` (new) | steps compared by ID alone → "a changed move reads as nothing" |
+| `linked-step-approval-said` (new) | silent about the first record → "so it now waits too" missing |
+| `approval-values-said` (new) | values not compared → "a changed move reads as nothing" |
+| `linked-move-skipped` (was `linked-approval-atomic`) | the linked move never runs → A4 "one half was done"; proves it cannot be skipped unseen, not that both commit together |
+| `linked-changed-record` | live revision used → M-T4b now reads the visit: "a visit changed after the review was moved" |
+| `linked-approval-current` | an approval of an older version counts (0222) → A3 |
+| `linked-wrong-record` | no comparison with the reviewed record → A5 |
+| `linked-review-keeps-approval` | the review's trial is kept → A1 |
 
-- Tried and *not* red as harm: committing the first record early, and swallowing the linked refusal. In both the confirm failed and neither record moved. A wholly missing approval is refused by two layers, so no single mutant shows that move.
-- "Without its permission" stays with `linked-move-permission` of LINKED-MOVE-REDO-1 ; it and `linked-move-atomic` were re-run here, 2/2 red and restored (`linked-move-replay` was not).
+- Still running at this commit: the three new ones, `linked-move-skipped` and `linked-changed-record`.
+- **`linked-move-atomic` (GUARD-WITNESS-1) proves only that a denial is raised**, not "both or neither". LINKED-MOVE-ATOMIC-1 owes the rest, with `linked-move-own-transaction`. Tried here: committing the first record early, and swallowing the linked refusal, both fail safe (neither record moves), so a swallowed refusal will probably not go red on a state sentence.
 
 ## Gates
-Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`.
-- On the head that includes the base's three later commits (`b242149d0`, billing only): typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate` clean; PostgreSQL `linked-move-approval` 6/6 (new) and `linked-step-move` 13/13; unit and architecture files touched 136/136.
-- Before that merge: `test:unit:core` 2941/2941; PostgreSQL `linked-step-move-controls` 4/4, `linked-step` 14/14, `linked-step-return` 7/7, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11.
-- `test:architecture`: 395 pass, 6 fail. The same six fail on the untouched base in this sandbox (four say `docker ps failed`; two test that a lease cannot be recorded). They need a run on GitHub.
-- Full CI: not dispatched.
+Node 22.22.2, sandbox PostgreSQL 16 through `fake-docker.sh`. Review round 1:
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (4887 entries) clean.
+- PostgreSQL `linked-move-approval` 7/7 (A7 new), `linked-step-move` 13/13. No other PostgreSQL file was run again.
+- Still running at this commit: `test:unit:core`.
+- Before the review: PostgreSQL `linked-step-move-controls` 4/4, `linked-step` 14/14, `linked-step-return` 7/7, `x30-approval-block` 30/30, `named-approver` 6/6, `approval-composes` 11/11; `test:architecture` 395 pass, 6 fail (the same six on the untouched base in this sandbox). Full CI: not dispatched.
 
 ## Not verified
 - No click-through in a real browser: the forms are posted from the rendered page, not clicked in Chromium.
-- The six architecture tests above.
+- The six architecture tests above, which need a run on GitHub.
 - No live model call; the assistant was driven by a scripted model.
 - Two people confirming at the same time was not tested for the approval path (the approval row and the record are both locked).
 
