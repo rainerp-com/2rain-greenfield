@@ -1,7 +1,7 @@
 # SUPPLIER-RETURN-1 — Send received goods back to the supplier before they are billed
 
 Status: PARTIAL (built; the last wider regression suites are still running in the lane)
-CI tier: pending
+CI tier: pending full
 
 Base `packet/BATCH-251L` `cacd284d7` with `packet/OWNER-DISTRIBUTION-1` joined (`953185015`); its migration 0219 became 0223 in that join.
 
