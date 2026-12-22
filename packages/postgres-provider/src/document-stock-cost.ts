@@ -420,12 +420,13 @@ export function freezeMergeCosts(
       'INVENTORY_MERGE_LINES_INVALID',
       'Each line of a merge leaves one item and enters the other.',
     );
-  checkCostOrder(inputs, proposed);
+  const moves = [...outgoing, ...incoming];
+  checkCostOrder(inputs, moves);
   const costs = freezeStockCosts(inputs, outgoing);
   for (const m of incoming)
     costs[m.sourceLine] = mirror(costs[pairs.get(m.sourceLine)!]!);
   const book = frozenCostBook(inputs.facts, inputs.minorUnits);
-  for (const m of proposed)
+  for (const m of moves)
     book.stored.set(m.id, storedEffect(costs[m.sourceLine]!));
   const invalidAfter = new Set<string>();
   const first = [...proposed].sort(compareCostMovements)[0]!;

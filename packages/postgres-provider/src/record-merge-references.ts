@@ -2,10 +2,7 @@ import type { PoolClient } from 'pg';
 
 import type { V6NormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import {
-  FINISHED_DOCUMENT_STATES,
-  PROVIDER_WRITTEN_RECORDS,
-} from '../../domain/src/app/finished-documents.js';
+import { FINISHED_DOCUMENT_STATES } from './finished-documents.js';
 import type { MergeEntity } from './record-merge-state.js';
 
 /**
@@ -107,6 +104,16 @@ export function finishOf(
     : null;
 }
 
+/** Figures and facts no operation touches: no person can finish them. */
+function writtenByTheProduct(release: MergeRelease, entity: MergeEntity) {
+  return !(
+    release.definition as V6NormalizedApplicationPackage
+  ).operations.some(
+    ({ effect }) =>
+      'entity' in effect && effect.entity.targetId === entity.entityId,
+  );
+}
+
 /** Every column of `entity` that can hold the id of a record of `target`. */
 function namingColumns(
   storage: StorageTargetPayloadV1,
@@ -169,10 +176,7 @@ export function openReferenceSql(
   readonly values: unknown[];
 } | null {
   const { storage } = release;
-  if (
-    source.lifecycle !== 'active' ||
-    PROVIDER_WRITTEN_RECORDS.has(local(source.entityId))
-  )
+  if (source.lifecycle !== 'active' || writtenByTheProduct(release, source))
     return null;
   const columns = namingColumns(storage, source, target);
   if (!columns.length) return null;
