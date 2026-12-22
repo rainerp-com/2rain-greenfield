@@ -1,8 +1,8 @@
 # UNIT-STOCK-1 — handing over a unit that is also stock moves its stock, in one step (gap G12, slice 1)
 
-Status: IN PROGRESS (fix round 1: controls and final gates still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined with `origin/packet/BATCH-250` 684cb5e83, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0219_unit_stock_custody.sql`. Migration number, reader rung 142 and test shards 180 and 181 are provisional. No table, role, permission, table grant or EXECUTE grant added.
+Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined with `origin/packet/BATCH-250` 684cb5e83, then fd8e749ff, under ruling K1 (`claude/lane-briefs`). Critical: the posting kernel and one migration, `0219_unit_stock_custody.sql`. Migration number, reader rung 142 and test shards 180 and 181 are provisional. No table, role, permission, table grant or EXECUTE grant added.
 
 ## What exists, what was missing, what this slice builds
 - Existed: a tracked booking's Hand over / Return (`booking_apply`) and the stock kernel's transfer (`#post`), each in its own transaction. A rented unit was a record, not stock.
@@ -16,7 +16,7 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined w
 3. A unit already out is not handed over again, a unit not out is not returned, and a stock refusal leaves the booking confirmed and both grants unspent.
 4. The person needs the stock operation's own permission as well as the hand-over permission.
 5. Neither half commits alone, and a transfer of another company, unit or person never satisfies a booking.
-6. Hand over against a Hold on the same unit, and against a stock count of the same item and location: 20 rounds each, no deadlock (PostgreSQL's own counter, so a hidden retry would show).
+6. Hand over against a Hold on the same unit, and against a stock count of the same item and location, and against a Hold on the unit's own item by the same record: 20 rounds each, no deadlock (PostgreSQL's own counter, so a hidden retry would show).
 7. The compiler refuses, in words: a pool, a kit, set or class member, a second Hand over or Return, an unlinked role that can hand the same unit over, exchange, quantity change, use correction, import, and a linked step onto such a role. The booking engine refuses the four commands again.
 8. A company enrolled in stock accounting is refused the hand-over whole, in words (tested), until slice 2 gives it a neutral transfer. The operator reconciliation reads the unit's transfers as consistent (tested).
 9. In a company not in stock accounting, a hand-over changes no cost: takes and put-backs of the unit's own item and of another item cost the same with a unit out, after it came back, and for a take made before it left.
@@ -24,8 +24,15 @@ Branch `packet/UNIT-STOCK-1` from `origin/packet/BATCH-249L` 8a690eff1, joined w
 ## Ruling items checked (Reasoning 9)
 `#post` runs READ COMMITTED (`booking_apply` raises otherwise, and it ran). The kernel sets `north_star.request_id`, and the call is outside the module role. A lock timeout is "try again" with both halves rolled back (tested by holding the unit's diary for 15 s). The booking takes the policy epoch after its rows, and the kernel takes it (a share lock) after the booking.
 
-## Controls and gates
-Fix round 1 runs are still in progress; results replace this line before the final push.
+## Controls (`test/evidence/UNIT-STOCK-1.expected-red.json`)
+13/13 red, each restored green. Ruling items a to g: `unit-stock-pairing`, `-refused-booking`, `-return-destination`, `-replay`, `-company`, `-permission`, `-one-connection`. Fix round 1: `-owner-company`, `-transfer-alone`, `-book-history`, `-history-proof`, `-declared-line`, `-other-role`. For (b), (c) and (g) the database's own checks still stop the harm, so those prove the first refusal and its words, not the harm.
+Older controls whose definition moved to 0219, same mutations, all run red: 16/16 (`booking-endpoint-lock-order`, `booking-workflow-hold-grant`, `steward`, `swap-target-company`, `booking-state-limit-enforced`, `booking-state-limit-after-receipt`, `booking-class-place-command`, `booking-blocked-snapshot`, `allocation-other-company-resource`, `document-books-setup`, `stock-setup-release-key`, `receipt-books-route`, `document-receive-review`, `-plan`, `-sign`, `x9-terminal-source`).
+
+## Gates (lane, Node 22.22.2)
+Typecheck, eslint and prettier on touched files, `regen-shared --check`, both schema snapshots regenerated, manifest validation (4808 entries): green. Unit: `unit-stock-compile` 10/10; with four neighbours 73/73. Architecture (live target, hygiene, reachability): 50/51; the one red is hygiene's matrix-lock test, which needs a real `docker ps` and cannot pass in the sandbox.
+PostgreSQL (sandbox, fake docker), at the final code: `unit-stock-custody` 17/17, `unit-stock-costs` 5/5. No 40P01 in the 60 concurrency rounds (PostgreSQL's own counter).
+20 neighbour files, 207 passed, 0 failed, 1 skipped: `document-stock-issue` 13, `-return` 10, `-valued` 2, `booking-commitments` 41, `booking-class-reservation` 35, `booking-slot-tracked` 2, `booking-start-guard` 4, `linked-step` 14, `linked-step-return` 7, `inventory-stock-count` 15, `inventory-stock-counts` 12, `stock-accounting-rails` 18, `stock-account-setup` 2, `dispatch-exact-set` 14, `dispatch-exact-set-serving` 2, `booking-slot-ui-states-set` 1, `unit-down-members` 3, `booking-availability` 7, `business-calendar-reader` 1 (1 skipped), `builder-line-billing` 4.
+
 ## Not verified
 Full CI. Any screen: nothing in this slice is reachable by clicking. A live release that adds the link (a release that links the role was installed fresh; a release that removes the link was installed over it, tested). The unit rule for an owner whose negative-stock setting allows negatives: the hand-over then follows that setting.
 
