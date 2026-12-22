@@ -28,7 +28,7 @@ The two review controls remove the review step's checks; posting checks again un
 
 - PostgreSQL, sandbox, at `a53489774`: `owner-clicks-deposit` green four times (the restored half of its controls), after one plain run on the same journey before the base was merged again (455 s, 239 MB of database, 336 MB of log); `staff-held-money` 1/1; `owner-clicks-sale` 1/1 (it uses the changed confirmation page).
 - Unit `customer-credit-hold` 8/8; the 12 other files that import `surface-runtime` 108/108. Integration `surface-data-binding` 169/169. Contract `surface-runtime-contract` 86/86.
-- Architecture `repository-hygiene` 12 of 13: the red one ("matrix lock and legacy-process waits") needs a real Docker, as in earlier lanes. `expected-red-live-target` was 13/13 before that merge.
+- Architecture `repository-hygiene` 12 of 13: the red one ("matrix lock and legacy-process waits") needs a real Docker, as in earlier lanes. `expected-red-live-target` 13/13.
 - `tsc --noEmit` 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red `validate` OK (4811 entries).
 
 ## Not verified
