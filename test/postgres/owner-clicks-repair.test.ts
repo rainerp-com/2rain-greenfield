@@ -521,11 +521,14 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
         for (const forbidden of ['Customer bill', 'Customer receipt']) {
           await w.visit(jobAddress);
           await w.sidebar(forbidden);
+          const refused = await w.text();
+          t.diagnostic(forbidden + ' for the technician: ' + refused);
           assert.match(
-            await w.text(),
-            /Access denied/u,
-            'the technician read ' + forbidden,
+            refused,
+            /something went wrong (?:Access denied|Company access required)/iu,
+            'the technician was shown ' + forbidden + ': ' + refused,
           );
+          assert.doesNotMatch(refused, /CB-0|RC-0|165|Transfer/u);
         }
       },
       {
