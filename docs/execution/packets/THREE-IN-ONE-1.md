@@ -28,7 +28,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | D4 Take a whole shipment back | works, with a trap | back at what it left at, but owed to the customer again until a person closes the order (seen: 7) | a return that asks "send again?" |
 | D5 Take part of a shipment back | blocked | only the whole slip | RETURN-PART-1 (0235) |
 | D6 Money for a return | workaround | release, void, refund, issue: four steps | a credit note for part of an invoice |
-| D7 Bank the money received | gap | receipts stay in 1050 Undeposited funds, refunds leave 1010 Bank, so Bank ends below zero (seen: -115) | a deposit slip that moves receipts to the bank |
+| D7 Bank the money received | gap | receipts stay in 1050 Undeposited funds, refunds leave 1010 Bank, so Bank ends below zero (seen: -115) | MONEY-TO-BANK-1 (beside this packet) |
 | R1 Parts to the job at cost | workaround | technician sees item and customer "not shown to you" and cannot prepare the slip; the owner does. Their role must also read purchase orders, receipts and supplier bills | as A1 |
 | R2 Clocked time at a pay rate | works | labour cost and margin on the job, owner only; not posted | |
 | R3 Bill the time | workaround | the charge is typed | HOURS-TO-BILL-1 |

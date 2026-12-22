@@ -107,7 +107,8 @@ export async function billRentals(
         // Gap N5: "From" names the agreed start, not the hand-over.
         const from = rental.agreed[0].replace('T', ' ');
         assert.deepEqual(
-          rows.map((row) => [row[0], row[1], row[3], row[4]]),
+          // The page declares no order of the rules.
+          rows.map((row) => [row[0], row[1], row[3], row[4]]).sort(),
           [
             ['Delivery fee', from, 'CAD 25.00', ''],
             [

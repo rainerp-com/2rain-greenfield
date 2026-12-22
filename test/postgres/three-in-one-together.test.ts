@@ -54,6 +54,10 @@ import {
   TYPES,
 } from '../helpers/three-in-one-setup.js';
 
+/** "Stock by location" declares no order, so places are compared by code. */
+const byPlace = (a: readonly string[], b: readonly string[]) =>
+  a[0]! < b[0]! ? -1 : 1;
+
 test('one company finishes a sale, a repair and a rental in one stock and one set of books', async (t) => {
   await withThreeInOne(
     t,
@@ -192,7 +196,8 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
       assert.deepEqual(
         (await o.table()).rows
           .filter((row) => row.includes('Compact loader'))
-          .map((row) => row.slice(2, 4)),
+          .map((row) => row.slice(2, 4))
+          .sort(byPlace),
         [
           ['NORTH', '0'],
           ['OUT', '1'],
@@ -275,7 +280,7 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
       await returnedAt(o, 1);
       assert.match(
         await task(o, 'Generate charges'),
-        /Total CAD 225\.00\. .*Delivery fee .* CAD 25\.00 .*Time rates .* CAD 200\.00/u,
+        /Total CAD 225\.00\.(?=.*Delivery fee .* CAD 25\.00)(?=.*Time rates .* CAD 200\.00)/u,
         'the rental was not billed for the two days it was out',
       );
       const rented = await issueDraftInvoice(o, 'Customer A');
@@ -307,7 +312,8 @@ test('one company finishes a sale, a repair and a rental in one stock and one se
       assert.deepEqual(
         (await o.table()).rows
           .filter((row) => row.includes('Compact loader'))
-          .map((row) => row.slice(2, 4)),
+          .map((row) => row.slice(2, 4))
+          .sort(byPlace),
         [
           ['NORTH', '1'],
           ['OUT', '0'],
