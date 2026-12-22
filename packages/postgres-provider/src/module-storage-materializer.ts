@@ -4455,6 +4455,32 @@ async function verifyCatalogOnClient(
         : [],
     ),
   );
+  // A vocabulary log trigger is built beside its key from the same segments,
+  // so it is accepted exactly when built from segments the key itself would
+  // be accepted with (searchKeySegmentResolver).
+  const searchKeySegmentsFor = searchKeySegmentResolver(roots, neverLive);
+  const vocabularyTriggerAccepted = (
+    key: string,
+    actual: { definition: string; name: string; tableName: string },
+  ): boolean => {
+    if (pendingVocabularyTriggers.has(key)) return true;
+    if (!actual.name.startsWith(SEARCH_VOCABULARY_TRIGGER_PREFIX)) return false;
+    const entity = expectedTables.get(actual.tableName);
+    if (!entity?.searchKey) return false;
+    const segments = searchKeySegmentsFor(
+      `${entity.physicalTableName}.${entity.searchKey.physicalName}`,
+      actual.definition,
+    );
+    return (
+      segments !== undefined &&
+      searchVocabularyTriggers(entity, { ...entity.searchKey, segments }).some(
+        (trigger) =>
+          trigger.name === actual.name &&
+          normalizeSqlExpressionRequired(trigger.definition) ===
+            actual.definition,
+      )
+    );
+  };
   compareCatalogCollection(
     drift,
     'managed trigger',
@@ -4462,7 +4488,7 @@ async function verifyCatalogOnClient(
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
     pendingVocabularyTriggers,
-    (key) => pendingVocabularyTriggers.has(key),
+    vocabularyTriggerAccepted,
     inert.get('managed trigger'),
   );
 
@@ -7832,8 +7858,45 @@ function searchKeyAcceptance(
   neverLive: readonly StorageTargetPayloadV1[],
   expected: readonly ExpectedColumnShape[],
 ): (key: string, actual: ExpectedColumnShape) => boolean {
+  const segmentsFor = searchKeySegmentResolver(roots, neverLive);
+  const expectedByKey = new Map(
+    expected.map((column) => [`${column.tableName}.${column.name}`, column]),
+  );
+  return (key, actual) => {
+    const shape = expectedByKey.get(key);
+    const built = actual.defaultExpression;
+    if (!shape || built === null) return false;
+    const segments = segmentsFor(key, built);
+    if (segments === undefined) return false;
+    return (
+      canonicalize({
+        ...shape,
+        defaultExpression: normalizeSearchKeyDeparse(
+          searchKeyExpressionSql(segments, quoted),
+        ),
+      }) === canonicalize(actual)
+    );
+  };
+}
+
+type SearchKeySegment = NonNullable<
+  StorageEntityTarget['searchKey']
+>['segments'][number];
+
+/**
+ * The segments a search key `table.column` may be built from, given the text
+ * that was built (the key's expression or its vocabulary log trigger): every
+ * segment an applied root needs, plus the segments another accounted or
+ * never-live plan names that the built text carries. Undefined when no plan
+ * names the key. The column and its log triggers share this, so a key rebuilt
+ * for a later-refused plan is accepted with the triggers built beside it.
+ */
+function searchKeySegmentResolver(
+  roots: readonly AccountedRoot[],
+  neverLive: readonly StorageTargetPayloadV1[],
+): (key: string, built: string) => SearchKeySegment[] | undefined {
   type SearchKey = NonNullable<StorageEntityTarget['searchKey']>;
-  type Segment = SearchKey['segments'][number];
+  type Segment = SearchKeySegment;
   const needed = new Map<string, Map<string, Segment>>();
   const allowed = new Map<string, Map<string, Segment>>();
   const collect = (
@@ -7860,14 +7923,8 @@ function searchKeyAcceptance(
       );
     }
   }
-  const expectedByKey = new Map(
-    expected.map((column) => [`${column.tableName}.${column.name}`, column]),
-  );
-  return (key, actual) => {
-    const shape = expectedByKey.get(key);
-    const built = actual.defaultExpression;
-    if (!shape || built === null || !(needed.has(key) || allowed.has(key)))
-      return false;
+  return (key, built) => {
+    if (!(needed.has(key) || allowed.has(key))) return undefined;
     const segments = new Map(
       [...(allowed.get(key) ?? [])].filter(([column]) =>
         built.includes(column),
@@ -7875,14 +7932,7 @@ function searchKeyAcceptance(
     );
     for (const [column, segment] of needed.get(key) ?? [])
       segments.set(column, segment);
-    return (
-      canonicalize({
-        ...shape,
-        defaultExpression: normalizeSearchKeyDeparse(
-          searchKeyExpressionSql([...segments.values()], quoted),
-        ),
-      }) === canonicalize(actual)
-    );
+    return [...segments.values()];
   };
 }
 

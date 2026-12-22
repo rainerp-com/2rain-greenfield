@@ -1,4 +1,4 @@
-// postgres-suite: postgres-77 (estimate 120 s)
+// postgres-suite: postgres-77 (estimate 150 s)
 // STORAGE-RETIRE-1: storage staged for a change that never went live is
 // accounted from that change's own stored plan, so it never blocks another.
 import assert from 'node:assert/strict';
@@ -377,5 +377,52 @@ test('one hundred abandoned changes cost the catalog check a bounded, measured a
     // A typical-run guard, not a benchmark: the check stays well under the
     // two-second writer-blocking budget for a hundred abandoned changes.
     assert.ok(withAbandoned < 5_000, `${withAbandoned} ms`);
+  });
+});
+
+test('a search vocabulary log trigger no plan explains is drift (LIST-SEARCH-TYPO-T1)', async () => {
+  await withHarness('retired-generation-vocabulary', async (harness) => {
+    const v1 = await liveV1(harness);
+    const master = masterTarget(v1);
+    // Vacuity guard: the live master is searchable, so it carries the log
+    // triggers built beside its key.
+    assert.ok(master.searchKey, 'the fixture master has no search key');
+    const table = `north_star_module."${master.physicalTableName}"`;
+    const triggers = await harness.admin.query<{ definition: string }>(
+      `SELECT pg_get_triggerdef(oid, true) AS definition
+         FROM pg_trigger
+        WHERE tgrelid = $1::regclass AND tgname = 'nsm_search_vocab_update'`,
+      [table],
+    );
+    assert.equal(triggers.rowCount, 1);
+    const original = triggers.rows[0]!.definition;
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
+    );
+
+    // A trigger that logs a column no plan's key segments name is not the one
+    // the key was built with: the shared segment rule does not accept it.
+    const tampered = original.replace(
+      /search_vocab_log\((.*)\)$/u,
+      "search_vocab_log($1, 'tenant_id', 'n')",
+    );
+    assert.notEqual(tampered, original);
+    await harness.admin.query(
+      `DROP TRIGGER nsm_search_vocab_update ON ${table}; ${tampered}`,
+    );
+    assert.match(
+      await refusal(harness.materializer.verifyLiveCatalog(harness.context)),
+      /^CATALOG_DRIFT: .*altered managed trigger [a-z0-9_]+\.nsm_search_vocab_update/u,
+    );
+
+    // Restored, the catalog verifies again.
+    await harness.admin.query(
+      `DROP TRIGGER nsm_search_vocab_update ON ${table}; ${original}`,
+    );
+    assert.deepEqual(
+      (await harness.materializer.verifyLiveCatalog(harness.context)).drift,
+      [],
+    );
   });
 });
