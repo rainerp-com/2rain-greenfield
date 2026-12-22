@@ -168,17 +168,28 @@ test('a total that disagrees, another currency and an unproved separator or date
     return readRows(file.headers, file.rows, file.profile, choices).refused;
   };
   const cad = field('Amount', 'moneyFieldType', { currency: 'CAD' });
-  const wrongTotal = reasons(
-    `Name|Amount
-     Apex|10.00
-     North|20.00
-     Total|31.00`,
-    field('Name'),
-    cad,
-  );
-  assert.equal(wrongTotal.length, 1);
-  assert.equal(wrongTotal[0]!.row, 4);
-  assert.match(wrongTotal[0]!.reason, /total/u);
+  // A total row with cells left empty, and one that fills every column.
+  for (const [text, choices] of [
+    [
+      `Name|Town|Amount
+       Apex|Leduc|10.00
+       North|Nisku|20.00
+       Total||31.00`,
+      [field('Name'), field('Town'), cad],
+    ],
+    [
+      `Name|Amount
+       Apex|10.00
+       North|20.00
+       Total|31.00`,
+      [field('Name'), cad],
+    ],
+  ] as const) {
+    const wrongTotal = reasons(text, ...choices);
+    assert.equal(wrongTotal.length, 1);
+    assert.equal(wrongTotal[0]!.row, 4);
+    assert.match(wrongTotal[0]!.reason, /total/u);
+  }
   const currencyColumn = reasons(
     `Name|Amount|Currency
      Apex|10.00|CAD

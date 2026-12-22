@@ -326,37 +326,6 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       const same = said((await post('check', file, mapped)).html);
       assert.match(same, /Nothing to add/u);
       assert.match(same, /not added again 3 \(rows 2, 3, 4\)/u, same);
-      // Re-sorted, its columns moved, matched otherwise: still the same rows.
-      const sorted =
-        'Gate code,Code,Monthly fee,Site name\n' +
-        ',D-3,,Old mill\n' +
-        'B-02,D-2,900.20,Hill top\n' +
-        'A-17,D-1,"1,250.10","Harbour, west"\n';
-      const moved = await post('check', sorted, {
-        'column-1': 'ignore',
-        'column-2': own('code'),
-        'column-3': own('monthly_fee'),
-        'column-4': own('site_name'),
-      });
-      assert.match(said(moved.html), /Nothing to add/u);
-      assert.equal((await stored()).length, 3, 'a row was added twice');
-
-      // A row of that file with one more: the known row is skipped, the
-      // unique code refuses a changed copy of it, the new one is offered.
-      const grown = file.replace(
-        'Total,,"2,150.30",',
-        'D-4,New yard,10.00,C-1\r\nTotal,,"2,160.30",',
-      );
-      assert.match(
-        said((await post('check', grown, mapped)).html),
-        /Ready to add 1 record /u,
-      );
-      const copied = await post('check', 'Code,Site name\nD-1,Renamed\n', {
-        'column-1': own('code'),
-        'column-2': own('site_name'),
-      });
-      assert.match(said(copied.html), /already has this value/u);
-
       // Rows with nothing unique: two alike are two records, and the same
       // file, its columns turned round, adds neither again.
       const yards = async () =>
@@ -405,6 +374,37 @@ test('a file goes into one record type once: reviewed fields, an honest check, w
       });
       assert.equal((await yards()).length, 2, 'a row was added twice');
       assert.match(turned, /Nothing to add/u);
+
+      // Re-sorted, its columns moved, matched otherwise: still the same rows.
+      const sorted =
+        'Gate code,Code,Monthly fee,Site name\n' +
+        ',D-3,,Old mill\n' +
+        'B-02,D-2,900.20,Hill top\n' +
+        'A-17,D-1,"1,250.10","Harbour, west"\n';
+      const moved = await post('check', sorted, {
+        'column-1': 'ignore',
+        'column-2': own('code'),
+        'column-3': own('monthly_fee'),
+        'column-4': own('site_name'),
+      });
+      assert.match(said(moved.html), /Nothing to add/u);
+      assert.equal((await stored()).length, 3, 'a row was added twice');
+
+      // A row of that file with one more: the known row is skipped, the
+      // unique code refuses a changed copy of it, the new one is offered.
+      const grown = file.replace(
+        'Total,,"2,150.30",',
+        'D-4,New yard,10.00,C-1\r\nTotal,,"2,160.30",',
+      );
+      assert.match(
+        said((await post('check', grown, mapped)).html),
+        /Ready to add 1 record /u,
+      );
+      const copied = await post('check', 'Code,Site name\nD-1,Renamed\n', {
+        'column-1': own('code'),
+        'column-2': own('site_name'),
+      });
+      assert.match(said(copied.html), /already has this value/u);
 
       // An archived record still stands for its row: the file does not bring
       // a second one in its place.
