@@ -153,8 +153,19 @@ test('a failure no go-live caused keeps its own words, and a refusal is never ex
 test('opening a page is read again while a go-live is the cause, and only then', async () => {
   const moved = () =>
     new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD');
-  // Interrupted three times; what the fourth reading meets is what is shown.
+  // A failure no go-live caused is shown at once.
   let readings = 0;
+  await open(
+    () => (readings++, new Error('the loader broke')),
+    async () => false,
+    undefined,
+    undefined,
+    5_000,
+  );
+  assert.equal(readings, 1, 'a page no go-live interrupted was read again');
+
+  // Interrupted three times; what the fourth reading meets is what is shown.
+  readings = 0;
   const settled = await open(
     () => (++readings <= 3 ? moved() : new Error('the loader broke')),
     async ({ error }) => error instanceof RequestRuntimeViewRefusalError,
@@ -165,17 +176,6 @@ test('opening a page is read again while a go-live is the cause, and only then',
   assert.equal(readings, 4, 'the page was not read again through the go-live');
   assert.equal(settled.status, 500);
   assert.doesNotMatch(settled.html, /being updated/u);
-
-  // A failure no go-live caused is shown at once.
-  readings = 0;
-  await open(
-    () => (readings++, new Error('the loader broke')),
-    async () => false,
-    undefined,
-    undefined,
-    5_000,
-  );
-  assert.equal(readings, 1, 'a page no go-live interrupted was read again');
 
   // A go-live that does not end: the page says so when the time is up.
   readings = 0;
