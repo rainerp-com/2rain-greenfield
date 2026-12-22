@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/HOURS-TO-BILL-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` daac0dec8 `packet/REPAIR-EDGES-1` 3e4c1a27d and `packet/PRICED-SUPPLY-1` a85fbd36d (round 3, its gates still running there) merged. Review round 1 (dfc735e1a, REVISE) is answered below. Money: Critical. No migration, permission kind, role, grant, dependency or limit changed. One surface reader rung (145, provisional).
+Branch `packet/HOURS-TO-BILL-1` from `packet/BATCH-253`, with `claude/older-controls-254`, `packet/THREE-IN-ONE-1` daac0dec8 `packet/REPAIR-EDGES-1` 3e4c1a27d and `packet/PRICED-SUPPLY-1` 2a8729e26 (round 3, accepted) merged. Review round 1 (dfc735e1a, REVISE) is answered below. Money: Critical. No migration, permission kind, role, grant, dependency or limit changed. One surface reader rung (145, provisional).
 
 ## Start: what exists, what was missing, the slice
 - **Collect** (`docgen-collect.ts`) already bills owner-built records with an approval state, by hours between two of their own times, at a rate from a record, a link or a rate table. A company that keeps time sheets as records needs nothing new.
@@ -37,10 +37,13 @@ Two files, each with its own copy of the company. `three-in-one-repair`: parts a
 ## Controls (`test/evidence/HOURS-TO-BILL-1.expected-red.json`)
 `htb-hours-billed-twice`, `htb-pay-rate-sold`, `htb-unapproved-billed` (its test has a new name), `htb-rounded-twice`, `htb-correction-unnamed`, `htb-other-company-rate`, `htb-time-without-the-right`; new: `htb-other-type-lost`, `htb-approval-withdrawn-issued`.
 Re-pointed, same claim: `docgen2-line-revision-unfenced` (X5-DOCGEN-2) and `tio-technician-sees-invoices` (THREE-IN-ONE-1, now on the billed journey).
-@@CONTROLS@@
+Run red for the declared reason and restored here in this round: the two new ones, `htb-unapproved-billed` and `tio-technician-sees-invoices`. The others were run red in round 1; their text is unchanged and `validate` finds each once.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-@@GATES@@
+- **PostgreSQL, files touched** (final code): `time-billing` 10/10 (about 3 min), `time-billing-invoice-type` 1/1 (new, 213 s alone), `three-in-one-repair` 1/1 (@@A@@ s alone), `three-in-one-repair-billed` 1/1 (new, 175 s alone).
+- **PostgreSQL, neighbours:** `docgen-bill` 21/21 and `priced-supply` 4/4 (final merge); `billable-sources` 10/10, `rated-sources` 10/10, `record-invoiced` 1/1, `three-in-one-together` 1/1; @@N@@ (their shared harness now starts its container on first use).
+- **Unit, integration, architecture:** the 95 files that name this code, 1679 of 1680. The red one is the known `matrix lock ...` case that needs a real docker.
+- `tsc` 0 errors; eslint and prettier on touched files; boundaries; `regen-shared --check`; expected-red `validate` OK (@@V@@ entries). Language coverage needs the receipts of a full run and was not repeated.
 
 ## Not verified
 - Full CI, `check:schema`, the lock-observability files, the browser spec suites, and PostgreSQL files not named above.
