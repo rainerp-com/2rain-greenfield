@@ -312,7 +312,7 @@ test('TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still 
           async () => {
             assert.equal(
               words(panel(await page())),
-              'Parts taken and still owed Line Ordered Taken Put back Still owed Line 1 · KIT-1 10 10 7 7 Line 2 · KIT-1 4 0 0 4',
+              'Parts taken and still owed Line Unit Ordered Taken Put back Still owed Line 1 · KIT-1 EA 10 10 7 7 Line 2 · KIT-1 EA 4 0 0 4',
             );
             const opened = await page({ compositionAction: action });
             const box = (lineId: string) => `take-quantity.${lineId}`;
@@ -322,7 +322,7 @@ test('TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still 
               'the box is not filled',
             );
             assert.equal(hidden(opened, box(more)), '4');
-            assert.match(opened, /Line 1 · KIT-1 · 7 left to take/u);
+            assert.match(opened, /Line 1 · KIT-1 · 7 EA left to take/u);
             assert.doesNotMatch(opened, new RegExp(box(labour), 'u'));
             const task = {
               compositionAction: action,
@@ -431,6 +431,10 @@ test('TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still 
                 assert.equal(
                   words(panel(await page())),
                   'Parts taken and still owed Not shown to you.',
+                );
+                assert.match(
+                  words(await page({ compositionAction: action })),
+                  /this prepares everything still to take, up to any limit per slip on a line\./u,
                 );
               } finally {
                 await grant(permission, false);

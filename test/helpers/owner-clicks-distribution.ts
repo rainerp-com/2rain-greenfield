@@ -121,6 +121,7 @@ export async function owedOnOrder(o: OwnerClicks, order: string) {
   const table = await o.table('Entries taken and still owed');
   assert.deepEqual(table.columns, [
     'Line',
+    'Unit',
     'Ordered',
     'Taken',
     'Put back',

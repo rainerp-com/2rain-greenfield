@@ -453,7 +453,7 @@ test('the change summary says what the block does in plain words', () => {
   const text = rendered.lines.join('\n');
   assert.match(
     text,
-    /Lines of "Repair order" take stock: "Take parts from stock" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
+    /Lines of "Repair order" take stock: "Take parts from stock" offers what is still to take of every line with a stocked item, the person chooses how much per line, and a person confirms the slip before anything leaves stock\. Quantity only, without cost\./u,
   );
   assert.match(
     text,
