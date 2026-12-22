@@ -115,7 +115,7 @@ export function displayFieldValue(
     fieldId,
   );
   if (rule && typeof value === 'string' && value)
-    return priceProposalWords(rule, value);
+    return priceProposalWords(rule, value, record);
   const field = presentedField(view, fieldId);
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';

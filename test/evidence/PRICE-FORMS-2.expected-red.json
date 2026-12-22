@@ -33,6 +33,16 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "PRICE-FORMS-2: a proposal for one customer or a list reads back as that customer, list, amount and days",
           "expected": "2026-03-3"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a temporary price says what is charged after its last day, not that the earlier one returns",
+          "expected": "2026-02-2"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a list’s own days, a list given for a while, and a list whose prices cannot be seen",
+          "expected": "2026-0"
         }
       ]
     },
@@ -56,17 +66,17 @@
     {
       "name": "pf2-reason-is-the-price",
       "claim": "The price and reason shown for a customer are the ones charged, price lists included (silent harm: a person reads one price and the customer is charged another).",
-      "file": "packages/postgres-provider/src/rate-prices.ts",
-      "original": "          [...given, ...moreGiven],",
-      "replacement": "          moreGiven,",
+      "file": "packages/customization/src/rate-price-words.ts",
+      "original": "terms.customerId, terms.given, at,",
+      "replacement": "terms.customerId, [], at,",
       "test": {
-        "files": ["test/postgres/customer-price-form.test.ts"]
+        "files": ["test/unit/rate-prices.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/customer-price-form.test.ts",
-          "name": "a list’s price waits until the list is given; then it is charged and says so",
-          "expected": "charged CAD 30"
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a list’s own days, a list given for a while, and a list whose prices cannot be seen",
+          "expected": "CAD 20"
         }
       ]
     },
@@ -106,6 +116,65 @@
           "file": "test/unit/rate-prices.test.ts",
           "name": "PRICE-FORMS-2: a price stored for one customer is never charged to another",
           "expected": "'40'"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a temporary price says what is charged after its last day, not that the earlier one returns",
+          "expected": "CAD 45"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price entered from an earlier day says the later one takes over",
+          "expected": "CAD 45"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a list’s own days, a list given for a while, and a list whose prices cannot be seen",
+          "expected": "CAD 45"
+        }
+      ]
+    },
+    {
+      "name": "pf2-after-last-day-said",
+      "claim": "The review says what a customer is charged after a price’s last day, or once a later price takes over (silent harm: a CAD 30.00 offer for February ends a CAD 40.00 price for good, and CAD 45.00 is charged from March with nothing said).",
+      "file": "packages/customization/src/rate-price-words.ts",
+      "original": "changesAfter([...terms.tables, ...terms.given], at)",
+      "replacement": "changesAfter([], at)",
+      "test": {
+        "files": ["test/unit/rate-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a temporary price says what is charged after its last day, not that the earlier one returns",
+          "expected": "2026-03-01"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a price entered from an earlier day says the later one takes over",
+          "expected": "2026-03-01"
+        },
+        {
+          "file": "test/unit/rate-prices.test.ts",
+          "name": "PRICE-FORMS-2: a list’s own days, a list given for a while, and a list whose prices cannot be seen",
+          "expected": "2026-02-01"
+        }
+      ]
+    },
+    {
+      "name": "pf2-older-review-confirmed",
+      "claim": "A price or list reviewed before another one was published is reviewed again (silent harm: “the list given last comes first” was read, and another list comes first).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": ") !== priceShown)",
+      "replacement": ") === undefined)",
+      "test": {
+        "files": ["test/postgres/customer-price-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/customer-price-form.test.ts",
+          "name": "a list given after the review makes an older page review again",
+          "expected": "422"
         }
       ]
     }

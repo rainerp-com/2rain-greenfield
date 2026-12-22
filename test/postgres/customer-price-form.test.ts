@@ -105,14 +105,14 @@ test(
               relations: {},
               values: { [field('client_name')]: name },
             });
-          const orderOf = (name: string, client: string) =>
+          const orderOf = (name: string, client: string, day = -3) =>
             create('custom_service_order_create', {
               legalEntityId: COMPANY,
               values: {
                 [field('service_order_name')]: name,
                 [field('service_order_currency')]: 'CAD',
-                [field('service_order_starts_at')]: at(-3),
-                [field('service_order_ends_at')]: at(-1),
+                [field('service_order_starts_at')]: at(day),
+                [field('service_order_ends_at')]: at(day + 2),
               },
               relations: {
                 [`${NS}relation.custom_service_order_client`]: client,
@@ -160,7 +160,12 @@ test(
           const review = async (
             order: string,
             kind: Kind,
-            typed: { amount?: string; list?: string; from?: string },
+            typed: {
+              amount?: string;
+              list?: string;
+              from?: string;
+              until?: string;
+            },
             actor: Actor = 'manager',
           ) => {
             const form = controls(
@@ -178,6 +183,7 @@ test(
                 }),
                 ...(typed.list !== undefined && { priceList: typed.list }),
                 priceFrom: typed.from ?? '2026-01-01',
+                ...(typed.until && { priceUntil: typed.until }),
               },
               actor,
             );
@@ -260,7 +266,7 @@ test(
               assert.equal(shown.status, 200, words(shown.html));
               assert.match(
                 words(shown.html),
-                /Publish CAD 40\.00 per day for service-day, for Harbour Clinic only, from 2026-01-01\? .*not only this one, and for no other customer\. For a period that starts on 2026-01-01, this customer is charged CAD 40\.00 per day, because a price of their own comes before any price list/u,
+                /Publish CAD 40\.00 per day for service-day, for Harbour Clinic only, from 2026-01-01\? .*not only this one, and for no other customer\. For a period that starts on 2026-01-01, this customer’s price is CAD 40\.00 per day, because a price of their own comes before any price list/u,
               );
               assert.deepEqual(
                 await published(),
@@ -288,11 +294,11 @@ test(
               );
               assert.match(
                 words(await get(second)),
-                /this customer is charged CAD 40\.00 per day, because a price of their own/u,
+                /this customer’s price is CAD 40\.00 per day, because a price of their own/u,
               );
               assert.match(
                 words(await get(other)),
-                /this customer is charged CAD 45\.00 per day, because they have no price of their own/u,
+                /this customer’s price is CAD 45\.00 per day, because they have no price of their own/u,
               );
               assert.doesNotMatch(words(await get(other)), /CAD 40\.00/u);
             },
@@ -307,18 +313,18 @@ test(
               });
               assert.match(
                 list,
-                /on price list GOLD, .*Lakeside School has not been given this list\. For a period .* charged CAD 45\.00 per day/u,
+                /on price list GOLD, .*Lakeside School has not been given this list\. On price list GOLD: from 2026-01-01 CAD 30\.00 per day\..* price is CAD 45\.00 per day/u,
               );
               assert.equal(await total(other), '90.00');
               const give = await publish(other, 'assign', { list: 'Gold' });
               assert.match(
                 give,
-                /Give Lakeside School price list GOLD for service-day, from 2026-01-01\? .*If price list GOLD has a price for this rule/u,
+                /Give Lakeside School price list GOLD for service-day, from 2026-01-01\? .*price is the price on price list GOLD if it has one for this rule; if it has none, CAD 45\.00 per day/u,
               );
               assert.deepEqual(await given(), [[lakeside, 'GOLD']]);
               assert.match(
                 words(await get(other)),
-                /this customer is charged CAD 30\.00 per day, because they have no price of their own and price list GOLD/u,
+                /this customer’s price is CAD 30\.00 per day, because they have no price of their own on that day and price list GOLD/u,
               );
               assert.equal(await total(other), '60.00');
               assert.equal(await total(second), '80.00');
@@ -371,7 +377,7 @@ test(
               ).text();
               assert.match(
                 words(html),
-                /Last entered here: CAD 40\.00 per day for one customer, from 2026-01-01\./u,
+                /Last entered here: CAD 40\.00 per day for this record’s customer, from 2026-01-01\./u,
               );
               assert.doesNotMatch(html, /billing-rate-table|planDigest/u);
               assert.doesNotMatch(
@@ -434,6 +440,89 @@ test(
           );
 
           await t.test(
+            'a price with a last day: the review says what follows it, and that is what is charged',
+            async () => {
+              const day = (days: number) => at(days).civil.slice(0, 10);
+              const mill = await clientOf('Mill Street');
+              const during = await orderOf('During the offer', mill, -20);
+              const after = await orderOf('After the offer', mill, -3);
+              await publish(during, 'own', { amount: '40' });
+              const offer = await publish(during, 'own', {
+                amount: '30',
+                from: day(-25),
+                until: day(-10),
+              });
+              assert.ok(
+                offer.includes(
+                  `After its last day, a price of their own from before does not come back. For a period that starts on ${day(-25)}, this customer’s price is CAD 30.00 per day,`,
+                ) &&
+                  offer.includes(`From ${day(-9)}: CAD 45.00 per day, because`),
+                offer,
+              );
+              assert.equal(await total(during), '60.00');
+              assert.equal(
+                await total(after),
+                '90.00',
+                'charged otherwise than the review said',
+              );
+              const page = words(await get(after));
+              assert.match(
+                page,
+                /this customer’s price is CAD 45\.00 per day/u,
+              );
+              assert.ok(
+                page.includes(
+                  `This customer 2026-01-01 ${day(-26)} CAD 40.00 per day`,
+                ),
+                'the replaced price is listed as still open: ' + page,
+              );
+            },
+          );
+
+          await t.test(
+            'a list given again with a last day ends there, and the review says so',
+            async () => {
+              const day = (days: number) => at(days).civil.slice(0, 10);
+              const pier = await clientOf('Pier Nine');
+              const order = await orderOf('Pier one', pier);
+              await publish(order, 'assign', { list: 'SILVER' });
+              assert.equal(await total(order), '70.00');
+              const again = await publish(order, 'assign', {
+                list: 'SILVER',
+                from: day(-30),
+                until: day(-10),
+              });
+              assert.ok(
+                again.includes(
+                  'an earlier giving of price list SILVER from before does not come back.',
+                ) &&
+                  again.includes(`From ${day(-9)}: CAD 45.00 per day, because`),
+                again,
+              );
+              assert.equal(await total(order), '90.00');
+            },
+          );
+
+          await t.test(
+            'a list given after the review makes an older page review again',
+            async () => {
+              const quay = await clientOf('Quay West');
+              const one = await orderOf('Quay one', quay);
+              const two = await orderOf('Quay two', quay);
+              const older = await review(one, 'assign', { list: 'GOLD' });
+              await publish(two, 'assign', { list: 'SILVER' });
+              const before = await given();
+              const answer = await confirm(one, older.html);
+              assert.equal(answer.status, 422);
+              assert.match(
+                words(answer.html),
+                /published since this review.*Nothing was published/u,
+              );
+              assert.deepEqual(await given(), before);
+            },
+          );
+
+          await t.test(
             'a person without the price permission is offered none of the forms, and posted ones change nothing',
             async () => {
               const before = [await published(), await given()];
@@ -463,6 +552,10 @@ test(
                   `${NS}permission.custom_service_order_billing_publish`,
                 ],
               );
+              const revision = async () =>
+                controls(await get(first), 'name="priceAmount0"')
+                  .expectedRevision;
+              const stored = await revision();
               const page = await get(first, 'buyer');
               assert.match(words(page), /Harbour one/u);
               assert.doesNotMatch(page, /name="priceKind"/u);
@@ -480,6 +573,11 @@ test(
                 assert.equal(refused.status, 403, kind);
               }
               assert.deepEqual([await published(), await given()], before);
+              assert.equal(
+                await revision(),
+                stored,
+                'a refused price was stored on the record',
+              );
             },
           );
         } finally {

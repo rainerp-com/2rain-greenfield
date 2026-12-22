@@ -2,8 +2,6 @@ import type { Pool } from 'pg';
 import {
   BillingListAssignmentSchema,
   BillingRateTableSchema,
-  type AuthoredBillingPlan,
-  type BillingRateTable,
 } from '../../canonical-model/src/billing.js';
 import {
   billingPricingPlan,
@@ -13,16 +11,16 @@ import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { runtimeBillingRoles } from '../../canonical-model/src/billing-role-sources.js';
 import { resolveTypedEntry } from '../../canonical-model/src/date-time-field.js';
 import {
+  customerPriceWords,
   dayIn,
+  entriesInForce,
   lastDayIn,
+  listPriceWords,
   priceWords,
   slotUnit,
   slotWords,
+  type PublishedPrice,
 } from '../../customization/src/rate-price-words.js';
-import {
-  selectTable,
-  type ListAssignment,
-} from '../../canonical-model/src/billing-selection.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -93,7 +91,9 @@ export interface CustomerRatePrices {
   readonly nextPriority: number;
   /** One sentence for a period that starts now. */
   readonly now: string;
-  /** The same sentence on the proposal's first day, were it published. */
+  /** Whether this very proposal is published already. */
+  published(proposalText: string): boolean;
+  /** The price from the proposal's first day on, were it published. */
   after(proposalText: string): string;
 }
 export interface RatePricePlan {
@@ -114,44 +114,9 @@ const plansOf = (view: RequestRuntimeView, termsQueryId: string) =>
       : [];
   });
 
-type PublishedTable = BillingRateTable & { publishedAt: string };
-const LATEST = Number.MAX_SAFE_INTEGER;
-
 /** A list's name as it is stored: one spelling, so "gold" is "GOLD". */
 const listName = (typed: string) =>
   typed.normalize('NFKC').trim().replace(/\s+/gu, ' ').toUpperCase();
-
-/**
- * Which price applies to a period that starts at one instant, and why. The
- * billing engine's own selection decides; this only words its answer.
- */
-function whyWords(
-  plan: AuthoredBillingPlan,
-  zone: string,
-  at: number,
-  customerId: string,
-  tables: readonly PublishedTable[],
-  assignments: readonly ListAssignment[],
-): string {
-  const start = `For a period that starts on ${dayIn(new Date(at).toISOString(), zone)}, this customer`;
-  let best: ReturnType<typeof selectTable>;
-  try {
-    best = selectTable(tables, customerId, assignments, at, LATEST);
-  } catch (error) {
-    return (error as Error).message === 'Ambiguous rate table selection'
-      ? `${start} has two prices of equal standing, so nothing can be charged until a new one follows them.`
-      : `${start} has no price, so nothing can be charged.`;
-  }
-  const price = priceWords(plan, best.table).join(', ');
-  const { selector } = best.table;
-  return `${start} is charged ${price}, because ${
-    selector.kind === 'customer'
-      ? 'a price of their own comes before any price list and before the price for everyone'
-      : selector.kind === 'priceList'
-        ? `they have no price of their own and price list ${selector.listId} is the last list given to them that has a price`
-        : 'they have no price of their own and no price list with a price, so the price for everyone applies'
-  }.`;
-}
 
 /** The instant a typed calendar day begins, or the sentence to show. */
 function dayStart(day: string, zone: string, next = false) {
@@ -452,7 +417,7 @@ export function ratePrices(pool: Pool) {
         const { publishedAt, ...body } = value as Record<string, unknown>;
         return { body, publishedAt: String(publishedAt) };
       };
-      const tables = (row?.tables ?? []).map((value): PublishedTable => {
+      const tables = (row?.tables ?? []).map((value): PublishedPrice => {
         const { body, publishedAt } = split(value);
         return { ...BillingRateTableSchema.parse(body), publishedAt };
       });
@@ -460,29 +425,7 @@ export function ratePrices(pool: Pool) {
         const { body, publishedAt } = split(value);
         return { ...BillingListAssignmentSchema.parse(body), publishedAt };
       });
-      const words = (
-        at: number,
-        moreTables: readonly PublishedTable[] = [],
-        moreGiven: readonly ListAssignment[] = [],
-      ) =>
-        whyWords(
-          plan,
-          zone,
-          at,
-          customerId,
-          [...tables, ...moreTables],
-          [...given, ...moreGiven],
-        );
-      const latestFirst = <
-        T extends { effectiveFrom: string; publishedAt: string },
-      >(
-        rows: readonly T[],
-      ) =>
-        [...rows].sort(
-          (x, y) =>
-            Date.parse(y.effectiveFrom) - Date.parse(x.effectiveFrom) ||
-            Date.parse(y.publishedAt) - Date.parse(x.publishedAt),
-        );
+      const terms = { plan, zone, customerId, tables, given };
       return {
         customerId,
         customerName: await customerName(
@@ -493,61 +436,98 @@ export function ratePrices(pool: Pool) {
           company,
         ),
         rows: [
-          ...latestFirst(
+          ...entriesInForce(
             tables.filter((table) => table.selector.kind !== 'base'),
-          ).map((table) => ({
+            (table) => canonicalize(table.selector),
+            zone,
+          ).map(({ row: table, from, until }) => ({
             whom:
               table.selector.kind === 'priceList'
                 ? `Price list ${table.selector.listId}`
                 : 'This customer',
-            from: dayIn(table.effectiveFrom, zone),
-            until: table.effectiveEnd
-              ? lastDayIn(table.effectiveEnd, zone)
-              : null,
+            from,
+            until,
             prices: priceWords(plan, table).join(', '),
           })),
-          ...latestFirst(given).map((list) => ({
-            whom: `Price list ${list.listId}`,
-            from: dayIn(list.effectiveFrom, zone),
-            until: list.effectiveEnd
-              ? lastDayIn(list.effectiveEnd, zone)
-              : null,
-            prices: tables.some(
-              ({ selector }) =>
-                selector.kind === 'priceList' &&
-                selector.listId === list.listId,
-            )
-              ? 'Given to this customer'
-              : 'Given to this customer; the list has no price for this rule yet, so it changes nothing',
-          })),
+          ...entriesInForce(given, (list) => list.listId, zone).map(
+            ({ row: list, from, until }) => ({
+              whom: `Price list ${list.listId}`,
+              from,
+              until,
+              prices: tables.some(
+                ({ selector }) =>
+                  selector.kind === 'priceList' &&
+                  selector.listId === list.listId,
+              )
+                ? 'Given to this customer'
+                : 'Given to this customer; the list has no price for this rule yet, so it changes nothing',
+            }),
+          ),
         ],
         lists: [...new Set(given.map((list) => list.listId))],
         nextPriority: Math.max(0, ...given.map((list) => list.priority)) + 1,
-        now: words(Date.now()),
+        now: customerPriceWords(terms, Date.now()),
+        published(proposalText) {
+          const { revision, version } = JSON.parse(proposalText) as {
+            revision?: string;
+            version?: string;
+          };
+          return (
+            tables.some((table) => table.version === version) ||
+            given.some((list) => list.revision === revision)
+          );
+        },
         after(proposalText) {
           const publishedAt = new Date().toISOString();
           const body: unknown = JSON.parse(proposalText);
           const list = BillingListAssignmentSchema.safeParse(body);
-          if (list.success) {
-            const at = Date.parse(list.data.effectiveFrom);
-            // The database shows a list's prices once the customer has the
-            // list, so a list new to them is never said to have none.
-            if (
-              !given.some((row) => row.listId === list.data.listId) &&
-              !tables.some(
-                (row) =>
-                  row.selector.kind === 'customer' &&
-                  Date.parse(row.effectiveFrom) <= at &&
-                  (!row.effectiveEnd || Date.parse(row.effectiveEnd) > at),
-              )
-            )
-              return `If price list ${list.data.listId} has a price for this rule, that price then comes before the price for everyone. If it has none, nothing changes until it gets one.`;
-            return words(at, [], [{ ...list.data, publishedAt }]);
-          }
-          const table = checkedRateTable(plan, body);
-          return words(Date.parse(table.effectiveFrom), [
-            { ...table, publishedAt },
-          ]);
+          // An engine rule a person would not expect, said before the detail.
+          const ends = (
+            what: string,
+            row: { effectiveEnd?: string | undefined },
+          ) =>
+            row.effectiveEnd
+              ? [`After its last day, ${what} from before does not come back.`]
+              : [];
+          if (list.success)
+            return [
+              ...ends(
+                `an earlier giving of price list ${list.data.listId}`,
+                list.data,
+              ),
+              // The database shows a list's prices once the customer has the
+              // list, so a list new to them is never said to have none.
+              customerPriceWords(
+                {
+                  ...terms,
+                  given: [...given, { ...list.data, publishedAt }],
+                  ...(!given.some((row) => row.listId === list.data.listId) && {
+                    unseen: list.data.listId,
+                  }),
+                },
+                Date.parse(list.data.effectiveFrom),
+              ),
+            ].join(' ');
+          const table = { ...checkedRateTable(plan, body), publishedAt };
+          const at = Date.parse(table.effectiveFrom);
+          const next = { ...terms, tables: [...tables, table] };
+          const { selector } = table;
+          if (selector.kind !== 'priceList')
+            return [
+              ...ends('a price of their own', table),
+              customerPriceWords(next, at),
+            ].join(' ');
+          const seen = given.some((row) => row.listId === selector.listId);
+          return [
+            ...ends(`a price on price list ${selector.listId}`, table),
+            listPriceWords(next, selector.listId, at),
+            ...(seen
+              ? []
+              : [
+                  'Other prices already on this list cannot be seen here until this customer has it.',
+                ]),
+            customerPriceWords(next, at),
+          ].join(' ');
         },
       };
     },

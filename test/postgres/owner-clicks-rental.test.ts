@@ -202,7 +202,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
               ['list given from', '2026-01-01'],
             ],
             row: ['Customer A', 'Price list TRADE'],
-            reason: 'If price list TRADE has a price for this rule',
+            reason: 'the price on price list TRADE if it has one for this rule',
           },
           {
             words: 'customer price',
@@ -212,7 +212,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
             ],
             row: ['Customer A', 'CAD 45.00 per day'],
             reason:
-              'charged CAD 45.00 per day, because a price of their own comes before any price list',
+              'price is CAD 45.00 per day, because a price of their own comes before any price list',
           },
         ]) {
           for (const [label, value] of fields)
@@ -227,7 +227,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         }
         assert.match(
           await o.text(),
-          /this customer is charged CAD 45\.00 per day, because a price of their own comes before any price list/u,
+          /this customer’s price is CAD 45\.00 per day, because a price of their own comes before any price list/u,
         );
         clock.mark('customer price and list');
 
