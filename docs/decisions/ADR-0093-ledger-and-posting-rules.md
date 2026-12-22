@@ -98,7 +98,7 @@ Normal balance drives display sign and the "abnormal balance" warning; class dri
 | Liability | payable* (Cr), tax_payable (Cr), deferred_revenue (Cr), customer_deposits* (Cr), customer_credit* (Cr), accrued_liability (Cr), other_current_liability (Cr), loan (Cr) |
 | Equity | owner_equity (Cr), retained_earnings (Cr), opening_balance (either sign) |
 | Income | revenue (Cr), other_income (Cr), discounts_given (Dr, contra-income) |
-| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign), purchase_price_variance (Dr; only the credit of returned goods, 2026-12-22 amendment) |
+| Expense | expense (Dr), cost_of_sales (Dr; manual journal or declared stock relief in enrolled books), other_expense (Dr), bank_fees (Dr), rounding_difference (either sign) |
 
 Control owners: receivable, customer_credit and customer_deposits belong to Receivables and its customer balance;
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
