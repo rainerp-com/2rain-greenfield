@@ -302,12 +302,13 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
     return { record: record!, links: stated };
   };
 
-  /** Every row of a list scoped to one referencing record, or refuse. */
+  /** Every row of a list scoped to one referencing record, or to one parent, or refuse. */
   const referencing = async (
     queryId: string,
     entityId: string,
     relationId: string,
     recordId: string,
+    through: 'referenceScope' | 'parentScope' = 'referenceScope',
   ) => {
     const query = registeredSemanticQueryFromPinnedView(view, queryId);
     if (
@@ -329,7 +330,6 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
         'A released filter may hide shipments or returns.',
       );
     relationOf(relationId, entityId);
-    const referenceScope = { relationId, recordId };
     const records: SemanticRecordDto[] = [];
     let cursor: string | null = null;
     let total: number | null = null;
@@ -351,15 +351,15 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
               search: '',
               sort: [],
               relationLabels: [],
-              referenceScope,
+              [through]: { relationId, recordId },
             },
           },
         }),
       );
       const coverage = page.listCoverage;
       if (
-        coverage.referenceScope?.relationId !== relationId ||
-        coverage.referenceScope.recordId !== recordId ||
+        coverage[through]?.relationId !== relationId ||
+        coverage[through].recordId !== recordId ||
         coverage.truncatedByMaximum ||
         coverage.includeArchived ||
         coverage.pageOffset !== records.length ||
@@ -462,6 +462,7 @@ async function shippedOf(input: ReservationLineFiguresInput): Promise<bigint> {
                   own.entityId,
                   own.parentRelationId,
                   back.recordId.toLowerCase(),
+                  'parentScope',
                 )
               : [];
             if (!own || !parts.length) return null;
