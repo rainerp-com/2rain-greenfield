@@ -129,7 +129,11 @@ const page = async (search: string, form?: Record<string, string>) => {
       : {}),
   });
   const html = await response.text();
-  return { status: response.status, html, text: visibleText(html) };
+  return {
+    status: response.status,
+    html,
+    text: visibleText(html).replace(/\s+/gu, ' '),
+  };
 };
 const mergeUrl = (pair: MergePair) =>
   `/?merge=${pair.duplicateId}&type=${encodeURIComponent(pair.entityId)}&keep=${pair.keepId}`;
@@ -203,7 +207,7 @@ test('a person merges a duplicate on the page and the old code leads to the one 
   assert.match(old.text, /Merged into Seal kit/u);
   assert.match(
     (await page(`/?merge=${keepId}&type=${encodeURIComponent(ITEM)}`)).text,
-    /Merged into this record Seal kit old/u,
+    /Merged into this record\s*Seal kit old/u,
   );
 });
 

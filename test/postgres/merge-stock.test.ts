@@ -1,0 +1,197 @@
+// postgres-suite: postgres-221 (estimate 110 s)
+/**
+ * MERGE-RECORDS-1, slice 1b on real PostgreSQL, in a company without stock
+ * accounting: all stock of a duplicate part moves at its exact cost in one
+ * posting with the archive, once, whoever presses and however often; and the
+ * refusals that keep a wrong quantity or value from moving.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test, { after, before } from 'node:test';
+
+import type {
+  MergePair,
+  RecordMergeAnswer,
+} from '../../packages/postgres-provider/src/record-merge.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
+
+type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
+const ITEM = 'northstar.app:entity.item';
+
+let w: World;
+let supplier: string;
+let release = () => {};
+let closed: Promise<void> = Promise.resolve();
+before(
+  async () => {
+    await new Promise<void>((ready, failed) => {
+      closed = withStockDocuments(
+        true,
+        async (world) => {
+          w = world;
+          supplier = await w.master('party');
+          await w.world.invoke('party_role_create', {
+            recordId: randomUUID(),
+            values: {
+              [w.ns + 'field.party_role_kind']: w.ns + 'option.supplier',
+              [w.ns + 'field.party_role_status']: w.ns + 'option.active',
+            },
+            relations: { [w.ns + 'relation.party_role_party']: supplier },
+          });
+          ready();
+          await new Promise<void>((done) => {
+            release = done;
+          });
+        },
+        true,
+      );
+      closed.catch(failed);
+    });
+  },
+  { timeout: 300_000 },
+);
+after(async () => {
+  release();
+  await closed;
+});
+
+const newItem = async (sku: string, unit = 'EA') => {
+  const recordId = randomUUID();
+  const made = await w.world.invoke('item_create', {
+    recordId,
+    values: {
+      [w.ns + 'field.item_sku']: sku,
+      [w.ns + 'field.item_name']: 'Part ' + sku,
+      [w.ns + 'field.item_base_unit']: unit,
+    },
+    relations: {},
+  });
+  assert.equal(made.outcome, 'succeeded');
+  return recordId;
+};
+/** Bought and received: 5 for each cost, in its own closed order. */
+const receive = async (item: string, costs: readonly string[]) => {
+  const seeded = await seedInventoryValuation(
+    {
+      item,
+      location: w.location,
+      customer: supplier,
+      scope: COMPANY,
+      invoke: w.world.invoke,
+      create: (local, values, relations) =>
+        w.world.create(local, values, relations),
+    } satisfies Parameters<typeof seedInventoryValuation>[0],
+    { costs: [...costs] },
+  );
+  for (const { order } of seeded.receipts) await closeOrder(order.recordId);
+};
+const closeOrder = async (recordId: string) => {
+  const { rows } = await w.pool.query<{ revision: string }>(
+    `SELECT revision::text FROM ${w.table(w.ns + 'entity.purchase_order')} WHERE record_id=$1`,
+    [recordId],
+  );
+  const done = await w.world.invoke('purchase_order_close', {
+    recordId,
+    expectedRevision: Number(rows[0]!.revision),
+  });
+  assert.equal(done.outcome, 'succeeded');
+};
+
+const merges = () => w.runtime.recordMerges;
+const preview = (pair: MergePair) =>
+  w.runtime.entry.run(w.manager, (view) => merges().preview(view, pair));
+type Preview = Extract<RecordMergeAnswer, { kind: 'preview' }>;
+const ready = async (pair: MergePair) => {
+  const answer = await preview(pair);
+  assert.ok(
+    answer.kind === 'preview' && answer.confirmation,
+    JSON.stringify(answer),
+  );
+  return answer;
+};
+const confirm = (pair: MergePair, seen: Preview, requestKey = randomUUID()) =>
+  w.runtime.entry.run(w.manager, (view) =>
+    merges().confirm(view, { ...pair, ...seen.confirmation!, requestKey }),
+  );
+const pairOf = (duplicateId: string, keepId: string): MergePair => ({
+  entityId: ITEM,
+  duplicateId,
+  keepId,
+});
+const column = (entity: string, field: string) =>
+  '"' +
+  w.f.storage.entities
+    .find((e) => e.entityId === w.ns + 'entity.' + entity)!
+    .columns.find((c) => c.canonicalFieldId === w.ns + 'field.' + field)!
+    .physicalName +
+  '"';
+const onHand = async (item: string) => {
+  const { rows } = await w.pool.query<{ quantity: string }>(
+    `SELECT trim_scale(coalesce(sum(${column('inventory_movement', 'inventory_movement_quantity_delta')}),0))::text AS quantity
+       FROM ${w.table(w.ns + 'entity.inventory_movement')}
+      WHERE ${column('inventory_movement', 'inventory_movement_item_id')}::text=$1`,
+    [item],
+  );
+  return rows[0]!.quantity;
+};
+const facts = async (item: string) =>
+  (
+    await w.pool.query<{ effect: string; quantity: string; minor: string }>(
+      `SELECT m.effect,trim_scale(m.quantity_delta)::text AS quantity,k.minor_delta::text AS minor
+         FROM platform.inventory_movement_facts m
+         JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+        WHERE m.item_id=$1 ORDER BY m.recorded_at,m.effect`,
+      [item],
+    )
+  ).rows.map((r) => [r.effect, r.quantity, r.minor]);
+const archived = async (item: string) =>
+  (
+    await w.pool.query<{ archived: boolean }>(
+      `SELECT archived_at IS NOT NULL AS archived FROM ${w.table(ITEM)} WHERE record_id=$1`,
+      [item],
+    )
+  ).rows[0]!.archived;
+
+test('all stock moves at its exact cost, and the archive with it', async () => {
+  const [old, kept] = [await newItem('MS-1-OLD'), await newItem('MS-1')];
+  await receive(old, ['1.335']);
+  await receive(kept, ['8']);
+  const pair = pairOf(old, kept);
+  const seen = await ready(pair);
+  assert.deepEqual(seen.stock, {
+    quantity: '5',
+    unitId: 'EA',
+    locations: 1,
+    values: ['CAD 6.68'],
+    uncosted: '0',
+  });
+  const key = randomUUID();
+  const done = await confirm(pair, seen, key);
+  assert.ok(done.kind === 'merged' && done.stockMoved, JSON.stringify(done));
+  assert.deepEqual(
+    [await onHand(old), await onHand(kept), await archived(old)],
+    ['0', '10', true],
+  );
+  assert.deepEqual(await facts(old), [['mergeOut', '-5', '-668']]);
+  assert.deepEqual(await facts(kept), [['mergeIn', '5', '668']]);
+
+  // The same press again and a new one move nothing more.
+  assert.equal((await confirm(pair, seen, key)).kind, 'merged');
+  assert.equal((await confirm(pair, seen)).kind, 'merged');
+  assert.equal(await onHand(kept), '10');
+
+  // Its stock is gone, so the duplicate cannot be restored.
+  const { rows } = await w.pool.query<{ revision: string }>(
+    `SELECT revision::text FROM ${w.table(ITEM)} WHERE record_id=$1`,
+    [old],
+  );
+  await assert.rejects(
+    w.world.invoke('item_restore', {
+      recordId: old,
+      expectedRevision: Number(rows[0]!.revision),
+    }),
+    /its stock moved to the record that stayed/u,
+  );
+});

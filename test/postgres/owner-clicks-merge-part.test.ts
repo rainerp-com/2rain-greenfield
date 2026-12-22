@@ -52,7 +52,7 @@ test('a duplicate part is merged with its stock and the books keep every cent', 
     mark('two lots bought');
 
     await o.sidebar('Items');
-    await o.open('Gasket set');
+    await o.open('KIT-1-OLD');
     const part = o.address();
     await o.press('Merge duplicate');
     await o.fill('Search by name or code', 'KIT-1');
