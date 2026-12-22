@@ -269,12 +269,10 @@ test(
               assert.match(page, /Call-out/u, 'the buyer can open the order');
               assert.match(page, /needs a permission you do not have/u);
               assert.doesNotMatch(page, /Review service-day price/u);
+              // The order's stored revision, as its own page carries it.
               const revision = async () =>
-                (await world.read(
-                  'custom_service_order_get',
-                  order,
-                )) as unknown;
-              const before = JSON.stringify(await revision());
+                controls(await get(), 'name="priceAmount0"').expectedRevision;
+              const before = await revision();
               assert.doesNotMatch(
                 words(await get()),
                 /Publish prices/u,
@@ -292,7 +290,7 @@ test(
                 'a person without the price permission published a price',
               );
               assert.equal(
-                JSON.stringify(await revision()),
+                await revision(),
                 before,
                 'a refused price was stored on the order',
               );
