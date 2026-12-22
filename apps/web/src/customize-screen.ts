@@ -176,6 +176,8 @@ import {
 import {
   guardMoveEmptyLinkSentence,
   guardMovePreview,
+  signedMoveLockSentence,
+  signedMovePreview,
 } from '../../../packages/customization/src/guard-move.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
@@ -1249,6 +1251,42 @@ export async function renderCustomizeScreen(
           const move = target?.moves.find(
             (m) => m.operationId === submission.operationId,
           );
+          const message = String(submission.message ?? '').trim();
+          // SIGNED-MOVE-1: the same rule, waiting for a listed signature slot.
+          if (submission.signature !== undefined) {
+            const signature = target?.signatures?.find(
+              (s) => s.field === submission.signature,
+            );
+            if (!target || !move || !signature)
+              return page(
+                'Not drafted',
+                `${pageHeading('This change cannot be drafted')}<p>Choose an action and a signature slot.</p>${backLink()}`,
+              );
+            const words = [
+              signedMovePreview(
+                target.label,
+                target.moves
+                  .filter((m) => m.to === move.to)
+                  .map((m) => m.label),
+                signature.label,
+                signature.signerLabel,
+              ),
+              signedMoveLockSentence(target.label, target.firstState ?? ''),
+            ];
+            return drafted(
+              await service.draft(
+                {
+                  kind: 'guardMove',
+                  entity: target.entityId,
+                  action: move.label,
+                  requires: { kind: 'signed', field: signature.field },
+                  ...(message ? { message } : {}),
+                },
+                'visualBuilder',
+              ),
+              `<section class="panel" aria-label="Rule on an action preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+            );
+          }
           const link = target?.linkedLifecycles.find(
             (l) => l.link === submission.link,
           );
@@ -1260,7 +1298,6 @@ export async function renderCustomizeScreen(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>Choose an action and at least one stage.</p>${backLink()}`,
             );
-          const message = String(submission.message ?? '').trim();
           const words = [
             guardMovePreview(
               target.label,
@@ -5068,16 +5105,22 @@ function timeRulesForm(targets: CustomizationTargets): string {
 /**
  * CROSS-RECORD-RULES §2.4: "Add to this record type: Rule on an action", one
  * form per record type and link: an action, the linked record's stages and an
- * optional sentence. The empty link is said in words (A9).
+ * optional sentence. The empty link is said in words (A9). A type with a
+ * signature slot gets the same rule waiting for that signature.
  */
 function guardMoveForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
-    .flatMap((target) =>
-      target.linkedLifecycles.map(
+    .flatMap((target) => [
+      ...target.linkedLifecycles.map(
         (link) =>
           `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}<label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
       ),
-    )
+      // SIGNED-MOVE-1: one form per signature slot of the record type.
+      ...(target.signatures ?? []).map(
+        (signature) =>
+          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for “${escapeHtml(signature.label)}”</legend><p>An action on ${escapeHtml(target.label)} is refused until “${escapeHtml(signature.label)}” is signed on a document made from the record as it is then. Every action into the same stage waits too. A person still presses the action. ${escapeHtml(signedMoveLockSentence(target.label, target.firstState ?? ''))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="signature" value="${escapeHtml(signature.field)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
+      ),
+    ])
     .join('');
 }
 

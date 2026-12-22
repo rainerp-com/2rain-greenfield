@@ -167,6 +167,9 @@ export function addDocumentDeclaration(
     ...declarations,
     { ...declaration, schemaVersion: version },
   ];
+  // SIGNED-MOVE-1: what a contact signs is not edited past the first state.
+  if (patch.kind === 'addDocumentField' && patch.type === 'signature')
+    lockRecordTerms(authored, declaration.entityId);
   return null;
 }
 
@@ -413,23 +416,9 @@ function lockDecidedRecord(
   approveOperationId: string,
   declineOperationId: string,
 ): Outcome | null {
-  const namespace = namespaceOf(authored);
-  if (!isTenantId(entityId) || !entityId.startsWith(`${namespace}:entity.`))
-    return null;
-  const hasLines = list(authored, 'relations').some(
-    (r) =>
-      r.ownership === 'parentScopedChild' &&
-      (r.targetEntity as Json).targetId === entityId,
-  );
-  const machine = list(authored, 'stateMachines').find(
-    (m) => (m.entity as Json).targetId === entityId,
-  );
-  const local = entityId.split(':entity.')[1]!;
-  const update = list(authored, 'operations').find(
-    (o) => o.operationId === `${namespace}:operation.${local}_update`,
-  );
-  if (hasLines || !machine || !update) return null;
-  const initial = String((machine.initialState as Json).targetId);
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return null;
+  const { machine, initial } = terms;
   const states = machine.states as Json[];
   const label = (stateId: string) =>
     String(states.find((state) => state.stateId === stateId)?.label ?? stateId);
@@ -449,11 +438,50 @@ function lockDecidedRecord(
         `A customer decision locks the record once decided, so it can be changed only while “${label(initial)}”. Choose moves that leave “${label(initial)}” for another state; “${String(move.label)}” returns to it.`,
       );
   }
-  if (update.precondition !== undefined && update.precondition !== null)
-    return null;
-  update.precondition = statePrecondition(
-    `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
-    initial,
-  );
+  lockRecordTerms(authored, entityId);
   return null;
+}
+
+/**
+ * What the lock needs of an owner-built record with stages: its lifecycle, its
+ * first state and its edit. Null when there is nothing to lock here: another
+ * package's type, a type without stages, or one with lines, whose header (and
+ * so its lines) already has the rule (`editorLifecycle`).
+ */
+function recordTerms(authored: Json, entityId: string) {
+  const namespace = namespaceOf(authored);
+  if (!isTenantId(entityId) || !entityId.startsWith(`${namespace}:entity.`))
+    return null;
+  const hasLines = list(authored, 'relations').some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      (r.targetEntity as Json).targetId === entityId,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (m) => (m.entity as Json).targetId === entityId,
+  );
+  const local = entityId.split(':entity.')[1]!;
+  const update = list(authored, 'operations').find(
+    (o) => o.operationId === `${namespace}:operation.${local}_update`,
+  );
+  if (hasLines || !machine || !update) return null;
+  return {
+    machine,
+    update,
+    initial: String((machine.initialState as Json).targetId),
+    stateField: `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
+  };
+}
+
+/**
+ * The record can be edited only in its first state: once a contact decides it
+ * (FAB-GAPS-2) or signs it (SIGNED-MOVE-1), its terms stay as they were. An
+ * edit rule the record already has is kept.
+ */
+export function lockRecordTerms(authored: Json, entityId: string): void {
+  const terms = recordTerms(authored, entityId);
+  if (!terms) return;
+  const { initial, stateField, update } = terms;
+  if (update.precondition === undefined || update.precondition === null)
+    update.precondition = statePrecondition(stateField, initial);
 }

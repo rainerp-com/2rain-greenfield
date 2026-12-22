@@ -80,7 +80,7 @@ import { DeclareStructureSchema } from './structure.js';
 import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
-import { GuardMovePatch } from './guard-move.js';
+import { GuardMovePatch, SignedMoveMember } from './guard-move.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -881,11 +881,15 @@ export type SingleCustomizationPatch =
  * payload stays under the 64 KiB record limit (refused plainly before it).
  */
 export const MAX_CUSTOMIZATION_CHANGE_PATCHES = 100;
+const ChangeSetMemberSchema = z.discriminatedUnion('kind', [
+  ...ChangeMemberSchema.options,
+  SignedMoveMember,
+]);
 const changeSet = z
   .strictObject({
     kind: z.literal('changeSet'),
     patches: z
-      .array(ChangeMemberSchema)
+      .array(ChangeSetMemberSchema)
       .min(1)
       .max(MAX_CUSTOMIZATION_CHANGE_PATCHES),
     // SHARED-RECORD-TYPE-1: the owner's "use an existing record type" choice,
@@ -1034,7 +1038,9 @@ export function parseCustomizationPatch(
       patches.length <= MAX_CUSTOMIZATION_CHANGE_PATCHES
     ) {
       for (const [memberIndex, patch] of patches.entries()) {
-        const refused = unsupportedMember(patchKind(patch));
+        const refused = waitsForSignature(patch)
+          ? null
+          : unsupportedMember(patchKind(patch));
         if (refused)
           return Object.freeze({
             ...refused,
@@ -1078,6 +1084,14 @@ export function parseCustomizationPatch(
     });
   }
   return Object.freeze({ patch: parsed.data, status: 'parsed' as const });
+}
+
+/** SIGNED-MOVE-1: the one guard a change set may hold (`SignedMoveMember`). */
+function waitsForSignature(patch: unknown): boolean {
+  return (
+    patchKind(patch) === 'guardMove' &&
+    patchKind((patch as { requires?: unknown }).requires) === 'signed'
+  );
 }
 
 /** The kinds a change set cannot hold in this version, and unknown kinds. */
