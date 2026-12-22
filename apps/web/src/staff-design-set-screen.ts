@@ -112,7 +112,7 @@ export function designSetPage(
       effects +
       `<section class="panel" data-design-set-text><h2>What the reviewer reads</h2><pre>${escapeHtml(result.text)}</pre></section>` +
       (result.token
-        ? `<form method="post" action="${DESIGN_SET_ACTION}" class="panel">${form.designs.map((id) => hidden(PREFIX + id, 'yes')).join('')}${hidden('designSetBack', form.back)}${hidden('designSetToken', result.token)}<p>One person approves or refuses all ${count} designs together.</p><button type="submit">Send these ${count} designs as one review</button></form>`
+        ? `<form method="post" action="${DESIGN_SET_ACTION}" class="panel">${form.designs.map((id) => hidden(PREFIX + id, 'yes')).join('')}${hidden('designSetBack', form.back)}${hidden('designSetToken', result.token)}<p>One decision covers all ${count} designs: they are approved together, or none is.</p><button type="submit">Send these ${count} designs as one review</button></form>`
         : `<p class="panel" role="note" data-review-withheld>${escapeHtml(result.withheld ?? '')}</p>`) +
       back,
   };

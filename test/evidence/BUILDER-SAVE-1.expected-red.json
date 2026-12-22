@@ -24,7 +24,7 @@
       "name": "builder-save-reviewed-field",
       "claim": "Changing the field label requires a fresh preview, even for the same signed-in author on the same record.",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
-      "original": "            target.previewBase,\n            parsed.patch,",
+      "original": "            target.previewBase,\n            change,",
       "replacement": "            target.previewBase,",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
