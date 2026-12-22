@@ -235,7 +235,7 @@ test('PRICE-FORMS-2: a proposal for one customer or a list reads back as that cu
       until,
     );
   const customer = scoped(
-    { kind: 'customer', customerId: 'c-1' },
+    { kind: 'own', customerId: 'c-1' },
     '40.5',
     '2026-03-31',
   );
@@ -247,9 +247,9 @@ test('PRICE-FORMS-2: a proposal for one customer or a list reads back as that cu
     until: '2026-03-31',
     prices: ['CAD 40.50 per day'],
   };
-  const read = (kind: 'customer' | 'list' | 'assign', text: string) =>
+  const read = (kind: 'own' | 'list' | 'assign', text: string) =>
     prices.storedScoped(view, TERMS, 'Daily rate', kind, text);
-  assert.deepEqual(read('customer', customer.text), row);
+  assert.deepEqual(read('own', customer.text), row);
   // The last day is charged whole: the end is the next local midnight.
   assert.equal(
     (JSON.parse(customer.text) as { effectiveEnd: string }).effectiveEnd,
@@ -276,7 +276,7 @@ test('PRICE-FORMS-2: a proposal for one customer or a list reads back as that cu
     prices: [],
   });
   // One kind is never read as another, nor as the price for everyone.
-  assert.equal(read('customer', list.text), null);
+  assert.equal(read('own', list.text), null);
   assert.equal(read('list', customer.text), null);
   assert.equal(read('assign', customer.text), null);
   assert.equal(prices.stored(view, TERMS, 'Daily rate', customer.text), null);
@@ -320,7 +320,7 @@ test('PRICE-FORMS-2: a price stored for one customer is never charged to another
   };
   const tables = [
     table('45'),
-    table('40', { kind: 'customer', customerId: 'one' }),
+    table('40', { kind: 'own', customerId: 'one' }),
     table('1', { kind: 'list', list: 'GOLD' }),
   ];
   const charged = (customer: string) =>

@@ -503,7 +503,7 @@ export interface RatePriceGateway {
     view: RuntimeViewContract.RequestRuntimeView,
     termsQueryId: string,
     planId: string,
-    kind: 'customer' | 'list' | 'assign',
+    kind: 'own' | 'list' | 'assign',
     text: unknown,
   ): {
     readonly customerId: string | null;
@@ -524,7 +524,7 @@ export interface RatePriceGateway {
 }
 type RatePriceScope =
   | { readonly kind: 'base' }
-  | { readonly kind: 'customer'; readonly customerId: string }
+  | { readonly kind: 'own'; readonly customerId: string }
   | { readonly kind: 'list'; readonly list: string }
   | {
       readonly kind: 'assign';
@@ -7282,7 +7282,7 @@ const mayPublishPrice = async (
   )) === 'eligible';
 
 /** The plan's own action for each kind of price a person can enter. */
-const PRICE_KINDS = ['base', 'customer', 'list', 'assign'] as const;
+const PRICE_KINDS = ['base', 'own', 'list', 'assign'] as const;
 type PriceKind = (typeof PRICE_KINDS)[number];
 const priceOperation = (plan: RatePricePlan, kind: PriceKind) =>
   kind === 'base'
@@ -7413,10 +7413,10 @@ async function ratePricePanel(
       : '<p>Publishing a price needs a permission you do not have.</p>';
     const who = escapeHtml(own?.customerName ?? 'this customer');
     const ownForms = own
-      ? (allowed.has('customer')
+      ? (allowed.has('own')
           ? `<h4>A price for ${who} only</h4>` +
             form(
-              'customer',
+              'own',
               amounts('customer price ') +
                 day('customer price from', true) +
                 day('customer price last day (optional)', false),
@@ -7484,7 +7484,7 @@ const basePriceReview = (planId: string, row: RatePriceRow | null) =>
  */
 function customerPriceReview(
   planId: string,
-  kind: 'customer' | 'list' | 'assign',
+  kind: 'own' | 'list' | 'assign',
   row: ReturnType<RatePriceGateway['storedScoped']>,
   own: CustomerRatePrices,
   stored: unknown,
@@ -7504,7 +7504,7 @@ function customerPriceReview(
     'It cannot be changed afterwards, only followed by a new one. Periods already charged keep their price.';
   const has = own.lists.includes(row.list ?? '');
   const summary =
-    kind === 'customer'
+    kind === 'own'
       ? `Publish ${price} for ${planId}, for ${who} only, ${days}? It is used for every record of this type this customer has in this company, not only this one, and for no other customer. ${after} ${always}`
       : kind === 'list'
         ? `Publish ${price} for ${planId} on ${list}, ${days}? It is used for every customer the list is given to. ${has ? `${who} has been given this list.` : `${who} has not been given this list.`} ${after} ${always}`
@@ -7644,7 +7644,7 @@ async function submitRatePrice(
         'This record names no customer yet. Enter its customer first.',
       );
     const scope: RatePriceScope =
-      kind === 'customer'
+      kind === 'own'
         ? { kind, customerId: own!.customerId }
         : kind === 'list'
           ? { kind, list: priceList ?? '' }

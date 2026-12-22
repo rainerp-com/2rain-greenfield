@@ -60,7 +60,7 @@ export interface RatePriceRow {
 /** PRICE-FORMS-2: whom a proposal is for. The three ranks are ADR-0083's. */
 export type RatePriceScope =
   | { readonly kind: 'base' }
-  | { readonly kind: 'customer'; readonly customerId: string }
+  | { readonly kind: 'own'; readonly customerId: string }
   | { readonly kind: 'list'; readonly list: string }
   | {
       readonly kind: 'assign';
@@ -315,7 +315,7 @@ export function ratePrices(pool: Pool) {
           selector:
             scope.kind === 'base'
               ? { kind: 'base' }
-              : scope.kind === 'customer'
+              : scope.kind === 'own'
                 ? { kind: 'customer', customerId: scope.customerId }
                 : { kind: 'priceList', listId: list },
           values: Object.fromEntries(
@@ -359,7 +359,7 @@ export function ratePrices(pool: Pool) {
       view: RequestRuntimeView,
       termsQueryId: string,
       planId: string,
-      kind: 'customer' | 'list' | 'assign',
+      kind: 'own' | 'list' | 'assign',
       text: unknown,
     ): ScopedRatePrice | null {
       const found = plansOf(view, termsQueryId).find(
@@ -387,7 +387,7 @@ export function ratePrices(pool: Pool) {
         }
         const table = checkedRateTable(plan, stored);
         const { selector } = table;
-        if (selector.kind !== (kind === 'customer' ? 'customer' : 'priceList'))
+        if (selector.kind !== (kind === 'own' ? 'customer' : 'priceList'))
           return null;
         return {
           customerId: selector.kind === 'customer' ? selector.customerId : null,

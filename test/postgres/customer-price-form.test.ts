@@ -156,7 +156,7 @@ test(
             });
             return { status: answer.status, html: await answer.text() };
           };
-          type Kind = 'base' | 'customer' | 'list' | 'assign';
+          type Kind = 'base' | 'own' | 'list' | 'assign';
           const review = async (
             order: string,
             kind: Kind,
@@ -256,7 +256,7 @@ test(
           await t.test(
             'a customer’s own price names the customer and is stored for that customer',
             async () => {
-              const shown = await review(first, 'customer', { amount: '40' });
+              const shown = await review(first, 'own', { amount: '40' });
               assert.equal(shown.status, 200, words(shown.html));
               assert.match(
                 words(shown.html),
@@ -345,7 +345,7 @@ test(
             'a price cannot be confirmed after the record was edited',
             async () => {
               const before = await published();
-              const shown = await review(third, 'customer', { amount: '1' });
+              const shown = await review(third, 'own', { amount: '1' });
               assert.equal(shown.status, 200, words(shown.html));
               const revision = Number(
                 controls(shown.html, 'confirmationGrant').expectedRevision,
@@ -391,7 +391,7 @@ test(
               assert.match(words(unnamed.html), /Name the price list/u);
               const form = controls(
                 await get(other),
-                'name="priceKind" value="customer"',
+                'name="priceKind" value="own"',
               );
               const ended = await post(other, {
                 ...form,
@@ -439,15 +439,13 @@ test(
               const before = [await published(), await given()];
               const forms = Object.fromEntries(
                 await Promise.all(
-                  (['customer', 'list', 'assign'] as const).map(
-                    async (kind) => [
-                      kind,
-                      controls(
-                        await get(first),
-                        `name="priceKind" value="${kind}"`,
-                      ),
-                    ],
-                  ),
+                  (['own', 'list', 'assign'] as const).map(async (kind) => [
+                    kind,
+                    controls(
+                      await get(first),
+                      `name="priceKind" value="${kind}"`,
+                    ),
+                  ]),
                 ),
               ) as Record<string, Record<string, string>>;
               const buyer = await app.runtime.entry.run(
@@ -474,7 +472,7 @@ test(
                   {
                     ...form,
                     ...(kind !== 'assign' && { priceAmount0: '1' }),
-                    ...(kind !== 'customer' && { priceList: 'GOLD' }),
+                    ...(kind !== 'own' && { priceList: 'GOLD' }),
                     priceFrom: '2026-01-01',
                   },
                   'buyer',
