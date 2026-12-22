@@ -478,6 +478,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,tx) ORDER BY q.movement_id FOR UPDATE OF q; END IF;
   -- RETURN-PART-1: a held part releases its own frozen cents, never the whole issue.
   IF o.returns_of IS NOT NULL THEN
+    -- As for a held receipt: every frozen line against its approval first.
+    IF (SELECT count(k.movement_id)=cardinality(o.movement_ids) AND sum(k.minor_delta)=o.known_minor
+        AND bool_and((m.effect='return' AND m.movement_id=ANY(o.movement_ids) AND k.currency=o.currency_code
+          AND north_star_internal.inventory_cost_matches(a,m)) IS TRUE)
+      FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+      LEFT JOIN platform.inventory_document_grants a USING(tenant_id,environment_id,company_id,transaction_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) IS NOT TRUE
+      THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF;
     entry:=north_star_internal.stock_books_return_part(r,c,tx,o.currency_code,at,original,'stock.release',1);
   ELSE
     entry:=north_star_internal.stock_books_write(r,c,tx,o.currency_code,at,original,'stock.release',1); END IF;

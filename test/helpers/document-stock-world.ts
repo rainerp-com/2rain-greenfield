@@ -183,6 +183,8 @@ async function prepareStockDocuments(
               [field(returned.name + '_line_number')]: String(index + 1),
               [field(returned.name + '_line_side')]:
                 ns + 'option.' + returned.name + '_line_side_debit',
+              // Required by the cloned line type; the return reads no unit.
+              [f.block.roles.unit.replaceAll(f.name, returned.name)]: 'EA',
               [returned.block.lines.quantity]: quantity,
             },
             relations: {
@@ -209,11 +211,13 @@ async function prepareStockDocuments(
     qty: string,
     second?: { quantity: string; cost: string },
     selfCost = false,
+    itemId = item,
+    costRecord = cost,
   ) => {
     const id = await createHeader(),
       line = randomUUID();
     const rows = [
-      { id: line, quantity: qty, cost: selfCost ? id : cost },
+      { id: line, quantity: qty, cost: selfCost ? id : costRecord },
       ...(second ? [{ id: randomUUID(), ...second }] : []),
     ];
     for (const [index, row] of rows.entries()) {
@@ -229,7 +233,7 @@ async function prepareStockDocuments(
         },
         relations: {
           [f.block.lines.relation]: id,
-          [f.block.roles.item]: item,
+          [f.block.roles.item]: itemId,
           [f.block.roles.location]: location,
           [f.block.roles.costObject]: row.cost,
         },

@@ -286,6 +286,11 @@ export function stockIssueApplication(
         b.bindingVersion = 'documentStock/v3';
       b.costing = 'movingAverage';
     }
+  // RETURN-PART-1: the slip's own record type is where its cost is recorded.
+  if (withReturn === 'part' && valued) {
+    app.costObjects = [{ entityId: block.header.entity }];
+    block.costObjectLink = block.roles.costObject;
+  }
   if (rails) {
     for (const [operationId, family, effect, counter] of [
       [

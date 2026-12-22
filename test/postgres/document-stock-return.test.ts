@@ -383,7 +383,7 @@ test(
                 SELECT ${columns} FROM (SELECT (jsonb_populate_record(NULL::platform.inventory_movement_facts,to_jsonb(m)||jsonb_build_object(
                   'movement_id',gen_random_uuid(),'transaction_id',gen_random_uuid()))).*
                 FROM platform.inventory_movement_facts m WHERE effect='return' LIMIT 1) another_mirror`),
-              { code: '23505', constraint: 'inventory_one_movement_return' },
+              { code: 'P0001', message: 'inventory.returnExceedsIssue' },
               'duplicate movement mirror was accepted',
             );
           },
