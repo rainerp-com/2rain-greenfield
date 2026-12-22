@@ -43,6 +43,10 @@ import {
   type StaffPayableChoice,
   staffSettlementTargets,
   draftLinkedDocument,
+  draftRecordAdditions,
+  recordAdditionOffers,
+  savedRecordAdditions,
+  type RecordAdditions,
   recordCostJournal,
   receiptLineSource,
   linkedDocumentStock,
@@ -517,6 +521,8 @@ export function staffFieldPreview(
       readonly chain?: { readonly target: string; readonly nextLabel: string };
       readonly charge?: StaffChargeChoice;
       readonly payable?: StaffPayableChoice;
+      /** BUILDER-EXISTING-1: boxes added to this record's own type. */
+      readonly additions?: RecordAdditions;
       readonly receipt?: {
         readonly target: string;
         readonly prefix: string;
@@ -691,7 +697,32 @@ export function staffFieldPreview(
             sourceLabel: pick.sourceLabel,
           });
       }
+      // BUILDER-EXISTING-1: what this record's own type does not have yet. An
+      // invoice goes to a customer type this author can read, or to none.
+      const offers = recordAdditionOffers(authored, entity.entityId);
+      const readableBills = (offers?.invoice.choices ?? []).filter((c) =>
+        referenceChoices.some((r) => r.target === c.party),
+      );
+      const additionOffers = offers && {
+        ...offers,
+        invoice:
+          offers.invoice.state !== 'offered' || readableBills.length
+            ? { ...offers.invoice, choices: readableBills }
+            : {
+                state: 'unavailable' as const,
+                why: 'You cannot open the customer records it would bill.',
+                choices: readableBills,
+              },
+      };
+      const billable = (additions?: RecordAdditions) =>
+        additions?.invoice === undefined ||
+        additionOffers?.invoice.choices.some(
+          (c) =>
+            c.amount === additions.invoice?.amount &&
+            c.customer === additions.invoice.customer,
+        ) === true;
       const choices = {
+        ...(additionOffers && { additionOffers }),
         ...(source.givenUp.length && { activationGiveUps: source.givenUp }),
         referenceChoices,
         ...(chargeChoices.length && { chargeChoices }),
@@ -715,6 +746,17 @@ export function staffFieldPreview(
             suppliers.some((c) => c.target === savedPayable.target)
           )
             return { ...ready, savedPayable };
+          // BUILDER-EXISTING-1: an unsent proposal (the drafter's included)
+          // fills the form. Only its choices cross; nothing is offered to
+          // save or send before this author previews it.
+          const savedAdditions = additionOffers
+            ? savedRecordAdditions(authored, patch)
+            : undefined;
+          if (
+            savedAdditions?.entityId === entity.entityId &&
+            billable(savedAdditions.additions)
+          )
+            return { ...ready, savedAdditions: savedAdditions.additions };
         }
         return ready;
       }
@@ -758,6 +800,17 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel, ...choices };
       if (
         !isStaffLineValueType(fieldType) ||
+        (target.additions !== undefined &&
+          (!target.additions ||
+            !additionOffers ||
+            target.charge !== undefined ||
+            target.chain !== undefined ||
+            target.document !== undefined ||
+            target.receipt !== undefined ||
+            target.payable !== undefined ||
+            fieldType !== 'text' ||
+            target.label !== entityLabel ||
+            !billable(target.additions))) ||
         (target.charge !== undefined &&
           (!target.charge ||
             target.chain !== undefined ||
@@ -821,76 +874,85 @@ export function staffFieldPreview(
       )
         return { status: 'invalid' as const, entityLabel, ...choices };
       const parsed = parseCustomizationPatch(
-        target.charge
-          ? target.charge.prefix !== undefined
-            ? draftReceiptPayable(authored, target.label.trim(), {
-                ...target.charge,
-                prefix: target.charge.prefix,
-                product: target.charge.product ?? '',
-              })
-            : draftChargeRecord(authored, target.label.trim(), target.charge)
-          : target.chain
-            ? draftProgressChain(authored, target.label.trim(), target.chain)
-            : target.payable
-              ? draftSupplierSettlement(
-                  authored,
-                  target.label.trim(),
-                  target.payable,
-                )
-              : target.receipt
-                ? draftSettlement(authored, target.label.trim(), target.receipt)
-                : target.document
-                  ? draftLinkedDocument(
+        target.additions
+          ? draftRecordAdditions(authored, entity.entityId, target.additions)
+          : target.charge
+            ? target.charge.prefix !== undefined
+              ? draftReceiptPayable(authored, target.label.trim(), {
+                  ...target.charge,
+                  prefix: target.charge.prefix,
+                  product: target.charge.product ?? '',
+                })
+              : draftChargeRecord(authored, target.label.trim(), target.charge)
+            : target.chain
+              ? draftProgressChain(authored, target.label.trim(), target.chain)
+              : target.payable
+                ? draftSupplierSettlement(
+                    authored,
+                    target.label.trim(),
+                    target.payable,
+                  )
+                : target.receipt
+                  ? draftSettlement(
                       authored,
-                      entity.entityId,
                       target.label.trim(),
-                      fieldType,
-                      {
-                        ...(target.document.columns && {
-                          columns: target.document.columns,
-                        }),
-                        ...(headerReference && { headerReference }),
-                        ...(reference && { reference }),
-                        ...(target.document.invoice !== undefined && {
-                          invoice: target.document.invoice,
-                        }),
-                        ...(target.document.stockLimitLabel !== undefined && {
-                          stockLimitLabel: target.document.stockLimitLabel,
-                        }),
-                        ...(target.document.progressBaseUnit !== undefined && {
-                          progressBaseUnit: target.document.progressBaseUnit,
-                        }),
-                        ...(target.document.enteredUnits !== undefined && {
-                          enteredUnits: target.document.enteredUnits,
-                        }),
-                        ...(target.document.openApproval !== undefined && {
-                          openApproval: target.document.openApproval,
-                        }),
-                        ...(target.document.recordCost !== undefined && {
-                          recordCost: target.document.recordCost,
-                        }),
-                        ...(target.document.timeEntries !== undefined && {
-                          timeEntries: target.document.timeEntries,
-                        }),
-                        ...(target.document.progressRateLabel !== undefined && {
-                          progressRateLabel: target.document.progressRateLabel,
-                        }),
-                        ...(target.document.progressLabel !== undefined && {
-                          progressLabel: target.document.progressLabel,
-                        }),
-                        ...(target.document.stock !== undefined && {
-                          stock: target.document.stock,
-                        }),
-                        linesLabel: target.document.linesLabel.trim(),
-                        valueLabel: target.document.valueLabel.trim(),
-                      },
+                      target.receipt,
                     )
-                  : {
-                      kind: 'addField',
-                      entity: entity.entityId,
-                      field: { type: fieldType, label: target.label.trim() },
-                      screens: 'record',
-                    },
+                  : target.document
+                    ? draftLinkedDocument(
+                        authored,
+                        entity.entityId,
+                        target.label.trim(),
+                        fieldType,
+                        {
+                          ...(target.document.columns && {
+                            columns: target.document.columns,
+                          }),
+                          ...(headerReference && { headerReference }),
+                          ...(reference && { reference }),
+                          ...(target.document.invoice !== undefined && {
+                            invoice: target.document.invoice,
+                          }),
+                          ...(target.document.stockLimitLabel !== undefined && {
+                            stockLimitLabel: target.document.stockLimitLabel,
+                          }),
+                          ...(target.document.progressBaseUnit !==
+                            undefined && {
+                            progressBaseUnit: target.document.progressBaseUnit,
+                          }),
+                          ...(target.document.enteredUnits !== undefined && {
+                            enteredUnits: target.document.enteredUnits,
+                          }),
+                          ...(target.document.openApproval !== undefined && {
+                            openApproval: target.document.openApproval,
+                          }),
+                          ...(target.document.recordCost !== undefined && {
+                            recordCost: target.document.recordCost,
+                          }),
+                          ...(target.document.timeEntries !== undefined && {
+                            timeEntries: target.document.timeEntries,
+                          }),
+                          ...(target.document.progressRateLabel !==
+                            undefined && {
+                            progressRateLabel:
+                              target.document.progressRateLabel,
+                          }),
+                          ...(target.document.progressLabel !== undefined && {
+                            progressLabel: target.document.progressLabel,
+                          }),
+                          ...(target.document.stock !== undefined && {
+                            stock: target.document.stock,
+                          }),
+                          linesLabel: target.document.linesLabel.trim(),
+                          valueLabel: target.document.valueLabel.trim(),
+                        },
+                      )
+                    : {
+                        kind: 'addField',
+                        entity: entity.entityId,
+                        field: { type: fieldType, label: target.label.trim() },
+                        screens: 'record',
+                      },
       );
       if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, ...choices };
@@ -999,6 +1061,10 @@ export function staffFieldPreview(
           receipt: target.receipt,
         }),
         ...(target.document && { document: target.document }),
+        ...(target.additions && {
+          additionsAvailable: true as const,
+          additions: target.additions,
+        }),
         fieldType,
         entityLabel,
         label: target.label.trim(),
@@ -1015,6 +1081,7 @@ export function staffFieldPreview(
           target.receipt ||
           target.charge ||
           target.chain ||
+          target.additions ||
           target.payable) && {
           policyEpoch: source.policyEpoch,
         }),
@@ -1120,7 +1187,9 @@ export function staffFieldPreview(
                 // for this patch, confirms the change it rebuilt; the
                 // service proves it is the saved patch byte for byte. A
                 // field, charge, chain, receipt or document never does.
-                if (target.payable)
+                // BUILDER-EXISTING-1: additions too, so a proposal the
+                // drafter saved can be sent once this author previewed it.
+                if (target.payable || target.additions)
                   await submitConfirmed(
                     submit,
                     patchId,

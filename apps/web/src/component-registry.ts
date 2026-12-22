@@ -1,4 +1,8 @@
 import type {
+  RecordAdditionOffers,
+  RecordAdditions,
+} from '../../../packages/customization/src/record-additions.js';
+import type {
   StatementEdition,
   StatementReview,
   StatementSelection,
@@ -334,6 +338,10 @@ export type SurfaceDataRenderState =
         readonly receipt?: StaffReceiptChoice;
         readonly payableChoices?: readonly StaffLineReference[];
         readonly payable?: StaffPayableChoice;
+        /** BUILDER-EXISTING-1: "Add to" this record's own type. */
+        readonly additionOffers?: RecordAdditionOffers;
+        readonly additions?: RecordAdditions;
+        readonly savedAdditions?: RecordAdditions;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         readonly activationGiveUps?: readonly {
           readonly reason: string;
@@ -2288,6 +2296,186 @@ function renderRoleSlot(
   }
 }
 
+/** The words of a box, the same on a new and on an existing record type. */
+function recordCostTerms(label: string): string {
+  const name = escapeHtml(label);
+  return `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`;
+}
+function timeEntryTerms(label: string): string {
+  return `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${escapeHtml(label)}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. A person clocks out of one record before clocking in on another. Time is not priced or posted.</p>`;
+}
+function customerInvoiceTerms(terms: {
+  readonly invoice: string;
+  readonly prefix: string;
+  readonly customer: string;
+  readonly amount: string;
+  readonly receipt: StaffInvoiceReceipt | undefined;
+}): string {
+  const name = escapeHtml(terms.invoice);
+  const { receipt } = terms;
+  return (
+    `<p>The customer invoice <strong>${name}</strong> uses number prefix <strong>${escapeHtml(terms.prefix)}</strong>, the <strong>${escapeHtml(terms.customer)}</strong> header link and the record’s currency. It uses the full original <strong>${escapeHtml(terms.amount)}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
+    (receipt
+      ? `<p>Record a customer’s payment in <strong>${escapeHtml(receipt.label)}</strong> with number prefix <strong>${escapeHtml(receipt.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${name}</strong> in a separate step using <strong>${escapeHtml(receipt.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
+      : '')
+  );
+}
+
+/**
+ * BUILDER-EXISTING-1: what the ticked boxes add to an existing record type,
+ * and what that means for the records already there. The author, before saving
+ * and before sending, reads the same sentences.
+ */
+function recordAdditionTerms(
+  offers: RecordAdditionOffers,
+  additions: RecordAdditions,
+): string {
+  const type = `<strong>${escapeHtml(offers.label)}</strong>`;
+  const { invoice } = additions;
+  const picked = offers.invoice.choices.find(
+    (c) => c.amount === invoice?.amount && c.customer === invoice.customer,
+  );
+  return (
+    (additions.timeEntries
+      ? timeEntryTerms(offers.label) +
+        `<p>Records of ${type} that exist already can be clocked on too. They have no time from before this goes live.</p>`
+      : '') +
+    (additions.recordCost
+      ? recordCostTerms(offers.label) +
+        `<p>On records of ${type} that exist already, only stock taken after this goes live is counted. Slips confirmed before keep the posting they had.</p>`
+      : '') +
+    (invoice && picked
+      ? customerInvoiceTerms({
+          invoice: invoice.label,
+          prefix: invoice.prefix,
+          customer: picked.customerLabel,
+          amount: picked.amountLabel,
+          receipt: invoice.receipt,
+        }) +
+        `<p>Lines on records of ${type} that exist already can be billed too, at their full amount. The system does not know what you billed another way before: check an older record before you press Bill lines.</p>`
+      : '') +
+    `<p>Nothing already stored on a record of ${type} changes when this goes live. New permissions reach roles that hold every permission; other roles need them added.</p>`
+  );
+}
+
+/** Only what the type does not have; each box not offered says why. */
+function recordAdditionForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given?: RecordAdditions,
+): string {
+  const { timeEntries: time, recordCost: cost, invoice: bill } = offers;
+  const box = (
+    offer: RecordAdditionOffers['timeEntries'],
+    name: string,
+    words: string,
+    checked: boolean,
+  ) =>
+    offer.state === 'offered'
+      ? `<label><input type="checkbox" name="${name}" value="yes"${checked ? ' checked' : ''}> ${words}</label>` +
+        (offer.why
+          ? `<p>${escapeHtml(offer.why)} Tick it together with another choice here.</p>`
+          : '')
+      : offer.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>${words}:</strong> not possible. ${escapeHtml(offer.why ?? '')}</p>`;
+  const field = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="80" value="${escapeHtml(value)}"></label>`;
+  const prefix = (words: string, name: string, value = '') =>
+    `<label>${words}<input name="${name}" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" value="${escapeHtml(value)}"></label>`;
+  const invoice = given?.invoice;
+  const present = [
+    ...(time.state === 'present' ? ['clocked time'] : []),
+    ...(cost.state === 'present' ? ['the cost of taken stock'] : []),
+    ...(bill.state === 'present' ? ['billing of its lines'] : []),
+  ];
+  return (
+    (present.length
+      ? `<p data-addition-present>${escapeHtml(offers.label)} already has ${present.join(' and ')}.</p>`
+      : '') +
+    ([time, cost, bill].some((offer) => offer.state === 'offered')
+      ? '<form method="post">'
+      : '<div>') +
+    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="yes">` +
+    box(
+      time,
+      'previewAddTime',
+      'People clock in and out on each record',
+      given?.timeEntries === true,
+    ) +
+    box(
+      cost,
+      'previewAddCost',
+      'Record the cost of taken stock on each record',
+      given?.recordCost === true,
+    ) +
+    (bill.state === 'offered'
+      ? `<details class="draft-more"${invoice ? ' open' : ''}><summary>Customer invoice for its lines</summary>` +
+        '<p>Fill in all three fields to bill each unbilled line at its full amount. Leave all three blank to skip invoicing.</p>' +
+        field('Invoice record name', 'previewAddBill', invoice?.label) +
+        '<label>Bill this amount to this customer<select name="previewAddBillFrom"><option value="">Choose an amount and a customer</option>' +
+        bill.choices
+          .map(
+            (c) =>
+              `<option value="${escapeHtml(`${c.amount}|${c.customer}`)}"${c.amount === invoice?.amount && c.customer === invoice.customer ? ' selected' : ''}>${escapeHtml(`${c.amountLabel} · ${c.customerLabel}`)}</option>`,
+          )
+          .join('') +
+        '</select></label>' +
+        prefix(
+          'Invoice number prefix',
+          'previewAddBillPrefix',
+          invoice?.prefix,
+        ) +
+        '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
+        '<p>To record customer payments against this invoice too, fill in all three fields below. Leave all three blank to add payments later.</p>' +
+        field(
+          'Payment record name',
+          'previewAddReceipt',
+          invoice?.receipt?.label,
+        ) +
+        prefix(
+          'Payment number prefix',
+          'previewAddReceiptPrefix',
+          invoice?.receipt?.prefix,
+        ) +
+        field(
+          'Payment application record name',
+          'previewAddApplication',
+          invoice?.receipt?.applicationLabel,
+        ) +
+        '</details>'
+      : bill.state === 'present'
+        ? ''
+        : `<p data-addition-unavailable><strong>Customer invoice for its lines:</strong> not possible. ${escapeHtml(bill.why ?? '')}</p>`) +
+    ([time, cost, bill].some((offer) => offer.state === 'offered')
+      ? '<button type="submit">Preview additions</button></form>'
+      : '</div>')
+  );
+}
+
+/** The chosen boxes, carried by Save draft and Send for review. */
+function recordAdditionControls(additions: RecordAdditions): string {
+  const { invoice } = additions;
+  const receipt = invoice?.receipt;
+  return Object.entries({
+    previewAdd: 'yes',
+    previewAddTime: additions.timeEntries && 'yes',
+    previewAddCost: additions.recordCost && 'yes',
+    previewAddBill: invoice?.label,
+    previewAddBillPrefix: invoice?.prefix,
+    previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
+    previewAddReceipt: receipt?.label,
+    previewAddReceiptPrefix: receipt?.prefix,
+    previewAddApplication: receipt?.applicationLabel,
+  })
+    .map(([name, value]) =>
+      value
+        ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`
+        : '',
+    )
+    .join('');
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -2306,6 +2494,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     payableChoices = [],
     payable,
     savedPayable,
+    additionOffers,
+    additions,
+    savedAdditions,
     receiptChoices = [],
     receipt,
     stockAvailable,
@@ -2471,14 +2662,20 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         (charge.prefix ? billTerms : chargeLimit)
       : '';
-  const standalone = charge || chain || payable || receipt;
-  const standaloneTerms = charge
-    ? chargeTerms
-    : chain
-      ? chainTerms
-      : payable
-        ? payableTerms
-        : receiptTerms;
+  const additionTerms =
+    additions && additionOffers && !invalid
+      ? recordAdditionTerms(additionOffers, additions)
+      : '';
+  const standalone = charge || chain || payable || receipt || additions;
+  const standaloneTerms = additions
+    ? additionTerms
+    : charge
+      ? chargeTerms
+      : chain
+        ? chainTerms
+        : payable
+          ? payableTerms
+          : receiptTerms;
   const typeName = previewTypeLabels[fieldType].toLowerCase();
   const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
@@ -2554,10 +2751,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const invoicePrefix = escapeHtml(invoice?.prefix ?? '');
   const paidWith = invoice?.receipt;
   const invoiceTerms = invoice
-    ? `<p>The customer invoice <strong>${invoiceName}</strong> uses number prefix <strong>${invoicePrefix}</strong>, the <strong>${headerName}</strong> header link and the record’s currency. It uses the full original <strong>${invoiceAmount}</strong> on each unbilled line, even after a partial stock issue. New lines can be billed later. Zero amounts are skipped. Negative amounts block billing. Confirm separately to issue the invoice. This debits receivables and credits revenue. It does not collect payment.</p>` +
-      (paidWith
-        ? `<p>Record a customer’s payment in <strong>${escapeHtml(paidWith.label)}</strong> with number prefix <strong>${escapeHtml(paidWith.prefix)}</strong>. Issuing it debits undeposited funds and credits receivables. Apply it to an issued <strong>${invoiceName}</strong> in a separate step using <strong>${escapeHtml(paidWith.applicationLabel)}</strong>. The company, customer and currency must match.</p>`
-        : '')
+    ? customerInvoiceTerms({
+        invoice: invoice.label,
+        prefix: invoice.prefix,
+        customer: headerReference?.label ?? '',
+        amount: invoice.amountLabel,
+        receipt: paidWith,
+      })
     : '';
   const stockLimitName = escapeHtml(document?.stockLimitLabel ?? '');
   const stockLimitTerms = stockLimitName
@@ -2598,12 +2798,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     (openApproval
       ? `<p><strong>Approval to open.</strong> Each <strong>${name}</strong> opens only after someone with permission to approve it says yes. The person who asks cannot approve their own request.${combined ? ' Stock can be taken only while the record is Open, so nothing leaves stock before the approval.' : ''}</p>`
       : '') +
-    (recordCost
-      ? `<p><strong>Cost on the record.</strong> With stock accounting, the cost of stock taken for a <strong>${name}</strong> is posted with that record, and the record shows it. A manual journal line can name a <strong>${name}</strong> too. Only one record type can collect costs this way.</p>`
-      : '') +
-    (timeEntries
-      ? `<p><strong>Time entries.</strong> People with permission clock in and out on each <strong>${name}</strong> and can write a note when they clock out. Each person’s sign-in must be linked to their own contact with the Worker role. A person clocks out of one record before clocking in on another. Time is not priced or posted.</p>`
-      : '');
+    (recordCost ? recordCostTerms(label ?? '') : '') +
+    (timeEntries ? timeEntryTerms(label ?? '') : '');
   const documentTerms = stockSummary + optionTerms;
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -2791,7 +2987,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'selection':
       if (standalone)
         return standaloneTerms
-          ? `<section class="panel"><h2>${charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
+          ? `<section class="panel"><h2>${additions ? `Add to ${target}` : charge ? (charge.prefix ? 'New supplier bill' : 'New charge draft') : chain ? 'Follow-up quantities' : payable ? 'Supplier bills and payments' : payingSupplier ? 'Supplier payment' : 'Customer receipt'}</h2>${standaloneTerms}</section>`
           : '';
       if (document && label && !invalid)
         return (
@@ -3073,7 +3269,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             ? '<p>Preview the record to see whether its lines can take from stock. To receive stock, link a company record in the header and an item on each line, then choose a required decimal quantity.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
+      const additionForm = (given?: RecordAdditions) =>
+        additionOffers ? recordAdditionForm(base, additionOffers, given) : '';
       const reviewedType =
+        (additions ? recordAdditionControls(additions) : '') +
         (charge
           ? `<input type="hidden" name="chargeTarget" value="${escapeHtml(charge.target)}"><input type="hidden" name="chargeAccount" value="${escapeHtml(charge.account)}">` +
             (charge.prefix
@@ -3150,62 +3349,71 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           )
           .join('') +
         `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
-      const summary = charge
-        ? `the charge draft <strong>${name}</strong>`
-        : chain
-          ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
-          : payable
-            ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
-            : receipt
-              ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
-              : document
-                ? `<strong>${name}</strong> linked to ${target}` +
-                  (headerReference
-                    ? ` and a required ${headerName} link to ${headerType} on each record`
-                    : '') +
-                  (money
-                    ? ' and a required Currency field for all money amounts'
-                    : '') +
-                  ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
-                  (requiredFields.length
-                    ? ' plus required fields ' +
-                      requiredFields.map((column) => column.name).join(', ')
-                    : '') +
-                  (reference
-                    ? ` and a required ${referenceName} link to ${referenceType} on each line`
-                    : '')
-                : `<strong>${name}</strong> (${typeName})`;
+      const summary = additions
+        ? `the additions to <strong>${target}</strong>`
+        : charge
+          ? `the charge draft <strong>${name}</strong>`
+          : chain
+            ? `<strong>${name}</strong> and <strong>${nextName}</strong>`
+            : payable
+              ? `the expense bill <strong>${name}</strong> and payment <strong>${paymentName}</strong>`
+              : receipt
+                ? `the ${payingSupplier ? 'supplier payment' : 'receipt'} <strong>${name}</strong>`
+                : document
+                  ? `<strong>${name}</strong> linked to ${target}` +
+                    (headerReference
+                      ? ` and a required ${headerName} link to ${headerType} on each record`
+                      : '') +
+                    (money
+                      ? ' and a required Currency field for all money amounts'
+                      : '') +
+                    ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
+                    (requiredFields.length
+                      ? ' plus required fields ' +
+                        requiredFields.map((column) => column.name).join(', ')
+                      : '') +
+                    (reference
+                      ? ` and a required ${referenceName} link to ${referenceType} on each line`
+                      : '')
+                  : `<strong>${name}</strong> (${typeName})`;
       return (
         '<aside class="panel">' +
         (invalid
-          ? charge
-            ? charge.prefix
-              ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
-              : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
-            : chain
-              ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
-              : payable
-                ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
-                : receipt
-                  ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
-                  : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
+          ? additions
+            ? '<p role="alert">Tick at least one choice that is offered here. Use new, different record names and different number prefixes.</p>'
+            : charge
+              ? charge.prefix
+                ? '<p role="alert">Choose the supplier type linked to the request, require Product and use an available name and bill prefix.</p>'
+                : '<p role="alert">Choose an available receipt and account type and an unused charge record name.</p>'
+              : chain
+                ? '<p role="alert">Choose an available progress type and two different, unused record names.</p>'
+                : payable
+                  ? '<p role="alert">Check the supplier type. Choose three distinct, unused record names and different bill and payment prefixes.</p>'
+                  : receipt
+                    ? '<p role="alert">Check that the document type is available and choose two distinct, unused record names.</p>'
+                    : diagnostic({ code: 'FIELD_PREVIEW_INVALID' })
           : '') +
         (invalid && document
           ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
           : '') +
-        (charge
-          ? '<h2>New charge draft</h2>' + chargeForm
-          : chain
-            ? '<h2>Follow-up quantities</h2>' + chainForm
-            : payable
-              ? '<h2>New supplier bills and payments</h2>' + payableForm
-              : receipt
-                ? '<h2>' + settlementTitle + '</h2>' + receiptForm
-                : document
-                  ? '<h2>New record with lines</h2>' + documentForm
-                  : fieldForm) +
+        (additions
+          ? `<h2>Add to ${target}</h2>` + additionForm(additions)
+          : charge
+            ? '<h2>New charge draft</h2>' + chargeForm
+            : chain
+              ? '<h2>Follow-up quantities</h2>' + chainForm
+              : payable
+                ? '<h2>New supplier bills and payments</h2>' + payableForm
+                : receipt
+                  ? '<h2>' + settlementTitle + '</h2>' + receiptForm
+                  : document
+                    ? '<h2>New record with lines</h2>' + documentForm
+                    : fieldForm) +
         (!standalone && !document && !label
-          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
+          ? (additionOffers
+              ? `<details class="draft-more"${savedAdditions ? ' open' : ''}><summary>${savedAdditions ? `Saved additions to ${target}` : `Add to ${target}`}</summary>${additionForm(savedAdditions)}</details>`
+              : '') +
+            `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>` +
             (payableForm
               ? `<details class="draft-more"${reopened ? ' open' : ''}><summary>${reopened ? 'Saved supplier bills and payments' : 'New supplier bills and payments'}</summary>${reopened ? payableFormFor(reopened) : payableForm}</details>`
               : '') +

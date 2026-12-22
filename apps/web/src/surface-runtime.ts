@@ -1,3 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  RecordAdditionOffers,
+  RecordAdditions,
+} from '../../../packages/customization/src/record-additions.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -415,6 +420,7 @@ type FieldPreviewRequest = {
   chain?: StaffChainChoice;
   receipt?: StaffReceiptChoice;
   payable?: StaffPayableChoice;
+  additions?: RecordAdditions;
   refund?: StaffRefundChoice;
   role?: StaffRoleChoice;
   base: string;
@@ -520,6 +526,7 @@ export interface SurfaceRuntimeGateways {
       chain?: StaffChainChoice;
       receipt?: StaffReceiptChoice;
       payable?: StaffPayableChoice;
+      additions?: RecordAdditions;
     },
   ) => Promise<
     | null
@@ -532,6 +539,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        additionOffers?: RecordAdditionOffers;
         /** OWNER-ACTIVATION-2: approved changes the worker gave up on. */
         activationGiveUps?: readonly {
           readonly reason: string;
@@ -561,6 +569,8 @@ export interface SurfaceRuntimeGateways {
         }[];
         /** BUILDER-SUPPLIER-REOPEN-UI-1: plain 'ready' only; prefill only. */
         savedPayable?: StaffPayableChoice & { readonly label: string };
+        /** BUILDER-EXISTING-1: plain 'ready' only; prefill only. */
+        savedAdditions?: RecordAdditions;
       }
     | {
         status: 'preview';
@@ -587,6 +597,7 @@ export interface SurfaceRuntimeGateways {
         chainChoices?: readonly StaffChainTarget[];
         receiptChoices?: readonly StaffReceiptTarget[];
         payableChoices?: readonly StaffLineReference[];
+        additionOffers?: RecordAdditionOffers;
         activationGiveUps?: readonly {
           readonly reason: string;
           readonly failures: number;
@@ -619,6 +630,8 @@ export interface SurfaceRuntimeGateways {
         chain?: StaffChainChoice;
         receipt?: StaffReceiptChoice;
         payable?: StaffPayableChoice;
+        additionsAvailable?: true;
+        additions?: RecordAdditions;
         label: string;
         draft?: {
           token: string;
@@ -2139,6 +2152,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(reads.preview.chain && { chain: reads.preview.chain }),
               ...(reads.preview.receipt && { receipt: reads.preview.receipt }),
               ...(reads.preview.payable && { payable: reads.preview.payable }),
+              ...(reads.preview.additions && {
+                additions: reads.preview.additions,
+              }),
               previewBase: base,
               fieldType: reads.preview.fieldType ?? 'text',
             }),
@@ -2156,11 +2172,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           const chain = reads.preview?.chain;
           const receipt = reads.preview?.receipt;
           const payable = reads.preview?.payable;
+          const additions = reads.preview?.additions;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              // BUILDER-EXISTING-1: exactly the ticked boxes, all offered.
+              !isDeepStrictEqual(result.additions, additions) ||
+              (additions !== undefined &&
+                (result.additionsAvailable !== true ||
+                  !result.additionOffers ||
+                  result.label !== result.entityLabel)) ||
               result.charge?.target !== charge?.target ||
               result.charge?.account !== charge?.account ||
               result.charge?.product !== charge?.product ||
@@ -2438,6 +2461,16 @@ async function renderSurfaceRuntimeWithDataInContext(
                 label: reads.preview.label,
               }),
               ...(savedPayable && { savedPayable }),
+              ...(result.additionOffers && {
+                additionOffers: result.additionOffers,
+              }),
+              ...(additions
+                ? { additions, label: result.entityLabel }
+                : !reads.preview &&
+                  result.status === 'ready' &&
+                  result.savedAdditions && {
+                    savedAdditions: result.savedAdditions,
+                  }),
               ...(result.activationGiveUps && {
                 activationGiveUps: result.activationGiveUps,
               }),

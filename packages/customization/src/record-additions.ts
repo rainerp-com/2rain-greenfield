@@ -41,7 +41,10 @@ export interface RecordAdditions {
   };
 }
 
-/** One box: offered, already there, or not possible and why. */
+/**
+ * One box: offered, already there, or not possible and why. An offered box
+ * with a `why` can only be ticked together with one that has none.
+ */
 export interface RecordAdditionOffer {
   readonly state: 'offered' | 'present' | 'unavailable';
   readonly why?: string;
@@ -55,7 +58,8 @@ export interface RecordAdditionOffers {
     readonly choices: readonly {
       readonly amount: string;
       readonly customer: string;
-      readonly label: string;
+      readonly amountLabel: string;
+      readonly customerLabel: string;
       /** The customer's record type, which the author must be able to read. */
       readonly party: string;
     }[];
@@ -155,6 +159,20 @@ function costMembers(authored: unknown, entityId: string): unknown[] | string {
   ];
 }
 
+/**
+ * A review without a storage change is admitted for a composed role only
+ * (ROLE-PUBLISH-SIGNED-1). These members bring one; clocked time, and the
+ * cost link of a type that already collects costs, do not.
+ */
+const changesStorage = (patches: readonly unknown[]) =>
+  patches.some((m) =>
+    ['addRecordType', 'declareJournalCostObject'].includes(
+      String((m as Row).kind),
+    ),
+  );
+const ALONE =
+  'It changes no storage, and such a change cannot be sent for review by itself yet.';
+
 /** Whether a button already bills this record type's lines. */
 function billed(authored: unknown, entityId: string) {
   const own = new Set([
@@ -222,7 +240,8 @@ function invoiceChoices(authored: unknown, entityId: string) {
         amount: amount.id,
         customer: String(r.relationId),
         party: String(targetOf(r.targetEntity)),
-        label: `${amount.label} · ${linkLabel(String(r.relationId))}`,
+        amountLabel: amount.label,
+        customerLabel: linkLabel(String(r.relationId)),
       })),
     ),
   };
@@ -264,6 +283,21 @@ export function recordAdditionOffers(
   ).find((t) => t.entityId === entityId);
   const cost = costMembers(base, entityId);
   const { amounts, customers, choices } = invoiceChoices(base, entityId);
+  const billable = !billed(base, entityId) && choices.length > 0;
+  // What it could travel with decides whether a storage-free box is offered.
+  const carried = (offer: RecordAdditionOffer, partner: boolean) =>
+    offer.state !== 'offered'
+      ? offer
+      : partner
+        ? { ...offer, why: ALONE }
+        : no(ALONE);
+  const linked: RecordAdditionOffer =
+    typeof cost === 'string'
+      ? no(cost)
+      : cost.length
+        ? judged(cost)
+        : { state: 'present' };
+  const costBrings = typeof cost !== 'string' && changesStorage(cost);
   return {
     entityId,
     label: String(entity.label),
@@ -271,13 +305,11 @@ export function recordAdditionOffers(
       ? no('Its page or permissions were changed, so time cannot be added.')
       : clock.declared
         ? { state: 'present' }
-        : judged(timeMembers(base, entityId)),
-    recordCost:
-      typeof cost === 'string'
-        ? no(cost)
-        : cost.length
-          ? judged(cost)
-          : { state: 'present' },
+        : carried(
+            judged(timeMembers(base, entityId)),
+            billable || (linked.state === 'offered' && costBrings),
+          ),
+    recordCost: costBrings ? linked : carried(linked, billable),
     invoice: billed(base, entityId)
       ? { state: 'present', choices: [] }
       : !amounts.length
@@ -369,7 +401,7 @@ export function draftRecordAdditions(
   }
   if (choice.timeEntries)
     change.patches.push(...timeMembers(authored, entityId));
-  return change;
+  return changesStorage(change.patches) ? change : null;
 }
 
 /**

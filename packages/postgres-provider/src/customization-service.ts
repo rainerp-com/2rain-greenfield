@@ -63,6 +63,7 @@ import {
   type ReuseReport,
   matchesCustomerCreditRefund,
   matchesLinkedDocument,
+  savedRecordAdditions,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -4535,7 +4536,9 @@ export class PostgresCustomizationService {
         const authored = canonicalAuthoredProjection(parentDefinition);
         if (
           !matchesCustomerCreditRefund(authored, stored) &&
-          !matchesLinkedDocument(authored, stored)
+          !matchesLinkedDocument(authored, stored) &&
+          // BUILDER-EXISTING-1: boxes added to a type that already exists.
+          !savedRecordAdditions(authored, stored)
         )
           return 'KIND_NOT_ADMITTED';
       } else {
