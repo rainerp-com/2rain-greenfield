@@ -443,6 +443,11 @@ const saveListView = z.strictObject({
       ]),
     )
     .max(3),
+  // RUNNING-CHARGE-2: the view also shows "Charge so far (before tax)" per
+  // row: what the record type's price rules have billed and would bill now.
+  // The record type needs a price rule that drafts onto an invoice; apply
+  // adds the column and writes nothing else.
+  chargeSoFar: z.literal(true).optional(),
 });
 
 // ADR-0087: a versioned add-only member with a discriminated target that a

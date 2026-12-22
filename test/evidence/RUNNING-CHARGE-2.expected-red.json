@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "packet": "RUNNING-CHARGE-2",
+  "entries": [
+    {
+      "name": "rc2-every-unbilled-period",
+      "claim": "The part not yet billed is everything Generate would still draft (silent harm: a record two periods behind shows one period, a lower amount than will be billed). The probe stops after the next Generate.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      !coverage ||\n",
+      "replacement": "      !coverage ||\n      coverage.revision > 0 ||\n",
+      "test": {
+        "files": ["test/postgres/charge-so-far-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far-possession.test.ts",
+          "name": "a unit still out: every closed week shows, and Generate drafts them one by one",
+          "expected": "every closed week must be in the part not yet billed"
+        },
+        {
+          "file": "test/postgres/charge-so-far-possession.test.ts",
+          "name": "a return recorded after a draft: the stale draft is owed again, once",
+          "expected": "the stale draft not counted beside them"
+        }
+      ]
+    },
+    {
+      "name": "rc2-billed-time-once",
+      "claim": "Time already billed is not counted again as not yet billed (silent harm: a billed period shown as owed once more). The probe reviews against no earlier charges.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "            held.state,\n",
+      "replacement": "            { ...held.state, sets: [], lines: [] },\n",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "before and after Generate: the unbilled part is the draft, and nothing is counted twice",
+          "expected": "a billed period must not be counted again"
+        }
+      ]
+    },
+    {
+      "name": "rc2-stale-draft-once",
+      "claim": "A draft line that a later return made stale is owed again and not also counted as billed (silent harm: the same days twice in the total). The probe counts every coverage line as billed.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "liveCoverage(r.coverage, r.current).live",
+      "replacement": "r.coverage.lines",
+      "test": {
+        "files": ["test/postgres/charge-so-far-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far-possession.test.ts",
+          "name": "a return recorded after a draft: the stale draft is owed again, once",
+          "expected": "the stale draft not counted beside them"
+        }
+      ]
+    },
+    {
+      "name": "rc2-price-permission",
+      "claim": "A person who may not read the price rule’s quote gets no column and no panel (silent harm: a price leak). The probe skips the quote check.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "if (!(await eligible(query))) return false;",
+      "replacement": "if (!query.endsWith('_billing_quote') && !(await eligible(query))) return false;",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "without the price permission, or without the invoice permission, nothing is shown",
+          "expected": "a person without custom_agreement_billing_quote must not see the figure"
+        }
+      ]
+    },
+    {
+      "name": "rc2-invoice-permission",
+      "claim": "A person who may not read the invoices is not told what is on them (silent harm: billed amounts shown without the invoice permission). The probe skips the invoice check.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      if (!readable) return false;",
+      "replacement": "      if (!readable) continue;",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "without the price permission, or without the invoice permission, nothing is shown",
+          "expected": "a person without custom_fee_note_read must not see the figure"
+        }
+      ]
+    },
+    {
+      "name": "rc2-own-customer-price",
+      "claim": "A page reads its customers’ prices in one call and hands each row its own customer’s (silent harm: one customer’s price on another’s record). The probe keys each result by the next customer.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "        result.rows.map(({ customer, ...terms }) => [customer, terms]),",
+      "replacement": "        result.rows.map(({ customer, ...terms }, i, all) => [\n          customer && all[(i + 1) % all.length]!.customer,\n          terms,\n        ]),",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "a price change and a changed record show at the next look, and still equal the draft",
+          "expected": "own price moves that customer"
+        }
+      ]
+    },
+    {
+      "name": "rc2-company-boundary",
+      "claim": "A record of another company shows no figure on the page (silent harm: a crossed company boundary on a money read). The probe drops the per-record company predicate of the record read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    `${column} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[])`,",
+      "replacement": "    'TRUE',",
+      "test": {
+        "files": ["test/postgres/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far.test.ts",
+          "name": "a record of another company shows no figure",
+          "expected": "a record of another company must show no figure"
+        }
+      ]
+    },
+    {
+      "name": "rc2-reader-floor",
+      "claim": "A release with the column is refused by a reader that does not know it (silent harm: an older server shows the quote’s raw text as money). The probe leaves the column out of the reader floor.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      ? RUNNING_CHARGE_SURFACE_READER\n",
+      "replacement": "      ? 0\n",
+      "test": {
+        "files": ["test/unit/charge-so-far.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/charge-so-far.test.ts",
+          "name": "a release with a charge so far column lifts the surface reader; one without keeps its floor; the preview says who sees it",
+          "expected": "the column must raise the reader floor"
+        }
+      ]
+    },
+    {
+      "name": "rc2-bookings-permission",
+      "claim": "A person who may not read the bookings a rule bills by gets no column, and looking records no denied read (silent harm: a false denial in the audit trail for every row of every look). The probe leaves the use read out of the check.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "    ...(use ? [use.queryId] : []),\n",
+      "replacement": "    ...(use ? [] : []),\n",
+      "test": {
+        "files": ["test/postgres/charge-so-far-possession.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far-possession.test.ts",
+          "name": "without the bookings permission nothing is shown, and looking at 25 rows records no denial",
+          "expected": "looking at a list must record no denied read"
+        }
+      ]
+    },
+    {
+      "name": "rc2-part-never-whole",
+      "claim": "A row whose periods are not all worked out shows no figure (silent harm: a smaller amount shown as the whole). The probe shows what was worked out when the page's work ran out.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "    await onePeriod();\n",
+      "replacement": "    try {\n      await onePeriod();\n    } catch {\n      return drafting;\n    }\n",
+      "test": {
+        "files": ["test/postgres/charge-so-far-periods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-so-far-periods.test.ts",
+          "name": "25 such records: within 3 seconds, others are served meanwhile, and a row is whole or says why not",
+          "expected": "a part must never be shown as the whole"
+        }
+      ]
+    }
+  ]
+}

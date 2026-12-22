@@ -4,11 +4,12 @@
  */
 import {
   CONTEXT_OPERAND_IDS,
+  RUNNING_CHARGE_PAGE_LIMIT,
   isViewerOperand,
 } from '@north-star/canonical-model';
 import type { CustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
-import { declareDefaultList, listColumn } from './editor.js';
+import { declareDefaultList, listColumn, listColumnId } from './editor.js';
 import {
   type Json,
   type Outcome,
@@ -262,6 +263,10 @@ export function saveListView(
   const views = declared.views as Json[];
   const namespace = namespaceOf(authored);
   const local = localOf(patch.surface);
+  const charge = patch.chargeSoFar
+    ? runningChargeColumn(authored, declared, query!)
+    : undefined;
+  if (charge && 'refusal' in charge) return charge.refusal;
   const viewId = `${namespace}:list_view.custom_${local}_${slug(patch.label)}`;
   if (
     views.some(
@@ -287,6 +292,26 @@ export function saveListView(
       column,
     ]),
   );
+  // The charge column follows the chosen ones, unless they already name it.
+  const shown =
+    charge && !patch.columns.includes(String(charge.column.columnId))
+      ? [...patch.columns, String(charge.column.columnId)]
+      : patch.columns;
+  if (charge) {
+    if (!columns.has(String(charge.column.columnId))) {
+      if (columns.size >= 16)
+        return refusal(
+          'CUSTOMIZE_LIST_VIEW_INVALID',
+          'This list already has sixteen columns; the charge so far needs one more.',
+        );
+      columns.set(String(charge.column.columnId), charge.column);
+    }
+    if (shown.length > 16)
+      return refusal(
+        'CUSTOMIZE_LIST_VIEW_INVALID',
+        'Choose at most fifteen columns besides the charge so far.',
+      );
+  }
   if (
     firstDuplicate(patch.columns) ||
     patch.columns.some((id) => !columns.has(id)) ||
@@ -342,14 +367,111 @@ export function saveListView(
       },
     });
   }
+  if (
+    charge &&
+    !(declared.columns as Json[]).some(
+      (column) => column.columnId === charge.column.columnId,
+    )
+  ) {
+    (declared.columns as Json[]).push(charge.column);
+    // A quote is read per row shown: the page stays within the read's cap.
+    declared.pageSize = Math.min(
+      Number(declared.pageSize),
+      RUNNING_CHARGE_PAGE_LIMIT,
+    );
+  }
   views.push({
     viewId,
     label: patch.label,
     orderKey: nextOrder(views),
     filters,
-    layout: { columns: patch.columns, sort },
+    layout: { columns: shown, sort },
   });
   return null;
+}
+
+/** The label every charge so far column carries (BILLING-BINDINGS Q7). */
+export const RUNNING_CHARGE_LABEL = 'Charge so far (before tax)';
+
+/**
+ * RUNNING-CHARGE-2: the price rules one Generate drafts for a record type, by
+ * plan ID; empty when nothing bills it onto an invoice. The column names the
+ * first rule's quote and reads them all, so a rule added later counts too.
+ */
+export function draftingQuotes(authored: Json, entityId: string): string[] {
+  const queries = list(authored, 'queries');
+  // A package with no price rule has no `billingPlans` key at all.
+  return ((authored.billingPlans as Json[] | undefined) ?? [])
+    .filter((plan) => (plan.bindings as Json | undefined)?.drafts)
+    .map((plan) => ({
+      id: String(plan.id),
+      quote: String((plan.bindings as Json).quoteQueryId),
+    }))
+    .filter(({ quote }) =>
+      queries.some(
+        (q) =>
+          q.queryId === quote && (q.sourceEntity as Json).targetId === entityId,
+      ),
+    )
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(({ quote }) => quote);
+}
+
+/** The List column that shows the charge so far per row: the one already
+ * declared, or a new one. Refused in the owner's words when nothing bills
+ * this list's record type. */
+function runningChargeColumn(
+  authored: Json,
+  declared: Json,
+  query: Json,
+): { column: Json } | { refusal: Outcome } {
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const quotes = draftingQuotes(authored, entityId);
+  const quoteQueryId = quotes[0];
+  const quote = list(authored, 'queries').find(
+    (candidate) => candidate.queryId === quoteQueryId,
+  );
+  const explanation = (
+    (quote?.readModel as Json | undefined)?.resultFields as Json | undefined
+  )?.explanation;
+  if (typeof explanation !== 'string')
+    return {
+      refusal: refusal(
+        'CUSTOMIZE_LIST_VIEW_INVALID',
+        "Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
+      ),
+    };
+  const existing = (declared.columns as Json[]).find((column) =>
+    quotes.includes(
+      ((column.charge as Json | undefined)?.query as Json | undefined)
+        ?.targetId as string,
+    ),
+  );
+  if (existing) return { column: existing };
+  const columns = declared.columns as Json[];
+  return {
+    column: {
+      columnId: listColumnId(
+        namespaceOf(authored),
+        localOf(entityId),
+        quoteQueryId!,
+      ),
+      label: RUNNING_CHARGE_LABEL,
+      orderKey: nextOrder(columns),
+      field: explanation,
+      role: 'value',
+      priority: columns.length,
+      sortable: false,
+      format: 'money',
+      charge: {
+        query: {
+          kind: 'queryReference',
+          schemaVersion: version,
+          targetId: quoteQueryId,
+        },
+      },
+    },
+  };
 }
 
 const BAD_FILTER =

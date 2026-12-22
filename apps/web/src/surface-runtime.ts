@@ -143,6 +143,7 @@ import {
   declaredListCsv,
   exportFileName,
   figureBandLabel,
+  orderedColumns,
   readDeclaredListState,
   viewNeedsProgress,
   viewNeedsSupply,
@@ -188,6 +189,10 @@ import {
   type SemanticRecordDto,
   COMPANY_LIST_QUERY,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  dueNote,
+  type ChargesSoFar,
+} from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   type SharedListCoverage,
@@ -616,6 +621,24 @@ interface CustomerRatePrices {
     readonly lastDay: string | null;
   };
 }
+/** RUNNING-CHARGE-2: what records have been charged so far, read only. */
+export interface ChargeSoFarGateway {
+  quoteFor(
+    view: RuntimeViewContract.RequestRuntimeView,
+    entityId: string,
+  ): string | null;
+  read(
+    view: RuntimeViewContract.RequestRuntimeView,
+    input: {
+      readonly quoteQueryId: string;
+      readonly records: readonly {
+        readonly recordId: string;
+        readonly revision: number;
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<ChargesSoFar>;
+}
 interface RatePriceRow {
   readonly from: string;
   readonly prices: readonly string[];
@@ -848,6 +871,8 @@ export interface SurfaceRuntimeGateways {
   readonly taskInputReview?: TaskInputReviewGateway;
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices?: RatePriceGateway;
+  /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
+  readonly chargesSoFar?: ChargeSoFarGateway;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -1938,6 +1963,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         gateways.queryGateway,
         declaredList.now,
         selection.selected.surfaceId,
+        gateways.chargesSoFar,
       );
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
@@ -2065,6 +2091,12 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.surfaces,
                   ))
                 : '',
+            chargeSoFar: await chargeSoFarPanel(
+              view,
+              gateways,
+              data.records[0],
+              company,
+            ),
             ratePrices:
               legalEntitySelection.length === 1
                 ? await ratePricePanel(
@@ -3440,6 +3472,7 @@ async function declaredListData(
   queryGateway: SemanticQueryGateway,
   now: Date,
   surfaceId: string,
+  chargesSoFar?: ChargeSoFarGateway,
 ): Promise<SurfaceDataRenderState> {
   const scopeArguments = legalEntityScopeArguments(binding, url);
   const argumentsFor = (
@@ -3596,10 +3629,98 @@ async function declaredListData(
           counts,
           now,
           ...withheldRenderData(withheld),
+          ...(await runningCharges(
+            view,
+            binding,
+            list,
+            state.viewId,
+            result,
+            url,
+            chargesSoFar,
+          )),
           state,
         },
       }
     : data;
+}
+
+/**
+ * RUNNING-CHARGE-2: each charge so far column of the page, read after paging
+ * for the records the page shows, under the viewer's own view. A page read in
+ * more than one company, or a server without the reader, shows no column.
+ */
+async function runningCharges(
+  view: RuntimeViewContract.RequestRuntimeView,
+  binding: CompiledSurfaceDataBinding,
+  list: SurfaceList,
+  viewId: string | null,
+  result: SemanticQueryResultEnvelope,
+  url: URL,
+  gateway: ChargeSoFarGateway | undefined,
+): Promise<{ charges?: Readonly<Record<string, ChargesSoFar>> }> {
+  const columns = orderedColumns(list, viewId).filter(
+    (column) => column.charge,
+  );
+  if (columns.length === 0 || !gateway) return {};
+  const records = result.records.map(({ recordId, revision }) => ({
+    recordId,
+    revision,
+  }));
+  const selection = legalEntitySelectionForSurface(binding, url);
+  const company = selection.length === 1 ? selection[0]! : null;
+  const charges: Record<string, ChargesSoFar> = {};
+  for (const column of columns)
+    charges[column.columnId] = await gateway
+      .read(view, {
+        quoteQueryId: column.charge!.query.targetId,
+        records,
+        company,
+      })
+      // Every row says so; the list itself still shows.
+      .catch(() => ({
+        status: 'read' as const,
+        cells: Object.fromEntries(
+          records.map(({ recordId }) => [
+            recordId,
+            {
+              status: 'refused' as const,
+              reason: 'The charge so far cannot be shown now.',
+            },
+          ]),
+        ),
+      }));
+  return { charges: Object.freeze(charges) };
+}
+
+/** RUNNING-CHARGE-2: the same figure on the record's own page. */
+async function chargeSoFarPanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  record: SemanticRecordDto,
+  company: string,
+): Promise<string> {
+  const gateway = gateways.chargesSoFar;
+  const quoteQueryId = gateway?.quoteFor(view, record.entityId);
+  if (!gateway || !quoteQueryId) return '';
+  // A figure that cannot be read never takes the record page down with it.
+  const read = await gateway
+    .read(view, {
+      quoteQueryId,
+      records: [{ recordId: record.recordId, revision: record.revision }],
+      company,
+    })
+    .catch(() => null);
+  if (!read)
+    return '<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2><p>The charge so far cannot be shown now. Try again.</p></section>';
+  const charge =
+    read.status === 'read' ? read.cells[record.recordId] : undefined;
+  if (!charge) return '';
+  const body =
+    charge.status === 'refused'
+      ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
+      : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
+        `<p class="muted">As of ${escapeHtml(charge.asOf.slice(0, 16).replace('T', ' '))} UTC. Before tax. Generate charges drafts the part not yet billed, one billing period at a time.${escapeHtml(dueNote(charge).replace(/^(?=.)/u, ' '))}</p>`;
+  return `<section class="panel" aria-label="Charge so far"><h2>Charge so far</h2>${body}</section>`;
 }
 
 /**
@@ -5667,7 +5788,7 @@ function renderSelectedSurface(
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
-      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
+      ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
   // their create dialog, and is emitted only when this response renders one.

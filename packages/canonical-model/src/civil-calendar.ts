@@ -1,13 +1,32 @@
 const dayMs = 86_400_000;
 
+/**
+ * RUNNING-CHARGE-2: the wall time of an instant in a zone never changes while
+ * the process runs, and one rating asks for the same few hundred again and
+ * again, so each is worked out once. Both maps are bounded; a full one starts
+ * afresh, which costs time and never changes an answer.
+ */
+interface ZoneClock {
+  readonly format: Intl.DateTimeFormat;
+  readonly walls: Map<number, number>;
+}
+const ZONES = 64;
+const WALLS = 8_192;
+const clocks = new Map<string, ZoneClock>();
+
 /** ADR-0083 A1 maps a derived civil boundary through IANA gaps and folds. */
 export class CivilCalendar {
-  private readonly format: Intl.DateTimeFormat;
+  private readonly clock: ZoneClock;
   constructor(
     zone: string,
     private readonly unresolvedDayMessage = 'Unresolvable civil day',
   ) {
-    this.format = new Intl.DateTimeFormat('en-GB', {
+    const known = clocks.get(zone);
+    if (known) {
+      this.clock = known;
+      return;
+    }
+    const format = new Intl.DateTimeFormat('en-GB', {
       timeZone: zone,
       calendar: 'iso8601',
       numberingSystem: 'latn',
@@ -19,10 +38,16 @@ export class CivilCalendar {
       second: '2-digit',
       hourCycle: 'h23',
     });
+    this.clock = { format, walls: new Map() };
+    if (clocks.size >= ZONES) clocks.clear();
+    clocks.set(zone, this.clock);
   }
   wallAt(ms: number) {
+    const { format, walls } = this.clock;
+    const known = walls.get(ms);
+    if (known !== undefined) return known;
     const parts = Object.fromEntries(
-      this.format.formatToParts(ms).map((p) => [p.type, p.value]),
+      format.formatToParts(ms).map((p) => [p.type, p.value]),
     );
     const date = new Date(ms);
     date.setUTCFullYear(
@@ -35,7 +60,10 @@ export class CivilCalendar {
       Number(parts.minute),
       Number(parts.second),
     );
-    return date.valueOf();
+    const wall = date.valueOf();
+    if (walls.size >= WALLS) walls.clear();
+    walls.set(ms, wall);
+    return wall;
   }
   resolveBoundary(wall: number): number {
     const before = wall - 2 * dayMs,

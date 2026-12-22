@@ -180,6 +180,7 @@ const agreementPatches = (
   waiver: boolean,
   possession = false,
   handBuilt = false,
+  atEnd = false,
 ) => [
   ...roleBindingPatches.filter(
     (patch) =>
@@ -192,6 +193,7 @@ const agreementPatches = (
     ratePlan: {
       ...(waiver ? waiverPlan : weeklyPlan),
       ...(possession && { serviceUnit: POSSESSION_UNIT }),
+      ...(atEnd && { schedule: { kind: 'onServiceEnd' } }),
     },
   },
   ...(possession ? [equipmentType] : []),
@@ -242,6 +244,13 @@ export interface BillingDraftsOptions {
   };
   /** BILLING-BINDINGS 1a: the package before any binding (plan unbound). */
   readonly unbound?: boolean;
+  /**
+   * RUNNING-CHARGE-2: the member-bound agreement list also gets a saved view,
+   * CHARGE_VIEW, showing each row's charge so far (`member` implied).
+   */
+  readonly chargeColumn?: boolean;
+  /** RUNNING-CHARGE-2: the time plan bills once, when the service ends. */
+  readonly atEnd?: boolean;
   /**
    * BILLING-BINDINGS 1b: every member through Customize. The agreement books
    * an Equipment unit on a role made by declareBookingSlot (tracked unless
@@ -396,6 +405,27 @@ function addHandBuiltOperations(authored: Authored) {
   );
 }
 
+/** RUNNING-CHARGE-2: the agreement list's surface and its charge view. */
+export const AGREEMENT_LIST = `${NS}:surface.custom_agreement_list`;
+export const CHARGE_VIEW = `${NS}:list_view.custom_custom_agreement_list_charges`;
+
+/** The saveListView that shows each agreement's charge so far. */
+export function chargeSoFarView(authored: Authored) {
+  const list = customization
+    .customizationTargets(authored as never)
+    .lists.find((candidate) => candidate.surfaceId === AGREEMENT_LIST);
+  assert.ok(list?.savedView, 'the agreement list takes a saved view');
+  return {
+    kind: 'saveListView',
+    surface: AGREEMENT_LIST,
+    label: 'Charges',
+    columns: list.savedView.columns.map((column) => column.columnId),
+    sort: [],
+    filters: [],
+    chargeSoFar: true,
+  };
+}
+
 /** The bindRatePlan member that binds the weekly plan as this fixture does. */
 export function bindRatePlanMember(options: BillingDraftsOptions = {}) {
   return {
@@ -440,6 +470,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
       options.waiver ?? false,
       options.possession !== undefined,
       options.possession?.handBuilt ?? false,
+      options.atEnd ?? false,
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
@@ -462,7 +493,12 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     bindings = [...slotted.permissionBindings];
   }
   if (options.unbound) return withPostingMap(authored, bindings, options);
-  if (options.member || options.possession || options.fees) {
+  if (
+    options.member ||
+    options.possession ||
+    options.fees ||
+    options.chargeColumn
+  ) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
       ...(options.fees
@@ -476,6 +512,9 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
           ]
         : []
       ).map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+      ...(options.chargeColumn ? [chargeSoFarView(authored)] : []).map(
+        (patch) => customization.CustomizationPatchSchema.parse(patch),
+      ),
       ...(options.possession?.pickup ? pickupPatches() : []).map((patch) =>
         customization.CustomizationPatchSchema.parse(patch),
       ),

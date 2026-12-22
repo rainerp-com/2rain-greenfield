@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Tier Critical (migration `0227_time_entry_notes`, provisional number). Branch `packet/TIME-NOTES-1` from `origin/packet/BATCH-251L` `cacd284d7`. No new permission, grant, function, table, dependency or change kind. No workflow dispatched.
+Tier Critical (migration `0228_time_entry_notes`, provisional number). Branch `packet/TIME-NOTES-1` from `origin/packet/BATCH-251L` `cacd284d7`. No new permission, grant, function, table, dependency or change kind. No workflow dispatched.
 
 ## Start (what exists, what was missing, the slice)
 - Exists: `time_apply` (0133) stores a clock-out note of up to 200 characters on the entry's closing revision; the Time list on any record type with a time block (`renderTimeEntries`); the top-bar clock (`time_my_open_entries`).
@@ -12,7 +12,7 @@ Tier Critical (migration `0227_time_entry_notes`, provisional number). Branch `p
 - Left as follow-ups: listed at the end.
 
 ## Claims, and where to test each
-1. **The note reaches exactly who could already read that entry's time.** Diff `time_entries_for_record` in 0133 and 0227: `CREATE OR REPLACE` and `'note',v.note` are the only changes. `CREATE OR REPLACE` keeps the runtime-only EXECUTE. The query gateway still also asks for the record's read permission.
+1. **The note reaches exactly who could already read that entry's time.** Diff `time_entries_for_record` in 0133 and 0228: `CREATE OR REPLACE` and `'note',v.note` are the only changes. `CREATE OR REPLACE` keeps the runtime-only EXECUTE. The query gateway still also asks for the record's read permission.
 2. **The Time list has a Note column**, escaped, in the entry's own row (`timeEntryCells`), on every record type with a time block. Nothing to switch on in Customize, so nothing for the AI drafter to learn.
 3. **My time** (`/?myTime`, in the account menu when the release records time): the viewer's latest 40 entries, newest first, each linked to its record. `time_my_open_entries` gains `recent`: entry, record and company IDs of the caller's own entries, no time and no note. `myTime` then runs each record's own Time list query through the gateway and keeps the viewer's rows. It cannot show more than that list would.
 4. **What is left out is said.** Entries in a company the person left, or on records whose time they may not see, are counted, never described. If older entries exist, the page says so.
@@ -27,7 +27,7 @@ Tier Critical (migration `0227_time_entry_notes`, provisional number). Branch `p
 
 ## Controls
 New, `test/evidence/TIME-NOTES-1.expected-red.json`: `note-needs-the-time-permission`, `note-stays-in-its-company`, `note-on-its-own-entry`, `my-time-lists-own-entries-only`.
-Re-pointed in `TIME-CLOCK-1.expected-red.json` from 0133 to 0227 because the live function body moved, mutations unchanged: `time-list-reads-heads`, `time-closed-late-mark`, `time-worker-frozen`, `time-read-company-boundary`, `time-indicator-own-entries`.
+Re-pointed in `TIME-CLOCK-1.expected-red.json` from 0133 to 0228 because the live function body moved, mutations unchanged: `time-list-reads-heads`, `time-closed-late-mark`, `time-worker-frozen`, `time-read-company-boundary`, `time-indicator-own-entries`.
 All 9 ran red with the declared message and restored green in the sandbox. `my-time-lists-own-entries-only` first failed on an undeclared assertion; the test now names it, and it was rerun.
 
 ## Not verified
@@ -53,5 +53,5 @@ All 9 ran red with the declared message and restored green in the sandbox. `my-t
 - The top-bar Clock out has no note field; My time has no paging or date filter.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"TIME-NOTES-1","base":"cacd284d75e0714d6a2b90c84a9d6dff62f288b3","head":"0be0121f441a86b686ffd594074ff03fded8013e","changedPaths":["apps/web/src/app-server.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-runtime.ts","apps/web/src/time-clock.ts","db/migrations/0227_time_entry_notes.sql","db/schema.snapshot.json","packages/postgres-provider/src/time-clock.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/TIME-CLOCK-1.expected-red.json","test/evidence/TIME-NOTES-1.expected-red.json","test/postgres/time-clock.test.ts","test/unit/time-clock-web.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"TIME-NOTES-1","base":"cacd284d75e0714d6a2b90c84a9d6dff62f288b3","head":"0be0121f441a86b686ffd594074ff03fded8013e","changedPaths":["apps/web/src/app-server.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-runtime.ts","apps/web/src/time-clock.ts","db/migrations/0228_time_entry_notes.sql","db/schema.snapshot.json","packages/postgres-provider/src/time-clock.ts","test/architecture/expected-red-live-target.test.ts","test/evidence/TIME-CLOCK-1.expected-red.json","test/evidence/TIME-NOTES-1.expected-red.json","test/postgres/time-clock.test.ts","test/unit/time-clock-web.test.ts"],"symbols":[]}
 ```

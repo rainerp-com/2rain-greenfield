@@ -158,6 +158,7 @@ import {
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
+import { chargesSoFar } from './charge-so-far.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -290,6 +291,7 @@ export interface ComposedApplicationRuntime {
   readonly taskInputReview: ReturnType<typeof composedTaskInputReview>;
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
+  readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
   readonly taskJournal: TaskJournalStore;
   readonly documents: DocumentGateway | null;
@@ -614,6 +616,7 @@ export async function createComposedApplicationRuntime(
         fixedAssetTaskInputReview(runtimePool),
       ),
       ratePrices: ratePrices(runtimePool),
+      chargesSoFar: chargesSoFar(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
       documents,
       recordImports:

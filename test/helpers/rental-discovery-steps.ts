@@ -447,9 +447,12 @@ export const STEPS: readonly Step[] = [
   { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
     text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Sent, Accepted, Declined, Reserved, Out, Returned, Invoiced.",
     build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
-  { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addRunningChargeColumn".',
-    build: () => ({ kind: 'addRunningChargeColumn', surface: orderList }) },
+  // RUNNING-CHARGE-2: built as `chargeSoFar` on a saved view. Here the order
+  // is priced by no rule yet, so it is refused in words; the accepted column
+  // is proved in test/unit/charge-so-far.test.ts and on PostgreSQL.
+  { id: 'S34 a charge so far column on a list nothing bills yet is refused, with the way out', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: Nothing bills this list's record type yet. Add a price rule that drafts onto an invoice first.",
+    build: (a) => ({ ...viewFilter('Charges on rent', [{ field: stateFieldOf(a), value: 'Out' }]), chargeSoFar: true }) },
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [

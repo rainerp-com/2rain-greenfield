@@ -38,7 +38,7 @@ Disclosed: the technician's browser connects from a second address through a pla
 1. A role is held in one company; items, contacts and locations belong to every company, so every list that shows them answers "Access denied", the job hides its lines **and Take on them is refused to the technician**, and home answers "Company access required". Needs a permission ruling.
 2. Confirming a costed take needs seven reads (movements, receipts, orders, bills) or it answers "Access denied"; the page then shows "a record you cannot open" for the item.
 3. Any design going live later switches stock accounting off until the owner confirms the same accounts again; the next receipt answers only "Access denied".
-4. Closed by TIME-NOTES-1 in batch 253 (migration 0227): the Time list now returns the note.
+4. Closed by TIME-NOTES-1 in batch 253 (migration 0228): the Time list now returns the note.
 5. Take is offered on a draft job; its refusal does not say the job is not open.
 6. The job's margin leaves out its invoice (billed lines carry no link back to the job). 7. Only one record type can collect costs.
 8. The 31st sign-in request within 15 minutes answers "Unable to verify this request", with no word about waiting.

@@ -138,6 +138,7 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
+import { draftingQuotes } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -449,6 +450,9 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** RUNNING-CHARGE-2: a price rule bills this record type onto an
+       * invoice, so a view can show each row's charge so far. */
+      readonly chargeSoFar?: true;
     };
   }[];
   readonly recordTypes: readonly {
@@ -1414,6 +1418,9 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const charged =
+        draftingQuotes(definition as unknown as Json, String(entity)).length >
+        0;
       return {
         columns,
         label: String(surface.label),
@@ -1421,7 +1428,15 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine,
+                ...(charged && { chargeSoFar: true as const }),
+              },
+            }
           : {}),
       };
     })

@@ -273,6 +273,18 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await task('Return Machines');
         clock.mark('booked, out and back');
 
+        // RUNNING-CHARGE-2: the order's own page says what is owed so far.
+        const owed = async (billed: string, unbilled: string) =>
+          assert.match(
+            (await o.text()).replace(/\s+/gu, ' '),
+            new RegExp(
+              `Charge so far Already on an invoice, drafts included CAD ${billed} Not yet billed CAD ${unbilled} Charge so far CAD ${TOTAL}`,
+              'u',
+            ),
+            `the order does not show ${billed} billed and ${unbilled} not yet billed`,
+          );
+        await owed('0.00', TOTAL);
+
         // Generate charges: its review is the preview, amount by amount.
         await o.press('Generate charges');
         const preview = await reviewed('Generate charges');
@@ -313,6 +325,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
 
         // A second press adds nothing, and its review says so.
         await o.press('Back to order');
+        await owed(TOTAL, '0.00');
         await o.press('Generate charges');
         assert.match(
           await reviewed('Generate charges'),
