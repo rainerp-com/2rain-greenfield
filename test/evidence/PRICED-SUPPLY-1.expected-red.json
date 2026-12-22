@@ -176,7 +176,7 @@
       "name": "priced-supply-page-shows-notes",
       "claim": "What a press left out or took off an invoice is on the page the person sees after it.",
       "file": "apps/web/src/surface-composition.ts",
-      "original": "${pressNotesHtml(current.press ?? pressNotes(null))}",
+      "original": "${pressNotesHtml(press)}",
       "replacement": "",
       "test": {
         "files": ["test/postgres/priced-supply.test.ts"],
