@@ -13,13 +13,20 @@ Branch `packet/MONEY-TO-BANK-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/o
 
 ## Claims
 1. **Deposit from a list.** "Deposit receipts" offers each payment not yet banked (number, date, amount) as a box to tick and the cash accounts as a list. It says "Waiting to be banked: 2 payments, CAD 75.00. Undeposited funds in the books is the same.", or by how much they differ. The person types the total of the deposit slip; a different total, a second currency, a payment already banked or another company's payment is refused in words, and the ledger checks again at Confirm.
-2. **Undo from a list.** "Void deposit" offers the last 50 standing deposits; its payments wait again.
+   The review of a deposit also says when it would take undeposited funds below zero, with both figures ("undeposited funds holds CAD 0.00 in the books, and this deposit would leave it at CAD -75.00"): a journal may have moved that money already. It warns, it does not refuse.
+   Two deposits of one payment at the same moment: one stands, the other person reads "A chosen payment no longer waits to be banked".
+2. **Undo from a list.** "Void deposit" offers the last 50 standing deposits; an older one is typed by its entry number. A number that is no deposit here, or one already undone, is refused in words. Its payments wait again.
 3. **The account is picked, never assumed.** Issuing any document that posts to cash (refund, supplier payment, straight-to-bank receipt) asks "Choose the account" when several could take it. None is preselected. The review names the picked account and the confirmation binds it. With one possible account nothing changes, and the review names that one.
-4. **Straight to the bank.** The receipt form in Customize has "Money received": waits for a deposit (as before, the default) or goes straight to the bank account. The AI drafter can say the same (`goesTo: "bank"`); both make the same change, of an existing kind. Existing designs do not change.
-5. **Customers, clicked** (`three-in-one-money-in`): cheques of 35 and 40 and a transfer of 15; the cheques banked as 75, undone, banked again; the first invoice voided and 35 refunded from 1010. Trial balance: Bank 55.00, Revenue 55.00, nothing else.
+4. **Straight to the bank.** The receipt form in Customize has "Money received": waits for a deposit (as before, the default) or goes straight to the bank account. The AI drafter can say the same (`goesTo: "bank"`); both make the same change, of an existing kind. Existing designs do not change. Approval rebuilds the saved change with that choice and compares the whole of it; other accounts, or both, are never approved.
+5. **Customers, clicked.** `three-in-one-money-in`: cheques of 35 and 40 banked as 75, undone, then banked again by two people at once (one is told so); the first invoice voided and 35 refunded from 1010. Trial balance: Bank 40.00, Revenue 40.00. `owner-clicks-bank-receipt`, from a blank company: the owner makes "Bank transfers" in Customize, "Goes straight to the bank account", sends, approves and sees it live; a transfer of 15 lands in 1010 and never waits.
 6. **Suppliers, clicked** (`three-in-one-money-out`): the two lots that stayed accrued (17.50 and 15.50) are billed against their receipts and paid with one payment from 1010. Trial balance: Bank -33.00, Inventory 33.00. Nothing accrued, nothing owed.
 
-Both journeys are the THREE-IN-ONE-1 configuration, each in its own fresh company, pressed by the owner, with both cash accounts active. The first adds one payment type to it.
+The two `three-in-one` journeys are the THREE-IN-ONE-1 configuration, each in its own fresh company, pressed by the owner, with both cash accounts active.
+
+## Review round 1 (REVISE d680520a4), what changed
+- **B1:** `matchesLinkedDocument` left the new choice out, so the type could be saved and never approved. Red first by unit test and by clicking (that red run is still going; result follows in the last commit). No other choice of this packet is part of a saved design.
+- N1 (warning), N3 (older deposits) and the simultaneous test: built as in claims 1 and 2. That test found more: the loser's reason was dropped on the way to the page; the ledger's executor now gives it the ledger's own name.
+- N4 and N5: words corrected, here and in the kernel note. N2 is a follow-up. N6: times below; the seven older controls were run.
 
 ## What changed in the posting kernel (Critical read)
 - 0231 replaces `open_item_post_account_plan` (0153's body): a cash leg takes the picked account; every later check (active, cash kind, this company, not an intercompany account) is the old one. Without a pick the plan is the same bytes, refusal included. In a post only the consumed grant's pick counts. `ledger_write_entry` is untouched.
@@ -49,9 +56,11 @@ Re-pointed from 0153 to 0231 because the body moved, same text, **not run here**
 
 ## Decisions
 - The slip's total stays typed, not filled in: counting the money is the check. A difference from the books is said, not a reason to refuse a deposit.
-- If a company's account map names a cash account, that one is used without asking and the review shows it.
+- If a company's account map names a cash account, that one is used without asking and the review shows it. A hand-made request may name another; the review shows that one.
+- `three-in-one-money-out` is not split: alone it is under 200 s, and its one payment for two bills needs both.
 
 ## Follow-ups
+- A payment moved to the bank by a journal leaves the waiting list only by a void; the form lists the oldest 200, so 200 such payments would hide newer ones.
 - The waiting list shows number, date and amount, not the customer's name (a name needs its own read permission).
 - The assistant cannot ask for the account: it refuses in words and the person issues on the page.
 - A form for a transfer between two bank accounts; a bank feed; a returned cheque in one step.
