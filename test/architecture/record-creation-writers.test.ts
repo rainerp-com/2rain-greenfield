@@ -88,9 +88,10 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 3,
     },
     'packages/postgres-provider/src/line-stock-draft.ts': {
-      // The issue, its lines and the full return each record their creations.
-      inserts: 3,
-      records: 3,
+      // The issue, its lines, the return and the lines of a return
+      // (RETURN-PART-2) each record their creations.
+      inserts: 4,
+      records: 4,
     },
     'packages/postgres-provider/src/line-stock-hold.ts': {
       // CUSTOM-RESERVATION-SOURCE-1: a hold is a supplied reservation row and
