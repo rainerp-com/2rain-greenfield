@@ -27,9 +27,15 @@ import {
   compiledMoveConditions,
   MOVE_CONDITION_SENTENCES,
 } from '../../packages/canonical-model/src/move-condition.js';
-import { mutualWaitProblem } from '../../packages/canonical-model/src/record-hold.js';
+import {
+  holdStates,
+  mutualWaitProblem,
+} from '../../packages/canonical-model/src/record-hold.js';
 import { moveConditionLines } from '../../packages/customization/src/guard-move.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
@@ -424,6 +430,54 @@ test('a rule that stops the giving-back move itself is refused in either order, 
     after,
     `“${GIVE}” on Jobs waits until the linked Fleet units is Available, but the linked step of “${GIVE}” on Jobs is what lets the Fleet units go from In repair. Neither could ever be done. Make the rule leave out a record with no Fleet units linked: then it does not stop the action that brings the Fleet units there itself.`,
   );
+});
+
+test('the compiler refuses the dead end too, whatever wrote it', () => {
+  // The rule as it would stand, had nobody looked when it was drafted.
+  const always = authored(
+    applyCustomizationPatches(composed.base, [
+      ...chain.slice(0, STEP_AT),
+      {
+        kind: 'guardMove',
+        entity: JOB,
+        action: 'Close',
+        requires: { kind: 'linkedIn', link: UNIT_LINK, states: ['Available'] },
+      },
+    ]),
+  );
+  const tampered = structuredClone(composed.authored);
+  tampered.formulaRules = always.formulaRules;
+  assert.throws(
+    () =>
+      nextPlatformRelease(
+        readCompiledRelease('apps/web/release/app.compiled'),
+        tampered,
+        customPermissionBindings(tampered),
+      ),
+    /“Return unit to service” on Jobs waits until the linked Fleet units is Available, but/u,
+    'the compiler accepted a design in which two records wait for each other',
+  );
+});
+
+test('a cancelled record lets go; one that waits before it gives back still holds', () => {
+  const move = (from: string, to: string, cancels = false) => ({
+    from,
+    to,
+    cancels,
+  });
+  const [take, give] = [move('open', 'in'), move('ready', 'closed')];
+  const moves = [
+    take,
+    move('in', 'ready'),
+    give,
+    move('in', 'cancelled', true),
+    move('cancelled', 'in'),
+  ];
+  assert.deepEqual([...holdStates([take], [give], moves)].sort(), [
+    'in',
+    'ready',
+  ]);
+  assert.deepEqual(holdStates([take], [], moves), []);
 });
 
 // A holder "Case" and the bookable "Thing" it takes in and gives back.

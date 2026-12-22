@@ -243,11 +243,11 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_HOLD_OPERATION_READER);
   if (hasLineStockTakeIn(revision))
     declared.push(LINE_STOCK_TAKE_IN_OPERATION_READER);
-  // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
-  // leave the record's bookings open.
   // BOOKING-EDGES-1: a lower runtime would let a refused move through.
   if (declaresMoveConditions(revision))
     declared.push(MOVE_CONDITION_OPERATION_READER);
+  // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
+  // leave the record's bookings open.
   if (declaresCancellingMoves(revision))
     declared.push(CANCELLING_MOVE_OPERATION_READER);
   // HOLD-EDIT-1: a lower runtime would refuse a hold that remembers in-flight steps.
