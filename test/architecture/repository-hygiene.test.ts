@@ -180,6 +180,7 @@ const suiteDefinitions = [
       'test/unit/linear-text.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',
+      'test/unit/linked-move-approval.test.ts',
       'test/unit/linked-step-move.test.ts',
       'test/unit/linked-step-return.test.ts',
       'test/unit/linked-step.test.ts',
