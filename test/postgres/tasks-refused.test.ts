@@ -89,7 +89,7 @@ function hidden(html: string, name: string): string {
 }
 /** The page without its scripts: their comments are no words to a person. */
 function shown(html: string): string {
-  return html.replace(/<script\b[\s\S]*?<\/script>/gu, ' ');
+  return html.replace(/<script\b[\s\S]*?<\/script>/giu, ' ');
 }
 function said(html: string): string {
   const alerts = [

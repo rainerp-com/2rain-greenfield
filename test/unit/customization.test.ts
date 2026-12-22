@@ -64,6 +64,7 @@ import {
   matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
+  receiptLineSource,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -6385,6 +6386,20 @@ test('a signed supply receipt changes only its published open supply after confi
     make(replacePlan({ direction: 'demand' })),
     null,
     'a demand plan offered to settle incoming stock',
+  );
+  // The offer reads the plan here first; both it and the draft must refuse.
+  assert.ok(
+    receiptLineSource(setup, plan.recordType, true),
+    'the published supply plan was not read',
+  );
+  assert.equal(
+    receiptLineSource(
+      replacePlan({ direction: 'demand' }),
+      plan.recordType,
+      true,
+    ),
+    null,
+    'a demand plan was read as the supply a receipt settles',
   );
   const alreadySettled = replacePlan({
     settled: {

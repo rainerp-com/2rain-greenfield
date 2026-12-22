@@ -277,7 +277,7 @@ test('My time links each record, escapes every note, and says what it leaves out
   assert.match(html, /<a href="\/\?surface=s&amp;record=r1">RO &amp; 1<\/a>/u);
   assert.match(html, /data-time-entry="b"><td>Repair order<\/td>/u);
   assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/u);
-  assert.doesNotMatch(html, /<script>/u);
+  assert.doesNotMatch(html, /<script>/iu);
   assert.match(html, /2 of your entries are not listed/u);
   assert.match(html, /Only your latest entries/u);
   const none = { rows: [], archived: 0, hidden: 0, more: false };
