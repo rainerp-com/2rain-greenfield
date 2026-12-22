@@ -86,24 +86,28 @@ test(
           const job = await w.order('JOB-1', [
             { description: 'Hose', qty: '2', item: w.item },
           ]);
+          // Its own record, so a slip wrongly prepared here reaches no later case.
+          const draft = await w.order('JOB-0', [
+            { description: 'Valve', qty: '1', item: w.item },
+          ]);
           let slipId = '';
 
           await t.test(
             'a record at an earlier step shows no Take, and a direct Take is refused naming the step',
             async () => {
-              const html = await page(DETAIL, job.recordId);
-              assert.match(html, /JOB-1/u);
+              const html = await page(DETAIL, draft.recordId);
+              assert.match(html, /JOB-0/u);
               assert.doesNotMatch(
                 html,
                 TAKE_CONTROL,
                 'Take is offered at a step that refuses it',
               );
               assert.equal(
-                await refusal(() => w.take(job.recordId)),
+                await refusal(() => w.take(draft.recordId)),
                 'Parts can be taken only while the Repair order is Parts used.',
                 'a direct Take at another step was not refused',
               );
-              assert.deepEqual(await w.slips(job.recordId), []);
+              assert.deepEqual(await w.slips(draft.recordId), []);
             },
           );
 
