@@ -23,6 +23,7 @@ import {
   preparePatchForRecording,
   savedStarterStep,
   starterChoices,
+  starterInvites,
   starterNames,
   starterProgress,
   requestedStarterStep,
@@ -284,4 +285,23 @@ test('the starters shipped beside the application are the declared ones', () => 
     STARTERS,
     'run node --import tsx apps/web/scripts/generate-starters.ts',
   );
+});
+
+test('Today offers the starter to an empty application and while it is unfinished, not beside a design of one’s own', () => {
+  const steps = starter.steps.map((step) => step.id);
+  const own: StarterChange = {
+    patchId: 'own',
+    live: true,
+    change: {
+      kind: 'changeSet',
+      patches: [{ kind: 'addRecordType', label: 'Site visits' }],
+    },
+  };
+  const invites = (changes: readonly StarterChange[]) =>
+    starterInvites(NS, starter, changes);
+  assert.equal(invites([]), 0);
+  assert.equal(invites([{ ...own, live: false }]), 0);
+  assert.equal(invites([own]), null);
+  assert.equal(invites([own, change(steps[0]!)]), 1);
+  assert.equal(invites(steps.map((id) => change(id)).reverse()), null);
 });

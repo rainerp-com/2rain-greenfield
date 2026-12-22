@@ -1238,8 +1238,17 @@ async function renderSurfaceRuntimeWithDataInContext(
           )
         : undefined;
     const starter =
-      gateways.starterInvite && digest && !digest.recent?.length
-        ? await starterInvitation(view, gateways, selection.surfaces, now)
+      gateways.starterInvite &&
+      digest &&
+      digest.recent !== null &&
+      !digest.recent?.length
+        ? // Optional: Today opens without the link when it cannot be read.
+          await starterInvitation(
+            view,
+            gateways,
+            selection.surfaces,
+            now,
+          ).catch(() => undefined)
         : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(

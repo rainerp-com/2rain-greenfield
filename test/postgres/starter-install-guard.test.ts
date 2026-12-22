@@ -1,7 +1,9 @@
 // postgres-suite: postgres-190 (estimate 200 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   grantPreview,
@@ -241,6 +243,93 @@ test('a starter step is refused to a non-author, before its links are live, beyo
       assert.match(back.html, /Withdrawn\./u);
       assert.match(back.html, /data-starter-form="purchase-orders"/u);
       assert.deepEqual(await stored(), once);
+
+      // Sent again, approved, and given up by the staff worker. Five newer
+      // requests push it off the page's own request lines: the step still
+      // says that it did not go live, and is offered again.
+      const resent = await visit(builder, form);
+      const answered = await visit(
+        builder,
+        request(base, 'purchase-orders', 'Purchase orders', {
+          previewReview: field(resent.html, 'previewReview'),
+        }),
+      );
+      assert.match(answered.html, /Sent for review/u);
+      const { review } = f;
+      assert.ok(review);
+      await review.prepareRequested();
+      const prepared = await pool.query<{ preparation_id: string }>(
+        `SELECT preparation_id FROM platform.staff_customize_review_requests
+          WHERE patch_id=$1 AND preparation_id IS NOT NULL
+          ORDER BY requested_at DESC LIMIT 1`,
+        [patch],
+      );
+      assert.equal(prepared.rowCount, 1, 'the step was not prepared');
+      const owner = await staffRequestEntry(review.runtime, () => ({
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+        digest: digest(session),
+        foreground: false,
+      })).enter({});
+      const { attempt } = await review.approve(
+        prepared.rows[0]!.preparation_id as never,
+        owner.principalId,
+      );
+      assert.equal(
+        states((await visit(builder)).html)[0],
+        'purchase-orders: waiting',
+      );
+      const reason = 'Another change went live before it.';
+      await pool.query(
+        `INSERT INTO platform.staff_activation_give_ups
+           (tenant_id, environment_id, activation_attempt_id, failures, reason)
+         VALUES ($1,$2,$3,1,$4)`,
+        [realm.tenantId, realm.environmentId, attempt, reason],
+      );
+      const serving = await readVerifiedServing(review.runtime, owner);
+      assert.ok(serving);
+      const pin = {
+        pointerId: serving.pointerId,
+        releaseId: serving.releaseId,
+        fence: serving.fence,
+      };
+      for (let newer = 1; newer <= 5; newer++) {
+        const drafted = await review.drafting.draftStaffPreview(
+          {
+            kind: 'addField',
+            entity: 'northstar.app:entity.location',
+            field: { type: 'text', label: `Newer note ${String(newer)}` },
+            screens: 'record',
+          },
+          owner,
+          pin,
+        );
+        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+        await review.drafting.requestStaffReview(drafted.patchId, owner, pin);
+        // Three may wait at a time; a withdrawn one keeps its line.
+        await visit(
+          '/?customize=withdraw-review',
+          new URLSearchParams({
+            _csrf: csrf(session),
+            withdrawReview: drafted.patchId,
+          }),
+        );
+      }
+      const later = await visit(builder);
+      assert.doesNotMatch(
+        later.html,
+        /<li data-review-request="NOT_LIVE">/u,
+        'the older request is still on the page, so the test proves nothing',
+      );
+      assert.equal(
+        states(later.html)[0],
+        'purchase-orders: refused',
+        'a step that never goes live still reads as waiting',
+      );
+      assert.ok(
+        later.html.includes(`Approved, but it did not go live: ${reason}`),
+      );
+      assert.match(later.html, /data-starter-form="purchase-orders"/u);
     },
     { drafts: true },
   );
