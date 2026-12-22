@@ -361,6 +361,8 @@ test('an owner alone takes one booked record from quote to signed contract, hand
         await stands('Approved');
 
         // ---- The document, the customer's passkey and the invitation.
+        // Opened afresh: a reload of the refused page would send it again.
+        await open();
         await o.reveal('Files');
         await o.generate();
         assert.equal(hosted.inspected.length, 1, 'the PDF was not inspected');
@@ -404,6 +406,7 @@ test('an owner alone takes one booked record from quote to signed contract, hand
         await o.press('Contract');
         await o.press('Confirm Contract');
         assert.match(await o.text(), /Contract complete\./u);
+        assertRefusals(o, 1, 'the owner, up to Contract');
         await withheld('Contracted', ['Edit', 'Revise', 'Hand over Tool']);
         assert.match(await o.text(), /Agreed price 45\.00 CAD/u);
         clock.mark('contracted');
