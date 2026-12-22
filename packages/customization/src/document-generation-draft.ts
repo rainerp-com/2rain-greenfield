@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import {
+  beforeDiscountWords,
   billedAmountWords,
   discountChoices,
   isDiscount,
@@ -949,6 +950,9 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
               String(amount.label),
               otherAmounts(def, String(amount.fieldId)).map(nameOf),
             );
+        const before = taken
+          ? ''
+          : beforeDiscountWords(def, String(amount.fieldId), discounts);
         const copied = copy.length
           ? ` · copying ${copy.map((m) => String(fields.find((f) => f.fieldId === m.from)?.label)).join(', ')}`
           : '';
@@ -962,7 +966,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             currency: { fieldId: String(code.fieldId) },
             ...(copy.length && { copy }),
             ...(discounts.length && { discounts }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),

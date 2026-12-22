@@ -190,6 +190,31 @@ const buyingOrder = (local: string, label: string, ownDiscount: boolean) => {
   ];
 };
 
+/**
+ * An order whose Amount is calculated (Quantity x Unit price) with no rules,
+ * beside discount columns it does not take off, and its Bill button. Kept out
+ * of `supplyTypes`: a test that needs it installs it beside them.
+ */
+export const countedOrder = () => {
+  const { value, ...rest } = pricingChange('priced_order');
+  const plain = { ...value, pricing: undefined };
+  return [
+    change({
+      kind: 'changeSet',
+      patches: renamed(
+        pricedDocument('priced_order'),
+        'priced_order',
+        'counted_order',
+        'Counted order',
+      ),
+    }),
+    change(
+      renamed({ ...rest, value: plain }, 'priced_order', 'counted_order', ''),
+    ),
+  ];
+};
+export const countedBill = () => billOrder('counted_order', 'priced_invoice');
+
 /** The record types, no Bill button yet. */
 export const supplyTypes = () => [
   ...buyingOrder('cost_order', 'Cost order', false),

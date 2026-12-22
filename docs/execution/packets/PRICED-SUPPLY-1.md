@@ -2,7 +2,7 @@
 
 Status: STOP (round 3 gates and controls are still running in the lane)
 CI tier: pending
-Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
+Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-controls-254` a970f63e3 merged. Review rounds 1 (69b26211c), 2 (f4e3aa9ac) and 3 (cd2916579), all REVISE, are answered below; round 4 ACCEPTED a85fbd36d, and its two wordings are added. Money: Critical. No migration (0242 unused), permission, role or grant. Surface reader rung 121 (provisional: 120 is BILL-TAKEN-1's).
 
 ## What existed, what was missing, what this builds
 - Existed: pricing rules on any owner-built line (no charge, percent off, amount off, once, half to even: `line-pricing.ts`), and the Bill button (`billProblem`, `docgen-bill.ts`). A priced SOURCE line already billed its discounted amount onto a plain invoice.
@@ -27,12 +27,14 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 ## Review round 3: what changed
 - The guess (`billedPricing`, `discountsNotCopied`) is gone; claims 1 and 2 replace it (`billedAmountDiffers`, `discountChoices`). Review a: Net bills 90.00 with the rebate; Amount bills 100.00 when the owner chose Amount. Review b: 95.00 with the customer's 5 %, and the supplier's 40 % is refused (60.00 for 95.00).
 - **Changed for an owner:** an order that keeps only the amount BEFORE its discount can no longer be billed with that discount copied (100.00 on the order, 90.00 on the invoice: refused). Rounds 1 and 2 billed it. The way out is an amount after discount on the order line (Net), and billing that. Half a cent counts too: 5.125 kept as 5.13 on an order without rules is 5.12 on the invoice, and is refused.
+- **After the ACCEPT, words only:** a line refused because its amount is before the copied discount is told to "bill an amount after the discount, such as Net"; the billing choice says so beside the amount when the design shows it (a typed amount alone shows nothing, so nothing is said). A calculated amount is no longer told "Correct the line": a half cent (5.13 against 5.12) reads "Bill this line on a document that does not price its lines, or change its quantity or price". No rounding changed: which way half a cent goes is the owner's.
 
 ## Review rounds 1 and 2: what still stands
 - A refused line stays on its draft; the page shows a press's notes (`apps/web/src/press-notes.ts`); "never missed" is gone. `docgen-bill.test.ts` D15b and the tax code case expect the refused line to stay; D15c keeps "a removal commits beside a refusal".
 - Bill and Collect ask what the person may read when a sentence is written and again when a stored result is returned (`packages/runtime/src/press-notes.ts`). The assistant cannot press an owner-built Bill or Collect button; whoever opens that must call `readablePressNotes` when a plan is repeated.
 
 ## Owner may change (rulings taken by the orchestrator)
+- **Which way half a cent goes.** A calculated amount rounds it up, a priced invoice to the even cent; until one rule is chosen such a line is refused, and it stops that press.
 - **Tax on a discount is yours to decide.** Until then a discounted line on a taxed bill is refused: "has a discount, and how tax applies to a discount is not decided yet". This also stops something that worked before: a priced order line with a discount, billed onto a taxed plain invoice, was taxed on the discounted amount. Taxed drafts made before this version still issue as they were drafted; only a new press refuses.
 - **A cost off the same price when the customer has no discount column.** Our supplier's discount is then the only candidate for the invoice's discount field. It is never filled in by itself (other name), but the owner can choose it; the press then refuses the line unless the amount billed really is that figure.
 
@@ -50,12 +52,18 @@ Branch `packet/PRICED-SUPPLY-1`; `packet/BATCH-253` 3fe4ec9f6 and `claude/older-
 ## Follow-ups (not built)
 A Bill step that is not a Task's first still shows the general refusal text; a Task of several steps finished after a restart does not repeat the notes of a step done before it (a Bill button is one step); a changed pricing rule does not make an open draft stale (the digest leaves it out); the drafter's 2000-character limit on `billMapping` fails loudly for very long mappings; no taxed document in the catalog. Billing plans onto priced documents (still refused); added charges, progress schedule, retainage; tax on a discount; pricing on taken and collected lines; a no-charge line shown at 0.00; other text (item name) copied by the catalog's choice.
 
-## Controls, 21, round 3 runs in progress (`test/evidence/PRICED-SUPPLY-1.expected-red.json`)
+## Controls, 21/21 red and restored at a85fbd36d (`test/evidence/PRICED-SUPPLY-1.expected-red.json`)
 New: `priced-supply-checked-after-pricing`, `-pair-approved`, `-billed-of-two-said`. Re-pointed to the new rules: `-bills-discounted-amount`, `-amounts-must-agree` (the equality check removed), `-discounted-gross-refused`, `-known-discount-copied` (an open question is never answered for the owner), `-other-amounts-discount` (a silent default with two candidates), `-blank-listed`, `-blank-approved`. Unchanged: `-taxed-discount-refused`, `-collect-refused`, `-reader-rung`, `-taxed-copied-discount-refused`, `-refused-line-kept`, `-unfenced-line-goes`, `-page-shows-notes`, `-nothing-drafted-not-done`, `-note-asks-reader`, `-stored-note-asks-again`, `-collect-note-asks-reader`.
 In X5-DOCGEN-2, re-pointed in round 1 and run then: `docgen2-withdraw-rolled-back`, `docgen2-header-fence-skipped`, `docgen2-header-tax-unfenced`.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16)
-Round 3 in progress. So far, 0 failed: typecheck; `priced-supply` 4/4; `docgen-bill` 21/21; `builder-line-billing` 4/4; `test/unit/priced-supply.test.ts` 19/19.
+Measured on the code of a85fbd36d; the two wordings after it (fc1b47135, 11e491e12) are in the runs named last.
+- Clean: typecheck; eslint and prettier on touched files; `regen-shared --check`; `expected-red validate` (5101 entries).
+- PostgreSQL, 0 failed: `priced-supply` 4/4 (peak 197 MB of data directory; the reader test 200 MB, on the larger test volume), `docgen-bill` 21/21, `billable-sources` 10/10, `rated-sources` 10/10, `docgen-raise` 27/27, `builder-line-billing` 4/4, `line-pricing-posting` 2/2, `board-held-money` 1/1, `owner-clicks-repair` 1/1.
+- Unit folder: 3473 of 3492 on an overloaded machine (the 90 s compile limit in five files, and `customization` killed for memory); those six files alone, afterwards: 345/345.
+- Integration 472 of 474, 2 skipped, 0 failed. Compiler 241 of 244, 1 skipped; the two time budgets refused to measure on a busy machine and pass alone, idle (7/7 in their files).
+- Architecture folder: 398 of 404; the six failures need real Docker or a lease this sandbox cannot record, the same number as in rounds 1 and 2.
+- With the two wordings, on 11e491e12, still running. So far, 0 failed: typecheck; eslint; prettier; expected-red validate (5101 entries); `priced-supply` 4/4; `docgen-bill` 21/21; `builder-line-billing` 4/4; `billable-sources` 10/10; `test/unit/priced-supply.test.ts` 20/20. 16 of 21 controls run red and restored.
 
 ## Not verified
 Full CI. No browser clicks the priced billing choice; the question page is tested as HTML, form in and draft out. The notes were read in the HTML of the Task page the handler returns. The notes on the plain record page and the board have no page test, and the assistant cannot press these buttons (its helper has a unit test only). The four files of `claude/older-controls-254` were not run again.

@@ -421,12 +421,11 @@ export async function executeBill(
   );
   const sourceLineRules = lineDerivations(operations, lineEntity.entityId);
   if (!sourceLineRules) throw unbound();
-  const sourceRules = pricingBehind(
-    sourceLineRules,
+  const billedFieldId =
     bill.lines.kind === 'relation'
       ? bill.lines.amountFieldId
-      : bill.lines.priceFieldId,
-  );
+      : bill.lines.priceFieldId;
+  const sourceRules = pricingBehind(sourceLineRules, billedFieldId);
   const sourceRuleFields = [...new Set(sourceRules.flatMap(pricingFieldIds))];
   const lineCells: readonly (readonly [string, string])[] = [
     ...sourceRuleFields.map(
@@ -1024,6 +1023,7 @@ export async function executeBill(
                     chosen,
                     amount,
                     ...lineDiscounts(line.cells),
+                    sourceLineRules.some((d) => d.fieldId === billedFieldId),
                   );
             if (differs !== null) {
               refusals.push(cannotBill(line, differs));
