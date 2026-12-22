@@ -18,6 +18,7 @@ import {
   draftSignatureSlot,
   resolveSignatureSlot,
 } from './signature-slot-draft.js';
+import { RECEIPT_NAMES } from './signed-terms.js';
 import { customizationTargets } from './targets.js';
 
 /**
@@ -471,7 +472,8 @@ export function contractSentences(
     `${title} leaves your company: a person sends it from the record, and the customer reads all of it, with your company’s name, through a link that works from outside, for up to ${String(LINK_HOURS)} hours.`,
     `The customer signs as “${choice.signsAs.trim()}”. These words stay on the receipt. When signing, they agree to “${choice.consentTitle.trim()}”: ${choice.consentText.trim()}`,
     `${action} is refused until ${choice.slotName.trim()} is signed on a document made from the record as it is then. A voided signature does not count.`,
-    `The fields of the ${typeLabel} can be edited only in the first stage, so what was signed cannot change afterwards.`,
+    `After signing, the customer can download a signed receipt. ${RECEIPT_NAMES}`,
+    `Once ${action} is done, the fields of the ${typeLabel} can no longer be edited, unless a later action takes the record back to a stage before it. An edit made between signing and ${action} asks for a new signature.`,
     'Amounts on the document are the ones a person typed on the record. They are not compared with the published prices that are billed.',
   ];
 }

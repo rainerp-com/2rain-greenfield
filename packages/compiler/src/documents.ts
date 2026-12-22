@@ -23,6 +23,7 @@ import {
   type CustomerLinkDefinition,
 } from '../../canonical-model/src/document-template-schema.js';
 import type { DocumentSignatureFieldDefinition } from '../../canonical-model/src/schemas.js';
+import { anyOfTextEqualities } from '../../canonical-model/src/predicate-kernel.js';
 import { signedMoveGuards } from '../../canonical-model/src/formula-validation-bindings.js';
 import { compileDocumentTemplates } from './document-templates.js';
 
@@ -474,6 +475,12 @@ function editableStates(
   if (hasLines && updates.length === 0) return 'every';
   const states = new Set<string>();
   for (const update of updates) {
+    // SIGNED-MOVE-1: "any of these states" names each state it allows.
+    const any = anyOfTextEqualities(update.precondition);
+    if (any && any.fieldId === machine.stateField.fieldId) {
+      for (const state of any.values) states.add(state);
+      continue;
+    }
     const p = update.precondition as {
       kind?: unknown;
       operator?: unknown;
@@ -717,7 +724,8 @@ function signedMoveRefusal(
         : undefined;
     if (!move)
       return `A rule waits for the signature “${slot.label}” on a move this record type does not have.`;
-    if (move.argumentFields)
+    // Values asked for with an approval are written by the same press.
+    if (move.argumentFields ?? move.approval?.argumentFields)
       return `“${move.label}” waits for the signature “${slot.label}”, so it cannot also change fields of the record.`;
     if (editable === 'every' || editable.has(move.toState.targetId))
       return `“${move.label}” waits for the signature “${slot.label}”, so it must lead to a state where the record can no longer be edited.`;

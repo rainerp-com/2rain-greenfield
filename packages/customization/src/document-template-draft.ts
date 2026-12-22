@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
+import { unprintableInPdf } from '../../canonical-model/src/documents.js';
 import { slug } from './apply/shared.js';
 import type {
   DocumentTemplateChoice,
@@ -184,6 +185,20 @@ export function templatePatchFromForm(
         ? fromTable(form.lineCurrency).fieldId
         : null,
     });
+  }
+  // Refused here, not when somebody presses Generate PDF on a live record.
+  for (const name of layout.flatMap((block) =>
+    block.kind === 'field'
+      ? [block.label]
+      : block.kind === 'table'
+        ? [block.label, ...block.columns.map((column) => column.label)]
+        : [],
+  )) {
+    const character = unprintableInPdf(name);
+    if (character !== null)
+      throw new Error(
+        `The printed document cannot show the character “${character}” in “${name}”. Rename it, or leave it out.`,
+      );
   }
   const namespace = target.entityId.split(':')[0]!;
   return {

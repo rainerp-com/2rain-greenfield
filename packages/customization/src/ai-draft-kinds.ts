@@ -431,7 +431,7 @@ export const DRAFTER_KINDS = {
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
     guidance:
-      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link or states; the record can then be edited only in its first stage. Omit message unless the person gave their own sentence. Needs its own draft.',
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link or states; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

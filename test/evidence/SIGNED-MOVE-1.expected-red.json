@@ -38,6 +38,11 @@
           "file": "test/postgres/signed-move.test.ts",
           "name": "a record changed after signing must be signed again",
           "expected": "revised"
+        },
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "after Accept the terms cannot change, and the section does not say they did",
+          "expected": "edited"
         }
       ]
     },
@@ -94,18 +99,23 @@
     },
     {
       "name": "signed-move-terms-unlocked",
-      "claim": "A signature slot limits the record’s edits to its first state, so signed terms cannot change after the move.",
+      "claim": "The rule that a move waits for a signature stops the record’s edits where that move lands, so signed terms cannot change after it.",
       "file": "packages/customization/src/apply/document.ts",
-      "original": "  if (update.precondition === undefined || update.precondition === null)\n    update.precondition",
-      "replacement": "  if (update.precondition === null)\n    update.precondition",
+      "original": "  const signed = signedStates(authored as never, entityId);\n",
+      "replacement": "  const signed: readonly string[] = signedStates(authored as never, entityId).slice(0, 0);\n",
       "test": {
         "files": ["test/unit/signed-move.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/signed-move.test.ts",
-          "name": "a signature slot limits the record’s edits to its first state",
-          "expected": "the terms can change past the first state"
+          "name": "the waiting rule stops edits where its move lands, whichever came first",
+          "expected": "the terms can change after the signed move"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a state added after the signed one is fixed too; one added before it is not",
+          "expected": "a later stage can still be edited"
         },
         {
           "file": "test/unit/signed-move.test.ts",
@@ -116,6 +126,11 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "type, stages, document, slot and guard compile in one change set, above every older reader",
           "expected": "must lead to a state where the record can no longer be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits stop"
         }
       ]
     },
@@ -137,6 +152,23 @@
       ]
     },
     {
+      "name": "signed-move-approval-values",
+      "claim": "A release whose signed move writes values asked for with its approval is refused, so nothing is accepted on terms the customer did not sign.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "if (move.argumentFields ?? move.approval?.argumentFields)",
+      "replacement": "if (move.argumentFields)",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signed move cannot write values asked for with its approval",
+          "expected": "admitted"
+        }
+      ]
+    },
+    {
       "name": "signed-move-old-reader",
       "claim": "A release with a move that waits for a signature is refused by a program older than its reader.",
       "file": "packages/canonical-model/src/document-posting-engines.ts",
@@ -150,6 +182,126 @@
           "file": "test/unit/signed-move.test.ts",
           "name": "type, stages, document, slot and guard compile in one change set, above every older reader",
           "expected": "an older program would serve a move that waits for a signature"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-slot-freezes",
+      "claim": "A signature slot alone never changes when a record type can be edited (review B1).",
+      "file": "packages/customization/src/apply/document.ts",
+      "original": "    { ...declaration, schemaVersion: version },\n  ];\n  return null;",
+      "replacement": "    { ...declaration, schemaVersion: version },\n  ];\n  if (declaration.type === 'signature')\n    lockRecordTerms(authored, declaration.entityId);\n  return null;",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a signature slot alone changes nothing about editing (B1)",
+          "expected": "a slot froze the record"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the waiting rule stops edits where its move lands, whichever came first",
+          "expected": "the terms can change after the signed move"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the limit goes when the slot and its rule are retired, and a rule left behind is refused",
+          "expected": "the record stayed frozen"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a state added after the signed one is fixed too; one added before it is not",
+          "expected": "a later stage can still be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits stop"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the drafter and the form choose the listed slot and draft the same member",
+          "expected": "the preview does not say where edits stop"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-freeze-untold",
+      "claim": "The approver reads in which stages records can no longer be edited, and where they can be again.",
+      "file": "packages/customization/src/render.ts",
+      "original": "  lines.push(...editLimitChanges(from as never, to as never));\n",
+      "replacement": "  lines.push(...editLimitChanges(to as never, to as never));\n",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits stop"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-limit-stays",
+      "claim": "Retiring the slot and its rule lifts the edit limit the rule brought.",
+      "file": "packages/customization/src/apply/document.ts",
+      "original": "    else delete authored.formulaRules;\n    settleSignedTerms(authored, entityId);\n",
+      "replacement": "    else delete authored.formulaRules;\n",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the limit goes when the slot and its rule are retired, and a rule left behind is refused",
+          "expected": "the record stayed frozen"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told edits return"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-later-state-open",
+      "claim": "A state that follows the signed one is fixed as well.",
+      "file": "packages/customization/src/signed-terms.ts",
+      "original": "  const after = walk([...targets], () => true);",
+      "replacement": "  const after = walk([...targets], () => false);",
+      "test": {
+        "files": ["test/unit/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "a state added after the signed one is fixed too; one added before it is not",
+          "expected": "a later stage can still be edited"
+        },
+        {
+          "file": "test/unit/signed-move.test.ts",
+          "name": "the reviewer reads what waits, for whom, and where edits stop",
+          "expected": "the approver is not told of the later stage"
+        }
+      ]
+    },
+    {
+      "name": "signed-move-any-slot",
+      "claim": "Only the signature on the slot the move waits for counts, never one on another slot.",
+      "file": "db/migrations/0231_signed_move_guard.sql",
+      "original": "(x.tenant_id, x.environment_id, x.entity_id, x.record_id, x.field_id) = (t, e, entity, record_key, field)",
+      "replacement": "(x.tenant_id, x.environment_id, x.entity_id, x.record_id) = (t, e, entity, record_key)",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "the reader answers for the moved record’s own company, to the module runtime only",
+          "expected": "another slot’s signature counted"
         }
       ]
     }

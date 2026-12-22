@@ -1,4 +1,4 @@
-// postgres-suite: postgres-9 (estimate 90 s)
+// postgres-suite: postgres-203 (estimate 240 s)
 /**
  * CONTRACT-DRAFT-1: a record type with a booked period and an amount, its
  * contract and the move that waits for the signature go live in one change,
@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { digest } from '../../apps/api/src/staff-protocol.js';
 import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   applyCustomizationPatches,
@@ -20,6 +21,10 @@ import {
   type ContractChoice,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  readReceiptBundle,
+  writeReceiptBundle,
+} from '../../packages/postgres-provider/src/stored-zip.js';
 import { withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { signerOf } from '../helpers/signed-record.js';
@@ -28,7 +33,8 @@ const id = (suffix: string) => 'northstar.app:' + suffix;
 const LOCAL = 'custom_field_jobs';
 const JOB = id('entity.' + LOCAL);
 const field = (local: string) => id(`field.${LOCAL}_${local}`);
-const WAITS = "Agree waits for the customer's signature on this version.";
+const WAITS =
+  "Agree waits for the customer's signature on this version. If it was signed before the last change or move, void that signature, make a new PDF and ask again.";
 const choice: ContractChoice = {
   title: 'Service agreement',
   text: 'We do the work named here at the times named here.',
@@ -45,6 +51,18 @@ const choice: ContractChoice = {
   consentText: 'I agree to the terms of this service agreement.',
   slotName: 'Customer signature',
   action: 'Agree',
+};
+/** A second document of the same type, whose customer is shown the name. */
+const named: ContractChoice = {
+  title: 'Completion note',
+  text: '',
+  fields: ['Name'],
+  number: 'Name',
+  signsAs: 'Customer',
+  consentTitle: 'Completion note consent',
+  consentText: 'I agree that the work named here is complete.',
+  slotName: 'Completion signature',
+  action: 'Finish',
 };
 
 test(
@@ -90,8 +108,15 @@ test(
           kind: 'declareLifecycle',
           entity: JOB,
           initial: 'Draft',
-          states: [{ label: 'Draft' }, { label: 'Agreed' }],
-          transitions: [{ label: 'Agree', from: 'Draft', to: 'Agreed' }],
+          states: [
+            { label: 'Draft' },
+            { label: 'Agreed' },
+            { label: 'Finished' },
+          ],
+          transitions: [
+            { label: 'Agree', from: 'Draft', to: 'Agreed' },
+            { label: 'Finish', from: 'Agreed', to: 'Finished' },
+          ],
         },
       ];
       const applied = applyCustomizationPatches(
@@ -112,7 +137,23 @@ test(
         choice,
         plan.next,
       );
-      await f.live({ kind: 'changeSet', patches: [...type, ...contract] });
+      const second = applyCustomizationPatches(
+        live,
+        [
+          {
+            kind: 'changeSet',
+            patches: [...type, ...contract],
+          } as unknown as CustomizationPatch,
+        ],
+        undefined,
+        true,
+      );
+      assert.ok(second.status === 'applied', JSON.stringify(second));
+      const completion = contractMembers(second.authored, JOB, named, 1);
+      await f.live({
+        kind: 'changeSet',
+        patches: [...type, ...contract, ...completion],
+      });
       assert.ok(matchesContract(applied.authored, JOB, contract));
 
       const grant = (permission: string, resource: string) =>
@@ -166,10 +207,10 @@ test(
           { customer: f.morgan },
         )
       ).recordId;
-      const agree = async () => {
+      const move = async (action: 'agree' | 'finish') => {
         try {
           return (
-            await f.world.invoke(`${LOCAL}_action_agree`, {
+            await f.world.invoke(`${LOCAL}_action_${action}`, {
               recordId: record,
               expectedRevision: (await f.world.read(LOCAL, record)).revision,
             } as never)
@@ -178,6 +219,37 @@ test(
           return (error as Error).message;
         }
       };
+      const agree = () => move('agree');
+      /** The stored receipt, byte for byte what "Download signed receipt"
+       * packs as receipt.json (contact-http.ts, `receipt-bundle`). */
+      const downloaded = async (invited: { handle: string; grant: string }) => {
+        const { rows } = await f.reader.query<{
+          kind: string;
+          receipt: Buffer;
+        }>(
+          'SELECT * FROM platform.contact_signature_receipts($1,$2,$3,$4,$5,true)',
+          [
+            tenantId,
+            environmentId,
+            digest(invited.handle),
+            f.realm.generation,
+            invited.grant,
+          ],
+        );
+        const packed = readReceiptBundle(
+          writeReceiptBundle({
+            pdf: Buffer.from('%PDF-'),
+            receipt: rows.find((row) => row.kind === 'signed')!.receipt,
+            seals: [],
+            keys: [],
+            verifyText: '',
+          }),
+        );
+        return packed.receipt.toString('utf8');
+      };
+      const recordNamed = (receipt: string) =>
+        (JSON.parse(receipt) as { record: { displayId: string } }).record
+          .displayId;
       const version = (await f.publish(record, LOCAL, template.templateId))
         .versionId;
 
@@ -227,6 +299,39 @@ test(
           assert.equal(await agree(), WAITS, 'read, not signed');
           await sign(invite);
           assert.equal(await agree(), 'succeeded');
+        },
+      );
+
+      await t.test(
+        'the downloaded receipt names the record only when its name was chosen',
+        async () => {
+          const receipt = await downloaded(invite);
+          assert.ok(
+            !receipt.includes('Roof repair'),
+            'the receipt gives the customer a name nobody chose',
+          );
+          assert.equal(recordNamed(receipt), record);
+
+          const [note, , noteLink] = completion as unknown as [
+            { templateId: string },
+            unknown,
+            { definitionId: string },
+          ];
+          await disclose('name');
+          assert.ok(
+            !(await downloaded(invite)).includes('Roof repair'),
+            'a stored receipt changed',
+          );
+          const printed = (await f.publish(record, LOCAL, note.templateId))
+            .versionId;
+          const asked = await request(noteLink.definitionId, record, printed);
+          await sign(asked);
+          assert.equal(
+            recordNamed(await downloaded(asked)),
+            'Roof repair',
+            'a chosen name is missing from the receipt',
+          );
+          assert.equal(await move('finish'), 'succeeded');
         },
       );
     });
