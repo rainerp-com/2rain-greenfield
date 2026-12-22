@@ -12174,6 +12174,7 @@ test('ORDER-PARITY: reversing a receipt reverses each line that still adds to st
         [id('field', 'goods_receipt_line_unit_cost')]: '2.500000000000000000',
         [id('field', 'goods_receipt_line_currency')]: 'CAD',
         [id('field', 'goods_receipt_line_reversal_of_movement_id')]: null,
+        [id('field', 'goods_receipt_line_tracking_number')]: null,
         [id('relation', 'goods_receipt_line_receipt')]: parent,
         [id('relation', 'goods_receipt_line_order_line')]: orderLine,
       },
@@ -13954,6 +13955,8 @@ test('INVENTORY-PARITY: a stock document is entered in the shared editor; its fi
     [field('inventory_transaction_line_quantity')]: '-2',
     [field('inventory_transaction_line_unit_id')]: 'EA',
     [field('inventory_transaction_line_line_number')]: '1',
+    // LOT-SERIAL-2: this product is not followed by number, so none was typed.
+    [field('inventory_transaction_line_tracking_number')]: null,
   });
   assert.deepEqual(lineInput.relations, {
     [id('relation', 'inventory_transaction_line_transaction')]: recordId,
