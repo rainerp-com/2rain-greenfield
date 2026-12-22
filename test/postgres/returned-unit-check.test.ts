@@ -1,4 +1,4 @@
-// postgres-suite: postgres-231 (estimate 190 s)
+// postgres-suite: postgres-231 (estimate 185 s)
 /**
  * GREEN-TAG-1, clicked: a rented unit comes back. The same confirmation puts
  * it out of booking and opens one check with the questions of its kind. The
@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import {
   agreeRental,
+  bookingClockBack,
   move,
   quoteRental,
   task,
@@ -48,6 +49,8 @@ test('a returned unit is checked, goes out again with a warning, and is checked 
       !(await o.offers('Return Fleet unit')),
       'it can be returned twice',
     );
+    // The next hire begins with the first minute after the return.
+    const opens = wall(1);
     await unitIs(o, 'In repair');
     mark('back');
 
@@ -87,17 +90,18 @@ test('a returned unit is checked, goes out again with a warning, and is checked 
       address: await quoteRental(o, 'Rental 2'),
     };
     await agreeRental(o, approver, second);
-    const opens = wall(new Date().getSeconds() > 45 ? 2 : 1);
-    assert.match(
-      await task(o, 'Hold Fleet unit', {
-        Start: opens,
-        End: wall(2 * 24 * 60),
-        'Which Fleet units': UNIT,
-      }),
-      CAUTION,
-    );
-    await task(o, 'Confirm Fleet unit');
     while (wall(0) < opens) await new Promise((r) => setTimeout(r, 500));
+    await bookingClockBack(shop, 0.05, async () => {
+      assert.match(
+        await task(o, 'Hold Fleet unit', {
+          Start: opens,
+          End: wall(2 * 24 * 60),
+          'Which Fleet units': UNIT,
+        }),
+        CAUTION,
+      );
+      await task(o, 'Confirm Fleet unit');
+    });
     await o.visit(second.address);
     assert.match(await task(o, 'Hand over Fleet unit'), CAUTION);
     mark('out again with a warning');

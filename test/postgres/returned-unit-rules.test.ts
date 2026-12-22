@@ -1,4 +1,4 @@
-// postgres-suite: postgres-232 (estimate 190 s)
+// postgres-suite: postgres-232 (estimate 160 s)
 /**
  * GREEN-TAG-1 on the configured company, without a browser: what a returned
  * unit's circle must never do. A unit bookable while its check is open, a

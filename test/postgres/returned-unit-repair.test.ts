@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 200 s)
+// postgres-suite: postgres-233 (estimate 205 s)
 /**
  * GREEN-TAG-1, clicked: a returned unit that is not usable. The outcome opens
  * one repair with what failed and the unit stays blocked. A technician finds
@@ -60,7 +60,6 @@ test('a unit that is not usable is repaired, and the repair lets it go when its 
     await task(o, 'Return Fleet unit');
     await openIn(o, 'Unit checks', 'Rental 1', 'Being checked');
     await answerLine(o, 'Brakes hold', 'Fail');
-    await answerLine(o, 'No oil leaks', 'Pass');
     await o.press('Not usable');
     assert.match(
       await o.text(),

@@ -295,7 +295,7 @@ export const daysAgo = (back: number, time = '09:00') => {
  * leaves only during its booked time; the stated times, the stock clock and
  * every click are real.
  */
-async function bookingClockBack<T>(
+export async function bookingClockBack<T>(
   { f }: Shop,
   hours: number,
   run: () => Promise<T>,
