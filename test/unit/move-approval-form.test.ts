@@ -9,8 +9,10 @@ import test from 'node:test';
 
 import {
   approvalForm,
-  previewApproval,
   renderApprovalSlot,
+} from '../../apps/web/src/component-registry.js';
+import {
+  previewApproval,
   sameApproval,
   type StaffApprovalScreen,
 } from '../../apps/web/src/staff-approval-screen.js';
