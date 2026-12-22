@@ -268,6 +268,65 @@
           "expected": "did not match the regular expression"
         }
       ]
+    },
+    {
+      "name": "shared-names-no-owner-built-type",
+      "file": "packages/canonical-model/src/shared-names.ts",
+      "claim": "A record type the owner built, and its line table, opens nothing: were its own title taken for a name, every address and phone would be read in every company.",
+      "original": "    ? SHARED_NAME_FIELDS[entity.local]!\n    : [];",
+      "replacement": "    ? SHARED_NAME_FIELDS[entity.local]!\n    : entity.local.startsWith('custom_')\n      ? [`${entity.local}_address`, `${entity.local}_phone`]\n      : [];",
+      "test": {
+        "files": ["test/postgres/shared-names-owner-built.test.ts"],
+        "namePattern": "the mark opens no record type the owner built"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shared-names-owner-built.test.ts",
+          "name": "neither type is listed, opened, searched or resolved",
+          "expected": "custom_job_site was listed"
+        },
+        {
+          "file": "test/postgres/shared-names-owner-built.test.ts",
+          "name": "no page and no link shows the address or a phone",
+          "expected": "data-shared-names-only"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-says-owner-built-hidden",
+      "file": "packages/customization/src/shared-name-words.ts",
+      "claim": "The author and the approver read that the types the owner built stay hidden.",
+      "original": "${HIDDEN}${except}.${own}`",
+      "replacement": "${HIDDEN}${except}.`",
+      "test": {
+        "files": ["test/unit/shared-names.test.ts"],
+        "namePattern": "a record type the owner built"
+      },
+      "kills": [
+        {
+          "file": "test/unit/shared-names.test.ts",
+          "name": "a record type the owner built, and its line table, opens nothing, and the words say so",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "shared-names-says-what-is-not-hidden",
+      "file": "packages/customization/src/shared-name-words.ts",
+      "claim": "The sentence does not say that an item's cost is hidden from a role whose own read opens the item lists of its company.",
+      "original": "${HIDDEN}${except}.${own}`",
+      "replacement": "${HIDDEN}.${own}`",
+      "test": {
+        "files": ["test/unit/shared-names.test.ts"],
+        "namePattern": "what stays hidden is true"
+      },
+      "kills": [
+        {
+          "file": "test/unit/shared-names.test.ts",
+          "name": "what stays hidden is true for a role that opens item lists of its company",
+          "expected": "did not match the regular expression"
+        }
+      ]
     }
   ]
 }

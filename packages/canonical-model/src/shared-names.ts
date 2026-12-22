@@ -29,7 +29,8 @@ export const SHARED_NAMES_OPERATION_READER = 144;
  * The shared types that have a name, each with its name, its code and, where a
  * quantity is chosen with it, its unit. Not here, and so never opened: the
  * companies themselves (their list has its own rule), addresses, contact
- * roles, prices, and price list assignments.
+ * roles, prices, price list assignments, and every record type the owner
+ * built: what names one can be an address, a phone or an email.
  */
 const SHARED_NAME_FIELDS: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
@@ -48,37 +49,30 @@ const family = (id: string, kind: 'entity' | 'field') => {
     : { namespace: id.slice(0, at), local: id.slice(at + kind.length + 2) };
 };
 
-/** Whether the type can have names opened at all; an owner-built type can. */
-export function hasSharedName(entityId: string): boolean {
+/** The list above, and nothing the type itself declares. */
+const nameFields = (entityId: string): readonly string[] => {
   const entity = family(entityId, 'entity');
-  return (
-    entity !== null &&
-    (Object.hasOwn(SHARED_NAME_FIELDS, entity.local) ||
-      entity.local.startsWith('custom_'))
-  );
+  if (!entity) return [];
+  const fields = Object.hasOwn(SHARED_NAME_FIELDS, entity.local)
+    ? SHARED_NAME_FIELDS[entity.local]!
+    : [];
+  return fields.map((field) => `${entity.namespace}:field.${field}`);
+};
+
+/**
+ * Whether the type can have names opened at all: only one on the list above.
+ * A record type the owner built, and any line table, never can.
+ */
+export function hasSharedName(entityId: string): boolean {
+  return nameFields(entityId).length > 0;
 }
 
 /**
- * The fields the mark opens on a shared type. `titleFieldId` is the title an
- * owner-built type declares (its first field, the one a person finds it by);
- * a built-in type's names are the list above, whatever it declares. The
- * caller has already established that the type belongs to no company.
+ * The fields the mark opens on a shared type. The caller has already
+ * established that the type belongs to no company.
  */
-export function sharedNameFieldIds(
-  entityId: string,
-  titleFieldId?: string,
-): ReadonlySet<string> {
-  const entity = family(entityId, 'entity');
-  if (!entity) return new Set();
-  if (Object.hasOwn(SHARED_NAME_FIELDS, entity.local))
-    return new Set(
-      SHARED_NAME_FIELDS[entity.local]!.map(
-        (field) => `${entity.namespace}:field.${field}`,
-      ),
-    );
-  return entity.local.startsWith('custom_') && titleFieldId
-    ? new Set([titleFieldId])
-    : new Set();
+export function sharedNameFieldIds(entityId: string): ReadonlySet<string> {
+  return new Set(nameFields(entityId));
 }
 
 const rows = (value: Json, key: string): readonly Record<string, Json>[] => {
@@ -110,10 +104,74 @@ export interface SharedNameType {
 }
 
 /**
- * The shared types among `permissionIds`: an active read permission of a type
- * that has a name, whose lists name no company.
+ * The shared types among `permissionIds` whose names the mark opens: an active
+ * read permission of a type that has a name, whose lists name no company.
  */
 export function sharedNameTypes(
+  definition: Json,
+  permissionIds: readonly string[],
+): readonly SharedNameType[] {
+  return sharedReads(definition, permissionIds).filter((type) =>
+    hasSharedName(type.entityId),
+  );
+}
+
+/** The shared types the owner built among `permissionIds`: none is opened. */
+export function hiddenOwnerBuiltTypes(
+  definition: Json,
+  permissionIds: readonly string[],
+): readonly SharedNameType[] {
+  return sharedReads(definition, permissionIds).filter((type) =>
+    family(type.entityId, 'entity')?.local.startsWith('custom_'),
+  );
+}
+
+/**
+ * The pages that read one of those types whole under the same permission,
+ * because they name the role's company (stock by item, for one). They do not
+ * ask for the mark, so what "stays hidden" is not hidden there. The policy
+ * takes a parameter for a company by its name (`extractLegalEntityScope`); a
+ * page that names its company another way is refused to such a role.
+ */
+export function companyPagesOfSharedNames(
+  definition: Json,
+  permissionIds: readonly string[],
+): readonly string[] {
+  const opened = new Set(
+    sharedNameTypes(definition, permissionIds).map((type) => type.entityId),
+  );
+  const chosen = new Set(permissionIds);
+  const scoped = new Set(
+    rows(definition, 'queries')
+      .filter(
+        (query) =>
+          query.lifecycle !== 'retired' &&
+          namesCompany(query.legalEntityScope) &&
+          chosen.has(target(query.permission)) &&
+          opened.has(target(query.sourceEntity)),
+      )
+      .map((query) => String(query.queryId)),
+  );
+  return [
+    ...new Set(
+      rows(definition, 'surfaces')
+        .filter(
+          (surface) =>
+            surface.lifecycle !== 'retired' &&
+            scoped.has(target(surface.dataSource)),
+        )
+        .map((surface) => String(surface.label)),
+    ),
+  ].sort();
+}
+
+const namesCompany = (scope: Json) => {
+  const operand = (scope as { operand?: { parameterId?: Json } } | undefined)
+    ?.operand;
+  return /_legal_entity_(?:id|scope)$/u.test(String(operand?.parameterId));
+};
+
+function sharedReads(
   definition: Json,
   permissionIds: readonly string[],
 ): readonly SharedNameType[] {
@@ -132,8 +190,7 @@ export function sharedNameTypes(
     if (
       permission.action !== 'read' ||
       permission.lifecycle === 'retired' ||
-      !chosen.has(String(permission.permissionId)) ||
-      !hasSharedName(entityId)
+      !chosen.has(String(permission.permissionId))
     )
       continue;
     // A type one company owns has no list without a company; a shared one may

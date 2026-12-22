@@ -110,7 +110,11 @@ test('a role is given the shared names by one reviewed box, and loses them the s
         );
         const off = await visit(builder, await form(false));
         assert.match(off.html, /data-role-shared-names="off"/u);
-        assert.match(off.html, /has no effect until you tick/u);
+        assert.match(
+          off.html,
+          /has no effect on the records every company shares until you tick/u,
+        );
+        assert.match(opened, /Record types you built stay hidden/u);
 
         const on = await send(true);
         const opens =

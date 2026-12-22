@@ -677,7 +677,7 @@ export class SemanticQueryGateway {
         !(
           fieldIds &&
           permissionId === definition.permissionId &&
-          showsNamesOnly(decision, view, definition, fieldIds)
+          showsNamesOnly(decision, definition, fieldIds)
         )
       )
         return 'ineligible';
@@ -698,7 +698,7 @@ export class SemanticQueryGateway {
     assertRequestRuntimeView(view);
     const definition = registeredSemanticQueryFromPinnedView(view, queryId);
     if (!definition || definition.lifecycle !== 'active') return null;
-    const names = sharedNamesOf(view, definition);
+    const names = sharedNamesOf(definition);
     if (names.size === 0) return null;
     const decision = await authorizeCurrentPolicy(
       this.currentPolicy,
@@ -712,7 +712,7 @@ export class SemanticQueryGateway {
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    return showsNamesOnly(decision, view, definition, []) ? names : null;
+    return showsNamesOnly(decision, definition, []) ? names : null;
   }
 
   async invoke(
@@ -1540,7 +1540,7 @@ export class SemanticQueryGateway {
     const namesOnly =
       executionContext.acceptNamesOnly === true &&
       executionContext.legalEntityReadScope === undefined &&
-      showsNamesOnly(queryDecision, view, definition, []) &&
+      showsNamesOnly(queryDecision, definition, []) &&
       asksForNamesOnly(definition, request.arguments);
     if (queryDecision.decision === 'DENY' && !namesOnly) {
       await this.#recordDenied(
@@ -1551,7 +1551,7 @@ export class SemanticQueryGateway {
       if (progress) return unavailableProgressResult(request.queryId);
       throw new SemanticQueryPolicyDeniedError(request.queryId, view);
     }
-    if (namesOnly) definition = namesOnlyDefinition(view, definition);
+    if (namesOnly) definition = namesOnlyDefinition(definition);
     // The operand is part of the REQUEST contract, so it is validated before
     // any branch that can return an `unsupported` envelope. Issuance stays
     // below, next to execution. Validating late let a retired or
@@ -2085,7 +2085,7 @@ export class SemanticQueryGateway {
       assertAggregateResultEnvelope(result);
     }
     if (namesOnly && result.kind === 'semanticQueryResult')
-      return namesOnlyResult(result, sharedNamesOf(view, definition));
+      return namesOnlyResult(result, sharedNamesOf(definition));
     if (
       result.kind === 'semanticQueryResult' &&
       queryDecision.companyListLegalEntityIds !== undefined
@@ -2439,36 +2439,8 @@ async function authorizeRollups(
   });
 }
 
-/** The title an owner-built type declares: its one resolve query's name key. */
-function declaredTitle(
-  view: IssuedRequestRuntimeView,
-  entityId: string,
-): string | undefined {
-  const payload = view.projections.query.payload;
-  const queries =
-    isRecord(payload) && Array.isArray(payload.queries) ? payload.queries : [];
-  const keys = queries.flatMap((query) =>
-    isRecord(query) &&
-    query.sourceEntityId === entityId &&
-    query.queryType === 'resolve' &&
-    query.lifecycle === 'active' &&
-    Array.isArray(query.resolveMatchKeys)
-      ? query.resolveMatchKeys
-      : [],
-  );
-  const titles = keys.flatMap((key) =>
-    isRecord(key) &&
-    key.authority === 'advisory' &&
-    typeof key.fieldId === 'string'
-      ? [key.fieldId]
-      : [],
-  );
-  return titles.length === 1 ? titles[0] : undefined;
-}
-
 /** The fields of a query that are the shared name of its type; often none. */
 function sharedNamesOf(
-  view: IssuedRequestRuntimeView,
   definition: RegisteredSemanticQueryDefinition,
 ): ReadonlySet<string> {
   if (
@@ -2482,10 +2454,7 @@ function sharedNamesOf(
     inspectPredicateForExecution(definition.filter).outcome !== 'accepted'
   )
     return new Set();
-  const names = sharedNameFieldIds(
-    definition.sourceEntityId,
-    declaredTitle(view, definition.sourceEntityId),
-  );
+  const names = sharedNameFieldIds(definition.sourceEntityId);
   return new Set(
     definition.selections
       .map((selection) => selection.fieldId)
@@ -2500,12 +2469,11 @@ function sharedNamesOf(
  */
 function showsNamesOnly(
   decision: CurrentPolicyDecision,
-  view: IssuedRequestRuntimeView,
   definition: RegisteredSemanticQueryDefinition,
   fieldIds: readonly string[],
 ): boolean {
   if (decision.decision !== 'DENY' || decision.namesOnly !== true) return false;
-  const names = sharedNamesOf(view, definition);
+  const names = sharedNamesOf(definition);
   return names.size > 0 && fieldIds.every((fieldId) => names.has(fieldId));
 }
 
@@ -2554,12 +2522,11 @@ function asksForNamesOnly(
 
 /** The definition with the shared name as the only thing it can answer. */
 function namesOnlyDefinition(
-  view: IssuedRequestRuntimeView,
   definition: RegisteredSemanticQueryDefinition,
 ): RegisteredQueryDefinition {
   if (definition.queryType === 'aggregate')
     throw new MalformedPinnedQueryCatalogError('a total has no name');
-  const names = sharedNamesOf(view, definition);
+  const names = sharedNamesOf(definition);
   // Named one by one: a total, a sum or anything added later is not carried.
   return Object.freeze({
     filter: definition.filter,
@@ -2997,7 +2964,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, view, targetDefinition, [relation.fieldId])
+      !showsNamesOnly(decision, targetDefinition, [relation.fieldId])
     ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
@@ -3056,7 +3023,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, view, targetDefinition, [reference.fieldId])
+      !showsNamesOnly(decision, targetDefinition, [reference.fieldId])
     ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
@@ -3176,7 +3143,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, view, childDefinition, [child.fieldId])
+      !showsNamesOnly(decision, childDefinition, [child.fieldId])
     ) {
       await recordDenied(childDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(childDefinition.queryId, view);

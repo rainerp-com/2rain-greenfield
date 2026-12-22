@@ -29,7 +29,7 @@ export {
   type StaffRoleRequest,
   type StaffRoleTerms,
 } from './staff-role-selection.js';
-export { SHARED_NAMES_LABEL } from './shared-name-words.js';
+export { OWNER_BUILT_HIDDEN, SHARED_NAMES_LABEL } from './shared-name-words.js';
 export {
   composeMoveApproval,
   draftMoveApproval,

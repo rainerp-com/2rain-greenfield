@@ -195,7 +195,10 @@ import type { StarterNames } from '@north-star/customization';
 import type { StarterRequest, StarterScreen } from './starter-screen.js';
 import type { SharedNamesPage } from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
-import { SHARED_NAMES_LABEL } from '@north-star/customization';
+import {
+  OWNER_BUILT_HIDDEN,
+  SHARED_NAMES_LABEL,
+} from '@north-star/customization';
 import type {
   StaffApprovalChoice,
   StaffApprovalScreen,
@@ -3038,7 +3041,7 @@ function roleForm(base: string, role: StaffRoleScreen): string {
       .join('') +
     '</fieldset>' +
     `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
-    '<p>Only names, codes and units, of the record types whose read permission you also tick. Untick it to take the names away.</p>' +
+    `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_HIDDEN)}, and so do their lines. Untick it to take the names away.</p>` +
     '<p>Use the name of an existing role to change its permissions.</p>' +
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'

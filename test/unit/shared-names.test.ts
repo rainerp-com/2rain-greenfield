@@ -34,8 +34,8 @@ const authored = JSON.parse(
 ) as Record<string, unknown>;
 const definition = normalizeApplicationPackage(authored);
 const read = (type: string) => `${ns}permission.${type}_read`;
-const names = (type: string, title?: string) =>
-  [...sharedNameFieldIds(`${ns}entity.${type}`, title)].map((id) =>
+const names = (type: string) =>
+  [...sharedNameFieldIds(`${ns}entity.${type}`)].map((id) =>
     id.slice(`${ns}field.`.length),
   );
 
@@ -66,13 +66,69 @@ test('a shared name is the name, the code and the unit, by a closed list', () =>
     'sales_order',
   ]) {
     assert.equal(hasSharedName(`${ns}entity.${type}`), false, type);
-    assert.deepEqual(names(type, `${ns}field.${type}_name`), [], type);
+    assert.deepEqual(names(type), [], type);
   }
-  // An owner-built type has the one title it declares.
-  assert.deepEqual(names('custom_bay', `${ns}field.custom_bay_label`), [
-    'custom_bay_label',
-  ]);
+  // An owner-built type has none: its title can be anything the owner made it.
+  assert.equal(hasSharedName(`${ns}entity.custom_bay`), false);
   assert.deepEqual(names('custom_bay'), []);
+});
+
+test('a record type the owner built, and its line table, opens nothing, and the words say so', () => {
+  const built = applyCustomizationPatches(
+    authored,
+    [
+      {
+        kind: 'addRecordType',
+        label: 'Job site',
+        fields: [
+          { label: 'Address', type: 'text', required: true },
+          { label: 'Access code', type: 'text' },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: `${ns}entity.custom_job_site`,
+        label: 'People',
+        fields: [
+          { label: 'Order', type: 'number' },
+          { label: 'Phone', type: 'text' },
+        ],
+      },
+    ].map((change) => CustomizationPatchSchema.parse(change)),
+  );
+  assert.ok(built.status === 'applied', JSON.stringify(built));
+  const own = normalizeApplicationPackage(built.authored);
+  const mine = [read('custom_job_site'), read('custom_job_site_lines')];
+  for (const id of mine)
+    assert.ok(
+      own.permissions.some((permission) => permission.permissionId === id),
+      id,
+    );
+  assert.deepEqual(sharedNameTypes(own, mine), []);
+  const both = sharedNamesOpens(own, [read('party'), ...mine]);
+  assert.match(both, /Record types you built stay hidden/u);
+  assert.match(both, /“Job site”/u);
+  assert.match(both, /“People”/u);
+  assert.doesNotMatch(both.split('Every other field')[0]!, /Job site|People/u);
+  const alone = sharedNamesOpens(own, mine);
+  assert.match(alone, /it opens nothing/u);
+  assert.match(alone, /Record types you built stay hidden/u);
+  // Beside an unticked box: ticking it would not help either.
+  const without = sharedReadsWithoutNames(own, mine)!;
+  assert.match(without, /“Job site”/u);
+  assert.doesNotMatch(without, /until you tick/u);
+});
+
+test('what stays hidden is true for a role that opens item lists of its company', () => {
+  // The read of an item opens these lists in the role's company, whole, with
+  // the box or without it (test/postgres/shared-names-owner-built.test.ts).
+  const item = sharedNamesOpens(definition, [read('item'), read('party')]);
+  assert.match(item, /except on “Buying worklist” and “Stock by item”: /u);
+  assert.match(item, /with this box or without it/u);
+  assert.doesNotMatch(
+    sharedNamesOpens(definition, [read('party'), read('location')]),
+    /except on/u,
+  );
 });
 
 test('the words name each type, other companies’ customers, and what stays hidden', () => {
@@ -107,7 +163,7 @@ test('the words name each type, other companies’ customers, and what stays hid
   );
   assert.match(
     sharedReadsWithoutNames(definition, [read('item')])!,
-    /has no effect until you tick/u,
+    /has no effect on the records every company shares until you tick/u,
   );
 });
 
