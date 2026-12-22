@@ -1,0 +1,12 @@
+{
+  "packet": "OWNER-APPROVER-1",
+  "rationale": {
+    "unobserved": "OWNER-APPROVER-1 adds an optional approver (a staff role of the application) to a move approval and a change approval. No first-party sample names one; its absence is every shipped approval and keeps its bytes. test/unit/named-approver.test.ts checks what Customize accepts, the compiled binding, the refusals of a role that could never approve and of a record type shared between companies, the closed catalog reader and the reviewer's sentences. test/postgres/named-approver.test.ts runs both kinds on PostgreSQL: only a holder of the named role in the record's company decides a move or applies a change, an older request follows the approver named now, and a sole owner decides only while nobody else may."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].changeApproval.approver.$presence",
+    "authoredLanguage:$.operations[].changeApproval.approver.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.approver.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.approver.kind"
+  ]
+}
