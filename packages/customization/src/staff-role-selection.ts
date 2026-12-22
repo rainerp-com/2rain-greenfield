@@ -3,6 +3,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
+import { clockPermissionWords } from './time-clock.js';
 
 /**
  * Build a proposed role from the active permissions of a published definition.
@@ -218,8 +219,21 @@ export function staffRoleKey(label: string): string {
 function permissionWords(
   definition: VersionedNormalizedApplicationPackage,
 ): ReadonlyMap<string, string> {
+  const clocks = new Set<string>(
+    definition.operations.flatMap((operation) =>
+      'timeClock' in operation && operation.timeClock
+        ? [operation.permission.targetId]
+        : [],
+    ),
+  );
+  const permissions = definition.permissions.map((permission) => ({
+    ...permission,
+    label: clocks.has(permission.permissionId)
+      ? clockPermissionWords(permission.label)
+      : permission.label,
+  }));
   const uses = new Map<string, number>();
-  for (const { label, lifecycle } of definition.permissions)
+  for (const { label, lifecycle } of permissions)
     if (lifecycle === 'active') uses.set(label, (uses.get(label) ?? 0) + 1);
   const labels = new Map<string, string>(
     definition.entities.map((e) => [e.entityId, e.label] as const),
@@ -229,17 +243,13 @@ function permissionWords(
       .filter((relation) => relation.ownership === 'parentScopedChild')
       .map((r) => [r.sourceEntity.targetId, r.targetEntity.targetId] as const),
   );
-  const named = definition.permissions.map(
-    ({ permissionId, label, resource }) => {
-      const on = labels.get(
-        parents.get(resource.targetId) ?? resource.targetId,
-      );
-      return [
-        permissionId,
-        (uses.get(label) ?? 0) > 1 && on ? `${label} (${on})` : label,
-      ] as const;
-    },
-  );
+  const named = permissions.map(({ permissionId, label, resource }) => {
+    const on = labels.get(parents.get(resource.targetId) ?? resource.targetId);
+    return [
+      permissionId,
+      (uses.get(label) ?? 0) > 1 && on ? `${label} (${on})` : label,
+    ] as const;
+  });
   // Two permissions on one record can still read the same: a button that
   // creates it has its own. That one is named by its button.
   const same = new Map<string, number>();

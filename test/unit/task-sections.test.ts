@@ -5,9 +5,11 @@
  * on the lines is refused as before.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   taskLabel,
+  taskRunsWithoutSections,
   taskUsesSections,
 } from '../../apps/web/src/surface-composition.js';
 
@@ -64,6 +66,47 @@ test('a task uses the record’s sections only when it shows or sends something 
       true,
       what + ' would be used unread',
     );
+});
+
+/** Review N1: a task that binds no line may still post every line. */
+test('only a task made of clock operations runs while a section is unread', () => {
+  const clock = 'northstar.app:operation.custom_jobs_clock_in';
+  const other = 'northstar.app:operation.custom_jobs_update';
+  const operations = [
+    { operationId: clock, timeClock: { operation: 'clockIn' } },
+    { operationId: other },
+  ] as unknown as Parameters<typeof taskRunsWithoutSections>[1];
+  const steps = (...ids: string[]) => ({
+    steps: ids.map((targetId) => ({ operation: { targetId }, bindings: [] })),
+  });
+  const runs = (over: Record<string, unknown>) =>
+    taskRunsWithoutSections(action(over), operations);
+  assert.equal(runs(steps(clock)), true);
+  assert.equal(runs(steps(other)), false);
+  assert.equal(runs(steps(clock, other)), false, 'one step is no clock step');
+  assert.equal(runs(steps()), false);
+  assert.equal(runs(steps('northstar.app:operation.unknown')), false);
+  assert.equal(
+    runs({ ...steps(clock), datasetId: 'northstar.app:dataset.lines' }),
+    false,
+  );
+  // Every built-in task: none is a clock task, so each stays refused.
+  const app = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as {
+    operations: Parameters<typeof taskRunsWithoutSections>[1];
+    surfaces: { composition?: { actions?: Action[] } }[];
+  };
+  const tasks = app.surfaces
+    .flatMap((surface) => surface.composition?.actions ?? [])
+    .filter((task) => task.steps.length > 0);
+  assert.ok(tasks.length > 50);
+  assert.deepEqual(
+    tasks
+      .filter((task) => taskRunsWithoutSections(task, app.operations))
+      .map((task) => task.label),
+    [],
+  );
 });
 
 test('a task names the person, never the raw word', () => {
