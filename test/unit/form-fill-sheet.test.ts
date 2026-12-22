@@ -13,6 +13,7 @@ import {
 } from '../../packages/postgres-provider/src/file-intake.js';
 import {
   admitProposal,
+  admitReply,
   fileReadParts,
   fillOutputSchema,
   fillSystemPrompt,
@@ -817,6 +818,38 @@ test('a cell with more decimals than the field takes is left empty and named, ne
     },
     'a value with more decimals than the field was filled',
   );
+});
+
+test('a percent cell says "Check this", and hidden cells are mentioned', () => {
+  const bytes = xlsx({
+    cellXfs: [0, 9],
+    sheets: [
+      {
+        name: 'Terms',
+        xml: sheetData([{ r: 1, cells: [num('A1', '0.15', ' s="1"')] }]),
+      },
+    ],
+  });
+  const read = (file: FileReadInput, cellRef: string) =>
+    admitReply(
+      [FIELDS[0]!],
+      [file],
+      JSON.stringify({
+        fields: [
+          { key: 'f1', value: '', confidence: 'sure', file: 1, cell: cellRef },
+        ],
+      }),
+    );
+  const percent = read(
+    { ...SHEET_FILE, bytes, tables: readFileTables(bytes, 'xlsx') },
+    '1!A1',
+  );
+  assert.equal(percent.fields[0]?.value, '0.15');
+  assert.equal(percent.fields[0]?.check, 'percent');
+  assert.deepEqual(percent.notices, []);
+  assert.deepEqual(read(SHEET_FILE, '1!B2').notices, [
+    'Hidden sheets, rows and columns were not read.',
+  ]);
 });
 
 test('cells reach fields of their own kind only', () => {
