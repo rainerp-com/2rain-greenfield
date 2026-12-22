@@ -444,6 +444,11 @@
           "file": "test/postgres/module-storage-in-flight-guard.test.ts",
           "name": "another refused release with the same field does not account a cut backfill (D1)",
           "expected": "another release that names the field accounted a cut backfill"
+        },
+        {
+          "file": "test/postgres/module-storage-in-flight-guard.test.ts",
+          "name": "a backfill cut after a committed batch counts as having entered go-live (S2)",
+          "expected": "a go-live cut inside its backfill was accounted as refused storage"
         }
       ]
     },
