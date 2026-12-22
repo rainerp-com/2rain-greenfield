@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 180 s)
+// postgres-suite: postgres-185 (estimate 230 s)
 /**
  * BILLING-FOLLOWUPS-1 on PostgreSQL: the ID of a time plan that billed days
  * and was rolled back is used again for a fee, billed by the month, beside

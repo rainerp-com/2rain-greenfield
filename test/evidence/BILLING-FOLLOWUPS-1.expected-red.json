@@ -31,8 +31,23 @@
       "kills": [
         {
           "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "N2: the fee issued, then its rule rolled back: two more days are billed, once, and the fee is not",
+          "expected": "no day and no fee twice"
+        },
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "N2: the fee only drafted, then rolled back: the time moves to a draft that can be issued, the old draft keeps the fee in sight",
+          "expected": "an issued day must never be drafted again"
+        },
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
           "name": "the same fee rule goes live again: the issued fee is known, the drafted one is drafted once",
           "expected": "never be charged again after a new go-live"
+        },
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "the same fee under another plan: refused in words, naming both plans, never charged twice",
+          "expected": "charged again under another plan"
         }
       ]
     },
@@ -58,7 +73,7 @@
       "claim": "A rolled-back fee leaves the record’s time billable (N2). The mutation restores the old answer: any charge of a plan that is gone stops everything.",
       "file": "packages/canonical-model/src/billing-charge-set.ts",
       "original": "        (c) => c.kind === 'fixed' && c.id === charge.componentId,",
-      "replacement": "        () => true,",
+      "replacement": "        (c) =>\n          source === undefined ||\n          (c.kind === 'fixed' && c.id === charge.componentId),",
       "test": {
         "files": ["test/postgres/billing-fee-rolled-back.test.ts"]
       },
@@ -67,6 +82,16 @@
           "file": "test/postgres/billing-fee-rolled-back.test.ts",
           "name": "N2: the fee issued, then its rule rolled back: two more days are billed, once, and the fee is not",
           "expected": "must not stop the record"
+        },
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "N2: the fee only drafted, then rolled back: the time moves to a draft that can be issued, the old draft keeps the fee in sight",
+          "expected": "billing.coverageUnknown"
+        },
+        {
+          "file": "test/postgres/billing-fee-rolled-back.test.ts",
+          "name": "nothing changed on the record: its draft with both charges stays as it is, and can be issued",
+          "expected": "billing.coverageUnknown"
         }
       ]
     },

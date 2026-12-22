@@ -104,7 +104,16 @@ test(
             'succeeded',
           );
           assert.equal(await w.generate(drafted.recordId), 'succeeded');
-          assert.deepEqual(await drafted.amounts(), ['25.00', '270.00']);
+          assert.deepEqual(
+            await drafted.amounts(),
+            ['25.00', '270.00'],
+            'an issued day must never be drafted again',
+          );
+          assert.match(
+            await w.issue(drafted.client, old, '25.00'),
+            /openItem\.lineSourceChanged/u,
+            'the old draft must stay held back, never sent on a record that changed',
+          );
         },
       );
 
