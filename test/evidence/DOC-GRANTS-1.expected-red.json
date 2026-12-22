@@ -69,6 +69,42 @@
           "expected": "a revoked right came back"
         }
       ]
+    },
+    {
+      "name": "customer-link-access-named",
+      "claim": "A document link is never approved without the sentence that the owner seat gains the right to send it with these fields (wider grant).",
+      "file": "packages/customization/src/render.ts",
+      "original": "      customerLinkAccess(\n        link.label,\n        purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)),\n      ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^customer\\-link\\-access\\-summary"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "customer-link-access-summary: the approver reads who may send each customer link",
+          "expected": "a customer link was approved without its access change"
+        }
+      ]
+    },
+    {
+      "name": "customer-file-request-access-named",
+      "claim": "A file request link is never approved without the sentence that the owner seat gains the right to send it (wider grant).",
+      "file": "packages/customization/src/render.ts",
+      "original": "        customerLinkAccess(link.label, []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/signature-slot-customize.test.ts"],
+        "namePattern": "^customer\\-link\\-access\\-summary"
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-customize.test.ts",
+          "name": "customer-link-access-summary: the approver reads who may send each customer link",
+          "expected": "a customer link was approved without its access change"
+        }
+      ]
     }
   ]
 }
