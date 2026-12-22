@@ -1165,15 +1165,14 @@ function openDocument(
   const currency = { kind: 'stored', fieldLabel: 'Currency' };
   const supplier = direction === 'payable';
   const party = supplier ? 'Supplier' : 'Customer';
-  const role =
-    creditRole ??
-    (supplier
-      ? side === 'debit'
-        ? 'northstar.ledger:role.expense'
-        : 'northstar.ledger:role.cash'
-      : side === 'debit'
-        ? 'northstar.ledger:role.revenue'
-        : 'northstar.ledger:role.undeposited_funds');
+  const settled = supplier
+    ? side === 'debit'
+      ? 'northstar.ledger:role.expense'
+      : 'northstar.ledger:role.cash'
+    : side === 'debit'
+      ? 'northstar.ledger:role.revenue'
+      : 'northstar.ledger:role.undeposited_funds';
+  const role = creditRole ?? settled;
   return [
     {
       kind: 'addRecordType',
