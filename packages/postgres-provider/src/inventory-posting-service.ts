@@ -2162,7 +2162,7 @@ export class PostgresInventoryPostingService {
              FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
           [
             parsed.legalEntityId,
-            stockEffect,
+            legacyApproval ? stockEffect : posting.postingRole,
             legacyApproval?.grantId ?? null,
             action,
           ],
@@ -11757,7 +11757,7 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
   'stockAccounting.returnClosed':
     'The books are closed for this day. Choose a day in an open period; nothing was changed.',
   'stockAccounting.returnValue':
-    'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are.',
+    'Part of these goods has been sold or used at an average cost. Sending this quantity back at the cost of its receipt would leave a value on goods that are no longer there, or less than nothing on goods that are. Send back fewer, or first put back what was taken.',
   'stockAccounting.returnAccount':
     'The stock account or the received-not-billed account of this receipt is no longer active. Make it active before sending the goods back.',
   'stockAccounting.heldReversal':
