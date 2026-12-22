@@ -1,12 +1,12 @@
-// postgres-suite: postgres-228 (estimate 230 s)
+// postgres-suite: postgres-228 (estimate 235 s)
 /**
- * THREE-IN-ONE-1, repair: in the same configured company as the sale and the
- * rental, a job takes parts off stock at cost, an invited technician clocks
+ * THREE-IN-ONE-1, repair: in its own copy of the configured company, a job takes parts off stock at cost, an invited technician clocks
  * time at a pay rate, and the job is billed and paid. All of it on the
  * signed-in staff pages, by two people.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Page } from '@playwright/test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { stockMovements } from '../helpers/owner-clicks-journey.js';
@@ -37,6 +37,7 @@ test('the same company runs a repair job with parts, technician time, invoice an
     t,
     async (shop) => {
       const { f, o, mark } = shop;
+      let technicianPage!: Page;
       const company = await setUpCompany(shop, ['job']);
       await newItem(o, { sku: 'PART-AX19', name: 'Seal kit' });
       await newItem(o, {
@@ -82,6 +83,7 @@ test('the same company runs a repair job with parts, technician time, invoice an
         role: TECHNICIAN_ROLE.name,
         company,
         contact,
+        onPage: (page) => (technicianPage = page),
       });
       mark('job, pay rate and technician');
 
@@ -175,15 +177,22 @@ test('the same company runs a repair job with parts, technician time, invoice an
       });
       mark('books and stock agree');
 
-      // The technician's role opens no invoice: a refusal page answers.
+      // The technician's role opens no invoice. The menu names the list; the
+      // list and the invoice's own address both answer with a refusal page.
+      await ownList(o, 'Customer invoices');
+      const list = o.address();
       await shop.unwatched(async () => {
         technician.stop();
-        await ownList(technician, 'Customer invoices').catch(() => undefined);
-        assert.doesNotMatch(
-          await technician.text(),
-          /INV-0|165\.00/u,
-          'the technician was shown the invoices',
-        );
+        for (const address of [list, invoice.address]) {
+          await technicianPage.goto(address);
+          const shown = await technicianPage.locator('body').innerText();
+          assert.doesNotMatch(
+            shown,
+            /INV-0|165\.00/u,
+            'the technician was shown the invoices',
+          );
+          assert.match(shown, /Company access required/u);
+        }
       }, false);
     },
     { worker: true },

@@ -1,9 +1,9 @@
 /**
  * THREE-IN-ONE-1: one company that sells from stock, repairs and rents, set up
- * by us as design data. Every change below is drafted by the function the
- * Builder's own form or the assistant calls, over existing change kinds, and
- * goes through the same parser and apply path; nothing is written into the
- * application by hand. Goods, jobs and rentals are words of this test only:
+ * by us as design data. Most changes below are drafted by the function the
+ * Builder's own form or the assistant calls, over existing change kinds; five
+ * are change data written by hand (the record names them). All go through the
+ * same parser and apply path. Goods, jobs and rentals are words of this test only:
  * no runtime code knows them.
  *
  * One item master (Items), one stock, one set of books, ONE customer invoice
@@ -106,8 +106,13 @@ export const APPROVER_ROLE = {
     'Approve Agree',
   ],
 } as const;
+/** The same rights as the approver, but not the role the approval names. */
+export const CLERK_ROLE = {
+  name: 'Rental clerk',
+  permissions: APPROVER_ROLE.permissions,
+} as const;
 
-export interface Step {
+interface Step {
   readonly name: string;
   readonly draft: (authored: Row) => unknown;
 }
@@ -374,7 +379,7 @@ const rentalSteps: Step[] = [
               role: 'unit',
               roleLabel: 'Fleet unit',
               fulfilment: 'tracked',
-              maxBackdateDays: 2,
+              maxBackdateDays: 31,
             },
           },
           [resource],
@@ -433,16 +438,18 @@ const rentalSteps: Step[] = [
   },
   ...(
     [
-      ['Daily rate', 'day'],
-      ['Delivery fee', 'atStart'],
+      // Four time prices in one rule: the cheapest combination is charged.
+      ['Time rates', 'hour', ['day', 'week', 'month']],
+      ['Delivery fee', 'atStart', []],
     ] as const
-  ).map(([name, unit]): Step => ({
+  ).map(([name, unit, also]): Step => ({
     name,
     draft: (authored) =>
       draftPriceRule(authored, {
         record: entity(TYPES.rental),
         name,
         unit,
+        ...(also.length && { also }),
         schedule: 'end',
         currency: 'CAD',
         customer: relation(`${TYPES.rental}_customer`),
@@ -511,6 +518,7 @@ export const STEPS: readonly Step[] = [
   ...rentalSteps,
   role(TECHNICIAN_ROLE),
   role(APPROVER_ROLE),
+  role(CLERK_ROLE),
   {
     name: 'The named role approves a rental quote',
     draft: () => ({
@@ -574,16 +582,15 @@ export interface ThreeInOne {
 }
 
 let composed: ThreeInOne | undefined;
-/** `extra`: a journey's own changes after the company's (MONEY-TO-BANK-1). */
-export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
-  if (composed && !extra.length) return composed;
+export function composeThreeInOne(): ThreeInOne {
+  if (composed) return composed;
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
   const applier = createChainApplier();
   let authored = base;
   const changes: { name: string; patch: CustomizationPatch }[] = [];
-  for (const step of [...STEPS, ...extra]) {
+  for (const step of STEPS) {
     const next = applyStep(
       base,
       authored,
@@ -596,13 +603,13 @@ export function composeThreeInOne(extra: readonly Step[] = []): ThreeInOne {
   }
   authored.package = base.package;
   const made = { base, authored, changes };
-  if (!extra.length) composed = made;
+  composed = made;
   return made;
 }
 
 /** The compiled application, for `withStaffBrowser({ initial })`. */
-export function threeInOneInitial(extra: readonly Step[] = []) {
-  const { authored, changes } = composeThreeInOne(extra);
+export function threeInOneInitial() {
+  const { authored, changes } = composeThreeInOne();
   return {
     authored,
     compiled: installableRelease(changes.map((change) => change.patch)),

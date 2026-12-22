@@ -67,7 +67,7 @@ export const BILLING_SHARED_GENERATE_SURFACE_READER = 119;
 /** RATE-CARD-1: a plan's drafts name the text field of the invoice line that
  * takes the reason for each amount (`bindings.drafts.wordsFieldId`). An older
  * reader strict-parses `drafts` and would refuse the release unnamed. The
- * surface top + 1 (145). */
+ * surface top + 1 (149). */
 export const BILLING_LINE_WORDS_SURFACE_READER = 149;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;

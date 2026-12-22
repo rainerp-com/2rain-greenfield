@@ -337,6 +337,7 @@ export const reachabilityProducers = [
     'test/unit/form-fill-sheet.test.ts',
     'test/unit/form-fill-proof.test.ts',
     'test/unit/bank-deposit-review.test.ts',
+    'test/unit/rate-card.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

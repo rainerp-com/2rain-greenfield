@@ -1,10 +1,11 @@
-// postgres-suite: postgres-223 (estimate 215 s)
+// postgres-suite: postgres-223 (estimate 260 s)
 /**
- * THREE-IN-ONE-1, distribution: the configured company (sales, repair and
- * rental in one application, owner-built record types only) buys at cost,
- * ships an order in two parts, invoices, is paid, and takes one shipment
- * back. The owner does it all on the signed-in staff pages. At the end the
- * pages, the ledger and the stored movements agree to the cent.
+ * THREE-IN-ONE-1, distribution: a copy of the configured company (sales,
+ * repair and rental in one application, owner-built record types only) buys
+ * at cost, ships an order in two parts, invoices each and is paid for one.
+ * The owner presses every step on the signed-in staff pages. At the end the
+ * pages, the ledger and the stored movements agree to the cent. Goods coming
+ * back are in `three-in-one-goods-back`.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -20,7 +21,7 @@ import {
   applyTo,
   buy,
   issue,
-  issueFrom,
+  issueDraftInvoice,
   money,
   move,
   newItem,
@@ -37,10 +38,10 @@ import { TYPES } from '../helpers/three-in-one-setup.js';
 
 const ITEM = 'Seal kit';
 
-test('one configured company buys, ships in parts, invoices, collects and takes a return', async (t) => {
+test('one configured company buys, ships in parts, invoices and collects', async (t) => {
   await withThreeInOne(t, async (shop) => {
-    const { f, o, page, mark } = shop;
-    await setUpCompany(shop, ['sale', 'saleBack']);
+    const { f, o, mark } = shop;
+    await setUpCompany(shop, ['sale']);
     await newItem(o, { sku: 'PART-AX19', name: ITEM });
     await newParty(o, 'S-01', 'Supplier A');
     await newParty(o, 'C-01', 'Customer A');
@@ -106,72 +107,32 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
     );
     mark('paid');
 
-    // The first shipment comes back at the CAD 17.50 it left at.
-    await ownList(o, 'Sales orders');
-    await o.open('Order 1');
-    await o.openRow('Order 1/1');
-    assert.equal(o.record(), part);
-    await task(o, 'Prepare return');
-    await o.press('Open return');
-    const back = o.record();
-    await o.press('Put back in stock');
-    assert.equal(
-      (await o.preview()).rows[0]!.at(-2),
-      'CAD 17.50',
-      'the return did not come back at the cost it left at',
-    );
-    await o.press('Confirm Put back in stock');
-    assert.match(await o.text(), /Put back in stock complete\./u);
-    // No replacement is wanted: closing the order drops what is owed.
-    await ownList(o, 'Sales orders');
-    await o.open('Order 1');
-    await move(o, 'Close');
-    // The money goes back in four presses: release, void, refund, issue.
-    await ownList(o, 'Customer payments');
-    await o.open('Transfer 1');
-    await o.press('Show applied amounts');
-    await o.press('Release');
-    await o.press('Confirm release of an applied amount');
-    await ownList(o, 'Customer invoices');
-    await o.open('Order 1, first shipment');
-    await move(o, 'Void');
-    const refund = await money(o, 'Customer refunds', {
-      name: 'Refund 1',
-      customer: 'Customer A',
-      amount: '35',
-    });
-    await issueFrom(o, page, 'Transfer 1 · RCPT-000001');
-    mark('returned and refunded');
-
-    // The books: 9 on hand, 7 of them at 2.50 and 2 at 3.10.
+    // The books: 2 on hand at 3.10; one invoice of 15 is unpaid.
     assert.deepEqual(await stockOf(o, ITEM), {
-      onHand: '9',
+      onHand: '2',
       owed: '0',
-      value: 'CAD 23.70',
+      value: 'CAD 6.20',
     });
     assert.deepEqual(await trialBalance(o), [
-      ['1010', 'Bank', '0.00', '35.00'],
       ['1050', 'Undeposited funds', '35.00', '0.00'],
       ['1100', 'Accounts receivable', '15.00', '0.00'],
-      ['1200', 'Inventory', '23.70', '0.00'],
+      ['1200', 'Inventory', '6.20', '0.00'],
       ['2400', 'Accrued liabilities', '0.00', '33.00'],
-      ['4000', 'Revenue', '0.00', '15.00'],
-      ['5000', 'Cost of sales', '9.30', '0.00'],
+      ['4000', 'Revenue', '0.00', '50.00'],
+      ['5000', 'Cost of sales', '26.80', '0.00'],
     ]);
     assert.deepEqual(await stockMovements(f), [
       { record: first, quantity: '7', value: '17.5' },
       { record: part, quantity: '-7', value: '-17.5' },
       { record: second, quantity: '5', value: '15.5' },
       { record: rest, quantity: '-3', value: '-9.3' },
-      { record: back, quantity: '7', value: '17.5' },
     ]);
     assert.deepEqual(await netByRole(f), {
       accrued_liability: '-3300',
-      cash: '-3500',
-      cost_of_sales: '930',
-      inventory_asset: '2370',
+      cost_of_sales: '2680',
+      inventory_asset: '620',
       receivable: '1500',
-      revenue: '-1500',
+      revenue: '-5000',
       undeposited_funds: '3500',
     });
     assert.deepEqual(
@@ -179,16 +140,25 @@ test('one configured company buys, ships in parts, invoices, collects and takes 
         await clickedDocument(f, TYPES.invoice, billOne),
         await clickedDocument(f, TYPES.invoice, billTwo),
         await clickedDocument(f, TYPES.payment, payment),
-        await clickedDocument(f, TYPES.refund, refund),
       ],
       [
-        { state: 'void', number: 'INV-000001', balance: '0' },
+        { state: 'settled', number: 'INV-000001', balance: '0' },
         { state: 'open', number: 'INV-000002', balance: '15' },
         { state: 'settled', number: 'RCPT-000001', balance: '0' },
-        { state: 'settled', number: 'RF-000001', balance: '0' },
       ],
     );
     mark('books and stock agree');
+
+    // Gap D3: a typed invoice is not tied to its shipment, so "Bill lines"
+    // still drafts the whole order again: CAD 50 on top of the CAD 50 billed.
+    // BILL-TAKEN-1 changes this; then this block says what happens instead.
+    await ownList(o, 'Sales orders');
+    await o.open('Order 1');
+    await task(o, 'Bill lines');
+    const again = await issueDraftInvoice(o, 'Customer A');
+    assert.equal(again.rows[0]!.at(-2), '50.00');
+    assert.equal((await netByRole(f)).revenue, '-10000');
+    mark('billed twice');
   });
 });
 
