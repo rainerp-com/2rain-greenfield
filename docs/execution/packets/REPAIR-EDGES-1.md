@@ -1,7 +1,7 @@
 # REPAIR-EDGES-1 — A record shows what was invoiced from it, a bill links back, and refusals say what to do
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51171528792
 Branch `packet/REPAIR-EDGES-1` from `packet/BATCH-253`, then `claude/older-controls-254` merged. No migration , no permission, role, grant or limit changed, no dependency, no workflow dispatched.
 
 ## Start: what exists, what was missing, the slice
