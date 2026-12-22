@@ -42,6 +42,7 @@ KNOWN TRAPS
 - BILL-TAKEN-1 carries an older copy of the stock cost function without the unit custody rule: 252's text wins.
 - RUNNING-CHARGE-2: only its tip that has merged BATCH-251L itself (its fix round); then check that `reviewChargeBinding` holds the guard `unaccountedLines` / `versionUnknown` and that `b251l-dropped-component-refused` goes red on the joined tree. Migration 0222 and rung 144 need new numbers.
 - OWNER-DEPOSIT-1: only after a round-2 ACCEPT; in test/helpers/owner-clicks-designs.ts keep the batch's `saveAndSend`; shard 189 is taken.
+- SIGN-HOSTED-PROOF-1: after its fix round. Renumber its shard 189; in staff-deployed-processes.ts keep both sides' withheld settings; in staff-browser-fixture.ts keep only ONE `afterInstall` hook; when DOC-GRANTS-1 joins, remove the `fixtureGrantsSigningPermissions` debt in the same batch.
 - Migrations: 252 uses numbers up to 0226. Renumber with the script, re-point every control, claim, comment, doc and test. A migration that REPLACES a function starts from the function's last definition in the joined order. A migration of batch 251 or 252 keeps its bytes.
 - Shards, reader rungs, CLASSIFIED, expectedTableCount, tenant manifest, release lineage, learn-tour button counts: recount with the scripts after the LAST merge, never by hand.
 - Clicked journeys were each written against their own base: every one must pass on the joined tree with STAFF_ERP_DRAFTING unset.
