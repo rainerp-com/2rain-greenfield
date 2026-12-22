@@ -53,3 +53,15 @@ Node 22.22.2, apt PostgreSQL 16 through `scripts/dev/fake-docker.sh`.
 ## Decisions
 - A lost read is waited out in the sealer's loop (see above); Owner may change: nothing ruled.
 - The sealer's half is proved inside `contract-signatures`, which already has signed outcomes to seal.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1",
+"packet":"WORKER-POOLS-1",
+"base":"12b491d256004e9f4fd028b28aaa3503a75188e3",
+"head":"d1a76edff19cce2f2d562e649ce21a5eb8cf149f",
+"changedPaths":[".github/workflows/ci.yml",
+"apps/api/src/receipt-sealer.ts","apps/api/src/staged-scanner-worker.ts","package.json","scripts/run-matrix.sh","test/evidence/WORKER-POOLS-1.expected-red.json","test/helpers/service-process.ts","test/postgres/contract-signatures.test.ts","test/postgres/worker-pools.test.ts","test/unit/signature-receipt.test.ts"],"symbols":[
+{"path":"apps/api/src/receipt-sealer.ts","name":"lostConnection"},
+{"path":"test/helpers/service-process.ts","name":"startService"},
+{"path":"test/helpers/service-process.ts","name":"endBackends"}]}
+```
