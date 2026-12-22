@@ -1,45 +1,47 @@
-Verdict: REVISE
-ff79a8b61a142ef3807b18072fad61cdf1861632
+Verdict: ACCEPT
+3e4c1a27d61b271bdf3d9a0cd1af594fc23b8015
 
-Independent review, first round, by reading only. Range: a970f63e3..ff79a8b61 (six commits, no merge among them). The code was read at 42aacb964; ff79a8b61 adds one line to the record and nothing else.
+Independent review, round 2, by reading only. Range: ff79a8b61..3e4c1a27d (four commits, no merge, no migration, no grant). Round 1 (REVISE at ff79a8b61) is in this file's history.
 
-## Blocking defect
-1. **Removing a billed line from the record silently lowers "Invoiced from this record".** `packages/postgres-provider/src/record-invoiced-read.ts` `readLines` reads the record's own lines with `includeArchived: false`, and `recordInvoicedRead` then asks for invoice lines only for the lines it found. An issued invoice line whose source line was archived is never looked for, and the answer is still `ready`.
-   - It can happen on every owner-built button. The guard against archiving a billed line (`docgen-invoiced-guard.ts`, `locksOf`) works only when the button declares `lock`. The button both the visual builder and the AI drafter make declares none (`packages/customization/src/document-generation-draft.ts:770`, `lineBillingMember`). In `packages/customization` the word appears only in the raw schema and in the review sentence.
-   - Scenario: a job has lines of 45 and 120. The invoice CB-000001 is issued for 165. Somebody removes the 120 line from the job. The job now shows "Invoiced CAD 45.00" and "CB-000001 · CAD 45.00". The invoice is still open for 165 and nothing says that something is missing. With both lines removed the page says "Nothing is invoiced from this record." The owner may then bill the work again.
-   - The check `issued && mine.length !== wanted.size` does not catch it: `wanted` was already built without the lost line.
-   - Fix: include archived lines when collecting the record's line IDs, or find the invoice lines by the record itself (each drafted row stores it in `header_fence`; `open_item_supplied_by_key_prefix` reads by it). Do not solve it by adding a lock to the button: buttons already released have none.
-   - Test: in `record-invoiced.test.ts`, issue 45 + 120, archive the 120 line, expect 165.00; archive both, expect 165.00. Add a control that puts `includeArchived: false` back.
+## Blocking defects
+None.
 
-## Not blocking, please fix in the same round
-2. **The page writes "denied" audit rows for reads nobody asked for.** The invoice header read is asked with `previewEligibility` first, but the invoice lines read (and the record's lines read) goes straight to `invoke`, which records a denial (`semantic-query-gateway.ts` `#answer`). A role that ticks the invoice but not its lines gets one DENIED row for each view of a billed record. The figure is correctly withheld; only the log is wrong. Fix: ask `previewEligibility` for `listOf(item.lines.entityId)` and for each of the record's line lists before reading. Test: with the lines permission removed, opening the page adds no denied row.
-3. **"Raised from" is cut at 50 without a word.** `raisedFromRead` uses `sources.slice(0, MAXIMUM_INVOICES)`. One collect press may bill 200 records (`DOCGEN_COLLECT_CAP`), so an invoice for 80 records shows 50 links as if they were all. The record promises "a link to each record it came from". Say "and 30 more". The same code starts up to 50 reads at once; the neighbouring `line-stock-position-read.ts` reads four at a time so that one page cannot take every database connection.
-4. **"Nothing is invoiced" is said before the reader's right to invoices is asked.** Somebody who sees the margin panel but may not read invoices reads "Nothing is invoiced from this record." before billing and "not shown to you" after it. So they learn that an invoice exists, though no amount or number. Fix: if the person may not read an invoice type this record is billed to, answer withheld in both cases.
-5. **A removed button can hide its invoices.** `lineRelations` knows only line tables a button bills now or the page shows. If a button is retired and its line table is hidden while another button remains, the same false "Nothing is invoiced" appears. Finding rows by the record itself (fix 1, second form) closes this too.
-6. A supplier's bill raised from the record that the person may not read withholds the customer invoice figure as well. Safe, but the sentence gives no hint why.
+## Round 1 findings
+1. **Blocking: a removed line lowered the invoiced amount. Closed at the cause.** `linesOf` no longer goes through the record's live lines. It finds the invoice lines by the billing key, where every Bill button stores the record's own ID in fourth place, and by the record as a stored source.
+   - Removed or archived lines: the key does not change, so 165.00 stays 165.00.
+   - Retired button, or a line table hidden from the page: the key names the record, not the button. The invoice type may be any the release still has; one it no longer has gives "not shown", never a lower figure.
+   - Line moved to another record: a line's update carries no links, so this cannot be done by editing. If it ever could, the key keeps the record that was billed.
+   - Voided and billed again: a void releases the old row and released rows are left out. Only the new invoice counts, and the invoice's own state is still checked.
+2. **False "denied" audit rows. Gone.** The invoice, its lines and the record's lines are each asked with `previewEligibility`, which records nothing, before any read. The test counts the DENIED rows around opening the page and around the read itself.
+3. **"Raised from" cut short. Closed.** It lists 50 and says "And 30 more." It reads four at a time.
+4. **Same words before and after billing. Closed** for anybody who may not read the invoice type a button or price rule bills to, and for anybody who may read no invoice at all. The answer is given before anything is looked up.
+5. **Retired button beside another one. Closed** by finding 1.
 
-## What I tested and found right
-- **Counted twice:** no. The link is read DISTINCT per invoice line, and only linked lines are summed.
-- **Another record's line:** not counted for button bills. For rate-plan billing the stored sources are the record and its parent, so the parent also shows its child's invoice lines. That is a true link, but the panel does not say it.
-- **Two currencies:** kept apart; each has its own row.
-- **Voided and withdrawn:** released links are not read, a voided state is skipped again on the invoice itself, and an archived draft is skipped. Partly settled and settled invoices count as invoiced.
-- **Withheld or cut off:** a withheld or absent field, more than 50 invoices or 1000 lines, a repeating page mark or a failed read all give "not shown" with no number. An unanswered cost reads "Not shown". Defect 1 is the one hole.
-- **Another company:** every invoice is read in the page's company through the person's own query; one that is not found there withholds the figure.
-- **Raised from:** a record the person may not open gives only "A record you cannot open": no name, type or ID. It asks before it reads, so it writes no denied row.
-- **Refused stock step:** the words come only after the person's right to that action is confirmed in that company. A hidden state gives the general message. For Put back the record behind the slip is read with the person's own right, and any failure keeps the general message. The server's refusal is unchanged; the words file only moved.
-- **Bare Take on the slip's page:** only the bare command is dropped; the action on the record and Put back on the slip stay.
-- **Role preview:** true in both cases. It matches migration 0209: the owner alone may approve, and only while nobody else can.
-- **Sign-in wording:** no sign-in file is in the diff.
-- No migration, permission, grant or limit changed. No industry word in the new runtime code. No owner ruling was taken; Gap 2 is only written up.
+## Can the new way count wrongly?
+- **Twice:** no. The two searches are joined with UNION on the invoice line, and one line has one stored row.
+- **Another record:** no. The record type is matched at the start of the key and the record ID in its exact place, not anywhere in the text. A collected record's key has another shape and is found by its stored source instead. A line that both names and is billed from the same record appears once.
+- **Another company:** no. The key search takes the page's company, a record's stored company cannot be changed by an edit, and each invoice is still read in that company through the person's own query.
+- **Anything the old way found and the new one loses:** I looked for it. A collect button and a rate plan both refuse line tables (`document-generation.ts` `isLine`, `billing-binding.ts` `isLine`), so a line is billed only by a Bill button, whose key holds the record.
+- **BILL-TAKEN-1's keys** (`$taken`, record type, line table, record, line, slip line) also hold the record in fourth place and are searched already.
 
-## Controls
-All six remove what they name and point at a message the test really gives. None covers defect 1, a named record in "Raised from", or the stock-step words shown to a person without the right.
+## Tests and controls
+All 12 controls: the text to replace occurs once, and the expected message and test name exist. The six new ones remove what they name.
+- `invoiced-removed-line-forgotten` does not put the old code back; it cuts the list to the number of live lines. It gives the same wrong result and fails on the right message, so I count it as genuine.
+- The removed-line test goes through the served page and the real stored rows, first one line, then both.
+- The retired-button test takes the buttons and tables out of the release the reader sees; no release is really published without the button. Enough, because the stored rows do not depend on it.
+- The "53 records" test answers the stored link itself; the words "And 30 more." have a unit test.
+
+## Not blocking
+- N1. **Speed.** For each view of a record's page the key search reads every billed row of that record type in the company, then keeps this record's. A company with 50,000 billed job lines reads them all on each job page. The answer is right, but it grows with the years. Before large customers: an index or a reader on the record's place in the key (a migration), with a timed test.
+- N2. A supplier's bill raised from the record that the reader may not open still turns "Nothing is invoiced" into "not shown", so its existence can be guessed. The record lists the related gap (note 6 of round 1), without an amount or a name.
+- N3. The same holds for an invoice type that only a retired button billed to, if the reader may read other invoice types. Also listed.
+- N4. Somebody who may read no invoice now sees "not shown to you" also on record types nothing ever bills. True enough, only a little odd.
+- N5. Rate-plan billing on a child record also counts on its parent, and the panel does not say so (unchanged from round 1).
 
 ## Join notes
-- Shard 203 is new in `ci.yml`, `package.json`, `run-matrix.sh`, the hygiene test and the reachability list; renumber at the join.
-- BILL-TAKEN-1 edits four of the same files. It keeps the record's line as the first source, so the panel will find its lines.
+- Shard 203 is provisional. `line-stock-position-read.ts` now exports `inBatches`; BILL-TAKEN-1 edits the files around it.
+- If a later packet changes the order of the parts of the billing key, `record-invoiced-read.ts` must change with it: the fourth place is written there by hand.
 
 ## Not verified
-- Nothing was run: no test, control, typecheck or CI. Defect 1 is read from the code, not reproduced; it rests on the line archive being accepted when the button has no lock.
-- Whether a composed page offers the removal of a line at every step of an owner's record.
-- Page speed for a record with many invoices.
+- Nothing was run: no test, control, typecheck or CI. The lane reports `record-invoiced` 1/1, all 12 controls red and restored, and unit core not run again after the fix.
+- Page time with many billed rows (N1).
