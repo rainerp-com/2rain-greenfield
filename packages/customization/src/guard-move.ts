@@ -763,7 +763,7 @@ export function moveConditionSentence(
       : []),
     ...(itself.length
       ? [
-          `${both(itself)} on ${type} does not wait: its own linked step makes the ${linked} ${wanted}. If that step is taken off, it waits too.`,
+          `${both(itself)} on ${type} does not wait: its own linked step makes the ${linked} ${wanted}, unless another record still holds it. If that step is taken off, it waits too.`,
         ]
       : []),
   ].join(' ');

@@ -345,4 +345,7 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   refused: (move: string, fact: string) =>
     `${move} is not possible now. ${fact} Nothing was changed.`,
   warned: (fact: string) => `${fact} You can still confirm.`,
+  /** A Task's move of a record that one of its earlier steps makes. */
+  unlooked: (move: string) =>
+    `${move} moves a record this Task creates first, so whether something speaks against it could not be looked at yet.`,
 });

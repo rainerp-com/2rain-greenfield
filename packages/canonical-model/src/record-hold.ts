@@ -27,9 +27,11 @@ export function holdStates(
   moves: readonly HoldMove[],
 ): readonly string[] {
   if (!takes.length || !gives.length) return [];
+  // A step that ends one hold and begins the next lies inside the hold.
   const outside = new Set([
-    ...takes.map((m) => m.from),
-    ...[...gives, ...moves.filter((m) => m.cancels)].map((m) => m.to),
+    ...takes.filter((m) => !gives.includes(m)).map((m) => m.from),
+    ...gives.filter((m) => !takes.includes(m)).map((m) => m.to),
+    ...moves.filter((m) => m.cancels).map((m) => m.to),
   ]);
   const grow = (from: readonly string[], back: boolean) => {
     const seen = new Set(from.filter((state) => !outside.has(state)));
@@ -49,6 +51,63 @@ export function holdStates(
     true,
   );
   return [...taken].filter((state) => canGive.has(state));
+}
+
+/** One of a type's own moves whose linked step moves the bookable record. */
+export interface HoldStep<M extends HoldMove> {
+  readonly own: M;
+  /** The linked record's stages the step goes between. */
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * Which of a type's steps on one link take the linked record, which give it
+ * back, and the states in between. A hold begins with the step that takes the
+ * linked record into a stage that stops bookings, and ends with this record's
+ * next step that takes it out of THAT stage, whether or not the new stage
+ * stops bookings too (out, then to a check). A step between two such stages
+ * that no step of this type put the record in is a taking step; one that a
+ * later step takes it out of again ends one hold and begins the next.
+ */
+export function holdSteps<M extends HoldMove>(
+  steps: readonly HoldStep<M>[],
+  moves: readonly M[],
+  blocked: ReadonlySet<string>,
+): {
+  readonly takes: readonly M[];
+  readonly gives: readonly M[];
+  readonly states: readonly string[];
+} {
+  const into = steps.filter((s) => blocked.has(s.to));
+  const between = into.filter((s) => blocked.has(s.from));
+  const cancels = moves.filter((m) => m.cancels);
+  const free = new Set([
+    ...into.filter((s) => !blocked.has(s.from)).map((s) => s.own.from),
+    ...steps.filter((s) => !blocked.has(s.to)).map((s) => s.own.to),
+    ...cancels.map((m) => m.to),
+  ]);
+  const stepping = new Set(steps.map((s) => s.own));
+  /** The type's states reached after `step` before it steps again. */
+  const after = (step: HoldStep<M>) => {
+    const seen = new Set(free.has(step.own.to) ? [] : [step.own.to]);
+    for (const state of seen)
+      for (const m of moves)
+        if (m.from === state && !stepping.has(m) && !free.has(m.to))
+          seen.add(m.to);
+    return seen;
+  };
+  const takesOut = (next: HoldStep<M>, step: HoldStep<M>) =>
+    next.from === step.to && after(step).has(next.own.from);
+  const ends = between.filter((s) => into.some((one) => takesOut(s, one)));
+  const takes = into
+    .filter((s) => !ends.includes(s) || steps.some((one) => takesOut(one, s)))
+    .map((s) => s.own);
+  const gives = [
+    ...steps.filter((s) => blocked.has(s.from) && !blocked.has(s.to)),
+    ...ends,
+  ].map((s) => s.own);
+  return { takes, gives, states: holdStates(takes, gives, moves) };
 }
 
 /** The states of a type, by its state field, in which it cannot be booked. */
@@ -255,12 +314,15 @@ function pairProblem(
     move.step?.relationId === link
       ? b.moves.find((m) => m.id === move.step!.move)
       : undefined;
-  const takes = a.moves.filter((m) => blocked.has(movedBy(m)?.to ?? ''));
-  const gives = a.moves.filter((m) => {
-    const step = movedBy(m);
-    return step && blocked.has(step.from) && !blocked.has(step.to);
-  });
-  const holds = new Set(holdStates(takes, gives, a.moves));
+  const { gives, states } = holdSteps(
+    a.moves.flatMap((own) => {
+      const step = movedBy(own);
+      return step ? [{ own, from: step.from, to: step.to }] : [];
+    }),
+    a.moves,
+    blocked,
+  );
+  const holds = new Set(states);
   const unmet = (move: Move, by: string | null, state: string) =>
     (by === null ? [] : (move.waits.get(by) ?? [])).find(
       (wait) => !wait.states.includes(state),
@@ -332,7 +394,7 @@ function pairProblem(
         subject: waiting.id,
         rule: `“${waiting.label}” on ${a.label} waits until the linked ${b.label} is ${wanted(b, wait)}, but the linked step of “${give.label}” on ${a.label} is what lets the ${b.label} go from ${b.name(y)}. Neither could ever be done. ${
           wait.guard && own && wait.states.includes(own.to)
-            ? `Make the rule leave out a record with no ${b.label} linked: then it does not stop the action that brings the ${b.label} there itself.`
+            ? `Make the rule leave out a record with no ${b.label} linked: then it does not stop the action that brings the ${b.label} there itself. If that rule is live already, leave the linked step off “${give.label}” instead.`
             : `Let the rule wait for a stage the ${b.label} can reach before that, or take the linked step off “${give.label}”.`
         }`,
       };

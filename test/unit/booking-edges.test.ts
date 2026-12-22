@@ -22,11 +22,14 @@ import {
   slotPeriodTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
 import { stillHeldBy } from '../../packages/canonical-model/src/linked-step.js';
 import { MOVE_CONDITION_SENTENCES } from '../../packages/canonical-model/src/move-condition.js';
 import {
   holdStates,
+  holdSteps,
   mutualWaitProblem,
+  type HoldMove,
 } from '../../packages/canonical-model/src/record-hold.js';
 import { billedPeriodWords } from '../../packages/canonical-model/src/billed-period.js';
 import { composeThreeInOne, TYPES } from '../helpers/three-in-one-setup.js';
@@ -353,6 +356,106 @@ test('a cancelled record lets go; one that waits before it gives back still hold
   assert.deepEqual(holdStates([take], [], moves), []);
 });
 
+test('a hold ends with the next step out of the stage it began with, also into another blocked stage', () => {
+  const blocked = new Set(['out', 'repair', 'check']);
+  type Named = HoldMove & { readonly name: string };
+  const read = (
+    /** name, own from > to, and the linked record's from > to by the step. */
+    rows: readonly (readonly [string, string, string, string?, string?])[],
+  ) => {
+    const moves = rows.map(([name, from, to]): Named => ({ name, from, to }));
+    const { takes, gives, states } = holdSteps(
+      rows.flatMap(([, , , from, to], index) =>
+        from && to ? [{ own: moves[index]!, from, to }] : [],
+      ),
+      moves,
+      blocked,
+    );
+    const names = (of: readonly Named[]) => of.map((m) => m.name).sort();
+    return [names(takes), names(gives), [...states].sort()];
+  };
+  // Out, then to a check: the return gives back, though a check blocks too.
+  const hire = ['start', 'agreed', 'hired', 'free', 'out'] as const;
+  const toCheck = ['end', 'hired', 'closed', 'out', 'check'] as const;
+  assert.deepEqual(read([hire, toCheck]), [['start'], ['end'], ['hired']]);
+  // Reopened by a plain move, the closed one still holds nothing.
+  assert.deepEqual(read([hire, toCheck, ['reopen', 'closed', 'hired']]), [
+    ['start'],
+    ['end'],
+    ['hired'],
+  ]);
+  // Out of a hire into repair takes: this type did not put it out.
+  const fromHire = ['take', 'open', 'working', 'out', 'repair'] as const;
+  assert.deepEqual(
+    read([fromHire, ['give', 'working', 'closed', 'repair', 'free']]),
+    [['take'], ['give'], ['working']],
+  );
+  // Also beside an ordinary take, and after the job was opened again.
+  assert.deepEqual(
+    read([
+      ['in', 'open', 'working', 'free', 'repair'],
+      fromHire,
+      ['give', 'working', 'closed', 'repair', 'check'],
+      ['again', 'working', 'open'],
+    ]),
+    [['in', 'take'], ['give'], ['working']],
+  );
+  // A middle step ends one hold and begins the next: held all the way.
+  assert.deepEqual(
+    read([
+      ['in', 'open', 'working', 'free', 'repair'],
+      ['ready', 'working', 'done'],
+      ['test', 'done', 'testing', 'repair', 'check'],
+      ['give', 'testing', 'closed', 'check', 'free'],
+    ]),
+    [
+      ['in', 'test'],
+      ['give', 'test'],
+      ['done', 'testing', 'working'],
+    ],
+  );
+  // What sends it from repair to a check without ever taking it holds nothing.
+  assert.deepEqual(read([['test', 'open', 'closed', 'repair', 'check']]), [
+    ['test'],
+    [],
+    [],
+  ]);
+});
+
+test('a step that lets go says so, and never that this record has to come back', () => {
+  const said = (extra: Partial<Parameters<typeof linkedMoveLine>[0]>) =>
+    linkedMoveLine(
+      {
+        kind: 'move',
+        stepId: 's',
+        operationId: 'o',
+        targetEntityId: 'e',
+        targetRecordId: 'r',
+        outcome: 'letGo',
+        fromStateId: 'Out',
+        toStateId: 'Checking',
+        currentStateId: 'In repair',
+        ...extra,
+      },
+      {
+        step: 'Take back',
+        target: 'Unit',
+        targetName: 'U-1',
+        state: String,
+        heldBy: ['Job B'],
+      },
+    );
+  assert.equal(
+    said({ outcome: 'stillHeld' }),
+    "Unit U-1 stays In repair: Job B still holds it. Confirming finishes this record's step all the same; Unit U-1 does not move with it.",
+  );
+  assert.match(said({ stays: 'noMove' }), /this record no longer holds it\.$/u);
+  assert.match(
+    said({ stays: 'noMove', keeps: true }),
+    /Confirming finishes this record's step; this record holds it on until its next one\.$/u,
+  );
+});
+
 // A holder "Case" and the bookable "Thing" it takes in and gives back.
 type Edge = readonly [label: string, from: string, to: string, extra?: Row];
 const design = (cases: readonly Edge[], things: readonly Edge[]) => {
@@ -457,6 +560,19 @@ test('records that would wait for each other for good are refused; a wait that c
     /^“Back” on Thing waits until the linked Case is Filed, but the linked step of “Give” on Case does it while the Case goes to Closed\./u,
   );
   assert.equal(problem([takes, ready(), gives], backWaits('Closed')), null);
+  // Given back through a stage that stops bookings too: the same dead end.
+  const viaCheck: Edge = ['Give', 'Ready', 'Closed', does('Thing.Check')];
+  const checks: readonly Edge[] = [
+    ['Send', 'Free', 'In'],
+    ['Check', 'In', 'Checked'],
+    ['Pass', 'Checked', 'Free'],
+  ];
+  assert.equal(problem([takes, ready(), viaCheck], checks), null);
+  assert.match(
+    problem([takes, ready(wait('uses', 'Free')), viaCheck], checks) ??
+      'accepted',
+    /^“Ready” on Case waits until the linked Thing is Free, but the linked step of “Give” on Case is what lets the Thing go from In\./u,
+  );
   // Two plain rules, no step at all.
   const plain = (stage: string) =>
     problem(

@@ -115,6 +115,61 @@ export function edgesRelease(
       },
     ],
   });
+  // And a Task that makes a unit like this one and moves it: the record its
+  // second step names does not exist while the Task is reviewed.
+  const move = (local: string) => ({
+    kind: 'operationReference',
+    schemaVersion: 'v6',
+    targetId: op(`${TYPES.unit}_${local}`),
+  });
+  const spare = `${NS}:step.${TYPES.unit}_spare_create`;
+  unitPage!.composition!.actions.push({
+    actionId: `${NS}:action.${TYPES.unit}_spare_task`,
+    label: 'Spare task',
+    description: 'Add a unit like this one and send it to repair.',
+    conditions: [],
+    inputs: [],
+    orderKey: 91,
+    steps: [
+      {
+        stepId: spare,
+        operation: move('create'),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'generated', value: 'uuid' },
+          },
+          {
+            path: ['legalEntityId'],
+            value: { source: 'generated', value: 'scope' },
+          },
+          {
+            path: ['values', `${NS}:field.${TYPES.unit}_name`],
+            value: { source: 'literal', value: 'Spare' },
+          },
+          ...['stock_item', 'kept_at', 'out_at'].map((name) => ({
+            path: ['relations', `${NS}:relation.${TYPES.unit}_${name}`],
+            // Only its review is asked for, so no unit is ever made from it.
+            value: { source: 'literal', value: COMPANY },
+          })),
+        ],
+      },
+      {
+        stepId: `${NS}:step.${TYPES.unit}_spare_repair`,
+        operation: move('action_send_to_repair'),
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'step', stepId: spare, field: 'recordId' },
+          },
+          {
+            path: ['expectedRevision'],
+            value: { source: 'step', stepId: spare, field: 'revision' },
+          },
+        ],
+      },
+    ],
+  });
   for (const machine of authored.stateMachines as {
     transitions: { approval?: { approver?: unknown } }[];
   }[])
@@ -443,11 +498,26 @@ export function edgesOver(world: World) {
   };
 }
 
-/** The record page's Tasks of one record, driven as a form post does. */
-export function pageOf(world: World, type: string, recordId: string) {
+/** The record page's Tasks of one record, driven as a form post does; with
+ * `line`, that row of the line table is the selected one. */
+export function pageOf(
+  world: World,
+  type: string,
+  recordId: string,
+  line?: { readonly type: string; readonly recordId: string },
+) {
   const pageId = `${NS}:surface.${type}_detail`;
   const scope = `${NS}:parameter.${type}_get_legal_entity_scope`;
-  const url = `/?surface=${encodeURIComponent(pageId)}&record=${recordId}&${encodeURIComponent(scope)}=${COMPANY}`;
+  const datasetOf = (view: RequestRuntimeView) =>
+    surfaceOf(view).composition!.children.find((child) =>
+      child.query.targetId.endsWith(`:query.${line!.type}_list`),
+    )!.datasetId;
+  const urlOf = (view: RequestRuntimeView) =>
+    `/?surface=${encodeURIComponent(pageId)}&record=${recordId}&${encodeURIComponent(scope)}=${COMPANY}${
+      line
+        ? `&dataset=${encodeURIComponent(datasetOf(view))}&${encodeURIComponent(`select:${datasetOf(view)}`)}=${line.recordId}`
+        : ''
+    }`;
   const { queryGateway, operationGateway, operationMediation } = world.runtime;
   const gateways = { queryGateway, operationGateway, operationMediation };
   let token = '';
@@ -465,7 +535,7 @@ export function pageOf(world: World, type: string, recordId: string) {
             view,
             surfaceOf(view),
             await world.read(type, recordId),
-            url,
+            urlOf(view),
             COMPANY,
             gateways,
           ),
@@ -478,9 +548,9 @@ export function pageOf(world: World, type: string, recordId: string) {
         submitCompositionAction(
           view,
           surfaceOf(view),
-          url,
+          urlOf(view),
           {
-            compositionAction: `${NS}:action.${type}_${action}`,
+            compositionAction: `${NS}:action.${line?.type ?? type}_${action}`,
             ...(token ? { taskToken: token } : {}),
             ...submission,
           },

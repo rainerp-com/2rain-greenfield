@@ -726,6 +726,8 @@ export interface LinkedMoveReviewLine {
    * booked there; `byHand` = `operationId` is the move a person presses on
    * it; `noMove` = its design has no move from there to `toStateId`. */
   readonly stays?: 'free' | 'byHand' | 'noMove';
+  /** BOOKING-EDGES-1 (`letGo`): the record holds B on, until its later step. */
+  readonly keeps?: true;
   /** BOOKING-EDGES-1: the records that still hold B (`stillHeld`), each with
    * its ID only where the viewer may read it. */
   readonly heldBy?: readonly {
@@ -1725,6 +1727,7 @@ export class SemanticOperationGateway {
       // A record that only lets go moves nothing, so it needs no right on B.
       if (
         line.outcome !== 'letGo' &&
+        line.outcome !== 'stillHeld' &&
         (await this.previewTaskEligibility(
           view,
           [line.operationId],
@@ -3320,8 +3323,11 @@ const parentGuardsByCatalog = new WeakMap<
  * BOOKING-EDGES-1: a move a linked step may do in place of its own, by the
  * rules the compiler asks of a declared one (`linked-step-admission.ts`): a
  * person confirms it, it asks for nothing, and it does nothing else.
+ * `booking-edges-order.test.ts` compares the two.
  */
-function ordinaryMove(operation: RegisteredOperationDefinition): boolean {
+export function ordinaryMove(
+  operation: RegisteredOperationDefinition,
+): boolean {
   const effect =
     operation.effect as RegisteredTransitionOperationDefinition['effect'];
   return (

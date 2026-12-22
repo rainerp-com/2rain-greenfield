@@ -27,8 +27,9 @@ import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/cont
 import { buildBookingCommand } from './booking-capability-executor.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
 import {
+  betweenBlockedStates,
   givesBack,
-  holdersOfMove,
+  holderTypes,
   readRecordHolders,
   RECORD_STILL_HELD,
   type RecordHolder,
@@ -428,7 +429,7 @@ async function otherHolders(
   company: string | null,
   sourceId: string,
 ): Promise<readonly RecordHolder[]> {
-  const holders = holdersOfMove(
+  const holders = holderTypes(
     parsePinnedOperationCatalog(view.projections.operation.payload),
     target.definition.effect,
   );
@@ -445,9 +446,10 @@ async function otherHolders(
 }
 
 /**
- * What A's step does to B as B stands. A step that gives B back always lets go
- * of A's own hold: B moves when nobody else holds it and its design has a move
- * from where it stands, and stays where it is otherwise. It is never refused
+ * What A's step does to B as B stands. A step that gives B back (`givesBack`,
+ * also from one blocked stage to another) always lets go of A's own hold: B
+ * moves when nobody else holds it and its design has a move from where it
+ * stands, and stays where it is otherwise. It is never refused
  * because B is in another state than the step's move starts from; only a step
  * that takes B, or does an unrelated move, still is.
  */
@@ -455,6 +457,9 @@ async function moveStepOutcome(
   client: PoolClient,
   storage: StorageLike,
   view: LinkedStepPreviewRequest['view'],
+  /** A's own move and the link its step follows. */
+  source: { readonly operationId: string },
+  relationId: string,
   target: LinkedMoveTarget,
   targetId: string,
   b: { readonly state: string | null; readonly company: string | null },
@@ -464,17 +469,21 @@ async function moveStepOutcome(
     'move' | 'alreadyMoved' | 'wrongState' | 'stillHeld' | 'letGo';
   readonly heldBy?: readonly RecordHolder[];
   readonly stays?: LinkedMoveReviewLine['stays'];
+  readonly keeps?: true;
   /** B's move from where it stands, when it is not the step's own. */
   readonly other?: LinkedMoveElsewhere;
 }> {
   const reached = linkedMoveOutcome(target, b.state);
-  const blocked = givesBack(
+  const back = givesBack(
     parsePinnedOperationCatalog(view.projections.operation.payload),
+    source,
+    relationId,
     target.definition.effect,
   );
-  if (reached === 'alreadyMoved' || !blocked || b.state === null)
+  if (reached === 'alreadyMoved' || !back || b.state === null)
     return { outcome: reached };
-  if (!blocked.has(b.state)) return { outcome: 'letGo', stays: 'free' };
+  const keeps = back.keeps ? { keeps: true as const } : {};
+  if (!back.blocked.has(b.state)) return { outcome: 'letGo', stays: 'free' };
   const heldBy = await otherHolders(
     client,
     storage,
@@ -504,8 +513,8 @@ async function moveStepOutcome(
   );
   if (other) return { outcome: 'move', other };
   return ways[0]
-    ? { outcome: 'letGo', stays: 'byHand', other: ways[0] }
-    : { outcome: 'letGo', stays: 'noMove' };
+    ? { outcome: 'letGo', stays: 'byHand', other: ways[0], ...keeps }
+    : { outcome: 'letGo', stays: 'noMove', ...keeps };
 }
 
 /**
@@ -629,6 +638,8 @@ export async function previewLinkedSteps(
           client,
           storage,
           request.view,
+          definition,
+          step.relationId,
           target,
           a.target!,
           b,
@@ -646,6 +657,7 @@ export async function previewLinkedSteps(
         ...moveLine(outcome, b.state),
         ...(done.heldBy ? { heldBy: done.heldBy } : {}),
         ...(done.stays ? { stays: done.stays } : {}),
+        ...(done.keeps ? { keeps: done.keeps } : {}),
         // The move a person reads about is the one that runs, or that they
         // press by hand, from where B stands.
         ...(done.other
@@ -968,14 +980,22 @@ export async function runLinkedMove(
   if (!a.target) throw refuse('linkEmpty');
   // Found by the link, checked, never used as a source.
   if (a.target !== reviewed.targetRecordId) throw refuse('stale');
-  // Amendment 7: an already-moved B is held FOR SHARE until A commits.
+  // Amendment 7: an already-moved B is held FOR SHARE until A commits. A give-
+  // back between two blocked stages is locked as a B that stays is: the state
+  // writer asks who holds B only when it leaves them.
+  const between = betweenBlockedStates(
+    parsePinnedOperationCatalog(request.view.projections.operation.payload),
+    target.definition.effect,
+  );
   const b = await withModuleRole(() =>
     readMoveTarget(
       client,
       storage,
       target,
       a.target!,
-      reviewed.expect === 'stillHeld' || reviewed.expect === 'letGo'
+      reviewed.expect === 'stillHeld' ||
+        reviewed.expect === 'letGo' ||
+        (reviewed.expect === 'move' && between)
         ? 'update'
         : reviewed.expect === 'alreadyMoved',
     ),
@@ -1002,6 +1022,8 @@ export async function runLinkedMove(
       client,
       storage,
       request.view,
+      definition,
+      step.relationId,
       target,
       a.target!,
       b,
@@ -1043,7 +1065,7 @@ export async function runLinkedMove(
       )
     : 'deny';
   // Letting go moves nothing on B, so it needs no right there.
-  if (reviewed.expect !== 'letGo') {
+  if (reviewed.expect !== 'letGo' && reviewed.expect !== 'stillHeld') {
     if (decision === 'deny') throw refuse('permission');
     if (decision === 'epoch') throw refuse('tryAgain');
   }

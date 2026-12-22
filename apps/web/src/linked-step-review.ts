@@ -147,7 +147,7 @@ export function linkedMoveLine(
     case 'alreadyMoved':
       return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
     case 'stillHeld':
-      return `${cap(b)} stays ${names.state(line.currentStateId ?? line.fromStateId)}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's part only; ${step} is not done yet.`;
+      return `${cap(b)} stays ${names.state(line.currentStateId ?? line.fromStateId)}: ${stillHeldBy(names.heldBy ?? [null])}. Confirming finishes this record's step all the same; ${b} does not move with it.`;
     case 'letGo': {
       const now = names.state(line.currentStateId);
       if (line.stays === 'free')
@@ -156,7 +156,11 @@ export function linkedMoveLine(
         line.stays === 'byHand'
           ? `Somebody who may brings it to ${to} by pressing ${step} on it.`
           : `${names.target} has no action from ${now} to ${to}; whoever manages Customize can add one.`
-      } Confirming finishes this record's part, and this record no longer holds it.`;
+      } ${
+        line.keeps
+          ? "Confirming finishes this record's step; this record holds it on until its next one."
+          : "Confirming finishes this record's part, and this record no longer holds it."
+      }`;
     }
     case 'wrongState':
       return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
