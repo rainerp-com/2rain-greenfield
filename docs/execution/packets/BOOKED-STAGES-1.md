@@ -38,12 +38,12 @@ Migrations: none of its own. The joined ones are numbered on this branch only, t
 - `contract-sign-browser` no longer needs the fixture's permissions: the owner holds them (DOC-GRANTS-1), and the test checks each one.
 
 ## Controls (`test/evidence/BOOKED-STAGES-1.expected-red.json`)
-22, each run red and restored in the sandbox. PENDING_ONE
+22, each run red and restored in the sandbox.
 - The lock: bs1-lock-page-only (page), bs1-signed-amount-changed (server), bs1-lock-lines-open (lines), bs1-approved-unlocked, bs1-locked-stage-still-edited, bs1-locked-stage-old-reader, bs1-lock-goes-with-a-new-stage.
 - Approval and signature: bs1-old-approval-counts, bs1-paper-from-a-quote, bs1-handed-over-unsigned, bs1-asker-decides-unasked. A decision already used is guarded three times over; the control takes the one not used yet.
 - Changed contract and money: bs1-contract-never-changed, bs1-hours-not-warned, bs1-refusal-names-no-way, bs1-closed-unbilled-untold, bs1-time-billed-twice, bs1-deposit-left-on-books. Under the last mutation the void is refused, so that harm cannot happen unseen.
 - The form: bs1-whole-change-compared, bs1-no-stages-unasked, bs1-any-consent, bs1-quote-not-booked, bs1-booking-given-back.
-- Run on 568d3c78a and not again after the review's fix: page-only, signed-amount, lines-open, paper-from-a-quote, quote-not-booked, booking-given-back.
+- All PostgreSQL ones ran after the review's fix. One run of bs1-time-billed-twice stood still for half an hour with an idle database and was stopped; the next run passed. Cause not found.
 
 ## Gates (Node 22.22.2, sandbox PostgreSQL 16, after the review's fix unless said)
 - PostgreSQL, passed/failed: owner-clicks-contract 1/0 (687 and 707 s) and owner-clicks-contract-money 1/0 (758 s), both beside other suites, so over the 500 s aimed at, QUIET; booked-stages 5/0, booked-stages-lock 6/0, booked-stages-billing 3/0, owner-clicks-booked-stages 1/0, billing-binding-possession 16/0, booking-slot-ui-tasks 4/0, charge-so-far-possession 6/0, staff-deposit-settlement 1/0, document-templates 10/0. On 568d3c78a: signed-move 10/0, contract-draft 4/0, contract-signatures 27/0, contract-sign-browser 1/0, customer-link-views 1/0, owner-clicks-rental.
