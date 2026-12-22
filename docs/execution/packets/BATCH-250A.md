@@ -1,7 +1,7 @@
 # BATCH-250A — LABOUR-COST-1 joined onto batch 249; its review's medium items closed
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 Branch `packet/BATCH-250A` from `origin/packet/BATCH-249` (`de76245d3`), LABOUR-COST-1 `98f5a8490` merged at `67f631f1f`, BATCH-249 (`ee31a7a89`) merged again at `acff6caba`. Critical (grants, migrations). Migrations 0215-0217 (provisional), rung 141 (provisional). Review round 2 (`d6bc78e63`, REVISE) fixed on top; no BATCH-249 head merged since (integrator's job).
 
 ## What exists, what is missing, what this builds (≤ 20 lines)

@@ -1,7 +1,7 @@
 # OWNER-JOURNEYS-3 — Every business step of both from-blank journeys is done on a page of the deployed staff ERP
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 Base `a68148b52` (origin/packet/OWNER-JOURNEYS-2). Branch `packet/OWNER-JOURNEYS-3`. Test, helper and evidence files only: no production code, no migration, no permission or grant, no Critical file.
 
 **Today (file evidence).** Every hidden step already had a control an owner reaches by navigation in `staff erp` (`apps/api/src/staff-main.ts`): the sidebar lists each published record type; its list has New; a header with lines opens the document editor (`apps/web/src/document-editor.ts`, "Add line", Search and choose for each link); the record page shows each step as a button (`component-registry.ts:3296`) and each Task (`surface-composition.ts:1853`), and a command that needs confirmation answers with its preview page (`surface-runtime.ts:7136`). **Missing:** nothing in the product; the journeys just did not use it. **Slice:** one generic driver, `test/helpers/staff-record-pages.ts`, that any owner-built record type gets: reach the type from the sidebar, New, fill the record form or the document editor with its lines, press a step, a command or a Task on the record page, read the preview from that page and confirm the page's unchanged form. Nothing in it names a record type. **Follow-ups:** the draft writer (STAFF-DRAFTS-1, untouched); the two filed findings below.

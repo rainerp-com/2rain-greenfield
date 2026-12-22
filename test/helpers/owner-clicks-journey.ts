@@ -65,7 +65,9 @@ export async function clickedDocument(
     ).rows.map((row) => row.name),
   );
   const optional = (name: string, cast: string) =>
-    present.has(column(name)) ? cast.replace('$', column(name)) : 'NULL';
+    present.has(column(name))
+      ? cast.replaceAll('$', () => column(name))
+      : 'NULL';
   const { rows } = await f.pool.query<{
     state: string;
     number: string | null;

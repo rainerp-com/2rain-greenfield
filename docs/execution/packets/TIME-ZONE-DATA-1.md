@@ -1,7 +1,7 @@
 # TIME-ZONE-DATA-1 — Node and PostgreSQL carry IANA 2026f; Alberta and BC times stop being an hour off
 
 Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/50924081973
 Branch `packet/TIME-ZONE-DATA-1` from `origin/claude/batch-249` `d6ab00f76`. Critical: `.github/workflows/*` (ci.yml: the env line plus the regenerated shard order; evidence.yml and main-evidence.yml: the env line). No migration, grant, permission or workflow dispatch. Review fixes on top of 71b272525 (REVISE); round 2 on top of 0966c049d (REVISE, small).
 
 ## Today, missing, slice (topic: zone data, not a Customize kind)
